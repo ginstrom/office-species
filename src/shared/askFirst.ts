@@ -21,3 +21,8 @@ export function argsWithAskFirstFlag(args: string[], autoMode: boolean, provider
   if (provider === 'claude' && args.includes('--dangerously-skip-permissions')) return args;
   return [...args, ...flags];
 }
+
+/** What the orchestrator is told about approvals. True with auto mode on or off,
+ *  so it holds when the setting changes under a running session, or a custom
+ *  command brings its own flags. */
+export const APPROVALS_BRIEF = 'Settle routine questions yourself. Some tool calls may stop for approval: that prompt is for the human, who answers it in this session or, where remote control is on, from their phone. Wait for the answer, and never work around a prompt or a refusal.';

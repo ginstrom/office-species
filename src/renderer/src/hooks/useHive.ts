@@ -21,6 +21,7 @@ import {
   type SubmitResult
 } from '../../../shared/providerAutomation';
 import { type ContextRule } from '../../../shared/triggers';
+import { APPROVALS_BRIEF } from '../../../shared/askFirst';
 import type { AgentProvider } from '../../../shared/agentProvider';
 import { bridgeOf, providerPreset } from '../../../shared/agentProvider';
 import { isDurableRole, preferredAgentRole, roleForHiveSpawn } from '../../../shared/agentRole';
@@ -117,7 +118,7 @@ const initialGodPrompt = (name: string): string => [
   '2. Review board.md + tasks.json and the current roster of agents (active vs archived).',
   '3. Check fleet health: read fleet.json in the hive root for every agent\'s live tokens, cost, status, breaker level, and inbox backlog (`claude agents` will NOT show your hive\'s agents). Flag anyone stalled, over-budget, or breaker-armed.',
   '4. Skim COMMANDS.md (hive root) for the Claude Code commands you can use.',
-  'Then begin orchestrating: triage requests, delegate work to the team, and keep everyone unblocked. You are fully autonomous — there is no approval queue, so handle tool-permission prompts in this session yourself (the human can approve them remotely from their phone).'
+  `Then begin orchestrating: triage requests, delegate work to the team, and keep everyone unblocked. ${APPROVALS_BRIEF}`
 ].join('\n');
 
 /**

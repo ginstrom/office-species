@@ -59,3 +59,15 @@ test('Claude and Codex are told to ask, because neither does so by default', () 
   }
   assert.match(source('core/spawnAgent.ts'), /opts\.args = argsWithAskFirstFlag\(/);
 });
+
+test('the orchestrator is told that approval prompts are for the human', async () => {
+  const { APPROVALS_BRIEF } = loadTs('src/shared/askFirst.ts');
+  const { HiveManager } = loadTs('src/main/hive.ts');
+  const hive = new HiveManager(() => path.join(home, 'office'));
+  const { args } = await hive.ensureAgent({ id: 'god', name: 'Bear', provider: 'claude', cwd: home, isGod: true });
+  assert.ok(args.join('\n').includes(APPROVALS_BRIEF));
+  assert.doesNotMatch(args.join('\n'), /no approval queue/i);
+  const boot = source('renderer/src/hooks/useHive.ts');
+  assert.match(boot, /keep everyone unblocked\. \$\{APPROVALS_BRIEF\}/);
+  assert.doesNotMatch(boot, /no approval queue/i);
+});

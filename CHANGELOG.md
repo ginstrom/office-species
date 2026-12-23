@@ -7,4 +7,5 @@
 - The staff are animals. A bear runs the place, and there are seven others to hire
 - Agents ask before they act, unless you turn on auto mode
 - The avatar editor is gone, and so are upstream's lines from *The Office*
+- Fixed: the bear was told there were no approvals to wait for, even in ask-first mode
 - Fixed: Codex never got a message taller than its terminal
