@@ -1,0 +1,19 @@
+# Git blob ids of files that must never be in this repo's history, on any branch.
+# They are LimeZu's art and maps drawn with it, as found in Munder Difflin and in
+# the-office. Checked by sync.cjs and by tools/check-licenses.cjs.
+026bca5e775d1be759ba1f2d95e64b57c3a0b0a7 LimeZu art or a map of it: tilesets/room-builder.png
+047534134f5fe61fd98e953567f046395f958392 LimeZu art or a map of it: maps/office.tmj
+3a203b0b84d873b198eedcfe7a621d8a5d202e21 LimeZu art or a map of it: tilesets/interiors.png
+3be50b67b4df26407db7c4ae8154bf4702ba69d0 LimeZu art or a map of it: original-office.tmj
+3e1546b8109388c881992a32b79f7b53b11db900 LimeZu art or a map of it: maps/lobby.tmj
+4077b9ddf50dd52fede93a051b6ae3f0e704ebbe LimeZu art or a map of it: tilesets/A4 Office Walls.png
+43f2c1a758d76959e5e433c5188e75b22bbf2325 LimeZu art or a map of it: tilesets/a5-office-floors-walls.png
+49eae3587d98a73b032f23268fc28fa3eec8c76c LimeZu art or a map of it: maps/interiors.tsx
+6272cb1597c4687d31c84ee30b4f3276972bc528 LimeZu art or a map of it: characters/Bob_walk.png
+799e0335694f9a49f6565636fa164e104235f975 LimeZu art or a map of it: tilesets/A2 Office Floors.png
+7e155c3e939c3fd64df4971a8a585ae667b5b305 LimeZu art or a map of it: characters/Amelia_walk.png
+9a7cffbcfa2095a24830ab4a73b09ce40978e01a LimeZu art or a map of it: tilesets/office-tileset.png
+be5e17476694f0c75fd856f16958276062f91484 LimeZu art or a map of it: tilesets/office-tileset.png
+d16e3394a10b28cfe334545102550c9785cdf9a8 LimeZu art or a map of it: maps/brooklyn99.tmj
+dc83f2d1d814050e2db51505c8616026a5db2509 LimeZu art or a map of it: characters/Alex_walk.png
+eca7edac023e90dbac760788522375a61cbc3a89 LimeZu art or a map of it: characters/Adam_walk.png
