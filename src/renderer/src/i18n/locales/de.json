@@ -1006,9 +1006,9 @@
       "cursor": "Cursor Agent CLI: nutzt deine Cursor-Credits (Luna, Composer, …)"
     },
     "home": {
-      "descPlain": "Lege einen neuen, leeren Ordner an, den die App ihr Zuhause nennen kann. Alles, was sich die App merkt (ihre eigenen Einstellungen und das Gedächtnis deiner Agenten), wird hier gespeichert. Etwas wie ~/HarnessAgents eignet sich gut. Falls der Ordner noch nicht existiert, legen wir ihn für dich an.",
-      "desc": "Wähle einen Ordner, in dem der Harness seine eigenen Dateien ablegt: Agenten-Metadaten, Logs und alle neuen Repos, die du von hier aus anlegst. Etwas wie ~/HarnessAgents ist ein guter Standard. Falls er noch nicht existiert, legen wir ihn an.",
-      "placeholder": "/path/to/HarnessAgents",
+      "descPlain": "Lege einen neuen, leeren Ordner an, den die App ihr Zuhause nennen kann. Alles, was sich die App merkt (ihre eigenen Einstellungen und das Gedächtnis deiner Agenten), wird hier gespeichert. Etwas wie ~/OfficeSpecies eignet sich gut. Falls der Ordner noch nicht existiert, legen wir ihn für dich an.",
+      "desc": "Wähle einen Ordner, in dem der Harness seine eigenen Dateien ablegt: Agenten-Metadaten, Logs und alle neuen Repos, die du von hier aus anlegst. Etwas wie ~/OfficeSpecies ist ein guter Standard. Falls er noch nicht existiert, legen wir ihn an.",
+      "placeholder": "/path/to/OfficeSpecies",
       "createPick": "anlegen / wählen",
       "pick": "wählen",
       "notePlain": "Diesen Ordner musst du im Alltag nicht öffnen. Hier legt die App nur ihre Notizen ab, damit beim Neustart nichts verloren geht.",

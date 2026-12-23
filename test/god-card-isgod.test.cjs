@@ -23,7 +23,7 @@ const CAST = [{ name: 'michael', displayName: 'Michael' }, { name: 'jim', displa
 
 // What main's agentDemand start sends for the orchestrator (index.ts start():
 // spawnedCard({ ...registryRecord, id, ptyId, command, args, provider })).
-const godRegistryRecord = { id: GOD_ID, name: 'Michael', provider: 'claude', cwd: '/Users/x/HarnessAgents', isGod: true, role: 'orchestrator (god)' };
+const godRegistryRecord = { id: GOD_ID, name: 'Michael', provider: 'claude', cwd: '/Users/x/OfficeSpecies', isGod: true, role: 'orchestrator (god)' };
 const mainStartedGod = () => spawnedCard({ ...godRegistryRecord, ptyId: 'pty-god', command: 'claude', args: [], provider: 'claude' });
 
 test('the bug path: the restored god card is dropped at start while its terminal is not live yet', () => {

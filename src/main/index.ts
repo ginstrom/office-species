@@ -182,7 +182,6 @@ import { CliLoginWatcher, WORK_EVENTS } from './cliLoginWatcher';
 import { loginLinkToOpen, type LoginEvent } from '../shared/cliLogin';
 import { isFloorState, type FloorState } from '../shared/hivePicker';
 import { freshAfterFailedResume, freshOrSignIn, resumeRefusal, withoutResume } from '../shared/resumeRetry';
-import { loadHero } from './hero';
 import { loadModelCatalog } from './modelCatalog';
 import {
   CODEX_REMOTE_SOCKET_RELATIVE,
@@ -6085,12 +6084,6 @@ ipcMain.handle('hive:switchClearGate', (_evt, id: unknown) => (typeof id === 'st
 ipcMain.handle('hive:codexSizeClearText', (_evt, id: unknown) => (typeof id === 'string' ? askedHandoffFor(id) ?? codexSizeHandoffFor(id) : null));
 
 
-// ─── IPC: Settings hero payload (remote data, cached) ───────────────────────
-/** Plan copy and sponsor, fetched from the repo so they can change without a
- *  release. Validated in shared/heroPayload before it reaches the renderer. */
-ipcMain.handle('hero:payload', async (_evt, force: unknown) =>
-  loadHero(join(app.getPath('userData'), 'hero.json'), { force: force === true }));
-
 // ─── IPC: model catalog (remote data, cached) ───────────────────────────────
 /** The agent model presets, fetched from docs/model-catalog.json on main so a
  *  new model reaches installed copies without a release. Validated in
@@ -8406,13 +8399,11 @@ app.whenReady().then(() => {
     if (gone.length) console.log(`[config] dropped ${gone.length} deleted harness config(s) from the recent list: ${gone.join(', ')}`);
   } catch (e) { console.error('[config] could not prune the recent list:', e); }
 
-  // Anonymous product analytics (PostHog) — the full contract lives in
-  // TELEMETRY.md. No-op unless a build-time key was injected (official releases
-  // only), and gated on DO_NOT_TRACK + the telemetryEnabled config (opt-out).
+  // Does nothing: Office Species has no analytics (see analytics.ts).
   analytics.init({
     stateDir: app.getPath('userData'),
     appVersion: app.getVersion(),
-    enabled: readConfig().telemetryEnabled !== false
+    enabled: false
   });
 
   // Warm the model catalog cache before any picker opens. The renderer reads

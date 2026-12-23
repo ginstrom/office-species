@@ -374,10 +374,8 @@ export interface HarnessConfig {
    *  shown as "General" in Settings, General. The stored strings match
    *  renderer design/season.ts, which the renderer mirrors this into. */
   seasonalTheme?: 'halloween' | 'none';
-  /** Anonymous product analytics (PostHog) — the exact events/properties are
-   *  documented in TELEMETRY.md. Default ON (opt-out, like autoUpdate); builds
-   *  without an injected key and environments with DO_NOT_TRACK set never send
-   *  regardless of this flag. (Mirrored in preload + renderer config.) */
+  /** Unused: Office Species has no analytics. Kept so upstream's config shape
+   *  still matches. (Mirrored in preload + renderer config.) */
   telemetryEnabled?: boolean;
   /** Settings, Graphics: 'auto' (absent), 'gpu' or 'cpu'. Read once before the
    *  window opens (src/main/graphics.ts), so a change applies on the next start. */
@@ -573,7 +571,7 @@ const DEFAULTS: HarnessConfig = {
   agentIdleMinutes: 60,
   strongKeepalive: false,
   autoUpdate: true,
-  telemetryEnabled: true,
+  telemetryEnabled: false,
   multiWindow: true,
   slackEnabled: false,
   slackSigningSecret: undefined,
@@ -1035,12 +1033,12 @@ export function writeConfig(patch: Partial<HarnessConfig>): HarnessConfig {
       .filter((r) => r && !seen.has(r) && (seen.add(r), true));
   }
   // The HIVE HOME needs the exact same treatment as registeredRepos above, and for
-  // years it did not get it (#140). Onboarding SUGGESTS `~/HarnessAgents` and the
+  // years it did not get it (#140). Onboarding SUGGESTS `~/OfficeSpecies` and the
   // field is free text, so the common path — accept the default, press Finish —
   // persisted a literal `~`. The first thing the finish step does is create the
   // directory, and Node's mkdir has no idea what `~` means: it tried to make a
   // folder actually named "~", which fails as
-  //   ENOENT: no such file or directory, mkdir '~/HarnessAgents'
+  //   ENOENT: no such file or directory, mkdir '~/OfficeSpecies'
   // and left the wizard wedged on its last step with no way forward. Expand BEFORE
   // the value is persisted or copied into recentHives, so every downstream reader
   // (mkdir, the hive root, the launch picker) sees one absolute path.
@@ -1250,7 +1248,7 @@ export function modelForRole(
 
 /** Ensure harnessHome exists on disk. Expands `~` first — the onboarding wizard
  *  lets the user type the path, and mkdir treats a literal `~` as a plain
- *  directory name (issue #140's `ENOENT: mkdir '~/HarnessAgents'`). */
+ *  directory name (issue #140's `ENOENT: mkdir '~/OfficeSpecies'`). */
 export function ensureHarnessHome(path: string): { ok: boolean; error?: string } {
   try {
     // Expand HERE too, not only at the config write (#140). This runs FIRST —

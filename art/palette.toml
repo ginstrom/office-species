@@ -25,3 +25,8 @@ U = { hex = "#c4874f", name = "wood dark" }
 f = { hex = "#a9cbb0", name = "carpet" }
 F = { hex = "#9bbfa4", name = "carpet weave" }
 s = { hex = "#fbe9c6", name = "wall" }
+e = { hex = "#86b86b", name = "leaf" }
+E = { hex = "#5f8f58", name = "leaf dark" }
+a = { hex = "#bfe6f5", name = "sky" }
+z = { hex = "#f0d3a4", name = "floorboard" }
+Z = { hex = "#e0bd88", name = "floorboard seam" }

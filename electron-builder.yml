@@ -1,7 +1,6 @@
 appId: io.github.ginstrom.officespecies
 productName: Office Species
-copyright: Copyright © 2026 Chaitanya Giri
-beforePack: build/windows-file-description.cjs
+copyright: Copyright © 2026 Ryan Ginstrom. Based on Munder Difflin, copyright © 2026 Chaitanya Giri
 
 # Notarize + staple after signing, but only when APPLE_* creds are in the env.
 # Public releases are source only and unsigned, so the hook does nothing in a
@@ -34,6 +33,13 @@ files:
 # resources dir (process.resourcesPath). It runs under `node`, NOT inside the
 # asar, so the office worker can invoke `node <resources>/md-slack-reply.cjs`.
 extraResources:
+  # Our licence, and the notices of the projects we borrow from (R10).
+  - from: LICENSE
+    to: LICENSE
+  - from: LICENSE-UPSTREAM
+    to: LICENSE-UPSTREAM
+  - from: src/renderer/src/assets/fonts/LICENSE.txt
+    to: LICENSE-FONTS.txt
   - from: resources/md-slack-reply.cjs
     to: md-slack-reply.cjs
   # The keys and secrets helper: a running agent uses a key saved in Settings
@@ -112,25 +118,6 @@ mac:
 dmg:
   title: Office Species ${version}
 
-# ---- Windows ----
-win:
-  icon: build/icon.ico
-  target:
-    - target: nsis
-      arch: [x64]
-    - target: portable
-      arch: [x64]
-
-nsis:
-  oneClick: false
-  perMachine: false
-  allowToChangeInstallationDirectory: true
-  artifactName: Office-Species-${version}-win-x64-setup.exe
-  shortcutName: Office Species
-
-portable:
-  artifactName: Office-Species-${version}-win-x64-portable.exe
-
 # ---- Linux ----
 linux:
   category: Development
@@ -138,4 +125,6 @@ linux:
   target:
     - target: AppImage
       arch: [x64]
-  artifactName: Office-Species-${version}-linux-x86_64.AppImage
+    - target: deb
+      arch: [x64]
+  artifactName: Office-Species-${version}-linux-${arch}.${ext}

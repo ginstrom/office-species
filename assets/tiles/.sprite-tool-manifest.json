@@ -1,0 +1,10 @@
+{
+  "targets": {
+    "tiled:office": [
+      "office.png",
+      "office.tiles.json",
+      "office.tsj"
+    ]
+  },
+  "version": 1
+}

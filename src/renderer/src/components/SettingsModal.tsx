@@ -421,14 +421,6 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     catch { setAutoUpdateOn(!next); }
   };
 
-  // ─── Anonymous usage stats (opt out; the contract is TELEMETRY.md) ─────────
-  const [telemetryOn, setTelemetryOn] = useState<boolean>(config.telemetryEnabled !== false);
-  const toggleTelemetry = (): void => {
-    const next = !telemetryOn;
-    setTelemetryOn(next);
-    stage({ telemetryEnabled: next });
-  };
-
   // ORCHESTRATOR'S VOICE (founder batch 3): the section is only the OpenAI key
   // Talk needs. The key is the same broker slot the OpenAI key of Integrations
   // writes (apikey:openai) through the same task (key:openai); the footer Save
@@ -793,20 +785,6 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           </div>
                           <PixelButton variant={autoUpdateOn ? 'primary' : 'secondary'} size="sm" onClick={toggleAutoUpdate}>
                             {autoUpdateOn ? t('common.on') : t('common.off')}
-                          </PixelButton>
-                        </div>
-                        <div style={{ height: 10 }} />
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
-                              {t('settings.general.telemetry')}
-                            </span>
-                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
-                              {t('settings.general.telemetryDesc', 'A few anonymous events (app opened, agent spawned, feature used) that help improve Office Species. Never prompts, code, file paths or agent output. The full list is in TELEMETRY.md.')}
-                            </span>
-                          </div>
-                          <PixelButton variant={telemetryOn ? 'primary' : 'secondary'} size="sm" onClick={toggleTelemetry}>
-                            {telemetryOn ? t('common.on') : t('common.off')}
                           </PixelButton>
                         </div>
                       </div>

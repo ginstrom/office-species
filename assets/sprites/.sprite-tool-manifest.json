@@ -1,0 +1,19 @@
+{
+  "targets": {
+    "frames:sprites": [
+      "bear.png",
+      "bear__back_0.png",
+      "bear__back_1.png",
+      "bear__back_2.png",
+      "bear__front_0.png",
+      "bear__front_1.png",
+      "bear__front_2.png",
+      "pig.png",
+      "pig__front_0.png",
+      "pig__front_1.png",
+      "pig__front_2.png",
+      "sprites.json"
+    ]
+  },
+  "version": 1
+}

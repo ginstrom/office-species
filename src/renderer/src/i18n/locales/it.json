@@ -1006,9 +1006,9 @@
       "cursor": "Cursor Agent CLI · usa i tuoi crediti Cursor (Luna, Composer, …)"
     },
     "home": {
-      "descPlain": "Crea una nuova cartella vuota che faccia da casa all'app. Tutto ciò che l'app ricorda, cioè le sue impostazioni e la memoria dei tuoi agenti, viene salvato qui. Va bene qualcosa come ~/HarnessAgents. Se non esiste, la creiamo noi.",
-      "desc": "Scegli una cartella in cui l'harness terrà i propri file: metadati degli agenti, log e i nuovi repo che crei da qui. Qualcosa come ~/HarnessAgents va benissimo. Se non esiste, la creiamo noi.",
-      "placeholder": "/path/to/HarnessAgents",
+      "descPlain": "Crea una nuova cartella vuota che faccia da casa all'app. Tutto ciò che l'app ricorda, cioè le sue impostazioni e la memoria dei tuoi agenti, viene salvato qui. Va bene qualcosa come ~/OfficeSpecies. Se non esiste, la creiamo noi.",
+      "desc": "Scegli una cartella in cui l'harness terrà i propri file: metadati degli agenti, log e i nuovi repo che crei da qui. Qualcosa come ~/OfficeSpecies va benissimo. Se non esiste, la creiamo noi.",
+      "placeholder": "/path/to/OfficeSpecies",
       "createPick": "crea / scegli",
       "pick": "scegli",
       "notePlain": "Non dovrai aprire questa cartella ogni giorno: è solo dove l'app tiene i suoi appunti, così non si perde nulla quando riavvii.",

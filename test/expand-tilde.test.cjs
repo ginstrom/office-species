@@ -54,38 +54,38 @@ test('the expanded path is what fs can actually stat — the original bug', () =
 
 /* ------------------------------------------------------------------ *
  * #140 — the hive home was the one path that never got expanded.
- * Onboarding suggests `~/HarnessAgents`; accepting that default persisted a
- * literal `~`, and Finish then died on `mkdir '~/HarnessAgents'` (ENOENT),
+ * Onboarding suggests `~/OfficeSpecies`; accepting that default persisted a
+ * literal `~`, and Finish then died on `mkdir '~/OfficeSpecies'` (ENOENT),
  * wedging the wizard on its last step with the UI pushed off-screen.
  * ------------------------------------------------------------------ */
 
 const { normalizeHiveHome } = loadTs('src/main/fs.ts');
 
 test('#140: the suggested default is expanded, not persisted literally', () => {
-  const { home } = normalizeHiveHome('~/HarnessAgents');
-  assert.equal(home, path.join(HOME, 'HarnessAgents'));
+  const { home } = normalizeHiveHome('~/OfficeSpecies');
+  assert.equal(home, path.join(HOME, 'OfficeSpecies'));
   assert.ok(!home.includes('~'), 'a literal ~ is what mkdir choked on');
   assert.ok(path.isAbsolute(home), 'every downstream reader needs an absolute path');
 });
 
 test('#140: the new home leads the recent list exactly once', () => {
-  const { recentHives } = normalizeHiveHome('~/HarnessAgents', ['/other/hive']);
-  assert.deepEqual(recentHives, [path.join(HOME, 'HarnessAgents'), path.resolve('/other/hive')]);
+  const { recentHives } = normalizeHiveHome('~/OfficeSpecies', ['/other/hive']);
+  assert.deepEqual(recentHives, [path.join(HOME, 'OfficeSpecies'), path.resolve('/other/hive')]);
 });
 
 test('#140: stale `~` entries already on disk are normalized too', () => {
   // Without this the launch picker could hand a pre-fix `~/…` string straight
   // back and reintroduce the identical mkdir failure.
-  const { recentHives } = normalizeHiveHome('/now/here', ['~/HarnessAgents']);
-  assert.deepEqual(recentHives, [path.resolve('/now/here'), path.join(HOME, 'HarnessAgents')]);
+  const { recentHives } = normalizeHiveHome('/now/here', ['~/OfficeSpecies']);
+  assert.deepEqual(recentHives, [path.resolve('/now/here'), path.join(HOME, 'OfficeSpecies')]);
 });
 
 test('#140: the same home written twice does not duplicate', () => {
-  const { recentHives } = normalizeHiveHome('~/HarnessAgents', [
-    path.join(HOME, 'HarnessAgents'), // same place, already absolute
-    '~/HarnessAgents'                 // and again, unexpanded
+  const { recentHives } = normalizeHiveHome('~/OfficeSpecies', [
+    path.join(HOME, 'OfficeSpecies'), // same place, already absolute
+    '~/OfficeSpecies'                 // and again, unexpanded
   ]);
-  assert.deepEqual(recentHives, [path.join(HOME, 'HarnessAgents')]);
+  assert.deepEqual(recentHives, [path.join(HOME, 'OfficeSpecies')]);
 });
 
 test('#140: the recent list stays capped and skips blanks', () => {
@@ -98,7 +98,7 @@ test('#140: the recent list stays capped and skips blanks', () => {
 /* ------------------------------------------------------------------ *
  * #140, part two. Expanding at the config-write boundary was NOT enough:
  * onboarding calls ensureHarnessHome() FIRST, and that hands the raw string
- * straight to mkdirSync. So a typed `~/HarnessAgents` still reached mkdir as a
+ * straight to mkdirSync. So a typed `~/OfficeSpecies` still reached mkdir as a
  * literal `~` — which either fails outright or, worse, silently creates a
  * directory actually named "~" wherever the process cwd happens to be, leaving
  * the hive somewhere the user will never find it.
@@ -111,7 +111,7 @@ test('#140: both entry points agree on the same directory', () => {
   // The mkdir (ensureHarnessHome) and the persisted value (normalizeHiveHome)
   // must resolve identically, or the app creates one folder and then records a
   // different one — the failure this pair of fixes exists to prevent.
-  const typed = '~/HarnessAgents';
+  const typed = '~/OfficeSpecies';
   assert.equal(expandTilde(typed), normalizeHiveHome(typed).home);
 });
 

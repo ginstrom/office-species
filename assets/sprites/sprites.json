@@ -1,0 +1,192 @@
+{
+  "bear": {
+    "anchor": [
+      11,
+      26
+    ],
+    "anims": {
+      "walk": {
+        "frames": [
+          {
+            "frame": "front_1",
+            "ms": 150
+          },
+          {
+            "frame": "front_0",
+            "ms": 150
+          },
+          {
+            "frame": "front_2",
+            "ms": 150
+          },
+          {
+            "frame": "front_0",
+            "ms": 150
+          }
+        ],
+        "loop": true
+      },
+      "walk_back": {
+        "frames": [
+          {
+            "frame": "back_1",
+            "ms": 150
+          },
+          {
+            "frame": "back_0",
+            "ms": 150
+          },
+          {
+            "frame": "back_2",
+            "ms": 150
+          },
+          {
+            "frame": "back_0",
+            "ms": 150
+          }
+        ],
+        "loop": true
+      }
+    },
+    "bounds": [
+      0,
+      0,
+      22,
+      26
+    ],
+    "canvas": "actor",
+    "display_scale": 4,
+    "file": "bear.png",
+    "frames": {
+      "back_0": {
+        "bounds": [
+          0,
+          0,
+          22,
+          26
+        ],
+        "file": "bear__back_0.png"
+      },
+      "back_1": {
+        "bounds": [
+          0,
+          0,
+          22,
+          26
+        ],
+        "file": "bear__back_1.png"
+      },
+      "back_2": {
+        "bounds": [
+          0,
+          0,
+          22,
+          26
+        ],
+        "file": "bear__back_2.png"
+      },
+      "front_0": {
+        "bounds": [
+          0,
+          0,
+          22,
+          26
+        ],
+        "file": "bear__front_0.png"
+      },
+      "front_1": {
+        "bounds": [
+          0,
+          0,
+          22,
+          26
+        ],
+        "file": "bear__front_1.png"
+      },
+      "front_2": {
+        "bounds": [
+          0,
+          0,
+          22,
+          26
+        ],
+        "file": "bear__front_2.png"
+      }
+    },
+    "size": [
+      22,
+      26
+    ]
+  },
+  "pig": {
+    "anchor": [
+      11,
+      26
+    ],
+    "anims": {
+      "walk": {
+        "frames": [
+          {
+            "frame": "front_1",
+            "ms": 150
+          },
+          {
+            "frame": "front_0",
+            "ms": 150
+          },
+          {
+            "frame": "front_2",
+            "ms": 150
+          },
+          {
+            "frame": "front_0",
+            "ms": 150
+          }
+        ],
+        "loop": true
+      }
+    },
+    "bounds": [
+      0,
+      0,
+      22,
+      26
+    ],
+    "canvas": "actor",
+    "display_scale": 4,
+    "file": "pig.png",
+    "frames": {
+      "front_0": {
+        "bounds": [
+          0,
+          0,
+          22,
+          26
+        ],
+        "file": "pig__front_0.png"
+      },
+      "front_1": {
+        "bounds": [
+          0,
+          0,
+          22,
+          26
+        ],
+        "file": "pig__front_1.png"
+      },
+      "front_2": {
+        "bounds": [
+          0,
+          0,
+          22,
+          26
+        ],
+        "file": "pig__front_2.png"
+      }
+    },
+    "size": [
+      22,
+      26
+    ]
+  }
+}

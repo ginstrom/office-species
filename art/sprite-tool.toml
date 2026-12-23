@@ -12,6 +12,16 @@ size = [16, 16]
 anchor = [0, 0]
 display_scale = 4
 
+[canvas.prop1x2]        # one tile wide, two high
+size = [16, 32]
+anchor = [0, 0]
+display_scale = 4
+
+[canvas.prop2x1]
+size = [32, 16]
+anchor = [0, 0]
+display_scale = 4
+
 [canvas.prop2x2]
 size = [32, 32]
 anchor = [0, 0]
@@ -21,6 +31,17 @@ display_scale = 4
 scale = 6
 background = "#3a3a3a"
 
+# Characters, and the app icon, as loose images.
 [[export]]
 type = "frames"
-out = "../out/sprites"
+out = "../assets/sprites"
+canvases = ["actor"]
+
+# Everything the office map is drawn with. office.tiles.lock.json keeps each
+# tile's number, because the map refers to tiles by number: commit it.
+[[export]]
+type = "tiled"
+out = "../assets/tiles"
+name = "office"
+tile = [16, 16]
+canvases = ["tile", "prop1x2", "prop2x1", "prop2x2"]
