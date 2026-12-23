@@ -270,7 +270,9 @@ A state has to last a while before the music changes, or a busy afternoon would 
 | Buttons, tabs, messages | Soft clicks |
 | A character speaks | A few notes in that character's own voice |
 
-The character voices are notes, not recorded speech, as in 漢字横丁. The bear is low and slow and the pig mumbles. There's nothing to translate, so a new language gets them for free.
+The notes work as they do in 漢字横丁. The bear is low and slow, and the pig mumbles. They're used for anything without a recorded line, so a new language has voices from the start.
+
+The animals also talk out loud. See Chatter below.
 
 **Rules**
 
@@ -280,10 +282,40 @@ The character voices are notes, not recorded speech, as in 漢字横丁. The bea
 - Sound never carries information alone. Whatever a cue says is also on screen.
 - When many agents do the same thing at once, it plays once.
 
+**Chatter**
+
+The animals chat as they work, like a JRPG party on the road. They mutter at their desks, complain by the coffee machine, and go quiet when the bear walks up. Upstream already does this with text in the break room, including gossip when the boss is out of earshot. We add lines at the desk, and voices.
+
+- **Every spoken line is written and recorded in advance.** Nothing is generated while the app runs, so chatter costs no tokens, works offline, and never reads out a user's work.
+- Speech comes with its bubble. With the sound off, it's still a joke.
+- One animal speaks at a time, with a gap between lines. Music dips under them. A setting picks how often: off, sometimes, often. *Sometimes* is the default.
+- Lines rotate, and a line isn't repeated until the others have had a turn. The same joke four times a day is why people reach for the mute.
+- **Chatter never sounds like a status report.** An animal may complain about its deadline. It may not say it's finished, or that something broke, unless that's true.
+- Lines don't include agent names, file names or numbers, because those can't be recorded ahead of time.
+
+Recordings belong to a language, beside its text:
+
+```text
+src/locales/ja/
+  flavor.json        a line can have an id, and a reading if the engine needs one
+  voice/             one Opus file per line, and a manifest
+```
+
+```json
+{ "id": "pig.desk.03", "text": "今日中って、何時までですか……", "spoken": "きょうじゅうって、なんじまでですか" }
+```
+
+A language can ship with all, some or none of its lines recorded. CI fails if a line's text changes and its recording doesn't. That check, and the `spoken` field, both come from Yomi's narration.
+
 **How it's made**
 
 - Effects use the pipeline from [Yomi](https://github.com/ginstrom/yomi): each sound is a text recipe, and a tool renders it, matches its loudness, and packs the results. It already refuses any source that isn't CC0 or our own, which is the rule we need for R8.
 - That tool is about 3,300 lines of Python inside Yomi, and it's named after the game. This would be its second user, so I'd move it to its own repo, as sprite-tool is. Copying it would leave two to maintain.
+- Voices use Yomi's narration pipeline, in the same tool. A voice is designed from a written description, so no real person is cloned. That includes the film's actors: the bear shouldn't sound like anyone in particular.
+- Yomi's narrator engine, Chatterbox Turbo, speaks only English, so Japanese needs another. Two are candidates: Qwen3-TTS (Apache 2.0), which Yomi already uses to design its voice, and the multilingual Chatterbox (MIT). Both list Japanese. The tool has English hardcoded in places and needs a language setting.
+- Which one sounds right is decided by ear, by someone fluent. Pitch accent and misread kanji are the likely problems, and a test can't hear either.
+- Recording needs an Apple silicon Mac. That's a developer's problem only, because the finished files ship with the app and play on both systems.
+- Yomi's spoken lines average about 28 KB each. Ten characters with thirty lines each would be around 9 MB a language if ours ran as long, and chatter should be much shorter.
 - Playback is new. Yomi's is written for Phaser, which we don't have. Ours is a small Web Audio player that reads the same files. For music, 漢字横丁's approach carries over: one player, told which scene it's in.
 - Music is generated for this app with [Suno](https://suno.com), most likely on the Pro plan, as for 漢字横丁. Effects are rendered locally.
 
@@ -358,6 +390,7 @@ None of these block milestones 0 and 1.
 | What's the Japanese title? | 「リストラ・アニマル」, from the film's Japanese title and エコノミック・アニマル | M3 |
 | Which engines are supported at first? | Claude Code and Codex are tested. The rest stay available, marked untested | M1 |
 | Are Mac builds signed? | Unsigned for now. Signing needs an Apple Developer account | M5 |
+| Which engine speaks Japanese? | Qwen3-TTS or multilingual Chatterbox, after a listening test | M3, before recording |
 | Which Suno plan? | Pro. The free plan's terms don't fit a repo that anyone may reuse commercially | M3, before the first track is made |
 | Which Linux distribution do we test? | Ubuntu LTS | M2 |
 

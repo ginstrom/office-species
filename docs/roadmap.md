@@ -52,12 +52,14 @@ This comes before the jokes, so they're written once, in the right place.
 Start with one finished corner: the bear, the pig, two desks and the printer. If that isn't funny, the other eight characters won't save it.
 
 - [ ] Confirm the Suno Pro plan, reread its terms, and add `LICENSE-ASSETS` for the music
-- [ ] Move Yomi's sound tool to its own repo, and have both projects use it (R12)
+- [ ] Move Yomi's sound and narration tool to its own repo, and have both projects use it (R12)
+- [ ] Give it a language setting, and hold a Japanese listening test: the bear and the pig, two engines, five lines each
 - [ ] Sound player: volumes, mute, pause rules, and music that follows the office
-- [ ] One corner, complete with art, lines, animation, one music track and its sound effects
+- [ ] One corner, complete with art, lines, animation, spoken lines, one music track and its sound effects
 - [ ] Show it to a Japanese reader who hasn't seen the film
 - [ ] Tiles for the whole floor, drawn in sprite-tool, and the map, drawn in Tiled
-- [ ] The remaining eight characters (R3), each with a voice
+- [ ] The remaining eight characters (R3), each with a designed voice
+- [ ] Desk and break-room chatter, recorded in Japanese
 - [ ] 稟議 and ハンコ, TPS報告書, the Bobs, the printer, and the basement (R2)
 - [ ] The rest of the music and sound effects (R12)
 - [ ] Settle the Japanese title
@@ -67,6 +69,7 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 ## M4: Prove the machinery with English
 
 - [ ] Write the English `flavor` file from scratch, including the two missing names
+- [ ] Record the English chatter, with voices that suit the English lines
 - [ ] Check every English `app` string against the new theme
 - [ ] Write a short guide to adding a language
 
