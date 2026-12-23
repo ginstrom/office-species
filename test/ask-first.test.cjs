@@ -54,7 +54,7 @@ test('Claude and Codex are told to ask, because neither does so by default', () 
   assert.deepEqual(ask([], true, 'claude'), []);
   assert.deepEqual(ask([], false, 'grok'), []);
   // A choice the user typed is kept.
-  for (const [args, engine] of [[['--permission-mode', 'plan'], 'claude'], [['--dangerously-skip-permissions'], 'claude'], [['--full-auto'], 'codex']]) {
+  for (const [args, engine] of [[['--permission-mode', 'plan'], 'claude'], [['--dangerously-skip-permissions'], 'claude'], [['--full-auto'], 'codex'], [['--yolo'], 'codex'], [['--approve-for-me'], 'codex']]) {
     assert.deepEqual(ask(args, false, engine), args);
   }
   assert.match(source('core/spawnAgent.ts'), /opts\.args = argsWithAskFirstFlag\(/);

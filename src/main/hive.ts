@@ -4926,7 +4926,7 @@ You can start a temp yourself. Write ONE JSON file into \`spawn-requests/<id>.js
   "isolate": true,
   "tokenCap": 0,
   "slack": { "channel": "C…", "thread_ts": "…" },
-  "character": "meredith",
+  "character": "frog",
   "accent": "coral"
 }
 \`\`\`

@@ -54,6 +54,18 @@ test('a character from upstream is not a species, but its boss on file becomes t
   assert.equal(speciesOf('michael'), 'bear');
 });
 
+test('saying "Michael" means Michael Colton, and "bear" means the boss', async () => {
+  const { voiceAction, voiceCancel } = loadTs('src/main/realtimeActions.ts');
+  const agents = { god: { name: DEFAULT_GOD_NAME, isGod: true }, 'colt-1': { name: SPECIES_INFO.colt.displayName } };
+  const deps = { hiveEnabled: () => true, hiveLog: () => {}, hiveRegistry: () => ({ godId: 'god', agents }) };
+  for (const [target, id] of [['Michael', 'colt-1'], ['bear', 'god']]) {
+    const { needsConfirm, spoken } = await voiceAction(deps, { verb: 'ping', target, message: 'hi' });
+    await voiceCancel();
+    assert.equal(needsConfirm, true);
+    assert.ok(spoken.includes(agents[id].name), spoken);
+  }
+});
+
 test('the picker offers no avatars drawn from human parts', () => {
   assert.doesNotMatch(read('src/renderer/src/components/CharacterPicker.tsx'), /presetAvatarId|customAvatarId|s\.avatars/);
 });
