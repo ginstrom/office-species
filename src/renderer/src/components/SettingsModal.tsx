@@ -193,15 +193,13 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     setSimpleMode(next);
     stage({ audience: next ? 'non-technical' : 'technical' } as Partial<HarnessConfig>);
   };
-  const [autoModeOn, setAutoModeOn] = useState<boolean>(cfgX.autoMode !== false);
+  const [autoModeOn, setAutoModeOn] = useState<boolean>(cfgX.autoMode === true);
   const toggleAutoMode = async () => {
     const next = !autoModeOn;
     setAutoModeOn(next);
     stage({ autoMode: next } as Partial<HarnessConfig>);
   };
-  // Default OFF, so an absent value must read as off. Note this is `=== true`,
-  // the mirror image of autoMode's `!== false` above, because the two defaults
-  // are opposite.
+  // Default ON, so an absent value must read as on, unlike autoMode above.
   const [orchSpawnOn, setOrchSpawnOn] = useState<boolean>(cfgX.orchestratorMaySpawn !== false);
   const toggleOrchSpawn = async () => {
     const next = !orchSpawnOn;
