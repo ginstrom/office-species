@@ -1,25 +1,27 @@
-# Sweetie 16 by GrafxKid. One character per colour; '.' is transparent.
+# Office Species. Warm and soft: outlines are dark brown, never black.
 [colors]
-k = { hex = "#1a1c2c", name = "outline" }
-R = { hex = "#5d275d", name = "dark red" }
-r = { hex = "#b13e53", name = "red" }
-o = { hex = "#ef7d57", name = "orange" }
-y = { hex = "#ffcd75", name = "yellow" }
-g = { hex = "#a7f070", name = "light green" }
-G = { hex = "#38b764", name = "green" }
-t = { hex = "#257179", name = "teal" }
-B = { hex = "#29366f", name = "dark blue" }
-b = { hex = "#3b5dc9", name = "blue" }
-c = { hex = "#41a6f6", name = "light blue" }
-C = { hex = "#73eff7", name = "cyan" }
-w = { hex = "#f4f4f4", name = "white" }
-l = { hex = "#94b0c2", name = "light grey" }
-d = { hex = "#566c86", name = "grey" }
-D = { hex = "#333c57", name = "dark grey" }
-n = { hex = "#8a5a3c", name = "fur" }
-N = { hex = "#5f3b2a", name = "dark fur" }
-m = { hex = "#d9a577", name = "muzzle" }
-u = { hex = "#b98a5a", name = "wood" }
-U = { hex = "#8f6440", name = "dark wood" }
-f = { hex = "#7f8796", name = "carpet" }
-F = { hex = "#757d8c", name = "carpet weave" }
+k = { hex = "#4a343c", name = "outline" }
+w = { hex = "#fff8ea", name = "cream white" }
+l = { hex = "#e9d9bd", name = "cream shade" }
+d = { hex = "#b79f86", name = "taupe" }
+D = { hex = "#5b5f86", name = "slacks" }
+C = { hex = "#41506e", name = "screen" }
+g = { hex = "#a5e08a", name = "screen text" }
+r = { hex = "#e2574c", name = "red" }
+R = { hex = "#8c4a3f", name = "shoe brown" }
+y = { hex = "#ffd166", name = "yellow" }
+c = { hex = "#8cc8ea", name = "shirt blue" }
+G = { hex = "#c9965a", name = "glasses" }
+b = { hex = "#f59a8c", name = "blush" }
+n = { hex = "#b57a4e", name = "bear fur" }
+h = { hex = "#cf9763", name = "bear fur light" }
+N = { hex = "#935d3b", name = "bear fur dark" }
+m = { hex = "#f7dfb8", name = "muzzle" }
+p = { hex = "#f8bcb8", name = "pig" }
+P = { hex = "#fdd6cf", name = "pig light" }
+q = { hex = "#e88f94", name = "pig dark" }
+u = { hex = "#e0ab6b", name = "wood" }
+U = { hex = "#c4874f", name = "wood dark" }
+f = { hex = "#a9cbb0", name = "carpet" }
+F = { hex = "#9bbfa4", name = "carpet weave" }
+s = { hex = "#fbe9c6", name = "wall" }

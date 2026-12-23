@@ -4,6 +4,10 @@
 
 A desktop app that runs your AI coding agents as an office you can watch. The staff are animals, the boss is a bear, and somebody has taken the pig's stapler.
 
+![A test office in the project's art style, with a bear and a pig among the desks](docs/media/sprite-tool-test.png)
+
+*An early art test, not a screenshot. The look we're after is a cute JRPG, with music and sound effects to match.*
+
 It's a parody of a certain 1999 film about hating your job. Japanese comes first. Other languages are meant to be a folder you add, not a code change.
 
 ## Where this comes from

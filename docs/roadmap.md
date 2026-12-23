@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones are in dependency order. There are no dates, because the art is the biggest job. We know the tool works, but not how long 102 good tiles will take.
+Milestones are in dependency order. There are no dates, because the art and sound are the biggest jobs. We know the tool works, but not how long 102 good tiles will take.
 
 Requirement numbers refer to the [design](designs/office-species.md).
 
@@ -12,7 +12,7 @@ Get upstream into the repo without anything we can't distribute, settle what clo
 - [ ] Commit the filtered snapshot to the `upstream` branch and merge it to `main`
 - [ ] Add `UPSTREAM.md`, `LICENSE-UPSTREAM` with both the MIT and ISC notices (R10), and the asset licence check (R8)
 - [ ] Add a `tiled` export to sprite-tool and release it: [sprite-tool#4](https://github.com/ginstrom/sprite-tool/issues/4). It blocks the placeholder tiles
-- [ ] Draw rough tiles and a placeholder map. The bear, desk, printer, wall and carpet in `art/` are a start
+- [ ] Draw rough tiles and a placeholder map. The bear, pig and furniture in `art/` are a start, and set the style
 - [ ] Pin that sprite-tool release (0.8.0 until then), commit the exported art, and run `sprite build --check` in CI
 - [ ] Run typecheck, tests and build in CI on macOS and Linux
 - [ ] New app ID, name, URL scheme, data folder and default office folder
@@ -51,14 +51,18 @@ This comes before the jokes, so they're written once, in the right place.
 
 Start with one finished corner: the bear, the pig, two desks and the printer. If that isn't funny, the other eight characters won't save it.
 
-- [ ] One corner, complete with art, lines and animation
+- [ ] Settle where the music comes from and on what terms
+- [ ] Move Yomi's sound tool to its own repo, and have both projects use it (R12)
+- [ ] Sound player: volumes, mute, pause rules, and music that follows the office
+- [ ] One corner, complete with art, lines, animation, one music track and its sound effects
 - [ ] Show it to a Japanese reader who hasn't seen the film
 - [ ] Tiles for the whole floor, drawn in sprite-tool, and the map, drawn in Tiled
-- [ ] The remaining eight characters (R3)
+- [ ] The remaining eight characters (R3), each with a voice
 - [ ] 稟議 and ハンコ, TPS報告書, the Bobs, the printer, and the basement (R2)
+- [ ] The rest of the music and sound effects (R12)
 - [ ] Settle the Japanese title
 
-**Done when:** no placeholder art is left and every joke in the design has a screenshot.
+**Done when:** no placeholder art is left and every joke in the design has a screenshot, and you can work beside it for a day with the sound on.
 
 ## M4: Prove the machinery with English
 

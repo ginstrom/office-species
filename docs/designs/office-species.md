@@ -24,6 +24,8 @@ Office Species keeps that harness and replaces the show. The joke is *Office Spa
 | R8 | Only ships assets we may redistribute | CI fails if a file under an asset folder has no licence entry |
 | R9 | Never contacts upstream's services | A packaged app makes no request to upstream's repo, site or analytics |
 | R10 | Says plainly what it borrowed and from whom | The README, the app's credits screen and the packaged licence files name Munder Difflin and the-office |
+| R11 | Looks like a cute JRPG: pixel art with an anime feel | Every character and tile follows the style rules in section 5 |
+| R12 | Has sound effects and background music, both easy to turn off | Every sound in section 5 plays in the app. Music and effects have separate volumes, and one control mutes both |
 
 **Not in scope:** the paid Munder Difflin features (remote office, cloud office, teams), our own hosting, selectable themes, a landing page, and Windows builds.
 
@@ -52,6 +54,7 @@ On an Apple silicon Mac, the typecheck and build pass. So does the test suite: 1
 | Font stacks list Chinese fonts ahead of any Japanese one | Where those fonts are installed, kanji can appear in their Chinese forms (直 and 骨 are the usual giveaways) |
 | The pixel font is bundled as a Latin subset | Japanese headings fall back to a smooth system font |
 | Speech bubbles cap text at 150 or 160 characters | That's tuned for English. The same count in Japanese takes up about twice the width |
+| There are no sound effects or music. The only audio is the optional voice chat | Sound is all new work |
 | Portraits are built from human parts: skin, hair, glasses | Animals need a different source of sprites |
 | Settings content, the model list and update checks come from upstream's GitHub | These must be removed or repointed |
 | CI runs only on macOS | Linux needs its own job |
@@ -191,15 +194,26 @@ Two things are added per agent: a line asking it to write to the user in the cho
 
 ### Art
 
+**The look is a cute JRPG:** 8-bit pixels with an anime feel, closer to a cozy town than to an office park. The joke is better for it. The nicer the bear looks, the worse it is when he asks about Saturday.
+
+The style is close to 漢字横丁, which already does this well. The rules:
+
+- **Chibi proportions.** The head is more than half the height. Characters are 22×26.
+- **Eyes carry the face.** They're large and dark, with a white highlight. Cheeks have a blush.
+- **Warm colors.** Outlines are dark brown, never black. Cream stands in for white.
+- **One detail per character** that survives at game size: the bear's suspenders and mug, the pig's stapler.
+- **Round the corners** on furniture as well as on animals.
+- **Emotion is shown the anime way,** with a sweat drop, a vein mark, sparkles or a small rain cloud over the head. These are symbols, so nobody has to translate them.
+
 All of the pixel art, tiles as well as characters, is drawn with [sprite-tool](https://github.com/ginstrom/sprite-tool) as text files in `art/`. Agents can draw it, a diff shows what changed, and nobody else's licence is involved.
 
-I tried this before committing to it. The bear, desk, printer, wall and carpet below were drawn with sprite-tool, then laid out by upstream's own `TiledMapRenderer`:
+I tried this before committing to it. Everything below was drawn with sprite-tool. The room was laid out by upstream's own `TiledMapRenderer`, and the characters were placed on top by hand:
 
-![Three bears, two desks and two printers in a small test office](../media/sprite-tool-test.png)
+![Two bears and two pigs in a small test office with desks and a printer](../media/sprite-tool-test.png)
 
 **What works now**
 
-- Characters at upstream's 18×32 walking size. The bear has standing and walking frames, front and back. Upstream reuses the front frames for walking sideways, so six drawings make a complete character.
+- Characters. The bear has standing and walking frames, front and back. Upstream reuses the front frames for walking sideways, so six drawings make a complete character. The pig has its three front frames so far.
 - Tiles at 16×16, and furniture larger than one tile.
 - The automatic outline, which keeps the characters looking like one cast.
 
@@ -220,11 +234,58 @@ So sprite-tool gets a new export type, `tiled` ([ginstrom/sprite-tool#4](https:/
 A throwaway version of the grid, slicing and numbering took about 20 lines and passed the test above, including a flipped tile. sprite-tool's design lists tilemap export as a non-goal. This doesn't change that, because it exports the tiles and not the map. The design still needs an amendment to say so.
 
 - The floor is a new map, drawn in [Tiled](https://www.mapeditor.org/) with these tiles. Upstream's map is 34×22 and uses 102 distinct tiles, so that's the rough size of the job. A 2×2 desk counts as four.
-- A small loader supplies character frames through the existing `ThemeCast.getFrames` interface.
-- Portraits are 18×28 and should be derived from the walking sprite where possible, so each animal is drawn once. I haven't tested that.
+- A small loader supplies character frames through the existing `ThemeCast.getFrames` interface. Our characters are shorter and wider than upstream's 18×32, so the seated crop, the bubble position and the camera need adjusting.
+- Portraits should be derived from the walking sprite where possible, so each animal is drawn once. I haven't tested that.
 - When sprite-tool gets in the way, fix it there, release it, and pin the new version here. No workaround scripts in this repo.
 - The avatar editor only draws humans. It's hidden until it can draw animals.
 - Until the art is finished, rough sprite-tool tiles stand in. LimeZu tiles don't, even temporarily.
+
+### Sound
+
+The office should sound like a place in a JRPG. It's also a work app that people leave open all day, so it has to be pleasant for hours and quiet when asked.
+
+**Music** follows what the office is doing:
+
+| State | Music |
+|---|---|
+| Ordinary work | Light town theme, with two or more tracks in rotation |
+| Many agents busy | The same mood, faster |
+| Everyone idle | Break-room tune |
+| Late at night | 残業: slow and a little sad |
+| The Bobs are auditing | Suspicious bass line |
+
+A state has to last a while before the music changes, or a busy afternoon would restart the song every minute. Tracks fade into each other.
+
+**Effects** are short:
+
+| Event | Sound |
+|---|---|
+| Task finished | Small victory jingle |
+| Report filed | Paper, then a stamp |
+| Approval needed | A two-note chime. The one sound that must be noticed |
+| Approval given | ハンコ thump |
+| Agent hired | "Joined the party" jingle |
+| Engine or tool failure | Printer jam |
+| Budget stop | The Bobs' sting |
+| Buttons, tabs, messages | Soft clicks |
+| A character speaks | A few notes in that character's own voice |
+
+The character voices are notes, not recorded speech, as in 漢字横丁. The bear is low and slow and the pig mumbles. There's nothing to translate, so a new language gets them for free.
+
+**Rules**
+
+- Music and effects have separate volumes, and one control in the main window mutes both. First-run setup asks about sound before playing any.
+- Music pauses when the window is hidden. The approval chime and failure sound still play, unless muted.
+- Everything stops while the microphone is in use.
+- Sound never carries information alone. Whatever a cue says is also on screen.
+- When many agents do the same thing at once, it plays once.
+
+**How it's made**
+
+- Effects use the pipeline from [Yomi](https://github.com/ginstrom/yomi): each sound is a text recipe, and a tool renders it, matches its loudness, and packs the results. It already refuses any source that isn't CC0 or our own, which is the rule we need for R8.
+- That tool is about 3,300 lines of Python inside Yomi, and it's named after the game. This would be its second user, so I'd move it to its own repo, as sprite-tool is. Copying it would leave two to maintain.
+- Playback is new. Yomi's is written for Phaser, which we don't have. Ours is a small Web Audio player that reads the same files. For music, 漢字横丁's approach carries over: one player, told which scene it's in.
+- Music is written for this app, and each track gets an entry in `LICENSES.json` saying who or what made it and on what terms. The tracks in the other two games have no such record in their repos, so they can't be reused here until they do.
 
 ### Identity and network
 
@@ -264,6 +325,8 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 | R8 | `sprite build --check` confirms the exported art matches its sources. CI also compares asset folders with `LICENSES.json`, and rejects the known LimeZu files by hash |
 | R9 | Search the build for upstream hosts, then record the packaged app's network requests from launch through one task |
 | R10 | Read the credits screen, and check that both notices are in the packaged app |
+| R11 | Contact sheet of all art, checked against the style rules and at the size the app shows it |
+| R12 | Trigger every cue. Then leave the app running through a working day with sound on, and see if anyone turns it off |
 
 ## 8. Open questions and assumptions
 
@@ -275,6 +338,7 @@ None of these block milestones 0 and 1.
 | What's the Japanese title? | 「リストラ・アニマル」, from the film's Japanese title and エコノミック・アニマル | M3 |
 | Which engines are supported at first? | Claude Code and Codex are tested. The rest stay available, marked untested | M1 |
 | Are Mac builds signed? | Unsigned for now. Signing needs an Apple Developer account | M5 |
+| Where does the music come from? | Made the same way as the music in the other two games, if its terms allow a public repo | M3 |
 | Which Linux distribution do we test? | Ubuntu LTS | M2 |
 
 **Assumptions:** upstream stays MIT, and its theme seam stays roughly where it is. If either changes, we stop syncing and carry on from the last good import.
