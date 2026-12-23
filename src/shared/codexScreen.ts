@@ -61,6 +61,10 @@ interface CodexBottom {
   footer: string[];
   /** The composer's last row. */
   end: number;
+  /** Every row from the prompt down. A message taller than the terminal pushes
+   *  the footer off the screen, and `footer` is then the message's own last
+   *  paragraph: only this holds the end of what was typed. */
+  below: string;
 }
 
 /**
@@ -84,7 +88,12 @@ function codexBottom(rows: readonly string[]): CodexBottom | null {
   const composer = /^[›»] Ask Codex to do anything$/.test(rows[at]) && own.slice(1).every((r) => !r.trim())
     ? ''
     : [rows[at].replace(/^[›»]\s?/, ''), ...own.slice(1)].join('\n');
-  return { at, composer, footer, end: at + own.length - 1 };
+  return { at, composer, footer, end: at + own.length - 1, below: rows.slice(at, end + 1).join('\n') };
+}
+
+/** Does the composer end with `text`, its footer on screen or pushed off it? */
+function endsWithText(b: CodexBottom, text: string): boolean {
+  return boxHoldsTail(b.composer, text, 'end') || boxHoldsTail(b.below, text, 'end');
 }
 
 /**
@@ -134,7 +143,7 @@ export function codexStillPending(lines: readonly string[], text: string): boole
   const rows = lines.map((l) => l.replace(/\s+$/, ''));
   const b = codexBottom(rows);
   if (!b || codexCovered(rows, b) !== null) return null;
-  return boxHoldsTail(b.composer, text, 'in');
+  return boxHoldsTail(b.composer, text, 'in') || boxHoldsTail(b.below, text, 'end');
 }
 
 /**
@@ -155,6 +164,6 @@ export function codexScreenVerdict(lines: readonly string[], mode: 'type' | 'pre
   // The whole composer, not only its first row: a row drawn under the
   // placeholder before the blank is text too.
   if (mode === 'type' && bottom.composer !== '') return { ok: false, reason: 'the codex prompt is not empty' };
-  if (mode === 'press' && !boxHoldsTail(bottom.composer, text, 'end')) return { ok: false, reason: 'the codex prompt holds other text' };
+  if (mode === 'press' && !endsWithText(bottom, text)) return { ok: false, reason: 'the codex prompt holds other text' };
   return { ok: true, reason: mode === 'type' ? 'empty prompt' : 'prompt' };
 }
