@@ -80,12 +80,12 @@ IDs are species, so they stay the same when names change. Names are written fres
 | `bear` | Lumbergh | ランバーグマ | Bill Lumbear | ランバーグ + 熊. The orchestrator. Holds a mug, asks for one more thing |
 | `gibbon` | Peter Gibbons | ギボン | Peter Gibbon | He was nearly one already. The default worker |
 | `pig` | Milton | ミル豚 | Hamilton | 豚 is read *ton*. Red stapler, worst desk |
-| `shark` | Samir | サメール | Sameru (placeholder) | サメ. Fierce, except with the printer |
+| `shark` | Samir | サメール | Sameru | サメ. Fierce, except with the printer |
 | `colt` | Michael Bolton | コルトン | Michael Colton | Tired of being asked about his name |
 | `bobcat-a`, `bobcat-b` | The Bobs | ボブとボブ | Bob and Bob | ボブキャット. Consultants. See below |
 | `kangaroo` | Joanna | ジョーイナ | Joeyanna | Keeps the required badges in her pouch |
 | `frog` | Tom Smykowski | トムガエル | Tom Croakowski | Jumps to conclusions |
-| `donkey` | Lawrence | ロバレンス | Robarence (placeholder) | ロバ. Lives next door, heard everything |
+| `donkey` | Lawrence | ロバレンス | Robarence | ロバ. Lives next door, heard everything |
 
 Seven of the ten can be hired. The bear already runs the place, and the Bobs are not agents. They're the face of the spending and runaway checks, and they turn up when an agent is being audited.
 

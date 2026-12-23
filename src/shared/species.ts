@@ -28,11 +28,11 @@ export const SPECIES_INFO: Readonly<Record<SpeciesId, SpeciesInfo>> = {
   bear: { displayName: 'Bill Lumbear', color: '#8cc8ea', blurb: 'Runs the office' },
   gibbon: { displayName: 'Peter Gibbon', color: '#a9cbb0', blurb: 'Software' },
   pig: { displayName: 'Hamilton', color: '#f8bcb8', blurb: 'Collation' },
-  shark: { displayName: 'Sameru', color: '#8fa9c9', blurb: 'Software' }, // placeholder: サメール, until it has an English name
+  shark: { displayName: 'Sameru', color: '#8fa9c9', blurb: 'Software' }, // サメール
   colt: { displayName: 'Michael Colton', color: '#ffd166', blurb: 'Software' },
   kangaroo: { displayName: 'Joeyanna', color: '#e2574c', blurb: 'Front of house' },
   frog: { displayName: 'Tom Croakowski', color: '#9ccf72', blurb: 'Customer relations' },
-  donkey: { displayName: 'Robarence', color: '#aaa1a8', blurb: 'Lives next door' } // placeholder: ロバレンス
+  donkey: { displayName: 'Robarence', color: '#aaa1a8', blurb: 'Lives next door' } // ロバレンス
 };
 
 /** The species for a stored character, or undefined. Offices opened with 0.0.1
