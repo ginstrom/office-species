@@ -13,7 +13,7 @@ Get upstream into the repo without anything we can't distribute, settle what clo
 - [x] Add `UPSTREAM.md`, `LICENSE-UPSTREAM` with both the MIT and ISC notices (R10), and the asset licence check (R8)
 - [x] Add a `tiled` export to sprite-tool and release it: [sprite-tool#4](https://github.com/ginstrom/sprite-tool/issues/4)
 - [x] Draw rough tiles and a placeholder map. The bear, pig and furniture in `art/` are a start, and set the style
-- [x] Pin that sprite-tool release (0.9.0), commit the exported art, and run `sprite build --check` in CI
+- [x] Pin that sprite-tool release (0.9.1), commit the exported art, and run `sprite build --check` in CI
 - [x] Run typecheck, tests and build in CI on macOS and Linux
 - [x] New app ID, name, URL scheme, data folder and default office folder
 - [x] Remove upstream's branding, analytics, remote settings content and paid-plan links (R9)
