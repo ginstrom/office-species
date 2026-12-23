@@ -18,10 +18,10 @@ const ANIM_FRAMES: Record<AnimState, number[]> = {
   idle: [0],
 };
 
-// Render characters a bit larger than their native 18×32 so heads/faces read
-// clearly on the floor. Applied to the container so the leg-crop mask (a child)
-// scales with the sprite and stays aligned.
-const CHAR_SCALE = 1.08;
+// Our animals are mostly head, so they read at their own size, and whole pixels
+// stay whole. Applied to the container so the leg-crop mask (a child) scales
+// with the sprite and stays aligned.
+const CHAR_SCALE = 1;
 
 /** Ported from shahar061/the-office (office/characters/CharacterSprite.ts). */
 export class CharacterSprite {

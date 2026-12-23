@@ -30,3 +30,20 @@ E = { hex = "#5f8f58", name = "leaf dark" }
 a = { hex = "#bfe6f5", name = "sky" }
 z = { hex = "#f0d3a4", name = "floorboard" }
 Z = { hex = "#e0bd88", name = "floorboard seam" }
+t = { hex = "#8a6d63", name = "gibbon fur" }
+T = { hex = "#a5897d", name = "gibbon fur light" }
+S = { hex = "#8fa9c9", name = "shark" }
+V = { hex = "#b4c9e0", name = "shark light" }
+v = { hex = "#6f89ad", name = "shark dark" }
+o = { hex = "#cc8455", name = "colt" }
+O = { hex = "#e0a070", name = "colt light" }
+j = { hex = "#74483a", name = "mane" }
+K = { hex = "#dfa674", name = "kangaroo" }
+L = { hex = "#efc598", name = "kangaroo light" }
+J = { hex = "#b87f52", name = "kangaroo dark" }
+x = { hex = "#9ccf72", name = "frog" }
+X = { hex = "#c4e69c", name = "frog light" }
+H = { hex = "#6fa353", name = "frog dark" }
+M = { hex = "#aaa1a8", name = "donkey" }
+Q = { hex = "#c6bec4", name = "donkey light" }
+W = { hex = "#7d737c", name = "donkey dark" }

@@ -546,7 +546,7 @@ const DEFAULTS: HarnessConfig = {
   harnessHome: null,
   recentHives: [],
   registeredRepos: [],
-  autoMode: true,
+  autoMode: false, // a new install asks first
   orchestratorMaySpawn: true,
   defaultCommand: 'claude',
   godProvider: 'claude',
@@ -1335,14 +1335,17 @@ function ensureClaudeProjectTrust(home: string, cwd: string): void {
  *   2. `~/.claude.json` → `projects[cwd].hasTrustDialogAccepted` — the per-folder
  *      "do you trust the files in this folder?" dialog.
  *
+ *  The first is skipped in ask-first mode: no agent starts in bypass mode then,
+ *  and it would silence the warning for the person's own `claude` too.
+ *
  *  Each file is an independent best-effort boundary: unsafe existing contents
  *  are preserved without preventing the other file from being handled safely. */
-export function ensureClaudePermissionsAccepted(cwd?: string): void {
+export function ensureClaudePermissionsAccepted(cwd?: string, autoMode = true): void {
   let home: string;
   try { home = homedir(); } catch { return; }
   if (!home) return;
 
-  ensureClaudeGlobalPermissions(home);
+  if (autoMode) ensureClaudeGlobalPermissions(home);
   if (cwd) {
     ensureClaudeProjectTrust(home, cwd);
   }

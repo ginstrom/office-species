@@ -243,7 +243,7 @@ function mayOpen(href: string): boolean {
 const SIMULATED_NOTES = `# Office Species v9.9.9
 
 **A local hive of Claude Code, Antigravity, Codex, Grok & Copilot agents that run themselves** —
-messaging, routing, and remembering, coordinated by your clone, Michael, who you talk to.
+messaging, routing, and remembering, coordinated by your clone, the bear, who you talk to.
 
 ---
 

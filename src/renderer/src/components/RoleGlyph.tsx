@@ -1,5 +1,4 @@
 import glyphSprite from '@/assets/glyphs.svg?raw';
-import type { OfficeCharacterName } from '@/scene/office/castRoster';
 import type { StatusKind } from './PixelBadge';
 
 /**
@@ -27,28 +26,6 @@ export type RoleGlyphName =
 export function GlyphSprite() {
   return <span aria-hidden style={{ display: 'none' }} dangerouslySetInnerHTML={{ __html: glyphSprite }} />;
 }
-
-/**
- * Pam's character -> role table (her glyph handoff, she owns the identity layer).
- * It is a DEFAULT keyed on the avatar the user picked, which is why it is the
- * fallback here and not the first thing consulted — see roleGlyphFor below.
- *
- * Nine mapped of fifteen. The six left — dwight, stanley, phyllis, kelly, toby,
- * meredith — read "a fresh harness" in the hive roster, i.e. they genuinely have
- * NO defined role, so `generic` is the correct answer for them rather than a
- * missing glyph. That is a roster gap, not a design gap.
- */
-const ROLE_BY_CHARACTER: Partial<Record<OfficeCharacterName, RoleGlyphName>> = {
-  michael: 'orchestrator',
-  kevin:   'engineering',
-  pam:     'design',
-  ryan:    'metrics',
-  oscar:   'finance',
-  jim:     'growth',
-  angela:  'community',
-  creed:   'unassigned',
-  andy:    'correspondence'
-};
 
 /**
  * The agent model has no `role` field — only `description`, the free-text hire
@@ -99,15 +76,12 @@ const NO_ROLE = /^(a\s+)?fresh\s+harness$/i;
  */
 export function roleGlyphFor(
   description: string | undefined,
-  isGod = false,
-  character?: OfficeCharacterName
+  isGod = false
 ): RoleGlyphName {
   if (isGod) return 'orchestrator';
   const d = (description ?? '').trim();
   if (!d || NO_ROLE.test(d)) return 'unassigned';                        // a value, not a miss
   for (const [re, name] of ROLE_PATTERNS) if (re.test(d)) return name;   // what it DOES
-  const byChar = character && ROLE_BY_CHARACTER[character];              // who it LOOKS like
-  if (byChar) return byChar;
   return 'generic';                                                      // taxonomy is short
 }
 

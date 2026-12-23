@@ -11,8 +11,6 @@ import { Character, paintCup } from './Character';
 import { DeskScreen } from './DeskScreen';
 import { MessageEnvelope, type MessageAct } from './MessageEnvelope';
 import { hexToNumber, DEFAULT_CHARACTER, castMemberFor } from './cast';
-import { subscribeAvatars } from './avatarRegistry';
-import { isCustomAvatarId } from '@shared/avatars';
 import { waitsOnHuman } from '@shared/humanAsk';
 import { pickSoloLine, pickExchange, type BreakSpot } from './cafeteriaLines';
 import { colors } from '@/design/tokens';
@@ -669,6 +667,12 @@ export function OfficeFloor() {
         return Math.hypot(p.x - px, p.y - py);
       };
 
+      // Someone with no line in this language stays quiet, and never says the
+      // name of the line instead. Most lines are still to be written (M3).
+      const say = (who: Character, key: string, vars?: Record<string, string>): void => {
+        if (i18n.exists(key)) who.showThought(t(key, vars ?? {}));
+      };
+
       const emitQuip = (id: string, rt: Runtime, spotIdx: number): void => {
         const spot = cafeSpots[spotIdx];
         const character = agentById(id)?.character ?? DEFAULT_CHARACTER;
@@ -678,7 +682,7 @@ export function OfficeFloor() {
         // the proximity director below).
         const p = rt.character.getPixelPosition();
         if (godDistance(p.x, p.y) > 96 && Math.random() < 0.35) {
-          rt.character.showThought(t(GOSSIP_KEYS[Math.floor(Math.random() * GOSSIP_KEYS.length)]));
+          say(rt.character, GOSSIP_KEYS[Math.floor(Math.random() * GOSSIP_KEYS.length)]);
           return;
         }
         rt.character.showThought(pickSoloLine(character, spot.spot, seed));
@@ -980,7 +984,7 @@ export function OfficeFloor() {
           rt!.err.timer = 0;
           c.faceDirection(spot.facing);
           const lines = ERRAND_THOUGHTS[spot.kind];
-          c.showThought(t(lines[Math.floor(Math.random() * lines.length)]));
+          say(c, lines[Math.floor(Math.random() * lines.length)]);
           const finish = (): void => {
             const wasGod = !!agent!.isGod;
             releaseErrand(rt!);
@@ -1043,7 +1047,7 @@ export function OfficeFloor() {
           const done = doneByAssignee.get(id) ?? 0;
           const pool = done > 0 ? SUCK_UP_KEYS : SUCK_UP_KEYS.slice(2);
           const line = pool[Math.floor(Math.random() * pool.length)];
-          rt.character.showThought(t(line, { done: String(done) }));
+          say(rt.character, line, { done: String(done) });
           rt.character.hideThought(); // linger briefly, then fade
         }
       };
@@ -1435,21 +1439,7 @@ export function OfficeFloor() {
       (app as any).__taskBoardPoll = taskBoardPoll;
       taskBoardPollRef.current = () => { if (mountIdRef.current === mountId) void pollTaskBoard(); };
 
-      // An edited custom avatar repaints on the floor without a rebuild: every
-      // figure wearing it swaps frames. (A deleted one keeps its last frames
-      // until the next rebuild, the same grace the picker gives it.)
-      (app as any).__unsubAvatars = subscribeAvatars(() => {
-        for (const [id, rt] of runtimes) {
-          if (!isCustomAvatarId(rt.charName)) continue;
-          void theme.cast.getFrames(rt.charName).then((frames) => {
-            if (mountIdRef.current === mountId && runtimes.get(id) === rt) rt.character.setFrames(frames);
-          });
-        }
-      });
-
       const addCharacter = async (agent: Agent) => {
-        // A custom avatar or a preset is not in the theme's roster; castMemberFor
-        // gives it the same shape, and the painter draws it from its recipe.
         const custom = theme.cast.byName[agent.character] ? undefined : castMemberFor(agent.character);
         const charName = theme.cast.byName[agent.character] || custom ? agent.character : theme.cast.defaultCharacter;
         const member = theme.cast.byName[charName] ?? custom ?? theme.cast.byName[theme.cast.defaultCharacter];
@@ -1637,7 +1627,7 @@ export function OfficeFloor() {
             c.startWandering();
             if (finishedWork) {
               c.cheer();
-              c.showThought(t(CHEER_KEYS[Math.floor(Math.random() * CHEER_KEYS.length)]));
+              say(c, CHEER_KEYS[Math.floor(Math.random() * CHEER_KEYS.length)]);
             } else {
               c.hideThought();
             }
@@ -1656,7 +1646,7 @@ export function OfficeFloor() {
               // Task done → a quick cheer on the spot, then back to roaming.
               c.startWandering();
               c.cheer();
-              c.showThought(t(CHEER_KEYS[Math.floor(Math.random() * CHEER_KEYS.length)]));
+              say(c, CHEER_KEYS[Math.floor(Math.random() * CHEER_KEYS.length)]);
             }
             else { c.startWandering(); c.showThought(activity(agent, t('office.activity.idle'))); }
             break;
@@ -1841,18 +1831,7 @@ export function OfficeFloor() {
         decor?.setOn(on);
       };
       dressForSeason();
-      // The cast changes clothes with the season (costumes.ts). design/season
-      // stamps the page before it tells anyone, so the painter already draws
-      // the new look here, and cast.ts keys its frames on the costume: every
-      // figure on the floor swaps frames where it stands, like an edited avatar.
-      const redressCast = (): void => {
-        for (const [id, rt] of runtimes) {
-          void theme.cast.getFrames(rt.charName).then((frames) => {
-            if (mountIdRef.current === mountId && runtimes.get(id) === rt) rt.character.setFrames(frames);
-          });
-        }
-      };
-      (app as any).__unsubSeason = subscribeSeason(() => { dressForSeason(); redressCast(); });
+      (app as any).__unsubSeason = subscribeSeason(dressForSeason);
 
       const onTick = (ticker: Ticker) => {
         const dt = ticker.deltaMS / 1000;

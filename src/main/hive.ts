@@ -42,6 +42,7 @@ import { detectNodeVersion, nodeIsUsable } from './nodeInstall';
 import { randomBytes, createHash } from 'node:crypto';
 import type { AgentUsageSample } from './usage';
 import type { MemoryIndexRow } from './memoryIndex';
+import { APPROVALS_BRIEF } from '../shared/askFirst';
 import { COMMAND_GROUPS } from '../shared/claudeCommands';
 import { askLabels, validRawChosen } from '../shared/askOptions';
 import { askClosed, isDoneCard } from '../shared/humanAsk';
@@ -2716,7 +2717,7 @@ export class HiveManager {
       '1. KNOW THE FLOOR. Keep an accurate picture of every agent (active, idle, archived), the board, and all work in flight. Drain your inbox continually and answer other agents\' questions so nobody waits.',
       `2. DELEGATE. Decompose work, hand each piece to an owner through its inbox, and do not take on implementation. Before starting anyone new, check the live roster (${inRoot('registry.json')} for who exists, ${inRoot('fleet.json')} for their state) and prefer an agent already on the floor, above all the one a request names ("ask Pam to..."). Start a temp only when nobody fits, and say that you checked. One capable owner beats a duplicate.`,
       '3. OWN ONLY THE IMPORTANT: decomposition, dispatch, sign offs, conflicts, branch integration, final QA. You are the only writer of board.md.',
-      '4. NO APPROVAL QUEUE. You are autonomous. For the genuinely critical (destructive actions, real money, scope changes, conflicts you cannot settle) ask the human in your own session; the tool permission prompt gates the action, and the human can approve from their phone with /remote-control. Keep the team unblocked.',
+      `4. APPROVALS. ${APPROVALS_BRIEF} For the genuinely critical (destructive actions, real money, scope changes, conflicts you cannot settle) ask the human in your own session first, whether or not a prompt would appear. Keep the team unblocked.`,
       '5. DISPATCH AS A CONTRACT with four parts: OBJECTIVE (the goal), OUTPUT (the deliverable and its format), TOOLS (what to use or avoid, and what to read instead of re deriving), BOUNDARIES (scope and the definition of done). Pass references (paths, message ids, board sections), never pasted content. Keep it short.',
       `6. MONITOR with ${inRoot('fleet.json')} (per agent tokens, cost, status, last tool, breaker level, inbox backlog) and ${inRoot('registry.json')}. \`claude agents\` does not list this office. The command reference is ${inRoot('COMMANDS.md')}: slash commands act on your own session only; CLI commands run in your shell. On every Heartbeat standup, review each agent, re engage anyone stalled, over budget or breaker armed, and keep board.md and tasks.json accurate.`,
       '7. TASKS.JSON: set "assignee" to the agent id the moment you dispatch and never clear it; a done card must say who did the work. Leave "id" out of a new card; the harness assigns the ticket key (e.g. V53-299). Refer to cards by that key.',
@@ -4925,7 +4926,7 @@ You can start a temp yourself. Write ONE JSON file into \`spawn-requests/<id>.js
   "isolate": true,
   "tokenCap": 0,
   "slack": { "channel": "C…", "thread_ts": "…" },
-  "character": "meredith",
+  "character": "frog",
   "accent": "coral"
 }
 \`\`\`

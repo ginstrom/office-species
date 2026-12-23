@@ -42,7 +42,7 @@ test('only listed paths come in, and never art, analytics or marketing', () => {
   for (const file of ['src/main/index.ts', 'test/hive.test.cjs', 'package.json', 'resources/kg.cjs']) assert.ok(isIncluded(file), file);
   for (const file of [
     'src/renderer/src/assets/tilesets/interiors.png', 'src/renderer/src/assets/maps/office.tmj', 'tools/mapgen/original-office.tmj',
-    'docs/logo.png', 'build/icon.png', 'src/main/analytics.ts', 'src/main/hero.ts', '.github/workflows/ci.yml', 'README.md', 'brand-new/x.ts'
+    'docs/logo.png', 'build/icon.png', 'src/main/analytics.ts', 'src/main/hero.ts', 'src/renderer/src/scene/office/portraitArt.ts', '.github/workflows/ci.yml', 'README.md', 'brand-new/x.ts'
   ]) assert.ok(!isIncluded(file), file);
 });
 

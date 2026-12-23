@@ -233,8 +233,8 @@ function resolveAgent(target: string, reg: Registry): ResolvedAgent | { error: s
   // exact id
   const byId = entries.find(([id]) => id.toLowerCase() === t);
   if (byId) return mk(byId[0], byId[1]);
-  // 'god' / 'michael' alias for the orchestrator
-  if ((t === 'god' || t === 'michael' || t === 'the god') && reg.godId)
+  // 'god' / 'bear' alias for the orchestrator. Not upstream's 'michael': that's Michael Colton now.
+  if ((t === 'god' || t === 'bear' || t === 'the god') && reg.godId)
     return mk(reg.godId, reg.agents[reg.godId] ?? {});
   // exact name, prefer live
   const byName = entries.filter(([, m]) => (m.name || '').toLowerCase() === t);

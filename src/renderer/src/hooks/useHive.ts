@@ -21,6 +21,7 @@ import {
   type SubmitResult
 } from '../../../shared/providerAutomation';
 import { type ContextRule } from '../../../shared/triggers';
+import { APPROVALS_BRIEF } from '../../../shared/askFirst';
 import type { AgentProvider } from '../../../shared/agentProvider';
 import { bridgeOf, providerPreset } from '../../../shared/agentProvider';
 import { isDurableRole, preferredAgentRole, roleForHiveSpawn } from '../../../shared/agentRole';
@@ -42,6 +43,7 @@ import { canDeliverToAgent, canSendNowMidTurn, deliverWithAcknowledgement, promp
 import { forgetExitedTerminals } from '../../../shared/openQuestion';
 import { openQuestions } from '@/store/openQuestions';
 import { OFFICE_CAST, DEFAULT_CHARACTER } from '@/scene/office/castRoster';
+import { ORCHESTRATOR } from '@shared/species';
 import { terminalWorkOrderPrompt } from '../../../shared/terminalWorkOrder';
 
 const GOD_ID = 'god';
@@ -108,15 +110,15 @@ function withStandingContext(agent: Agent, text: string, style: string | undefin
   return withResponseStyle(agent, withStandingGoal(agent, text), style);
 }
 
-// The first thing Michael (god) is told on a fresh spawn — orient him and put
+// The first thing the orchestrator (god) is told on a fresh spawn — orient him and put
 // him to work running the floor. Kept terse and action-oriented.
-const INITIAL_GOD_PROMPT = [
-  "You're online as Michael, the orchestrator of the hive. Get oriented, then start running the floor:",
+const initialGodPrompt = (name: string): string => [
+  `You're online as ${name}, the orchestrator of the hive. Get oriented, then start running the floor:`,
   '1. Read your memory.md and drain every message in your inbox.',
   '2. Review board.md + tasks.json and the current roster of agents (active vs archived).',
   '3. Check fleet health: read fleet.json in the hive root for every agent\'s live tokens, cost, status, breaker level, and inbox backlog (`claude agents` will NOT show your hive\'s agents). Flag anyone stalled, over-budget, or breaker-armed.',
   '4. Skim COMMANDS.md (hive root) for the Claude Code commands you can use.',
-  'Then begin orchestrating: triage requests, delegate work to the team, and keep everyone unblocked. You are fully autonomous — there is no approval queue, so handle tool-permission prompts in this session yourself (the human can approve them remotely from their phone).'
+  `Then begin orchestrating: triage requests, delegate work to the team, and keep everyone unblocked. ${APPROVALS_BRIEF}`
 ].join('\n');
 
 /**
@@ -247,7 +249,7 @@ function enrichTaskPrompt(text: string): string {
     `ENRICH TASK: ${text}`,
     '',
     '(Identify the relevant project, cd in, gather READ-ONLY context, then send the improved,',
-    'self-contained prompt to Michael via an outbox message with "to":"god". Do not do the task yourself.)'
+    'self-contained prompt to the orchestrator via an outbox message with "to":"god". Do not do the task yourself.)'
   ].join('\n');
 }
 
@@ -557,7 +559,7 @@ export function useHive(config: HarnessConfig | null): void {
       const god: Agent = {
         id: GOD_ID,
         name: godName,
-        character: 'michael',
+        character: ORCHESTRATOR,
         accent: 'lemon',
         description: 'Runs the office, sorts requests, and asks you only about critical calls.',
         project: 'hive',
@@ -627,7 +629,7 @@ export function useHive(config: HarnessConfig | null): void {
             // main process hands it back as seedPrompt — type it FIRST (identity), then
             // the orientation kick. Serialized by main's per-terminal chain so they can't jam. (ondev-b)
             if (res.seedPrompt) await submitToPty(GOD_PTY, res.seedPrompt, godProvider, { agentId: GOD_ID, source: 'god-boot' });
-            await submitToPty(GOD_PTY, INITIAL_GOD_PROMPT, godProvider, { agentId: GOD_ID, source: 'god-boot' });
+            await submitToPty(GOD_PTY, initialGodPrompt(godName), godProvider, { agentId: GOD_ID, source: 'god-boot' });
           }
         } catch { /* PTY may have died during startup */ }
         finally { bootGraceUntil.current[GOD_ID] = 0; }

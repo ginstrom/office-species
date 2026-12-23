@@ -1,0 +1,64 @@
+canvas = "actor"
+outline = "auto"
+[frames]
+front_0 = """
+......................
+.....tttttttttttt.....
+...tttTTTTTtttttttt...
+..ttTTTTTTtttttttttt..
+..tttttttttttttttttt..
+..tttwwwwwttwwwwwttt..
+.bttwmmmmmwwmmmmmwttb.
+.mbtwmmmmmmmmmmmmwtbm.
+.mbtwmwkkmmmmwkkmwtbm.
+.mbtwmkkkmmmmkkkmwtbm.
+.mbtwmkkwmmmmkkwmwtbm.
+..ttwmmmmmkkmmmmmwtt..
+..ttwbbmmmmmmmmbbwtt..
+...ttwmmmkkkkmmmwtt...
+....ttwwwwwwwwwwtt....
+......tttttttttt......
+.....ffffwwwwffff.....
+....tfffffwwffffft....
+...ttfffffffffffftt...
+...ttfffffffffffftt...
+...ttFFFFFFFFFFFFtt...
+...ttDDDDDDDDDDDDtt...
+...mmDDDDDDDDDDDDmm...
+.....DDDDD..DDDDD.....
+.....RRRRR..RRRRR.....
+......................
+"""
+[frames.front_1]
+from = "front_0"
+move = { rows = [23, 25], cols = [4, 10], by = [0, -1] }
+[frames.front_2]
+from = "front_0"
+move = { rows = [23, 25], cols = [11, 17], by = [0, -1] }
+[frames.back_0]
+from = "front_0"
+[frames.back_0.rows]
+5 = "..tttttttttttttttttt.."
+6 = ".tttttttttttttttttttt."
+7 = ".mttttttttttttttttttm."
+8 = ".mttttttttttttttttttm."
+9 = ".mttttttttttttttttttm."
+10 = ".mttttttttttttttttttm."
+11 = "..tttttttttttttttttt.."
+12 = "..tttttttttttttttttt.."
+13 = "...tttttttttttttttt..."
+14 = "....tttttttttttttt...."
+16 = ".....ffffffffffff....."
+17 = "....tfffffffffffft...."
+[frames.back_1]
+from = "back_0"
+move = { rows = [23, 25], cols = [4, 10], by = [0, -1] }
+[frames.back_2]
+from = "back_0"
+move = { rows = [23, 25], cols = [11, 17], by = [0, -1] }
+[anim.walk]
+frames = ["front_1", "front_0", "front_2", "front_0"]
+ms = 150
+[anim.walk_back]
+frames = ["back_1", "back_0", "back_2", "back_0"]
+ms = 150

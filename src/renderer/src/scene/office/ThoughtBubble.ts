@@ -1,3 +1,4 @@
+import { HEAD_DROP } from '@/theme/cast';
 import { Container, Graphics, Text } from 'pixi.js';
 import { colors } from '@/design/tokens';
 import { toolIcon } from './ToolBubble';
@@ -21,7 +22,7 @@ const OUTLINE_COLOR = colors.ink[900];
 const TEXT_COLOR = '#3d2e4a';           // ink-700
 const FONT_SIZE = 12;
 const RENDER_SCALE = 0.5;               // render at 2x, scale down for crispness
-const OFFSET_Y = -38;                   // a touch higher than the tool bubble
+const OFFSET_Y = -38 + HEAD_DROP;                   // a touch higher than the tool bubble
 const FADE_IN_DURATION = 0.15;
 const FADE_OUT_DURATION = 0.3;
 const LINGER_DURATION = 1.2;            // only used when hide() is requested

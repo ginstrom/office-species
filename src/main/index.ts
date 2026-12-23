@@ -6149,7 +6149,7 @@ ipcMain.handle('clipboard:saveImage', async () => {
   try {
     const img = clipboard.readImage();
     if (img.isEmpty()) return { ok: false as const, error: 'no image in clipboard' };
-    const dir = join(app.getPath('temp'), 'cth-pastes');
+    const dir = join(app.getPath('temp'), 'office-species-pastes');
     mkdirSync(dir, { recursive: true });
     const name = `paste-${Date.now()}.png`;
     const dest = join(dir, name);
@@ -6179,7 +6179,7 @@ ipcMain.handle('drop:saveFile', async (_evt, name: unknown, bytes: unknown) => {
     // characters, keep the tail so the extension survives, never trust it raw.
     const raw = typeof name === 'string' && name ? name : 'drop';
     const safe = raw.replace(/[/\\]/g, '').replace(/[\u0000-\u001f]/g, '').slice(-80) || 'drop';
-    const dir = join(app.getPath('temp'), 'cth-drops');
+    const dir = join(app.getPath('temp'), 'office-species-drops');
     mkdirSync(dir, { recursive: true });
     const dest = join(dir, `${Date.now()}-${safe}`);
     writeFileSync(dest, bytes);

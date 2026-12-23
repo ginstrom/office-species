@@ -8,6 +8,7 @@
  * node:test cannot.
  */
 import type { Agent } from '@/store/store';
+import { ORCHESTRATOR } from '../../../shared/species';
 import type { SpawnedCard } from '../../../shared/spawnedCard';
 import type { OfficeCharacterName } from '@/scene/office/castRoster';
 
@@ -42,7 +43,8 @@ export function agentFromSpawned(
     q ? cast.find((m) => m.name === q || m.displayName.toLowerCase() === q)?.name : undefined;
   const character =
     castMember(rec.character?.trim().toLowerCase()) ??
-    castMember((rec.name || rec.id).toLowerCase()) ??
+    // The user may have renamed the boss. He's still a bear.
+    (rec.id === godId ? ORCHESTRATOR : castMember((rec.name || rec.id).toLowerCase())) ??
     defaultCharacter;
   // Accent is otherwise hashed from the worker id, which is stable but not
   // choosable. An unrecognised accent keeps the hash.

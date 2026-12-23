@@ -27,6 +27,7 @@ import { withCodexFolder } from '../shared/codexRemote';
 import { pickResumableSession } from '../shared/resumeKey';
 import { chooseResumeSession, providerSessionStore, sessionIdFits, type DirLister, type StoreContext } from '../shared/resumeStore';
 import { slowSpawnDelayMs } from '../shared/restoreSlow';
+import { argsWithAskFirstFlag } from '../shared/askFirst';
 import { argsWithAutoModeFlag, inferAgentProvider, isClaudeProvider, nonInteractiveEnvForProvider, providerPreset, installInfoForProvider } from '../shared/agentProvider';
 import { buildMissingCliScript, chooseInstallRung, describeMissingCli } from '../main/cliInstall';
 import { isPrintModeRun, type CliSetupState } from '../shared/cliSetup';
@@ -419,9 +420,11 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
     // answer it. argsWithAutoModeFlag only ADDS the provider's flag, and only when
     // the args state no posture of their own (hasAutoModeStance), so a GUI spawn
     // is a no-op and a flag the user typed on purpose, either way, is kept. Auto
-    // mode off changes nothing. Before ensureAgent, so the provider's positional
+    // mode off is the next line's job. Before ensureAgent, so the provider's positional
     // hive prompt stays the last argument.
     if (opts.hive) opts.args = argsWithAutoModeFlag(opts.args ?? [], readConfig().autoMode === true, provider);
+    // Off means asking first, whatever the engine's own default is (askFirst.ts).
+    if (opts.hive) opts.args = argsWithAskFirstFlag(opts.args ?? [], readConfig().autoMode === true, provider);
     // If the agent carries hive metadata, provision its workspace and add
     // provider-specific spawn injection. Non-Claude providers get shared AGENT_*
     // env only; Claude Code also gets prompt/settings hook args.
@@ -699,7 +702,7 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
     // interactive prompt it can't answer and exit code 1. Best-effort, never blocks.
     // Claude-only — other CLIs handle their own permission UX.
     if (claudeProvider) {
-      try { ensureClaudePermissionsAccepted(opts.cwd); } catch { /* never block spawn */ }
+      try { ensureClaudePermissionsAccepted(opts.cwd, readConfig().autoMode === true); } catch { /* never block spawn */ }
     }
     // Suppress first-run interactive prompts for providers that need it (e.g. Codex
     // directory-trust gate via CODEX_NON_INTERACTIVE). Merges into any env already

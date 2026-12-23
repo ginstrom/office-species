@@ -1,0 +1,68 @@
+canvas = "actor"
+outline = "auto"
+[frames]
+front_0 = """
+......................
+...KK............KK...
+..KbbK..........KbbK..
+..KbbK..........KbbK..
+..KbbK..........KbbK..
+...KbbK........KbbK...
+....KKKKKKKKKKKKKK....
+...KKLLLLLKKKKKKKKK...
+..KKKKKKKKKKKKKKKKKK..
+..KKwkkKKKKKKKKwkkKK..
+..KKkkkKKKKKKKKkkkKK..
+..KKkkwKKmmmmKKkkwKK..
+..bbbKKmmkkkkmmKKbbb..
+..KbbKmmmmkkmmmmKbbK..
+...KKKmmkmmmmkmmKKK...
+....KKmmmkkkkmmmKK....
+......KKKKKKKKKK......
+.....rrKKKKKKKKrr.....
+....KryrKKKKKKryrK....
+....KrrrmmmmmmrrrK....
+....KKmmyJcJrJmmKK....
+.....KmmJJJJJJmmK.....
+.....KKmmmmmmmmKK.....
+.....KKKKK..KKKKK.....
+.....JJJJJ..JJJJJ.....
+......................
+"""
+[frames.front_1]
+from = "front_0"
+move = { rows = [23, 25], cols = [4, 10], by = [0, -1] }
+[frames.front_2]
+from = "front_0"
+move = { rows = [23, 25], cols = [11, 17], by = [0, -1] }
+[frames.back_0]
+from = "front_0"
+[frames.back_0.rows]
+2 = "..KKKK..........KKKK.."
+3 = "..KKKK..........KKKK.."
+4 = "..KKKK..........KKKK.."
+5 = "...KKKK........KKKK..."
+9 = "..KKKKKKKKKKKKKKKKKK.."
+10 = "..KKKKKKKKKKKKKKKKKK.."
+11 = "..KKKKKKKKKKKKKKKKKK.."
+12 = "..KKKKKKKKKKKKKKKKKK.."
+13 = "..KKKKKKKKKKKKKKKKKK.."
+14 = "...KKKKKKKKKKKKKKKK..."
+15 = "....KKKKKKKKKKKKKK...."
+18 = "....KKrrKKKKKKrrKK...."
+19 = "....KKKrrKKKKrrKKK...."
+20 = "....KKKKrrKKrrKKKK...."
+21 = ".....KKKKKJJKKKKK....."
+22 = ".....KKKKKJJKKKKK....."
+[frames.back_1]
+from = "back_0"
+move = { rows = [23, 25], cols = [4, 10], by = [0, -1] }
+[frames.back_2]
+from = "back_0"
+move = { rows = [23, 25], cols = [11, 17], by = [0, -1] }
+[anim.walk]
+frames = ["front_1", "front_0", "front_2", "front_0"]
+ms = 150
+[anim.walk_back]
+frames = ["back_1", "back_0", "back_2", "back_0"]
+ms = 150

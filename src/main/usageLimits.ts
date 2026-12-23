@@ -328,8 +328,10 @@ export function askCodexAppServer(bin: string, env: Record<string, string>, cwd:
   });
 }
 
-/** `agy -p "/usage" --output-format json`: what it printed, or null. */
-export function askAgyUsage(bin: string, env: Record<string, string>, cwd: string): Promise<string | null> {
+/** `agy -p "/usage" --output-format json`: what it printed, or null. Signed out, that opens a Google
+ *  sign in page nobody asked for, so `agy models` goes first: it fails then, and opens nothing. */
+export async function askAgyUsage(bin: string, env: Record<string, string>, cwd: string): Promise<string | null> {
+  if (await runPrint(bin, ['models'], env, cwd, true) === null) return null;
   return runPrint(bin, ['-p', '/usage', '--output-format', 'json'], env, cwd, true);
 }
 

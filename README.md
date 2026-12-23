@@ -4,9 +4,9 @@
 
 A desktop app that runs your AI coding agents as an office you can watch. The staff are animals, the boss is a bear, and somebody has taken the pig's stapler.
 
-![A test office in the project's art style, with a bear and a pig among the desks](docs/media/sprite-tool-test.png)
+![The office floor: a bear in the corner office, animals at their desks, and a few more in the break room](docs/media/office-floor.png)
 
-*An early art test, not a screenshot. The look we're after is a cute JRPG, with music and sound effects to match.*
+*Each animal is a real agent in its own terminal. The art is a first draft. The look we're after is a cute JRPG, with music and sound effects to match.*
 
 It's a parody of a certain 1999 film about hating your job. Japanese comes first. Other languages are meant to be a folder you add, not a code change.
 
@@ -18,14 +18,18 @@ We decided to clone it rather than contribute a theme because we want to follow 
 
 ## Status
 
-**It starts, and that's about it.** The office is a placeholder, and the staff are still upstream's humans, because the animals haven't been hired yet. There's no release. To run it from source, you need Node 22 and a logged-in agent CLI, such as Claude Code:
+**It works, but the jokes haven't arrived yet.** You can hire the animals, give the bear a job, and watch him hand it out. We've had a bear and two workers write and test a small tool with Claude Code, and again with Codex. The other engines are still there, but we haven't tested them.
+
+![Hiring: a gibbon, a pig, a shark, a colt, a kangaroo, a frog and a donkey to choose from](docs/media/hiring.png)
+
+There's no release. To run it from source, you need Node 22 and a logged-in agent CLI, such as Claude Code:
 
 ```sh
 npm ci
 npm run dev
 ```
 
-It runs agents under your own logins, and for now it lets them work without asking first. New installs will ask first from the next milestone. Until then, you can turn auto mode off in the first-run setup.
+It runs agents under your own logins. Claude Code and Codex agents can read files on their own, but they ask before they change anything, unless your own settings for those tools already allow it. That means a lot of asking, even for a small job. You can turn on auto mode in the settings, and then they don't ask at all.
 
 | Platform | Plan |
 |---|---|

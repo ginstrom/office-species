@@ -1,3 +1,4 @@
+import { HEAD_DROP } from '@/theme/cast';
 import { Container, Graphics, Text } from 'pixi.js';
 
 // Speech bubble shown above a character: "<icon> <target>" (e.g. "> App.tsx").
@@ -28,7 +29,7 @@ const BG_ALPHA = 0.95;     // near-opaque: thin text over a busy floor was hard 
 const TEXT_COLOR = '#fffdf5';
 const FONT_SIZE = 12;
 const RENDER_SCALE = 0.5; // render at 2x, scale down for crispness
-const OFFSET_Y = -36;
+const OFFSET_Y = -36 + HEAD_DROP;
 const FADE_IN_DURATION = 0.15;
 const FADE_OUT_DURATION = 0.3;
 const LINGER_DURATION = 2.0;

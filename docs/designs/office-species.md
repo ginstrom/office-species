@@ -80,12 +80,12 @@ IDs are species, so they stay the same when names change. Names are written fres
 | `bear` | Lumbergh | ランバーグマ | Bill Lumbear | ランバーグ + 熊. The orchestrator. Holds a mug, asks for one more thing |
 | `gibbon` | Peter Gibbons | ギボン | Peter Gibbon | He was nearly one already. The default worker |
 | `pig` | Milton | ミル豚 | Hamilton | 豚 is read *ton*. Red stapler, worst desk |
-| `shark` | Samir | サメール | to be decided | サメ. Fierce, except with the printer |
+| `shark` | Samir | サメール | Sameru | サメ. Fierce, except with the printer |
 | `colt` | Michael Bolton | コルトン | Michael Colton | Tired of being asked about his name |
 | `bobcat-a`, `bobcat-b` | The Bobs | ボブとボブ | Bob and Bob | ボブキャット. Consultants. See below |
 | `kangaroo` | Joanna | ジョーイナ | Joeyanna | Keeps the required badges in her pouch |
 | `frog` | Tom Smykowski | トムガエル | Tom Croakowski | Jumps to conclusions |
-| `donkey` | Lawrence | ロバレンス | to be decided | ロバ. Lives next door, heard everything |
+| `donkey` | Lawrence | ロバレンス | Robarence | ロバ. Lives next door, heard everything |
 
 Seven of the ten can be hired. The bear already runs the place, and the Bobs are not agents. They're the face of the spending and runaway checks, and they turn up when an agent is being audited.
 
@@ -369,7 +369,7 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 
 ## 6. Consequences
 
-- **Security.** The app runs agents with the user's own logins, and can run them without asking first. We inherit that along with upstream's protections. New installs should start in ask-first mode, and M1 checks which way upstream's default goes.
+- **Security.** The app runs agents with the user's own logins, and can run them without asking first. We inherit that along with upstream's protections. Upstream starts with auto mode on. Ours starts with it off, and we pass each CLI its ask-first flags, because leaving the flags out isn't enough: Claude Code's own default is now a mode that approves most things itself.
 - **Parody.** We don't use the film's title, logo, footage, or its actors' likenesses or voices. We don't copy its dialogue either, with one deliberate nod: the bear's "...that would be great," an ordinary phrase that the film made famous. The name *Office Species* is still an obvious pun on the title. I think that's reasonable for a free parody, but it's a judgment, not legal advice.
 
   I took the second look in December 2026. A web search found no product called Office Species. It didn't settle whether *Office Space* is registered as a trademark, and I didn't search the trademark registers. The US Supreme Court's 2023 decision in [Jack Daniel's v. VIP Products](https://www.dwt.com/insights/2023/06/scotus-jack-daniels-trademark-rogers-test) matters here: a parody used as a product's own name gets no special protection, only the ordinary test of whether people would be confused. I don't think anyone would take a free developer tool full of animals for the film, and the README says it's unofficial. So the name stays for now. Before charging for anything or putting it in an app store, search the registers and ask a lawyer. Renaming a repo is easy. Renaming a product with users isn't.
