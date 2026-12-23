@@ -105,7 +105,15 @@ One line we don't cross: Samir's joke is the shark, not his nationality or how h
 | Cost ledger | Fractions of a yen, going somewhere |
 | Monday schedule | 月曜日 notice on the wall |
 
-Sample lines, original to this project:
+**The bear's catchphrase** is his version of "...that would be great":
+
+> 「……してもらえると、助かるんだよねえ」
+
+It's a favor in form and an order in fact, which any Japanese office worker will recognize without having seen the film. He says it whenever he hands out work. In English it's simply "...that would be great."
+
+The bubble can name the task: 「この報告書、今日中に出してもらえると、助かるんだよねえ」. The voice says only the ending, 「……助かるんだよねえ」, because task names can't be recorded in advance. That's funnier anyway: you see him stop at a desk, and all you hear is the part you were dreading.
+
+Other sample lines, original to this project:
 
 - Bear: 「あ、これ急ぎじゃないんだけどね。今日中で」
 - Pig: 「席替え、ぼくだけ聞いてないです……」
@@ -290,6 +298,7 @@ The animals chat as they work, like a JRPG party on the road. They mutter at the
 - Speech comes with its bubble. With the sound off, it's still a joke.
 - One animal speaks at a time, with a gap between lines. Music dips under them. A setting picks how often: off, sometimes, often. *Sometimes* is the default.
 - Lines rotate, and a line isn't repeated until the others have had a turn. The same joke four times a day is why people reach for the mute.
+- The bear's catchphrase is the exception, since repeating it is the joke. It gets at least six recordings, from breezy to deeply disappointed, and it isn't spoken on every assignment. When he hands out several tasks at once, he says it once, at the last desk.
 - **Chatter never sounds like a status report.** An animal may complain about its deadline. It may not say it's finished, or that something broke, unless that's true.
 - Lines don't include agent names, file names or numbers, because those can't be recorded ahead of time.
 
@@ -311,7 +320,7 @@ A language can ship with all, some or none of its lines recorded. CI fails if a 
 
 - Effects use the pipeline from [Yomi](https://github.com/ginstrom/yomi): each sound is a text recipe, and a tool renders it, matches its loudness, and packs the results. It already refuses any source that isn't CC0 or our own, which is the rule we need for R8.
 - That tool is about 3,300 lines of Python inside Yomi, and it's named after the game. This would be its second user, so I'd move it to its own repo, as sprite-tool is. Copying it would leave two to maintain.
-- Voices use Yomi's narration pipeline, in the same tool. A voice is designed from a written description, so no real person is cloned. That includes the film's actors: the bear shouldn't sound like anyone in particular.
+- Voices use Yomi's narration pipeline, in the same tool. A voice is designed from a written description, so no real person is cloned. That includes the film's actors: the bear's drawl should be his own, slow and pleasant, and not an impression.
 - Yomi's narrator engine, Chatterbox Turbo, speaks only English, so Japanese needs another. Two are candidates: Qwen3-TTS (Apache 2.0), which Yomi already uses to design its voice, and the multilingual Chatterbox (MIT). Both list Japanese. The tool has English hardcoded in places and needs a language setting.
 - Which one sounds right is decided by ear, by someone fluent. Pitch accent and misread kanji are the likely problems, and a test can't hear either.
 - Recording needs an Apple silicon Mac. That's a developer's problem only, because the finished files ship with the app and play on both systems.
@@ -360,7 +369,7 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 ## 6. Consequences
 
 - **Security.** The app runs agents with the user's own logins, and can run them without asking first. We inherit that along with upstream's protections. New installs should start in ask-first mode, and M1 checks which way upstream's default goes.
-- **Parody.** We don't use the film's title, logo, footage, actors' likenesses or dialogue. The name *Office Species* is still an obvious pun on the title. I think that's reasonable for a free parody, but it's a judgment, not legal advice. It's worth a second look before the repo goes public at the end of M0, and certainly before charging for anything.
+- **Parody.** We don't use the film's title, logo, footage, or its actors' likenesses or voices. We don't copy its dialogue either, with one deliberate nod: the bear's "...that would be great," an ordinary phrase that the film made famous. The name *Office Species* is still an obvious pun on the title. I think that's reasonable for a free parody, but it's a judgment, not legal advice. It's worth a second look before the repo goes public at the end of M0, and certainly before charging for anything.
 - **Upstream.** Upstream sells a paid edition. We don't use its name or branding for our product, and we credit it prominently (R10).
 - **Going back.** Until the first release there are no users to migrate. After that, the office folder is plain files that remain readable without the app.
 

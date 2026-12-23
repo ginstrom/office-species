@@ -53,7 +53,7 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 
 - [ ] Confirm the Suno Pro plan, reread its terms, and add `LICENSE-ASSETS` for the music
 - [ ] Move Yomi's sound and narration tool to its own repo, and have both projects use it (R12)
-- [ ] Give it a language setting, and hold a Japanese listening test: the bear and the pig, two engines, five lines each
+- [ ] Give it a language setting, and hold a Japanese listening test: the bear and the pig, two engines, five lines each. One of the bear's is 「……助かるんだよねえ」, and the engine that can't make it sound like an order loses
 - [ ] Sound player: volumes, mute, pause rules, and music that follows the office
 - [ ] One corner, complete with art, lines, animation, spoken lines, one music track and its sound effects
 - [ ] Show it to a Japanese reader who hasn't seen the film
