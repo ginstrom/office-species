@@ -285,7 +285,27 @@ The character voices are notes, not recorded speech, as in 漢字横丁. The bea
 - Effects use the pipeline from [Yomi](https://github.com/ginstrom/yomi): each sound is a text recipe, and a tool renders it, matches its loudness, and packs the results. It already refuses any source that isn't CC0 or our own, which is the rule we need for R8.
 - That tool is about 3,300 lines of Python inside Yomi, and it's named after the game. This would be its second user, so I'd move it to its own repo, as sprite-tool is. Copying it would leave two to maintain.
 - Playback is new. Yomi's is written for Phaser, which we don't have. Ours is a small Web Audio player that reads the same files. For music, 漢字横丁's approach carries over: one player, told which scene it's in.
-- Music is written for this app, and each track gets an entry in `LICENSES.json` saying who or what made it and on what terms. The tracks in the other two games have no such record in their repos, so they can't be reused here until they do.
+- Music is generated for this app with [Suno](https://suno.com), most likely on the Pro plan, as for 漢字横丁. Effects are rendered locally.
+
+**The music isn't MIT.** The code can be MIT and still ship music under other terms, as upstream does with its art. MIT tells everyone who downloads the repo that they may sell what's in it, and we can only say that about things we have the right to pass on.
+
+Suno's [terms](https://suno.com/terms) (effective 3 September 2026) and help pages, as read on 23 December 2026:
+
+| | Free plan | Pro plan |
+|---|---|---|
+| Who owns the song | [Suno](https://help.suno.com/en/articles/2416769) | We do, as far as Suno is concerned. Suno doesn't promise that copyright exists in it |
+| Use | Personal and non-commercial | Commercial, including [video games](https://help.suno.com/en/articles/9601665), for songs downloaded through Suno |
+| After the plan ends | | The rights stay |
+| Upgrading later | [Doesn't cover songs already made](https://help.suno.com/en/articles/2425729) by default | |
+
+So:
+
+- Every track is made **and** downloaded while on a paid plan. A free-plan draft isn't upgraded later. It's made again.
+- `LICENSE-ASSETS` says the music is excluded from MIT and may be used as part of Office Species. A fork that wants to do more with it should bring its own.
+- Each track's entry in `LICENSES.json` records the Suno link, the plan, and the dates it was made and downloaded. CI rejects a track without them.
+- The app works with the music files missing, so a fork can remove them.
+
+Suno's terms don't mention public repositories. I read them as allowing music that ships as part of an app, but that's a reading, not legal advice.
 
 ### Identity and network
 
@@ -338,7 +358,7 @@ None of these block milestones 0 and 1.
 | What's the Japanese title? | 「リストラ・アニマル」, from the film's Japanese title and エコノミック・アニマル | M3 |
 | Which engines are supported at first? | Claude Code and Codex are tested. The rest stay available, marked untested | M1 |
 | Are Mac builds signed? | Unsigned for now. Signing needs an Apple Developer account | M5 |
-| Where does the music come from? | Made the same way as the music in the other two games, if its terms allow a public repo | M3 |
+| Which Suno plan? | Pro. The free plan's terms don't fit a repo that anyone may reuse commercially | M3, before the first track is made |
 | Which Linux distribution do we test? | Ubuntu LTS | M2 |
 
 **Assumptions:** upstream stays MIT, and its theme seam stays roughly where it is. If either changes, we stop syncing and carry on from the last good import.

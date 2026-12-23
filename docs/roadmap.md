@@ -51,7 +51,7 @@ This comes before the jokes, so they're written once, in the right place.
 
 Start with one finished corner: the bear, the pig, two desks and the printer. If that isn't funny, the other eight characters won't save it.
 
-- [ ] Settle where the music comes from and on what terms
+- [ ] Confirm the Suno Pro plan, reread its terms, and add `LICENSE-ASSETS` for the music
 - [ ] Move Yomi's sound tool to its own repo, and have both projects use it (R12)
 - [ ] Sound player: volumes, mute, pause rules, and music that follows the office
 - [ ] One corner, complete with art, lines, animation, one music track and its sound effects

@@ -38,6 +38,8 @@ Our code is [MIT](LICENSE). What we borrow keeps its own copyright and license n
 - **Munder Difflin** (MIT, copyright Chaitanya Giri): the harness and most of the app.
 - **[the-office](https://github.com/shahar061/the-office)** (ISC, copyright shahar061): parts of the office floor, which Munder Difflin ported from it.
 
-None of their code is here yet. It arrives with the first import, and the notices arrive with it.
+The music, once there is some, won't be covered by MIT. It will have its own notice.
+
+None of the borrowed code is here yet. It arrives with the first import, and the notices arrive with it.
 
 Office Species is an unofficial parody. It isn't affiliated with or endorsed by the makers of *Office Space*, *The Office*, or Munder Difflin.
