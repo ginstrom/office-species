@@ -1006,9 +1006,9 @@
       "cursor": "Cursor Agent CLI: Cursor kredilerinizi kullanır (Luna, Composer, …)"
     },
     "home": {
-      "descPlain": "Uygulamanın ana klasörü olacak yeni, boş bir klasör oluşturun. Uygulamanın hatırladığı her şey (kendi ayarları ve ajanlarınızın hafızası) burada saklanır. ~/HarnessAgents gibi bir klasör iyi olur. Yoksa sizin için oluştururuz.",
-      "desc": "Harness'ın kendi dosyalarını (ajan meta verileri, günlükler ve buradan oluşturduğunuz yeni depolar) tutacağı bir klasör seçin. ~/HarnessAgents gibi bir klasör iyi bir varsayılandır. Yoksa oluştururuz.",
-      "placeholder": "/path/to/HarnessAgents",
+      "descPlain": "Uygulamanın ana klasörü olacak yeni, boş bir klasör oluşturun. Uygulamanın hatırladığı her şey (kendi ayarları ve ajanlarınızın hafızası) burada saklanır. ~/OfficeSpecies gibi bir klasör iyi olur. Yoksa sizin için oluştururuz.",
+      "desc": "Harness'ın kendi dosyalarını (ajan meta verileri, günlükler ve buradan oluşturduğunuz yeni depolar) tutacağı bir klasör seçin. ~/OfficeSpecies gibi bir klasör iyi bir varsayılandır. Yoksa oluştururuz.",
+      "placeholder": "/path/to/OfficeSpecies",
       "createPick": "oluştur / seç",
       "pick": "seç",
       "notePlain": "Bu klasörü günlük olarak açmanız gerekmez. Yeniden başlattığınızda hiçbir şey kaybolmasın diye uygulamanın notlarını tuttuğu yerdir.",

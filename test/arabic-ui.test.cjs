@@ -209,7 +209,7 @@ test('no Arabic string is left as its English source', () => {
     'onboarding.providerBlurb.antigravity',
     'onboarding.providerBlurb.gemini',
     'addAgent.projectPlaceholder',           // /path/to/your/project — a filesystem path
-    'onboarding.home.placeholder',           // /path/to/HarnessAgents — same
+    'onboarding.home.placeholder',           // /path/to/OfficeSpecies — same
     'mcpDefaults.toggleNote',                // "{{id}}: {{state}}" — pure interpolation
     'webhooksSection.summary',               // "{{count}} · {{state}}" — same
     'pro.limits.resetShortOn',               // "{{day}} {{time}}" — same

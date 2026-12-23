@@ -1006,9 +1006,9 @@
       "cursor": "Cursor Agent CLI : utilise vos crédits Cursor (Luna, Composer, …)"
     },
     "home": {
-      "descPlain": "Créez un nouveau dossier vide qui servira de base à l'app. Tout ce que l'app retient (ses propres paramètres et la mémoire de vos agents) y est stocké. Un dossier comme ~/HarnessAgents convient bien. Nous le créerons pour vous s'il n'existe pas.",
-      "desc": "Choisissez un dossier où le harness conservera ses propres fichiers : métadonnées des agents, journaux et tout nouveau dépôt que vous créez d'ici. Un dossier comme ~/HarnessAgents est un bon choix par défaut. Nous le créerons s'il n'existe pas.",
-      "placeholder": "/path/to/HarnessAgents",
+      "descPlain": "Créez un nouveau dossier vide qui servira de base à l'app. Tout ce que l'app retient (ses propres paramètres et la mémoire de vos agents) y est stocké. Un dossier comme ~/OfficeSpecies convient bien. Nous le créerons pour vous s'il n'existe pas.",
+      "desc": "Choisissez un dossier où le harness conservera ses propres fichiers : métadonnées des agents, journaux et tout nouveau dépôt que vous créez d'ici. Un dossier comme ~/OfficeSpecies est un bon choix par défaut. Nous le créerons s'il n'existe pas.",
+      "placeholder": "/path/to/OfficeSpecies",
       "createPick": "créer / choisir",
       "pick": "choisir",
       "notePlain": "Vous n'aurez pas besoin d'ouvrir ce dossier au quotidien : c'est simplement là que l'app garde ses notes, pour que rien ne se perde au redémarrage.",

@@ -1006,9 +1006,9 @@
       "cursor": "Cursor Agent CLI: usa seus créditos do Cursor (Luna, Composer, …)"
     },
     "home": {
-      "descPlain": "Crie uma pasta nova e vazia para ser a casa do app. Tudo o que o app lembra (as próprias configurações e a memória dos seus agentes) fica guardado aqui. Algo como ~/HarnessAgents funciona bem. Se ela não existir, nós a criamos para você.",
-      "desc": "Escolha uma pasta onde o harness vai guardar os próprios arquivos: metadados dos agentes, logs e qualquer repositório novo que você criar daqui. Algo como ~/HarnessAgents é um bom padrão. Se ela não existir, nós a criamos.",
-      "placeholder": "/caminho/para/HarnessAgents",
+      "descPlain": "Crie uma pasta nova e vazia para ser a casa do app. Tudo o que o app lembra (as próprias configurações e a memória dos seus agentes) fica guardado aqui. Algo como ~/OfficeSpecies funciona bem. Se ela não existir, nós a criamos para você.",
+      "desc": "Escolha uma pasta onde o harness vai guardar os próprios arquivos: metadados dos agentes, logs e qualquer repositório novo que você criar daqui. Algo como ~/OfficeSpecies é um bom padrão. Se ela não existir, nós a criamos.",
+      "placeholder": "/caminho/para/OfficeSpecies",
       "createPick": "criar / escolher",
       "pick": "escolher",
       "notePlain": "Você não vai precisar abrir esta pasta no dia a dia. É só onde o app guarda as anotações dele para nada se perder quando você reiniciar.",
