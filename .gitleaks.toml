@@ -1,0 +1,11 @@
+# gitleaks git --log-opts="--all" .
+[extend]
+useDefault = true
+
+# Made-up keys that upstream's tests feed to the redaction and config code.
+# Each was read by hand on 2026-12-23.
+[[allowlists]]
+condition = "AND"
+paths = ['''^test/(slack-timeout|voice-messages)\.test\.cjs$''', '''^test/repro/bug-1[27]\.repro\.cjs$''']
+regexes = ['''-----BEGIN PRIVATE KEY-----''', '''whsec-bug12-signing-secret''', '''gsk_bug17_groq_key_9d2f''', '''sk_live_thisIsASecretValue123''', '''xapp-1-A0123456-789012345-abcdef0123''', '''AIzaSyA1234567890_abcdefghijklmnopqrst''', '''8f9a0b1c2d3e4f5a6b7c''', '''abc123DEF456ghi789jkl012mno''']
+regexTarget = "line"
