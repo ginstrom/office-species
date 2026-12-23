@@ -1,0 +1,69 @@
+canvas = "actor"
+outline = "auto"
+[frames]
+front_0 = """
+......................
+....oo..........oo....
+....obo...jj...obo....
+....obbojjjjjjobbo....
+...ooojjjjjjjjjjooo...
+...oOOOjjjjjjjjoooo...
+..oOOOoojjjjjjoooooo..
+..oooooowjjjjwoooooo..
+..oowkkoowjjwoowkkoo..
+..ookkkoowwwwookkkoo..
+..ookkwoowwwwookkwoo..
+..bbboommmmmmmmoobbb..
+..bbommmmmmmmmmmmobb..
+...oommkmmmmmmkmmoo...
+....ommmmmmmmmmmmo....
+.....mmmmkkkkmmmm.....
+......mmmmmmmmmm......
+....oyyyywwwwyyyyo....
+....ooyyyywwyyyyoo....
+....ooyyyyyyyyyyoo....
+....ooyyyyyyyyyyoo....
+.....DDDDDDDDDDDD.....
+.....DDDDDDDDDDDD.....
+.....DDDDD..DDDDD.....
+.....RRRRR..RRRRR.....
+......................
+"""
+[frames.front_1]
+from = "front_0"
+move = { rows = [23, 25], cols = [4, 10], by = [0, -1] }
+[frames.front_2]
+from = "front_0"
+move = { rows = [23, 25], cols = [11, 17], by = [0, -1] }
+[frames.back_0]
+from = "front_0"
+[frames.back_0.rows]
+2 = "....ooo...jj...ooo...."
+3 = "....oooojjjjjjoooo...."
+5 = "...oOOOojjjjjjooooo..."
+7 = "..oOOooojjjjjjoooooo.."
+8 = "..oooooojjjjjjoooooo.."
+9 = "..oooooojjjjjjoooooo.."
+10 = "..ooooooojjjjooooooo.."
+11 = "..ooooooojjjjooooooo.."
+12 = "..ooooooojjjjooooooo.."
+13 = "...ooooooojjooooooo..."
+14 = "....oooooojjoooooo...."
+15 = ".....ooooojjooooo....."
+16 = "......oooojjoooo......"
+17 = "....oyyyyyyyyyyyyo...."
+18 = "....ooyyyyyyyyyyoo...."
+21 = ".....DDDDDjjDDDDD....."
+22 = ".....DDDDDjjDDDDD....."
+[frames.back_1]
+from = "back_0"
+move = { rows = [23, 25], cols = [4, 10], by = [0, -1] }
+[frames.back_2]
+from = "back_0"
+move = { rows = [23, 25], cols = [11, 17], by = [0, -1] }
+[anim.walk]
+frames = ["front_1", "front_0", "front_2", "front_0"]
+ms = 150
+[anim.walk_back]
+frames = ["back_1", "back_0", "back_2", "back_0"]
+ms = 150

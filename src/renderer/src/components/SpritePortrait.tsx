@@ -1,11 +1,7 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef } from 'react';
 import type { OfficeCharacterName } from '@/scene/office/castRoster';
-/* Size only. The PAINTER is loaded dynamically below, so portraitArt (hundreds
-   of lines of procedural sprite drawing) is fetched only when a portrait is
-   drawn. See castRoster.ts for why these two constants live there. */
 import { PORTRAIT_W, PORTRAIT_H } from '@/scene/office/castRoster';
-import { useSeason } from '@/design/season';
-import { avatarsVersion, subscribeAvatars } from '@/scene/office/avatarRegistry';
+import { loadPortrait } from '@/theme/cast';
 
 const FRAME_W = PORTRAIT_W;
 const FRAME_H = PORTRAIT_H;
@@ -37,8 +33,7 @@ export interface SpritePortraitProps {
   background?: string;
 }
 
-/** An agent's identity tile: the static standing portrait, composed
- *  procedurally in portraitArt. */
+/** An agent's identity tile: the same standing picture that the floor uses. */
 export function SpritePortrait({
   character,
   scale = 2,
@@ -46,14 +41,8 @@ export function SpritePortrait({
   background = 'transparent'
 }: SpritePortraitProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  // Halloween dresses the cast (costumes.ts), so a season change repaints.
-  const season = useSeason();
   const subNative = size !== undefined && size < FRAME_H;
   const paintScale = size === undefined ? scale : subNative ? SUB_NATIVE_SCALE : snapPortraitScale(size);
-  // A `custom:<id>` character repaints when that avatar is edited or removed.
-  // Built-ins never change, so for them this is one extra dependency that
-  // never fires.
-  const avatarsAt = useSyncExternalStore(subscribeAvatars, avatarsVersion);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -67,11 +56,11 @@ export function SpritePortrait({
       ctx.fillStyle = background;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
-    void import('@/scene/office/portraitArt')
-      .then(({ paintPortrait }) => { if (!cancelled) paintPortrait(ctx, character, paintScale); })
-      .catch(() => { /* chunk load race */ });
+    void loadPortrait(character)
+      .then((image) => { if (!cancelled) ctx.drawImage(image, 0, 0, FRAME_W * paintScale, FRAME_H * paintScale); })
+      .catch((error) => console.error(`[portrait] ${character}:`, error));
     return () => { cancelled = true; };
-  }, [character, paintScale, background, avatarsAt, season]);
+  }, [character, paintScale, background]);
 
   // A fractional scale can land on a fractional pixel count; the canvas
   // attributes are integers either way, so round once and use the same number

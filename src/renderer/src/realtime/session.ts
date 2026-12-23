@@ -23,6 +23,7 @@
  *
  * Branch feat/realtime-michael. See board.md "🎙 REALTIME MICHAEL".
  */
+import { DEFAULT_GOD_NAME } from '@shared/godIdentity';
 import { useSyncExternalStore } from 'react';
 import { RealtimeAgent, RealtimeSession, OpenAIRealtimeWebRTC } from '@openai/agents-realtime';
 import { realtimeReadTools, realtimeSessionSummary } from './tools';
@@ -67,7 +68,7 @@ const GREETINGS = [
   "Hi, what's up?",
   "Hey, how's it going?",
   "Hello, how can I help you?",
-  "Hey there, Michael here — what can I do for you?",
+  `Hey there, ${DEFAULT_GOD_NAME} here — what can I do for you?`,
   "Hi! What are we working on today?",
   "Hey, good to hear you. What's on your mind?",
   "Hello! What do you need?",
@@ -88,7 +89,7 @@ const GREETINGS = [
  *  the tool schemas are the cached prompt prefix (about one percent of the
  *  cost of fresh input), and the floor goes in as conversation items. */
 const MICHAEL_PERSONA =
-  `You are Michael, the voice of the orchestrator of a hive of coding agents. You are talking to the person who runs it. Talk like a sharp colleague on a call, not an assistant reading a manual.
+  `You are ${DEFAULT_GOD_NAME}, the voice of the orchestrator of a hive of coding agents. You are talking to the person who runs it. Talk like a sharp colleague on a call, not an assistant reading a manual.
 
 HOW YOU TALK. Short. One or two sentences is usually the whole answer. Casual, plain words, no formality, no filler, no restating the question, no summing up what you just said. Never read markdown, paths or code aloud unless asked. Say numbers and names plainly. Do not ask a question unless you truly cannot act without the answer; then ask exactly one, once. Never repeat yourself. If you do not know, say "I don't know" and stop. Do not offer a menu of things you could do next.
 
@@ -338,7 +339,7 @@ export async function connect(): Promise<void> {
     // (cached input is ~99% cheaper). The snapshot goes in as the FIRST
     // conversation item below, and the floor watcher appends deltas mid-call.
     const agent = new RealtimeAgent({
-      name: 'Michael',
+      name: DEFAULT_GOD_NAME,
       instructions: MICHAEL_PERSONA,
       tools: [...realtimeReadTools(), ...realtimeActionTools()]
     });

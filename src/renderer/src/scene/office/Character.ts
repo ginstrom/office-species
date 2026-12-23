@@ -1,3 +1,4 @@
+import { HEAD_DROP, SEAT_CROP } from '@/theme/cast';
 import { Container, Graphics, Text, Texture } from 'pixi.js';
 import { CharacterSprite, type Direction, type AnimState } from './CharacterSprite';
 import { advanceAlongPath, findPath } from './pathfinding';
@@ -39,15 +40,17 @@ const SPEED = 48; // pixels/sec (tileSize=16)
 // (down, for up/side seats; the desk is behind them) so the head settles at the
 // monitor and the torso rests on the chair. Down-facing agents (desk in front)
 // are pushed into the desk instead.
-const SIT_OFFSET = 5;
-const SIT_OFFSET_DOWN = 12;
-const SIT_OFFSET_UP = 5;   // up-facing: drop the body down onto the chair
-const SIT_OFFSET_SIDE = 4; // left/right: a smaller drop plus the sideways tuck
+// Less HEAD_DROP, because our animals are that much shorter than the people
+// these were measured for.
+const SIT_OFFSET = 5 - HEAD_DROP;
+const SIT_OFFSET_DOWN = 12 - HEAD_DROP;
+const SIT_OFFSET_UP = 5 - HEAD_DROP;   // up-facing: drop the body down onto the chair
+const SIT_OFFSET_SIDE = 4 - HEAD_DROP; // left/right: a smaller drop plus the sideways tuck
 // Pixels cropped off the bottom of the 32px sprite while seated. Up/side seats
 // trim just the feet so most of the torso shows and fills the chair seat; the
 // down-facing crop is larger so the legs tuck under the desk in front.
-const SEAT_LEG_CROP = 8;
-const SEAT_BACK_CROP = 2;
+const SEAT_LEG_CROP = SEAT_CROP.front;
+const SEAT_BACK_CROP = SEAT_CROP.back;
 
 // Idle 30/30 loop: between tasks an agent alternates roaming the floor with
 // resting at its own desk — for every IDLE_LINGER_SECONDS it spends lingering it
@@ -482,7 +485,7 @@ export class Character {
     for (let i = 0; i < 14; i++) {
       this.confetti.push({
         x: (Math.random() - 0.5) * 8,
-        y: -22 - Math.random() * 6,
+        y: -22 + HEAD_DROP - Math.random() * 6,
         vx: (Math.random() - 0.5) * 46,
         vy: -30 - Math.random() * 40,
         c: colors[i % colors.length]
@@ -838,7 +841,7 @@ export class Character {
     this.glyphElapsed += dt;
     const g = this.overlay;
     g.clear();
-    const yTop = -34; // just above the 32px sprite
+    const yTop = -34 + HEAD_DROP; // just above the sprite
     if (this.statusGlyph === 'blocked') {
       // pulsing "!" — blink ~2.5Hz
       if (Math.floor(this.glyphElapsed / 0.4) % 2 === 0) {

@@ -4,7 +4,7 @@ import { PixelButton } from './PixelButton';
 import { CharacterPicker } from './CharacterPicker';
 import { ProviderLogo } from './ProviderLogo';
 import { useStore, type Agent } from '@/store/store';
-import type { OfficeCharacterName } from '@/scene/office/castRoster';
+import { CAST_BY_NAME, DEFAULT_CHARACTER, type OfficeCharacterName } from '@/scene/office/castRoster';
 import { type AccentColorName } from '@/design/tokens';
 import {
   type AgentProvider,
@@ -130,7 +130,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Stanley"
+                  placeholder={CAST_BY_NAME[DEFAULT_CHARACTER].displayName}
                   style={inputStyle}
                   autoFocus
                 />

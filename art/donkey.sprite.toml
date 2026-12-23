@@ -1,0 +1,71 @@
+canvas = "actor"
+outline = "auto"
+[frames]
+front_0 = """
+......................
+...MM............MM...
+..MbbM..........MbbM..
+..MbbM..........MbbM..
+..MbbM....WW....MbbM..
+...MbbM.WWWWWW.MbbM...
+....MMMWWWWWWWWMMM....
+...MQQQQMWWWWMMMMMM...
+..MMMMMMMMMMMMMMMMMM..
+..MMwkkMMMMMMMMwkkMM..
+..MMkkkMMMMMMMMkkkMM..
+..MMkkwMMwwwwMMkkwMM..
+..bbbMwwwwwwwwwwMbbb..
+..MbbwwwkwwwwkwwwbbM..
+...MMwwWWWWWWWWwwMM...
+....MwwWwkkkkwWwwM....
+......wwwwwwwwww......
+.....rRrRrwwRrRrR.....
+....MRrRrRwwrRrRrM....
+....MMRrRrRrRrRrMM....
+....MMrRrRrRrRrRMM....
+.....DDDDDDDDDDDD.....
+.....DDDDDDDDDDDD.....
+.....DDDDD..DDDDD.....
+.....RRRRR..RRRRR.....
+......................
+"""
+[frames.front_1]
+from = "front_0"
+move = { rows = [23, 25], cols = [4, 10], by = [0, -1] }
+[frames.front_2]
+from = "front_0"
+move = { rows = [23, 25], cols = [11, 17], by = [0, -1] }
+[frames.back_0]
+from = "front_0"
+[frames.back_0.rows]
+2 = "..MMMM..........MMMM.."
+3 = "..MMMM..........MMMM.."
+4 = "..MMMM....WW....MMMM.."
+5 = "...MMMM.WWWWWW.MMMM..."
+6 = "....MMWWWWWWWWWWMM...."
+7 = "...MQQQWWWWWWWWMMMM..."
+8 = "..MMMMMMWWWWWWMMMMMM.."
+9 = "..MMMMMMWWWWWWMMMMMM.."
+10 = "..MMMMMMWWWWWWMMMMMM.."
+11 = "..MMMMMMWWWWWWMMMMMM.."
+12 = "..MMMMMMWWWWWWMMMMMM.."
+13 = "..MMMMMMWWWWWWMMMMMM.."
+14 = "...MMMMWWWWWWWWMMMM..."
+15 = "....MMWWWWWWWWWWMM...."
+16 = "......WWWWWWWWWW......"
+17 = ".....rRrRWWWWrRrR....."
+18 = "....MRrRrRrRrRrRrM...."
+21 = ".....DDDDDWWDDDDD....."
+22 = ".....DDDDDWWDDDDD....."
+[frames.back_1]
+from = "back_0"
+move = { rows = [23, 25], cols = [4, 10], by = [0, -1] }
+[frames.back_2]
+from = "back_0"
+move = { rows = [23, 25], cols = [11, 17], by = [0, -1] }
+[anim.walk]
+frames = ["front_1", "front_0", "front_2", "front_0"]
+ms = 150
+[anim.walk_back]
+frames = ["back_1", "back_0", "back_2", "back_0"]
+ms = 150

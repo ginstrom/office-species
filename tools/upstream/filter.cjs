@@ -32,6 +32,9 @@ const EXCLUDE = [
   /^src\/main\/(analytics|hero|modelCatalog)\.ts$/,
   /^src\/shared\/heroPayload\.ts$/,
   /^test\/(telemetry-funnel|telemetry-message-count|update-applied|hero-payload|model-catalog-remote)\.test\.cjs$/,
+  // Upstream's cast, drawn from human parts. Ours is animals: theme/cast.ts.
+  /^src\/renderer\/src\/scene\/office\/(portraitArt|costumes)\.ts$/,
+  /^test\/(avatar-recipes|costumes)\.test\.cjs$/,
   // Tests of folders we don't import.
   /^test\/(blog-download-tracking|hire-validator-parity|pr-evidence-gate)\.test\.cjs$/
 ];
