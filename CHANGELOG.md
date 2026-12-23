@@ -8,4 +8,6 @@
 - Agents ask before they act, unless you turn on auto mode
 - The avatar editor is gone, and so are upstream's lines from *The Office*
 - Fixed: the bear was told there were no approvals to wait for, even in ask-first mode
+- Fixed: checking usage limits opened a Google sign-in page when Antigravity was installed but signed out
+- Pasted and dropped files no longer go in the same temp folders as Munder Difflin's
 - Fixed: Codex never got a message taller than its terminal
