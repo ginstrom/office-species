@@ -1,0 +1,20 @@
+canvas = "tile"
+[frames]
+main = """
+................
+....kkkkkkkk....
+....kwwwwwwk....
+....kwddddwk....
+.kkkkwwwwwwkkkk.
+.kwwwwwwwwwwwwk.
+.kwllllllllllwk.
+.kwlkkkkkkllrwk.
+.kwllllllllllwk.
+.kddddddddddddk.
+.kdkkkkkkkkkkdk.
+.kdkwwwwwwwwkdk.
+.kdkwddddwwwkdk.
+.kddddddddddddk.
+.kkkkkkkkkkkkkk.
+................
+"""

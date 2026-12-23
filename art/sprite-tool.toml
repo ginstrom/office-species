@@ -1,0 +1,21 @@
+version = 1
+[canvas.actor]
+size = [18, 32]
+anchor = [9, 32]
+display_scale = 4
+outline = ["k"]
+grounded = true
+[canvas.tile]
+size = [16, 16]
+anchor = [0, 0]
+display_scale = 4
+[canvas.prop2x2]
+size = [32, 32]
+anchor = [0, 0]
+display_scale = 4
+[preview]
+scale = 6
+background = "#3a3a3a"
+[[export]]
+type = "frames"
+out = "../out/sprites"

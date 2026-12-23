@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones are in dependency order. There are no dates, because the art is the biggest job and I don't yet know how long a tile takes.
+Milestones are in dependency order. There are no dates, because the art is the biggest job. We know the tool works, but not how long 102 good tiles will take.
 
 Requirement numbers refer to the [design](designs/office-species.md).
 
@@ -11,7 +11,9 @@ Get upstream into the repo without anything we can't distribute.
 - [ ] Write the filter and sync script
 - [ ] Commit the filtered snapshot to the `upstream` branch and merge it to `main`
 - [ ] Add `UPSTREAM.md`, `LICENSE-UPSTREAM` and the asset licence check (R8)
-- [ ] Add placeholder tiles and a placeholder map
+- [ ] Add a `tiled` export to sprite-tool, amend its design, and release it (see [Art](designs/office-species.md#art))
+- [ ] Draw rough tiles and a placeholder map. The bear, desk, printer, wall and carpet in `art/` are a start
+- [ ] Pin the sprite-tool version, and run `sprite build --check` in CI
 - [ ] Run typecheck, tests and build in CI on macOS and Linux
 
 **Done when:** CI is green on both, the app launches with placeholder tiles, and no LimeZu file is anywhere in the git history.
@@ -47,7 +49,7 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 
 - [ ] One corner, complete with art, lines and animation
 - [ ] Show it to a Japanese reader who hasn't seen the film
-- [ ] Tiles and map for the whole floor
+- [ ] Tiles for the whole floor, drawn in sprite-tool, and the map, drawn in Tiled
 - [ ] The remaining eight characters (R3)
 - [ ] 稟議 and ハンコ, TPS報告書, the Bobs, the printer, and the basement (R2)
 - [ ] Settle the Japanese title
@@ -81,5 +83,7 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 - [ ] A landing page
 
 ## Upkeep
+
+Fix sprite-tool's rough edges in sprite-tool, not here. Each fix is a tagged release, and this repo moves its pin.
 
 Sync with upstream at the end of each milestone, or sooner for a security fix. If a sync conflicts in the same file twice, move our change out of that file.

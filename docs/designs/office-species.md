@@ -186,10 +186,40 @@ Two things are added per agent: a line asking it to write to the user in the cho
 
 ### Art
 
-- Characters are drawn with [sprite-tool](https://github.com/ginstrom/sprite-tool), as text files in the repo. They match upstream's sizes: 18×28 portraits and 18×32 walking sprites. A small loader supplies frames through the existing `ThemeCast.getFrames` interface.
-- The floor is a new Tiled map with new 16×16 tiles. Upstream's map is 34×22 and uses only 102 distinct tiles, so that's the rough size of the job. sprite-tool has no tilemap export, so the map itself is made in Tiled.
+All of the pixel art, tiles as well as characters, is drawn with [sprite-tool](https://github.com/ginstrom/sprite-tool) as text files in `art/`. Agents can draw it, a diff shows what changed, and nobody else's licence is involved.
+
+I tried this before committing to it. The bear, desk, printer, wall and carpet below were drawn with sprite-tool, then laid out by upstream's own `TiledMapRenderer`:
+
+![Three bears, two desks and two printers in a small test office](../media/sprite-tool-test.png)
+
+**What works now**
+
+- Characters at upstream's 18×32 walking size. The bear has standing and walking frames, front and back. Upstream reuses the front frames for walking sideways, so six drawings make a complete character.
+- Tiles at 16×16, and furniture larger than one tile.
+- The automatic outline, which keeps the characters looking like one cast.
+
+**What sprite-tool can't do yet**
+
+Upstream finds a tile by counting its position in an unpadded grid. sprite-tool sorts its sheets by height and name, so adding a tile moves the others. In the test, one new cabinet moved the carpet, printer and wall, which would have scrambled any map already drawn.
+
+So sprite-tool gets a new export type, `tiled`:
+
+| It must | Because |
+|---|---|
+| Write an unpadded grid of fixed-size tiles, 16 columns by default, plus a Tiled `.tsj` tileset | That's what Tiled and the renderer read |
+| Cut a larger sprite, such as a 32×32 desk, into tiles | A desk should be drawn in one piece |
+| Keep each tile's number in a committed lock file. New tiles go at the end, and numbers of deleted tiles aren't reused | Maps refer to tiles by number |
+| Write a list of tile names and numbers | Code can ask for the desk's screen by name. Upstream hardcodes the numbers |
+| Fail when a sprite isn't a whole number of tiles | Otherwise it would be cut wrong without anyone noticing |
+
+A throwaway version of the grid, slicing and numbering took about 20 lines and passed the test above, including a flipped tile. sprite-tool's design lists tilemap export as a non-goal. This doesn't change that, because it exports the tiles and not the map. The design still needs an amendment to say so.
+
+- The floor is a new map, drawn in [Tiled](https://www.mapeditor.org/) with these tiles. Upstream's map is 34×22 and uses 102 distinct tiles, so that's the rough size of the job. A 2×2 desk counts as four.
+- A small loader supplies character frames through the existing `ThemeCast.getFrames` interface.
+- Portraits are 18×28 and should be derived from the walking sprite where possible, so each animal is drawn once. I haven't tested that.
+- When sprite-tool gets in the way, fix it there, release it, and pin the new version here. No workaround scripts in this repo.
 - The avatar editor only draws humans. It's hidden until it can draw animals.
-- Until the art is ready, plain colored tiles stand in. LimeZu tiles don't, even temporarily.
+- Until the art is finished, rough sprite-tool tiles stand in. LimeZu tiles don't, even temporarily.
 
 ### Identity and network
 
@@ -226,7 +256,7 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 | R5 | A CI test adds a throwaway locale folder and expects it to be found and validated |
 | R6 | Install the packaged app on a clean Mac and a clean Linux machine |
 | R7 | Upstream's Windows logic tests keep passing on macOS and Linux |
-| R8 | CI compares asset folders with `LICENSES.json`, and rejects the known LimeZu files by hash |
+| R8 | `sprite build --check` confirms the exported art matches its sources. CI also compares asset folders with `LICENSES.json`, and rejects the known LimeZu files by hash |
 | R9 | Search the build for upstream hosts, then record the packaged app's network requests from launch through one task |
 
 ## 8. Open questions and assumptions
