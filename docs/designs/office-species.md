@@ -1,0 +1,244 @@
+# Office Species: design
+
+## 1. Purpose and status
+
+Munder Difflin runs a set of CLI agents (Claude Code, Codex and others) as a pixel-art office. Each agent is a real terminal process with a desk, a mailbox and a memory file. An orchestrator hands out the work.
+
+Office Species keeps that harness and replaces the show. The joke is *Office Space*, the staff are animals, and the first language is Japanese.
+
+**Status:** ready to plan milestones 0 and 1 of the [roadmap](../roadmap.md). The open questions in section 8 don't block either one.
+
+## 2. Requirements and scope
+
+| ID | Requirement | Accepted when |
+|---|---|---|
+| R1 | Works as an agent harness: hire, assign, message, watch, stop | A bear and two workers finish a small task using a real CLI on each supported OS |
+| R2 | The theme riffs on *Office Space* | Each feature in the section 4 table has its joke in the app |
+| R3 | The cast are animals that riff on the film's characters | Ten characters have a portrait, a walking sprite, a name and lines |
+| R4 | Japanese is the default, and complete | A fresh install shows no unintended English, including native dialogs, menus and notifications |
+| R5 | A new language needs no code change | Adding one locale folder makes the language appear in the picker, and CI reports what's missing |
+| R6 | Runs natively on macOS and Linux | Packaged apps install and pass the R1 task on both |
+| R7 | Windows stays possible | Upstream's Windows branches are kept, though we don't build or test them |
+| R8 | Only ships assets we may redistribute | CI fails if a file under an asset folder has no licence entry |
+| R9 | Never contacts upstream's services | A packaged app makes no request to upstream's repo, site or analytics |
+
+**Not in scope:** the paid Munder Difflin features (remote office, cloud office, teams), our own hosting, selectable themes, a landing page, and Windows builds.
+
+## 3. Current system
+
+I inspected upstream at `979d1cfb` (23 December 2026, app version 0.6.1). It's Electron, React, Pixi.js, xterm.js and `node-pty`, about 128,000 lines of TypeScript. The source is MIT.
+
+On an Apple silicon Mac, the typecheck and build pass. So does the test suite: 1,319 tests, of which 7 are skipped. Six tests failed on the first run because of how I had set up the test environment, and passed once that was fixed. I installed without the native rebuild and didn't launch the app, so launching it is still to be proven. I haven't run any of this on Linux.
+
+### What we get for free
+
+- **Localization is well under way.** Upstream uses i18next, with 11 languages. `ja.json` has all 1,995 of the English file's keys.
+- **There's a theme seam.** `themeRegistry.ts` holds the map, seats, errands, palette and cast as data.
+- **The boss can be renamed.** Locale strings say `{{godName}}`, not "Michael."
+- **There's an IME guard.** `imeGuard.ts` stops the Enter that picks a kanji candidate from also sending the message.
+- **Mac and Linux targets exist:** a universal Mac build, and an x64 AppImage.
+
+### What gets in the way
+
+| Finding | Consequence |
+|---|---|
+| The tilesets are LimeZu's *Modern Interiors*. Its licence says you can't "resell or distribute the asset to others" | We can't put them in this repo. We need our own tiles |
+| Cast names, blurbs and break-room chatter are hardcoded English (`castRoster.ts`, `cafeteriaLines.ts`) | The jokes are the part that isn't localized |
+| 46 of 137 `.tsx` files never call `useTranslation`. Main-process dialogs, menus and notifications contain literal English | R4 needs an audit. Some of the 46 have no text at all |
+| The language is saved in the renderer's `localStorage` | The main process can't read it, so it can't translate its own dialogs |
+| Font stacks list Chinese fonts ahead of any Japanese one | Where those fonts are installed, kanji can appear in their Chinese forms (直 and 骨 are the usual giveaways) |
+| The pixel font is bundled as a Latin subset | Japanese headings fall back to a smooth system font |
+| Speech bubbles cap text at 150 or 160 characters | That's tuned for English. The same count in Japanese takes up about twice the width |
+| Portraits are built from human parts: skin, hair, glasses | Animals need a different source of sprites |
+| Settings content, the model list and update checks come from upstream's GitHub | These must be removed or repointed |
+| CI runs only on macOS | Linux needs its own job |
+
+Upstream also moves fast: at least 36 commits touched `src` in the past week. `main/index.ts` (8,573 lines) and `main/hive.ts` (5,742) are among the busiest files, so that's where our edits would hurt most.
+
+## 4. Proposed behavior
+
+### The premise
+
+The user is the new owner of 株式会社イヌテック (Inutech), a software company of no clear purpose. 犬 plus Initech. The staff do real work and complain about it.
+
+The film went straight to video in Japan, as 『リストラ・マン』, and few people there know it. So **every joke has to work for someone who has never seen it.** Fortunately, a boss who drops by late on Friday with a small favor needs no translation. Where the film has cover sheets, we also have ハンコ, 稟議 and 週報.
+
+"TPS report" even improves. In Japan, TPS is the Toyota Production System, so a TPS報告書 sounds like something you'd really have to file.
+
+### The cast
+
+IDs are species, so they stay the same when names change. Names are written fresh for each language. The puns were chosen in Japanese, and an English pun doesn't have to match.
+
+| ID | Riff on | Japanese | English (draft) | The joke |
+|---|---|---|---|---|
+| `bear` | Lumbergh | ランバーグマ | Bill Lumbear | ランバーグ + 熊. The orchestrator. Holds a mug, asks for one more thing |
+| `gibbon` | Peter Gibbons | ギボン | Peter Gibbon | He was nearly one already. The default worker |
+| `pig` | Milton | ミル豚 | Hamilton | 豚 is read *ton*. Red stapler, worst desk |
+| `shark` | Samir | サメール | to be decided | サメ. Fierce, except with the printer |
+| `colt` | Michael Bolton | コルトン | Michael Colton | Tired of being asked about his name |
+| `bobcat-a`, `bobcat-b` | The Bobs | ボブとボブ | Bob and Bob | ボブキャット. Consultants. See below |
+| `kangaroo` | Joanna | ジョーイナ | Joeyanna | Keeps the required badges in her pouch |
+| `frog` | Tom Smykowski | トムガエル | Tom Croakowski | Jumps to conclusions |
+| `donkey` | Lawrence | ロバレンス | to be decided | ロバ. Lives next door, heard everything |
+
+Seven of the ten can be hired. The bear already runs the place, and the Bobs are not agents. They're the face of the spending and runaway checks, and they turn up when an agent is being audited.
+
+One line we don't cross: Samir's joke is the shark, not his nationality or how hard his surname is to say.
+
+### Where the jokes live
+
+| Harness feature | In the office |
+|---|---|
+| Orchestrator assigns a task | The bear walks over to the desk |
+| Agent's completion report | TPS報告書, with a cover sheet |
+| "Ask me" approvals | 稟議. Approving stamps it with a ハンコ |
+| Circuit breaker | The Bobs arrive with a clipboard |
+| Agent idle for a long time | Desk moves toward the basement. The pig is already there |
+| Engine or tool failure | The printer jams |
+| Skills and tools | Badges on the kangaroo's sash |
+| Cost ledger | Fractions of a yen, going somewhere |
+| Monday schedule | 月曜日 notice on the wall |
+
+Sample lines, original to this project:
+
+- Bear: 「あ、これ急ぎじゃないんだけどね。今日中で」
+- Pig: 「席替え、ぼくだけ聞いてないです……」
+- Bobs: 「この三時間のトークン、どなたの決裁ですか？」
+- Frog: 「まだ読んでませんが、原因はわかりました」
+
+### When the app stops joking
+
+Anything that deletes, spends, grants access or reports an error is written plainly. The joke can stand beside the message, but it can't be the message. A person deciding whether to delete a folder shouldn't have to work out what the bear means.
+
+If a joke is missing in some language, the character stays quiet. If a plain UI string is missing, English appears and CI reports it.
+
+## 5. Technical design
+
+### Relationship to upstream
+
+Import a filtered snapshot and keep upstream's file layout.
+
+- A branch called `upstream` holds only filtered upstream snapshots. Each sync adds one commit there, then merges into `main`. Git gets a common ancestor, so later syncs are ordinary three-way merges.
+- `UPSTREAM.md` records the source commit and the filter. A script applies the filter, and the same script does every sync.
+- The filter leaves out `docs/`, `blog/`, `seo/`, `landing-remotion/`, `evidence/`, the tilesets, the map built on them, and logos that aren't needed.
+- The filter must run **before the first commit**. A tileset deleted later is still in the history, and still being distributed.
+- Upstream's `LICENSE` text is kept as `LICENSE-UPSTREAM`.
+
+A GitHub fork would be quicker to start, but it would carry the tilesets, over 500 MB of docs and blog, and all of their history. A rewrite would give us cleaner code and take away the thing that already works. The cost of my choice is that syncing is our job, so our changes go in new files wherever they can.
+
+Internal names such as `window.cth` and the `md-` prefixes stay. Users don't see them, and renaming them would make every sync conflict.
+
+### Theme and language (proposed paths)
+
+```text
+src/
+  locales/
+    ja/
+      locale.json      name, direction, fonts, bubble limits, status
+      app.json         plain UI text
+      flavor.json      names, blurbs, chatter, joke labels
+    en/...
+  theme/
+    cast.ts            species IDs, colors, sprite references
+    floor.ts           map, seats, errands (upstream's ThemeConfig shape)
+assets/                sprites, tiles, fonts, LICENSES.json
+```
+
+**`app` and `flavor` are separate because they're different jobs.** `app` is translated and should match the source. `flavor` is written: the right Korean line may share nothing with the Japanese one except who says it. Flavor lines are lists, so each language can have as many as it likes:
+
+```json
+{
+  "cast": { "pig": { "name": "ミル豚", "blurb": "総務部。席は地下。" } },
+  "chatter": { "pig": { "coffee": ["席替え、ぼくだけ聞いてないです……"] } }
+}
+```
+
+**`locale.json`** contains everything about a language that isn't a sentence:
+
+```json
+{
+  "code": "ja",
+  "label": "日本語",
+  "dir": "ltr",
+  "status": "supported",
+  "fonts": { "ui": ["Hiragino Sans", "Noto Sans CJK JP"], "pixel": ["DotGothic16"] },
+  "bubble": { "maxChars": 60 }
+}
+```
+
+The numbers and fonts above are starting points to be tested on screen.
+
+Rules:
+
+1. Vite discovers locale folders at build time. No list of languages exists anywhere in the code.
+2. `supported` locales must have every `app` key and at least one line per character, or CI fails. `draft` locales get a report, and are offered in development builds only.
+3. Placeholders such as `{{count}}` must match English in every locale.
+4. English stays the source for `app` keys, because upstream adds them there. Japanese is the default the user sees.
+5. The language is saved in the app's config file. The main process and the renderer both read it from there.
+6. A generated `qps` pseudo-locale (`［Śàvé～～］`) makes hardcoded text visible.
+7. Upstream's other nine translations are imported as `draft`. They're complete, but no one has checked them against this theme.
+
+### What agents are told
+
+The instructions that make the harness work (mailbox format, commands, task states) stay in English and stay identical in every language. They're a protocol, and upstream's tests cover them.
+
+Two things are added per agent: a line asking it to write to the user in the chosen language, and an optional short persona. The persona is **off by default** and applies only to messages addressed to the user. A gibbon who hates his job is funny in a speech bubble and less so in a commit message.
+
+### Art
+
+- Characters are drawn with [sprite-tool](https://github.com/ginstrom/sprite-tool), as text files in the repo. They match upstream's sizes: 18×28 portraits and 18×32 walking sprites. A small loader supplies frames through the existing `ThemeCast.getFrames` interface.
+- The floor is a new Tiled map with new 16×16 tiles. Upstream's map is 34×22 and uses only 102 distinct tiles, so that's the rough size of the job. sprite-tool has no tilemap export, so the map itself is made in Tiled.
+- The avatar editor only draws humans. It's hidden until it can draw animals.
+- Until the art is ready, plain colored tiles stand in. LimeZu tiles don't, even temporarily.
+
+### Identity and network
+
+Office Species gets its own app ID, name, URL scheme, data folder and default office folder, so it can be installed beside Munder Difflin without touching its data.
+
+Removed: the PostHog client, the remote settings card, sponsor content, and links to upstream's paid plans. The model list ships with the app. Update checks look at this repo, and stay off while the repo is private.
+
+### Platforms
+
+"Natively" is taken to mean a packaged desktop app, with no browser, container or VM. Electron does that. A Tauri or Swift version would mean rewriting the 46,000-line main process to gain a smaller download.
+
+| | macOS | Linux |
+|---|---|---|
+| Package | Universal `.dmg` | x64 AppImage and `.deb` |
+| CI | Typecheck, tests, build | The same, plus a launch under a virtual display |
+| Check by hand | Japanese input, permission prompts, sleep and wake | Japanese input with fcitx5 and ibus, on X11 and Wayland, and saved keys with no keyring |
+
+**Windows, to do:** keep upstream's `win32` branches and tests as imported, remove the Windows packaging targets, and open an issue listing what's needed to turn them back on.
+
+## 6. Consequences
+
+- **Security.** The app runs agents with the user's own logins, and can run them without asking first. We inherit that along with upstream's protections. New installs should start in ask-first mode, and M1 checks which way upstream's default goes.
+- **Parody.** We don't use the film's title, logo, footage, actors' likenesses or dialogue. The name *Office Species* is still an obvious pun on the title. I think that's reasonable for a free parody, but it's a judgment, not legal advice. It's worth a second look before any public release, and certainly before charging for anything.
+- **Upstream.** Upstream sells a paid edition. We remove its name and branding, and keep the credit.
+- **Going back.** Until the first release there are no users to migrate. After that, the office folder is plain files that remain readable without the app.
+
+## 7. Verification
+
+| Requirement | Check |
+|---|---|
+| R1 | Upstream's test suite on each push, plus the three-agent task by hand before a release |
+| R2, R3 | Screenshot of each joke and character. A Japanese reader who hasn't seen the film reads the lines |
+| R4 | Pseudo-locale walk through every screen, dialog, menu and notification |
+| R5 | A CI test adds a throwaway locale folder and expects it to be found and validated |
+| R6 | Install the packaged app on a clean Mac and a clean Linux machine |
+| R7 | Upstream's Windows logic tests keep passing on macOS and Linux |
+| R8 | CI compares asset folders with `LICENSES.json`, and rejects the known LimeZu files by hash |
+| R9 | Search the build for upstream hosts, then record the packaged app's network requests from launch through one task |
+
+## 8. Open questions and assumptions
+
+None of these block milestones 0 and 1.
+
+| Question | Working answer | Needed by |
+|---|---|---|
+| Is *Office Species* the name? | Yes. A web search found no product using it, but that isn't a trademark search | First public release |
+| What's the Japanese title? | 「リストラ・アニマル」, from the film's Japanese title and エコノミック・アニマル | M3 |
+| Which engines are supported at first? | Claude Code and Codex are tested. The rest stay available, marked untested | M1 |
+| Are Mac builds signed? | Unsigned for now. Signing needs an Apple Developer account | M5 |
+| Which Linux distribution do we test? | Ubuntu LTS | M2 |
+
+**Assumptions:** upstream stays MIT, and its theme seam stays roughly where it is. If either changes, we stop syncing and carry on from the last good import.

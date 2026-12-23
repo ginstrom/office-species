@@ -1,0 +1,85 @@
+# Roadmap
+
+Milestones are in dependency order. There are no dates, because the art is the biggest job and I don't yet know how long a tile takes.
+
+Requirement numbers refer to the [design](designs/office-species.md).
+
+## M0: Import
+
+Get upstream into the repo without anything we can't distribute.
+
+- [ ] Write the filter and sync script
+- [ ] Commit the filtered snapshot to the `upstream` branch and merge it to `main`
+- [ ] Add `UPSTREAM.md`, `LICENSE-UPSTREAM` and the asset licence check (R8)
+- [ ] Add placeholder tiles and a placeholder map
+- [ ] Run typecheck, tests and build in CI on macOS and Linux
+
+**Done when:** CI is green on both, the app launches with placeholder tiles, and no LimeZu file is anywhere in the git history.
+
+## M1: Make it ours
+
+- [ ] New app ID, name, URL scheme, data folder and default office folder
+- [ ] Remove analytics, remote settings content and paid-plan links (R9)
+- [ ] Start new installs in ask-first mode
+- [ ] Replace the cast roster with species IDs. The bear is the orchestrator
+- [ ] Hide the avatar editor
+- [ ] Run the three-agent task with Claude Code, then with Codex (R1)
+
+**Done when:** it runs beside Munder Difflin without sharing any data, and makes no request to an upstream service.
+
+## M2: Language machinery, and Japanese
+
+This comes before the jokes, so they're written once, in the right place.
+
+- [ ] Locale folders, discovery, and separate `app` and `flavor` files (R5)
+- [ ] Save the language in config, and read it from the main process
+- [ ] Pseudo-locale and CI checks
+- [ ] Move hardcoded text out of components, dialogs, menus and notifications (R4)
+- [ ] Japanese fonts, bubble sizes and line breaks
+- [ ] Test Japanese input on macOS, and on Linux with fcitx5 and ibus
+- [ ] Read all of the imported Japanese and fix what sounds translated
+
+**Done when:** a pseudo-locale walk finds no hardcoded text, and a fresh install is in Japanese from the first window to the quit dialog.
+
+## M3: The office
+
+Start with one finished corner: the bear, the pig, two desks and the printer. If that isn't funny, the other eight characters won't save it.
+
+- [ ] One corner, complete with art, lines and animation
+- [ ] Show it to a Japanese reader who hasn't seen the film
+- [ ] Tiles and map for the whole floor
+- [ ] The remaining eight characters (R3)
+- [ ] 稟議 and ハンコ, TPS報告書, the Bobs, the printer, and the basement (R2)
+- [ ] Settle the Japanese title
+
+**Done when:** no placeholder art is left and every joke in the design has a screenshot.
+
+## M4: Prove the machinery with English
+
+- [ ] Write the English `flavor` file from scratch, including the two missing names
+- [ ] Check every English `app` string against the new theme
+- [ ] Write a short guide to adding a language
+
+**Done when:** English is `supported` and adding it touched no code. If it did, fix the machinery first.
+
+## M5: First release, 0.1
+
+- [ ] Universal `.dmg`, AppImage and `.deb`
+- [ ] Decide on Mac signing
+- [ ] Clean-machine installs on both systems (R6)
+- [ ] Credits screen, README screenshots, and a second look at the name and parody question
+- [ ] Sync with upstream once more, and make the repo public if it isn't already
+
+**Done when:** someone else can install it and finish the three-agent task without help.
+
+## Later
+
+- [ ] **Windows.** Turn the build targets back on, add CI, and test ConPTY, installer and Japanese input
+- [ ] More languages, starting from upstream's nine drafts
+- [ ] An avatar editor that draws animals
+- [ ] ARM Linux builds
+- [ ] A landing page
+
+## Upkeep
+
+Sync with upstream at the end of each milestone, or sooner for a security fix. If a sync conflicts in the same file twice, move our change out of that file.
