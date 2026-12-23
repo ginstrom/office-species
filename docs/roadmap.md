@@ -15,7 +15,6 @@ Get upstream into the repo without anything we can't distribute, settle what clo
 - [ ] Draw rough tiles and a placeholder map. The bear, desk, printer, wall and carpet in `art/` are a start
 - [ ] Pin that sprite-tool release (0.8.0 until then), commit the exported art, and run `sprite build --check` in CI
 - [ ] Run typecheck, tests and build in CI on macOS and Linux
-
 - [ ] New app ID, name, URL scheme, data folder and default office folder
 - [ ] Remove upstream's branding, analytics, remote settings content and paid-plan links (R9)
 - [ ] Take a second look at the name and the parody question
