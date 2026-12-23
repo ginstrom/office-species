@@ -4,3 +4,7 @@
 
 - The first import of Munder Difflin's harness, at 0.6.1, with its analytics, remote content and art left out
 - A placeholder office, drawn from scratch
+- The staff are animals. A bear runs the place, and there are seven others to hire
+- Agents ask before they act, unless you turn on auto mode
+- The avatar editor is gone, and so are upstream's lines from *The Office*
+- Fixed: Codex never got a message taller than its terminal

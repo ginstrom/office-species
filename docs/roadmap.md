@@ -26,10 +26,10 @@ Get upstream into the repo without anything we can't distribute, settle what clo
 
 ## M1: Make it ours
 
-- [ ] Start new installs in ask-first mode
-- [ ] Replace the cast roster with species IDs. The bear is the orchestrator
-- [ ] Hide the avatar editor
-- [ ] Run the three-agent task with Claude Code, then with Codex (R1)
+- [x] Start new installs in ask-first mode
+- [x] Replace the cast roster with species IDs. The bear is the orchestrator
+- [x] Hide the avatar editor
+- [x] Run the three-agent task with Claude Code, then with Codex (R1)
 
 **Done when:** it runs beside Munder Difflin without sharing any data, and makes no request to an upstream service.
 

@@ -28,6 +28,8 @@ The sync stops if upstream adds a binary file we haven't looked at. Find out whe
 
 **It keeps out the parts that talk to upstream.** These are the analytics, the settings card and the model list that the app fetches. We have our own `src/main/analytics.ts` and `src/main/modelCatalog.ts` in their place. They do nothing, but they let upstream's calls to them stay as they are, so those lines don't conflict.
 
+**It keeps out the people.** Upstream draws its staff in code, in `portraitArt.ts` and `costumes.ts`. Ours are PNGs, so those two files and their tests stay out. `castRoster.ts` and `cast.ts` keep upstream's names but are ours inside, so expect to resolve a conflict there by keeping our side.
+
 **It changes the name.** Doing that by hand on `main` would mean a conflict every time upstream edited a line with its name in it. Some names stay:
 
 - Credits, copyright lines and issue links, which have to stay true
