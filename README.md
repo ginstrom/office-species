@@ -4,9 +4,17 @@
 
 A desktop app that runs your AI coding agents as an office you can watch. The staff are animals, the boss is a bear, and somebody has taken the pig's stapler.
 
-It's a parody of a certain 1999 film about hating your job, built on the open source [Munder Difflin](https://github.com/HarnessMD/munder-difflin) harness. Japanese comes first. Other languages are meant to be a folder you add, not a code change.
+It's a parody of a certain 1999 film about hating your job. Japanese comes first. Other languages are meant to be a folder you add, not a code change.
 
-**Status: design only.** There's nothing to run yet.
+## Where this comes from
+
+Office Species is inspired by [Munder Difflin](https://github.com/HarnessMD/munder-difflin), by Chaitanya Giri and its [contributors](https://github.com/HarnessMD/munder-difflin/blob/main/CONTRIBUTORS.md), and borrows a lot from it. Running agents as an office you can watch is their idea. The harness underneath will be their code: the terminals, the mailboxes, the task board and the safety checks. If you want the original, in English and with a different office, go and use it. It's very good.
+
+We decided to clone it rather than contribute a theme because we want to follow our own vision: a different joke, a cast of animals, and an app written for Japanese readers first. That changes too much to ask another project to carry it. We'll keep merging their improvements, and where a fix of ours would help them too, we'd like to offer it back.
+
+## Status
+
+**Design only.** There's nothing to run yet.
 
 | Platform | Plan |
 |---|---|
@@ -21,6 +29,11 @@ It's a parody of a certain 1999 film about hating your job, built on the open so
 
 ## License and credits
 
-The code is [MIT](LICENSE). When upstream code is imported, it stays under its own MIT notice, copyright Chaitanya Giri.
+Our code is [MIT](LICENSE). What we borrow keeps its own copyright and license notice:
+
+- **Munder Difflin** (MIT, copyright Chaitanya Giri): the harness and most of the app.
+- **[the-office](https://github.com/shahar061/the-office)** (ISC, copyright shahar061): parts of the office floor, which Munder Difflin ported from it.
+
+None of their code is here yet. It arrives with the first import, and the notices arrive with it.
 
 Office Species is an unofficial parody. It isn't affiliated with or endorsed by the makers of *Office Space*, *The Office*, or Munder Difflin.

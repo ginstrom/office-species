@@ -4,6 +4,8 @@
 
 Munder Difflin runs a set of CLI agents (Claude Code, Codex and others) as a pixel-art office. Each agent is a real terminal process with a desk, a mailbox and a memory file. An orchestrator hands out the work.
 
+The idea and the harness are theirs, and Office Species borrows heavily from both. It's a separate project because we want to follow our own vision, not because anything is wrong with the original.
+
 Office Species keeps that harness and replaces the show. The joke is *Office Space*, the staff are animals, and the first language is Japanese.
 
 **Status:** ready to plan milestones 0 and 1 of the [roadmap](../roadmap.md). The open questions in section 8 don't block either one.
@@ -21,6 +23,7 @@ Office Species keeps that harness and replaces the show. The joke is *Office Spa
 | R7 | Windows stays possible | Upstream's Windows branches are kept, though we don't build or test them |
 | R8 | Only ships assets we may redistribute | CI fails if a file under an asset folder has no licence entry |
 | R9 | Never contacts upstream's services | A packaged app makes no request to upstream's repo, site or analytics |
+| R10 | Says plainly what it borrowed and from whom | The README, the app's credits screen and the packaged licence files name Munder Difflin and the-office |
 
 **Not in scope:** the paid Munder Difflin features (remote office, cloud office, teams), our own hosting, selectable themes, a landing page, and Windows builds.
 
@@ -122,7 +125,9 @@ Import a filtered snapshot and keep upstream's file layout.
 - `UPSTREAM.md` records the source commit and the filter. A script applies the filter, and the same script does every sync.
 - The filter leaves out `docs/`, `blog/`, `seo/`, `landing-remotion/`, `evidence/`, the tilesets, the map built on them, and logos that aren't needed.
 - The filter must run **before the first commit**. A tileset deleted later is still in the history, and still being distributed.
-- Upstream's `LICENSE` text is kept as `LICENSE-UPSTREAM`.
+- Upstream's MIT notice is kept in `LICENSE-UPSTREAM`, along with the ISC notice for `shahar061/the-office`. Upstream ported its map renderer, camera, pathfinding and character code from there. Both ship inside the packaged app.
+- Comments in the source that credit other projects stay where they are.
+- Fixes that aren't about our theme are offered back upstream.
 
 A GitHub fork would be quicker to start, but it would carry the tilesets, over 500 MB of docs and blog, and all of their history. A rewrite would give us cleaner code and take away the thing that already works. The cost of my choice is that syncing is our job, so our changes go in new files wherever they can.
 
@@ -202,7 +207,7 @@ I tried this before committing to it. The bear, desk, printer, wall and carpet b
 
 Upstream finds a tile by counting its position in an unpadded grid. sprite-tool sorts its sheets by height and name, so adding a tile moves the others. In the test, one new cabinet moved the carpet, printer and wall, which would have scrambled any map already drawn.
 
-So sprite-tool gets a new export type, `tiled`:
+So sprite-tool gets a new export type, `tiled` ([ginstrom/sprite-tool#4](https://github.com/ginstrom/sprite-tool/issues/4)):
 
 | It must | Because |
 |---|---|
@@ -243,7 +248,7 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 
 - **Security.** The app runs agents with the user's own logins, and can run them without asking first. We inherit that along with upstream's protections. New installs should start in ask-first mode, and M1 checks which way upstream's default goes.
 - **Parody.** We don't use the film's title, logo, footage, actors' likenesses or dialogue. The name *Office Species* is still an obvious pun on the title. I think that's reasonable for a free parody, but it's a judgment, not legal advice. It's worth a second look before any public release, and certainly before charging for anything.
-- **Upstream.** Upstream sells a paid edition. We remove its name and branding, and keep the credit.
+- **Upstream.** Upstream sells a paid edition. We don't use its name or branding for our product, and we credit it prominently (R10).
 - **Going back.** Until the first release there are no users to migrate. After that, the office folder is plain files that remain readable without the app.
 
 ## 7. Verification
@@ -258,6 +263,7 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 | R7 | Upstream's Windows logic tests keep passing on macOS and Linux |
 | R8 | `sprite build --check` confirms the exported art matches its sources. CI also compares asset folders with `LICENSES.json`, and rejects the known LimeZu files by hash |
 | R9 | Search the build for upstream hosts, then record the packaged app's network requests from launch through one task |
+| R10 | Read the credits screen, and check that both notices are in the packaged app |
 
 ## 8. Open questions and assumptions
 

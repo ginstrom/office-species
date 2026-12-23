@@ -10,10 +10,10 @@ Get upstream into the repo without anything we can't distribute.
 
 - [ ] Write the filter and sync script
 - [ ] Commit the filtered snapshot to the `upstream` branch and merge it to `main`
-- [ ] Add `UPSTREAM.md`, `LICENSE-UPSTREAM` and the asset licence check (R8)
-- [ ] Add a `tiled` export to sprite-tool, amend its design, and release it (see [Art](designs/office-species.md#art))
+- [ ] Add `UPSTREAM.md`, `LICENSE-UPSTREAM` with both the MIT and ISC notices (R10), and the asset licence check (R8)
+- [ ] Add a `tiled` export to sprite-tool and release it: [sprite-tool#4](https://github.com/ginstrom/sprite-tool/issues/4). It blocks the placeholder tiles
 - [ ] Draw rough tiles and a placeholder map. The bear, desk, printer, wall and carpet in `art/` are a start
-- [ ] Pin the sprite-tool version, and run `sprite build --check` in CI
+- [ ] Pin that sprite-tool release (0.8.0 until then), commit the exported art, and run `sprite build --check` in CI
 - [ ] Run typecheck, tests and build in CI on macOS and Linux
 
 **Done when:** CI is green on both, the app launches with placeholder tiles, and no LimeZu file is anywhere in the git history.
@@ -69,7 +69,7 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 - [ ] Universal `.dmg`, AppImage and `.deb`
 - [ ] Decide on Mac signing
 - [ ] Clean-machine installs on both systems (R6)
-- [ ] Credits screen, README screenshots, and a second look at the name and parody question
+- [ ] Credits screen that names Munder Difflin and the-office first (R10), README screenshots, and a second look at the name and parody question
 - [ ] Sync with upstream once more, and make the repo public if it isn't already
 
 **Done when:** someone else can install it and finish the three-agent task without help.
