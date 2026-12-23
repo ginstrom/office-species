@@ -8,7 +8,7 @@ It's a parody of a certain 1999 film about hating your job. Japanese comes first
 
 ## Where this comes from
 
-Office Species is inspired by [Munder Difflin](https://github.com/HarnessMD/munder-difflin), by Chaitanya Giri and its [contributors](https://github.com/HarnessMD/munder-difflin/blob/main/CONTRIBUTORS.md), and borrows a lot from it. Running agents as an office you can watch is their idea. The harness underneath will be their code: the terminals, the mailboxes, the task board and the safety checks. If you want the original, in English and with a different office, go and use it. It's very good.
+Office Species is inspired by [Munder Difflin](https://github.com/HarnessMD/munder-difflin), by Chaitanya Giri and its [contributors](https://github.com/HarnessMD/munder-difflin/blob/main/CONTRIBUTORS.md), and borrows a lot from it. We got the idea of running agents as an office you can watch from them. The harness underneath will be their code: the terminals, the mailboxes, the task board and the safety checks. If you'd like the original, with a different office and a working app, go and use it.
 
 We decided to clone it rather than contribute a theme because we want to follow our own vision: a different joke, a cast of animals, and an app written for Japanese readers first. That changes too much to ask another project to carry it. We'll keep merging their improvements, and where a fix of ours would help them too, we'd like to offer it back.
 

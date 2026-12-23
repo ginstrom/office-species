@@ -4,7 +4,7 @@
 
 Munder Difflin runs a set of CLI agents (Claude Code, Codex and others) as a pixel-art office. Each agent is a real terminal process with a desk, a mailbox and a memory file. An orchestrator hands out the work.
 
-The idea and the harness are theirs, and Office Species borrows heavily from both. It's a separate project because we want to follow our own vision, not because anything is wrong with the original.
+Office Species takes its inspiration from Munder Difflin and borrows heavily from its code. It's a separate project because we want to follow our own vision, not because anything is wrong with the original.
 
 Office Species keeps that harness and replaces the show. The joke is *Office Space*, the staff are animals, and the first language is Japanese.
 
