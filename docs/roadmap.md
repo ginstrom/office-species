@@ -8,17 +8,17 @@ Requirement numbers refer to the [design](designs/office-species.md).
 
 Get upstream into the repo without anything we can't distribute, settle what cloning it leaves us to clean up, and open the repo.
 
-- [ ] Write the filter and sync script
-- [ ] Commit the filtered snapshot to the `upstream` branch and merge it to `main`
-- [ ] Add `UPSTREAM.md`, `LICENSE-UPSTREAM` with both the MIT and ISC notices (R10), and the asset licence check (R8)
-- [ ] Add a `tiled` export to sprite-tool and release it: [sprite-tool#4](https://github.com/ginstrom/sprite-tool/issues/4). It blocks the placeholder tiles
-- [ ] Draw rough tiles and a placeholder map. The bear, pig and furniture in `art/` are a start, and set the style
-- [ ] Pin that sprite-tool release (0.8.0 until then), commit the exported art, and run `sprite build --check` in CI
-- [ ] Run typecheck, tests and build in CI on macOS and Linux
-- [ ] New app ID, name, URL scheme, data folder and default office folder
-- [ ] Remove upstream's branding, analytics, remote settings content and paid-plan links (R9)
-- [ ] Take a second look at the name and the parody question
-- [ ] Make the repo public
+- [x] Write the filter and sync script
+- [x] Commit the filtered snapshot to the `upstream` branch and merge it to `main`
+- [x] Add `UPSTREAM.md`, `LICENSE-UPSTREAM` with both the MIT and ISC notices (R10), and the asset licence check (R8)
+- [x] Add a `tiled` export to sprite-tool and release it: [sprite-tool#4](https://github.com/ginstrom/sprite-tool/issues/4)
+- [x] Draw rough tiles and a placeholder map. The bear, pig and furniture in `art/` are a start, and set the style
+- [x] Pin that sprite-tool release (0.9.1), commit the exported art, and run `sprite build --check` in CI
+- [x] Run typecheck, tests and build in CI on macOS and Linux
+- [x] New app ID, name, URL scheme, data folder and default office folder
+- [x] Remove upstream's branding, analytics, remote settings content and paid-plan links (R9)
+- [x] Take a second look at the name and the parody question
+- [x] Make the repo public
 
 **Before going public:** no LimeZu file is anywhere in the git history on any branch, both licence notices are in place, nothing presents itself as Munder Difflin, and a secrets scan of the history is clean.
 

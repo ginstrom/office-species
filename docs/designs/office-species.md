@@ -134,6 +134,7 @@ Import a filtered snapshot and keep upstream's file layout.
 
 - A branch called `upstream` holds only filtered upstream snapshots. Each sync adds one commit there, then merges into `main`. Git gets a common ancestor, so later syncs are ordinary three-way merges.
 - `UPSTREAM.md` records the source commit and the filter. A script applies the filter, and the same script does every sync.
+- The filter also renames the app. Done by hand on `main`, that would conflict every time upstream edited a line with its name in it.
 - The filter leaves out `docs/`, `blog/`, `seo/`, `landing-remotion/`, `evidence/`, the tilesets, the map built on them, and logos that aren't needed.
 - The filter must run **before the first commit**. A tileset deleted later is still in the history, and still being distributed.
 - Upstream's MIT notice is kept in `LICENSE-UPSTREAM`, along with the ISC notice for `shahar061/the-office`. Upstream ported its map renderer, camera, pathfinding and character code from there. Both ship inside the packaged app.
@@ -154,7 +155,7 @@ src/
       app.json         plain UI text
       flavor.json      names, blurbs, chatter, joke labels
     en/...
-  theme/
+  renderer/src/theme/
     cast.ts            species IDs, colors, sprite references
     floor.ts           map, seats, errands (upstream's ThemeConfig shape)
 assets/                sprites, tiles, fonts, LICENSES.json
@@ -225,11 +226,11 @@ I tried this before committing to it. Everything below was drawn with sprite-too
 - Tiles at 16×16, and furniture larger than one tile.
 - The automatic outline, which keeps the characters looking like one cast.
 
-**What sprite-tool can't do yet**
+**What sprite-tool couldn't do**
 
-Upstream finds a tile by counting its position in an unpadded grid. sprite-tool sorts its sheets by height and name, so adding a tile moves the others. In the test, one new cabinet moved the carpet, printer and wall, which would have scrambled any map already drawn.
+Upstream finds a tile by counting its position in an unpadded grid. sprite-tool sorted its sheets by height and name, so adding a tile moved the others. In the test, one new cabinet moved the carpet, printer and wall, which would have scrambled any map already drawn.
 
-So sprite-tool gets a new export type, `tiled` ([ginstrom/sprite-tool#4](https://github.com/ginstrom/sprite-tool/issues/4)):
+So sprite-tool got a new export type in 0.9.0, `tiled` ([ginstrom/sprite-tool#4](https://github.com/ginstrom/sprite-tool/issues/4)):
 
 | It must | Because |
 |---|---|
@@ -239,7 +240,7 @@ So sprite-tool gets a new export type, `tiled` ([ginstrom/sprite-tool#4](https:/
 | Write a list of tile names and numbers | Code can ask for the desk's screen by name. Upstream hardcodes the numbers |
 | Fail when a sprite isn't a whole number of tiles | Otherwise it would be cut wrong without anyone noticing |
 
-A throwaway version of the grid, slicing and numbering took about 20 lines and passed the test above, including a flipped tile. sprite-tool's design lists tilemap export as a non-goal. This doesn't change that, because it exports the tiles and not the map. The design still needs an amendment to say so.
+A throwaway version of the grid, slicing and numbering took about 20 lines and passed the test above, including a flipped tile. sprite-tool's design lists tilemap export as a non-goal. This doesn't change that, because it exports the tiles and not the map.
 
 - The floor is a new map, drawn in [Tiled](https://www.mapeditor.org/) with these tiles. Upstream's map is 34×22 and uses 102 distinct tiles, so that's the rough size of the job. A 2×2 desk counts as four.
 - A small loader supplies character frames through the existing `ThemeCast.getFrames` interface. Our characters are shorter and wider than upstream's 18×32, so the seated crop, the bubble position and the camera need adjusting.
@@ -369,7 +370,9 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 ## 6. Consequences
 
 - **Security.** The app runs agents with the user's own logins, and can run them without asking first. We inherit that along with upstream's protections. New installs should start in ask-first mode, and M1 checks which way upstream's default goes.
-- **Parody.** We don't use the film's title, logo, footage, or its actors' likenesses or voices. We don't copy its dialogue either, with one deliberate nod: the bear's "...that would be great," an ordinary phrase that the film made famous. The name *Office Species* is still an obvious pun on the title. I think that's reasonable for a free parody, but it's a judgment, not legal advice. It's worth a second look before the repo goes public at the end of M0, and certainly before charging for anything.
+- **Parody.** We don't use the film's title, logo, footage, or its actors' likenesses or voices. We don't copy its dialogue either, with one deliberate nod: the bear's "...that would be great," an ordinary phrase that the film made famous. The name *Office Species* is still an obvious pun on the title. I think that's reasonable for a free parody, but it's a judgment, not legal advice.
+
+  I took the second look in December 2026. A web search found no product called Office Species. It didn't settle whether *Office Space* is registered as a trademark, and I didn't search the trademark registers. The US Supreme Court's 2023 decision in [Jack Daniel's v. VIP Products](https://www.dwt.com/insights/2023/06/scotus-jack-daniels-trademark-rogers-test) matters here: a parody used as a product's own name gets no special protection, only the ordinary test of whether people would be confused. I don't think anyone would take a free developer tool full of animals for the film, and the README says it's unofficial. So the name stays for now. Before charging for anything or putting it in an app store, search the registers and ask a lawyer. Renaming a repo is easy. Renaming a product with users isn't.
 - **Upstream.** Upstream sells a paid edition. We don't use its name or branding for our product, and we credit it prominently (R10).
 - **Going back.** Until the first release there are no users to migrate. After that, the office folder is plain files that remain readable without the app.
 
@@ -395,7 +398,7 @@ None of these block milestones 0 and 1.
 
 | Question | Working answer | Needed by |
 |---|---|---|
-| Is *Office Species* the name? | Yes. A web search found no product using it, but that isn't a trademark search | M0, before the repo goes public |
+| Is *Office Species* the name? | Yes, for a free project. Two web searches found no product using it, but neither was a trademark search | Settled for M0. Again before charging for anything |
 | What's the Japanese title? | 「リストラ・アニマル」, from the film's Japanese title and エコノミック・アニマル | M3 |
 | Which engines are supported at first? | Claude Code and Codex are tested. The rest stay available, marked untested | M1 |
 | Are Mac builds signed? | Unsigned for now. Signing needs an Apple Developer account | M5 |

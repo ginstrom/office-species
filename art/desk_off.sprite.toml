@@ -1,0 +1,36 @@
+canvas = "prop2x2"
+[frames]
+main = """
+................................
+................................
+..kkkkkkkkkkkkkkkkkkkkkkkkkkkk..
+.klwwwwwwwwwwwwwwwwwwwwwwwwwwdk.
+.kwkkkkkkkkkkkkkkkkkkkkkkkkkkdk.
+.kwCCDDDDDDCCCCCCCCCCCCCCCCCCdk.
+.kwCCDDDCCCCCCCCCCCCCCCCCCCCCdk.
+.kwCCCCCCCCCCCCCCCCCCCCCCCCCCdk.
+.kwCCCCCCCCCCCCCCCCCCCCCCCCCCdk.
+.kwCCCCCCCCCCCCCCCCCCCCCCCCCCdk.
+.kwCCCCCCCCCCCCCCCCCCCCCCCCCCdk.
+.kwCCCCCCCCCCCCCCCCCCCCCCCCCCdk.
+.kwCCCCCCCCCCCCCCCCCCCCCCCCCCdk.
+.kwCCCCCCCCCCCCCCCCCCCCCCCCCCdk.
+.kwCCCCCCCCCCCCCCCCCCCCCCCCCCdk.
+.kwCCCCCCCCCCCCCCCCCCCCCCCCCCdk.
+.kwCCCCCCCCCCCCCCCCCCCCCCCCCCdk.
+.kwkkkkkkkkkkkkkkkkkkkkkkkkkkdk.
+.kdddddddddddddddddddddddyddddk.
+..kkkkkkkkkkkkkkkkkkkkkkkkkkkk..
+uuuuuuuuuukddddddddddkuuuuuuuuuu
+uuuuuuuuukkkkkkkkkkkkkkuuuuuuuuu
+uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu
+uuuuukkkkkkkkkkkkkkkkkkuuuuuuuuu
+uuuuukwlwlwlwlwlwlwlwlkuukkuuuuu
+uuuuukllllllllllllllllkukwwkuuuu
+uuuuukkkkkkkkkkkkkkkkkkukwwkuuuu
+uuuuuuuuuuuuuuuuuuuuuuuukkuuuuuu
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU
+UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+"""

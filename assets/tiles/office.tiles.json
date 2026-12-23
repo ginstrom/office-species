@@ -1,0 +1,372 @@
+{
+  "sprites": {
+    "bin": {
+      "frames": {
+        "main": [
+          [
+            0
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "carpet": {
+      "frames": {
+        "main": [
+          [
+            1
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "chair": {
+      "frames": {
+        "main": [
+          [
+            2
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "clock": {
+      "frames": {
+        "main": [
+          [
+            3
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "coffee_machine": {
+      "frames": {
+        "main": [
+          [
+            4
+          ],
+          [
+            5
+          ]
+        ]
+      },
+      "size": [
+        1,
+        2
+      ]
+    },
+    "counter": {
+      "frames": {
+        "main": [
+          [
+            6
+          ],
+          [
+            7
+          ]
+        ]
+      },
+      "size": [
+        1,
+        2
+      ]
+    },
+    "desk_off": {
+      "frames": {
+        "main": [
+          [
+            8,
+            9
+          ],
+          [
+            10,
+            11
+          ]
+        ]
+      },
+      "size": [
+        2,
+        2
+      ]
+    },
+    "desk_on": {
+      "frames": {
+        "main": [
+          [
+            12,
+            13
+          ],
+          [
+            14,
+            15
+          ]
+        ]
+      },
+      "size": [
+        2,
+        2
+      ]
+    },
+    "desk_side": {
+      "frames": {
+        "main": [
+          [
+            16
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "floor_tile": {
+      "frames": {
+        "main": [
+          [
+            17
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "floor_wood": {
+      "frames": {
+        "main": [
+          [
+            18
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "fridge": {
+      "frames": {
+        "main": [
+          [
+            19
+          ],
+          [
+            20
+          ]
+        ]
+      },
+      "size": [
+        1,
+        2
+      ]
+    },
+    "meeting_table": {
+      "frames": {
+        "main": [
+          [
+            21,
+            22
+          ],
+          [
+            23,
+            24
+          ]
+        ]
+      },
+      "size": [
+        2,
+        2
+      ]
+    },
+    "plant": {
+      "frames": {
+        "main": [
+          [
+            25
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "printer": {
+      "frames": {
+        "main": [
+          [
+            26
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "shelf": {
+      "frames": {
+        "main": [
+          [
+            27
+          ],
+          [
+            28
+          ]
+        ]
+      },
+      "size": [
+        1,
+        2
+      ]
+    },
+    "sideboard": {
+      "frames": {
+        "main": [
+          [
+            29
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "solid": {
+      "frames": {
+        "main": [
+          [
+            30
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "table": {
+      "frames": {
+        "main": [
+          [
+            31,
+            32
+          ]
+        ]
+      },
+      "size": [
+        2,
+        1
+      ]
+    },
+    "vending": {
+      "frames": {
+        "main": [
+          [
+            33
+          ],
+          [
+            34
+          ]
+        ]
+      },
+      "size": [
+        1,
+        2
+      ]
+    },
+    "wall": {
+      "frames": {
+        "main": [
+          [
+            35
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "wall_top": {
+      "frames": {
+        "main": [
+          [
+            36
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "wall_upper": {
+      "frames": {
+        "main": [
+          [
+            37
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "water_cooler": {
+      "frames": {
+        "main": [
+          [
+            38
+          ],
+          [
+            39
+          ]
+        ]
+      },
+      "size": [
+        1,
+        2
+      ]
+    },
+    "window": {
+      "frames": {
+        "main": [
+          [
+            40,
+            41
+          ],
+          [
+            42,
+            43
+          ]
+        ]
+      },
+      "size": [
+        2,
+        2
+      ]
+    }
+  },
+  "tile": [
+    16,
+    16
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "about": "Where every asset came from, and the terms it's shared under. tools/check-licenses.cjs fails if a file has no entry here.",
+  "entries": [
+    {
+      "files": ["assets/brand/*", "assets/maps/*", "assets/sprites/*", "assets/tiles/*", "build/icon.*", "docs/media/*"],
+      "what": "Office Species art, drawn as text in art/ and exported by sprite-tool. The icons are made from it by tools/make-icons.py.",
+      "author": "Ryan Ginstrom",
+      "license": "MIT",
+      "text": "LICENSE"
+    },
+    {
+      "files": ["src/renderer/src/assets/glyphs.svg"],
+      "what": "Icon glyphs from Munder Difflin",
+      "author": "Chaitanya Giri",
+      "license": "MIT",
+      "source": "https://github.com/HarnessMD/munder-difflin",
+      "text": "LICENSE-UPSTREAM"
+    },
+    {
+      "files": ["src/renderer/src/assets/fonts/*"],
+      "what": "Inter, JetBrains Mono and Press Start 2P",
+      "author": "The authors named in the licence file",
+      "license": "OFL-1.1",
+      "text": "src/renderer/src/assets/fonts/LICENSE.txt"
+    },
+    {
+      "files": ["src/renderer/src/assets/logos/*"],
+      "what": "Logos of the tools the app connects to, used only to say which tool is meant",
+      "author": "Their owners. The files came with Munder Difflin",
+      "license": "Trademarks of their owners. Not covered by our licence",
+      "source": "https://github.com/HarnessMD/munder-difflin"
+    }
+  ]
+}
