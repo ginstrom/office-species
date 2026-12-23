@@ -230,7 +230,7 @@ A throwaway version of the grid, slicing and numbering took about 20 lines and p
 
 Office Species gets its own app ID, name, URL scheme, data folder and default office folder, so it can be installed beside Munder Difflin without touching its data.
 
-Removed: the PostHog client, the remote settings card, sponsor content, and links to upstream's paid plans. The model list ships with the app. Update checks look at this repo, and stay off while the repo is private.
+Removed: the PostHog client, the remote settings card, sponsor content, and links to upstream's paid plans. The model list ships with the app. Update checks look at this repo's releases.
 
 ### Platforms
 
@@ -247,7 +247,7 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 ## 6. Consequences
 
 - **Security.** The app runs agents with the user's own logins, and can run them without asking first. We inherit that along with upstream's protections. New installs should start in ask-first mode, and M1 checks which way upstream's default goes.
-- **Parody.** We don't use the film's title, logo, footage, actors' likenesses or dialogue. The name *Office Species* is still an obvious pun on the title. I think that's reasonable for a free parody, but it's a judgment, not legal advice. It's worth a second look before any public release, and certainly before charging for anything.
+- **Parody.** We don't use the film's title, logo, footage, actors' likenesses or dialogue. The name *Office Species* is still an obvious pun on the title. I think that's reasonable for a free parody, but it's a judgment, not legal advice. It's worth a second look before the repo goes public at the end of M0, and certainly before charging for anything.
 - **Upstream.** Upstream sells a paid edition. We don't use its name or branding for our product, and we credit it prominently (R10).
 - **Going back.** Until the first release there are no users to migrate. After that, the office folder is plain files that remain readable without the app.
 
@@ -271,7 +271,7 @@ None of these block milestones 0 and 1.
 
 | Question | Working answer | Needed by |
 |---|---|---|
-| Is *Office Species* the name? | Yes. A web search found no product using it, but that isn't a trademark search | First public release |
+| Is *Office Species* the name? | Yes. A web search found no product using it, but that isn't a trademark search | M0, before the repo goes public |
 | What's the Japanese title? | 「リストラ・アニマル」, from the film's Japanese title and エコノミック・アニマル | M3 |
 | Which engines are supported at first? | Claude Code and Codex are tested. The rest stay available, marked untested | M1 |
 | Are Mac builds signed? | Unsigned for now. Signing needs an Apple Developer account | M5 |

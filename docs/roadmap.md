@@ -4,9 +4,9 @@ Milestones are in dependency order. There are no dates, because the art is the b
 
 Requirement numbers refer to the [design](designs/office-species.md).
 
-## M0: Import
+## M0: Import, and go public
 
-Get upstream into the repo without anything we can't distribute.
+Get upstream into the repo without anything we can't distribute, settle what cloning it leaves us to clean up, and open the repo.
 
 - [ ] Write the filter and sync script
 - [ ] Commit the filtered snapshot to the `upstream` branch and merge it to `main`
@@ -16,12 +16,17 @@ Get upstream into the repo without anything we can't distribute.
 - [ ] Pin that sprite-tool release (0.8.0 until then), commit the exported art, and run `sprite build --check` in CI
 - [ ] Run typecheck, tests and build in CI on macOS and Linux
 
-**Done when:** CI is green on both, the app launches with placeholder tiles, and no LimeZu file is anywhere in the git history.
+- [ ] New app ID, name, URL scheme, data folder and default office folder
+- [ ] Remove upstream's branding, analytics, remote settings content and paid-plan links (R9)
+- [ ] Take a second look at the name and the parody question
+- [ ] Make the repo public
+
+**Before going public:** no LimeZu file is anywhere in the git history on any branch, both licence notices are in place, nothing presents itself as Munder Difflin, and a secrets scan of the history is clean.
+
+**Done when:** CI is green on both, the app launches with placeholder tiles, and the repo is public.
 
 ## M1: Make it ours
 
-- [ ] New app ID, name, URL scheme, data folder and default office folder
-- [ ] Remove analytics, remote settings content and paid-plan links (R9)
 - [ ] Start new installs in ask-first mode
 - [ ] Replace the cast roster with species IDs. The bear is the orchestrator
 - [ ] Hide the avatar editor
@@ -69,8 +74,8 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 - [ ] Universal `.dmg`, AppImage and `.deb`
 - [ ] Decide on Mac signing
 - [ ] Clean-machine installs on both systems (R6)
-- [ ] Credits screen that names Munder Difflin and the-office first (R10), README screenshots, and a second look at the name and parody question
-- [ ] Sync with upstream once more, and make the repo public if it isn't already
+- [ ] Credits screen that names Munder Difflin and the-office first (R10), and README screenshots
+- [ ] Sync with upstream once more
 
 **Done when:** someone else can install it and finish the three-agent task without help.
 
