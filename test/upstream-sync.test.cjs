@@ -47,7 +47,7 @@ test('only listed paths come in, and never art, analytics or marketing', () => {
 });
 
 test('the app is renamed wherever a user or another app would meet the name', () => {
-  assert.equal(rename('Munder Difflin 2, munderdifflin://hire, ~/.codex/munder-difflin/x'), 'Office Species 2, officespecies://hire, ~/.codex/office-species/x');
+  assert.equal(rename('Munder Difflin 2, munderdifflin://hire, ~/.codex/munder-difflin/x, ~/HarnessAgents'), 'Office Species 2, officespecies://hire, ~/.codex/office-species/x, ~/OfficeSpecies');
   assert.equal(rename("'munder-hive' munder-${id} munder_custom_x /invite @MunderDifflin"), "'species-hive' species-${id} species_custom_x /invite @OfficeSpecies");
 });
 

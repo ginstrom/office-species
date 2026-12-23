@@ -83,7 +83,9 @@ const RENAME = [
   [/munder-difflin/g, 'office-species'],
   [/munderdifflin(?=[:.'"`\s\\/]|$)/gm, 'officespecies'],
   [/\bmunder([-_])(?=[a-z$<{`])/g, 'species$1'],
-  [/\bMunder uses\b/g, 'Office Species uses']
+  [/\bMunder uses\b/g, 'Office Species uses'],
+  // The office folder that a new install suggests.
+  [/HarnessAgents/g, 'OfficeSpecies']
 ];
 
 function rename(text) {
