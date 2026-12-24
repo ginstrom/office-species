@@ -2920,7 +2920,7 @@ export class HiveManager {
       // agent that direct mail reaches fine. See selectBroadcastTargets.
       ? selectBroadcastTargets(reg.agents, msg.from)
       // Never deliver to self — guards a god → "human" message looping back to god.
-      : [resolveTo(msg.to)].filter((t) => t !== msg.from);
+      : [resolveTo(msg.to)].filter((t) => t !== msg.from && !(msg.to === 'human' && this.between?.(msg)));
     if (msg.to === 'broadcast') {
       const skipped = heldBroadcastSkips(reg.agents, msg.from);
       if (skipped.length) this.appendLog({ kind: 'broadcast-skip-held', id: msg.id, skipped });
@@ -3026,7 +3026,10 @@ export class HiveManager {
   private routed: ((msg: HiveMessage, delivered: readonly string[]) => void) | null = null;
   /** Told on each beat of the router, after new cards have their keys. */
   private beat: (() => void) | null = null;
-  setJobObservers(routed: (msg: HiveMessage, delivered: readonly string[]) => void, beat: () => void): void {
+  /** Is this about a job between the human and a worker? The bear isn't woken for those. */
+  private between?: (msg: HiveMessage) => boolean;
+  setJobObservers(routed: (msg: HiveMessage, delivered: readonly string[]) => void, beat: () => void, between?: (msg: HiveMessage) => boolean): void {
+    this.between = between;
     this.routed = routed;
     this.beat = beat;
   }

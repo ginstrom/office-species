@@ -78,7 +78,7 @@ function JobCard({ job }: { job: Job }) {
         </div>
       ))}
       <footer style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--cth-ink-500)' }}>
-        <span style={{ flex: 1 }}>{job.id} · {clock.format(new Date(job.openedAt))}</span>
+        <span style={{ flex: 1 }}>{job.id} · {job.by && `${name(job.by)} · `}{clock.format(new Date(job.openedAt))}</span>
         <PixelButton variant="secondary" size="sm" onClick={() => setHistory(!history)}>{history ? t('jobs.hideHistory') : t('jobs.history')}</PixelButton>
         {job.state === 'open' && <PixelButton variant="secondary" size="sm" title={t('jobs.dismissHint')} onClick={() => { void window.cth.jobsDismiss(job.id); }}>{t('jobs.dismiss')}</PixelButton>}
       </footer>

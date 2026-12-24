@@ -8,21 +8,21 @@
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { wakeIds } from '../shared/hiveNudge';
-import { emptyJobs, isJobData, JobBook, jobContext, type JobCard, type JobChange, type JobMail } from '../shared/jobs';
+import { emptyJobs, isJobData, JobBook, directContext, jobContext, type JobCard, type JobChange, type JobMail } from '../shared/jobs';
 
 export interface JobHistoryDeps {
   root: () => string | null;
   godId: () => string;
   /** The board, or null when it couldn't be read. */
   cards: () => readonly JobCard[] | null;
-  /** Did a person type the bear's latest prompt? */
-  personTyped: () => boolean;
+  /** Did a person type this agent's latest prompt? */
+  personTyped: (agent: string) => boolean;
   /** Senders who speak for the person. */
   people: () => ReadonlySet<string>;
   seesPickup: (agent: string) => boolean;
   nameOf?: (agent: string) => string | undefined;
   /** Tell the bear something. */
-  notify: (subject: string, body: string, job: string | null) => void;
+  notify: (subject: string, body: string, job: string | null, to?: string) => void;
   /** Tell the windows. */
   announce: (change: JobChange) => void;
   log?: (event: Record<string, unknown>) => void;
@@ -40,6 +40,8 @@ export class JobHistory {
   /** The job the bear's turn is about. Not saved: after a restart he has no turn. */
   private current: string | null = null;
   private turnOpen = false;
+  /** The job of each worker's turn, while it lasts. */
+  private turns = new Map<string, string>();
 
   constructor(private deps: JobHistoryDeps) {}
 
@@ -54,24 +56,43 @@ export class JobHistory {
       return jobContext(book, this.current);
     }
     if (god && (event === 'Stop' || event === 'StopFailure' || event === 'SessionEnd')) { this.turnOpen = false; return null; }
+    if (!god && event === 'PreToolUse') {
+      const job = this.turns.get(agent);
+      if (job) { book.begin(agent, job); this.save(); }
+      return null;
+    }
+    if (!god && (event === 'Stop' || event === 'StopFailure' || event === 'SessionEnd')) { this.turns.delete(agent); return null; }
     if (event !== 'UserPromptSubmit' || typeof prompt !== 'string') return null;
 
     // Cards the last turn made belong to the last turn.
     this.look();
     const { filed, yours } = wakeIds(prompt);
     const about = book.read(agent, [...filed, ...yours], this.deps.godId());
-    if (!god) { this.save(); return null; }
+    const asked = !filed.length && !yours.length && !NOT_A_REQUEST.test(prompt) && !prompt.includes(BRIEF_MARK)
+      // The app starts Claude's remote control under the agent's name, and that comes back as a prompt.
+      && prompt.trim() !== this.deps.nameOf?.(agent) && this.deps.personTyped(agent);
+    if (!god) {
+      const job = asked && !this.deps.people().has(agent) ? book.direct(agent, prompt, this.turns.has(agent)) : null;
+      if (job) this.turns.set(agent, job.id);
+      this.save();
+      return job && directContext(book, job);
+    }
 
     const busy = this.turnOpen;
     this.turnOpen = true;
     let told = about;
-    if (!filed.length && !yours.length && !NOT_A_REQUEST.test(prompt) && !prompt.includes(BRIEF_MARK) && this.deps.personTyped()) {
+    if (asked) {
       told = book.request(prompt, undefined, busy).id;
     }
     // Asked in the middle of a turn, the bear may still be on the last job. Then only his own words count.
     this.current = busy ? null : told;
     this.save();
     return jobContext(book, told);
+  }
+
+  /** What a worker says to the human about a job asked of it directly. */
+  isDirect(msg: JobMail): boolean {
+    return (msg.act === 'done' || !!msg.joins) && this.load()?.find(msg.job)?.by === msg.from;
   }
 
   /** A message the router has just handled. */
@@ -84,7 +105,7 @@ export class JobHistory {
       godId: this.deps.godId(), delivered, current: this.current, people: this.deps.people(), seesPickup: this.deps.seesPickup
     });
     this.save();
-    if (notice) this.deps.notify(notice.subject, notice.body, notice.job);
+    if (notice) this.deps.notify(notice.subject, notice.body, notice.job, notice.to);
   }
 
   /** Look at the board. Called on the router's beat. */

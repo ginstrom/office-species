@@ -87,6 +87,8 @@ export interface Job {
   replies: string[];
   pieces: JobPiece[];
   events: JobEvent[];
+  /** Asked of this agent directly, not of the bear. */
+  by?: string;
   /** What everyone in it was called, for after a temp has left. */
   names?: Record<string, string>;
 }
@@ -135,7 +137,7 @@ export interface MailContext {
 }
 
 /** Something the bear has to be told. */
-export interface JobNotice { job: string | null; subject: string; body: string }
+export interface JobNotice { job: string | null; subject: string; body: string; to?: string }
 
 export const JOBS_KEPT = 100;
 const MAIL_KEPT = 50;
@@ -199,24 +201,39 @@ export class JobBook {
 
   /** A request. `mail` is the message it came in, or nothing when it was typed.
    *  `busy` when the bear was still on his last turn. */
-  request(words: string, mail?: string, busy = false): Job {
+  request(words: string, mail?: string, busy = false, by?: string): Job {
     const had = mail ? this.data.jobs.find((j) => j.mail === mail) : undefined;
     if (had) return had;
     const title = jobTitle(words);
     if (!mail) {
       // The CLI can report one prompt twice.
       const last = this.data.jobs.at(-1);
-      if (last && !last.mail && last.title === title && last.events.length === 1 && this.now() - Date.parse(last.openedAt) < 3000) return last;
-      if (!busy) for (const j of this.open()) if (!j.mail && !j.pieces.length) this.close(j, 'lapsed');
+      if (last && !last.mail && last.by === by && last.title === title && last.events.length === 1 && this.now() - Date.parse(last.openedAt) < 3000) return last;
+      if (!busy) for (const j of this.open()) if (!j.mail && !j.pieces.length && j.by === by) this.close(j, 'lapsed');
     }
     const job: Job = {
       id: `job-${this.data.next++}`, title, state: 'open', openedAt: this.stamp(),
-      ...(mail ? { mail } : {}), replies: [], pieces: [], events: []
+      ...(mail ? { mail } : {}), ...(by ? { by } : {}), replies: [], pieces: [], events: []
     };
     this.data.jobs.push(job);
     this.add(job, 'requested');
     this.prune();
     return job;
+  }
+
+  /** Someone typed to a worker. More of what it's still doing is the same job,
+   *  and so is anything said about work the bear gave it (null). */
+  direct(agent: string, words: string, busy: boolean): Job | null {
+    const mine = this.open().filter((j) => j.by === agent && (busy || j.pieces.length)).at(-1);
+    if (mine) return mine;
+    if (this.all().some(({ job, piece }) => job.state === 'open' && piece.owner === agent && !over(piece))) return null;
+    return this.request(words, undefined, busy, agent);
+  }
+
+  /** An agent asked directly has used a tool, so it isn't only chatting. */
+  begin(agent: string, id: string): void {
+    const job = this.find(id);
+    if (job?.by === agent && job.state === 'open' && !job.pieces.length) this.start(job, this.addPiece(job, job.title, agent));
   }
 
   dismiss(id: string): boolean {
@@ -250,6 +267,13 @@ export class JobBook {
       return null;
     }
     if (msg.from === ctx.godId && msg.to === 'human') return this.toHuman(msg, ctx);
+    const own = msg.to === 'human' ? (msg.job ? this.find(msg.job) : this.open().find((j) => j.by === msg.from)) : undefined;
+    if (own?.by === msg.from) {
+      const piece = own.pieces.find((p) => p.owner === msg.from && p.title === own.title);
+      if (msg.act === 'done' && piece) this.finish(own, piece);
+      const notice = this.toHuman({ ...msg, job: own.id }, ctx);
+      return notice && { ...notice, to: msg.from };
+    }
     if (msg.act === 'request' && !toGod) { this.assign(msg, ctx); return null; }
 
     const hit = this.replyTo(msg, ctx);
@@ -268,11 +292,14 @@ export class JobBook {
   private toHuman(msg: JobMail, ctx: MailContext): JobNotice | null {
     if (msg.joins) {
       const from = this.find(msg.job), into = this.find(msg.joins);
-      if (from && into && from !== into && (from.state === 'open' || from.state === 'lapsed') && into.state === 'open') this.join(from, into);
+      if (from && into && from !== into && (from.state === 'open' || from.state === 'lapsed') && (into.state === 'open' || into.state === 'lapsed')) {
+        this.revive(into);
+        this.join(from, into);
+      }
       return null;
     }
     if (msg.act !== 'done') return null;
-    const open = this.open();
+    const open = this.open().filter((j) => !j.by);
     const job = msg.job ? this.find(msg.job) : this.find(ctx.current) ?? (open.length === 1 ? open[0] : undefined);
     if (!job) {
       return open.length || msg.job
@@ -292,7 +319,7 @@ export class JobBook {
     }
     for (const p of left) { p.state = 'dropped'; delete p.question; this.add(job, 'dropped', p); }
     job.result = jobTitle(msg.subject || msg.body);
-    this.close(job, 'delivered', ctx.godId);
+    this.close(job, 'delivered', msg.from);
     return null;
   }
 
@@ -538,14 +565,29 @@ const brief = (job: Job): string => {
   return `${job.id} "${job.title}"${live.length ? ` (${live.slice(0, 6).join('; ')})` : ''}`;
 };
 
+/** The last thing asked, if it was dropped for the current job: "yes, do that" is often about it. */
+function before(book: JobBook, job: Job): string {
+  const last = book.data.jobs.filter((j) => j !== job && j.by === job.by && !j.mail).at(-1);
+  return last?.state === 'lapsed'
+    ? ` If the human is only answering you about ${last.id} "${last.title}", first send {"to":"human","act":"note","job":"${job.id}","joins":"${last.id}"}.` : '';
+}
+
+/** Added to a worker's prompt when a person typed it. */
+export function directContext(book: JobBook, job: Job): string {
+  return `[JOB] The human asked you this directly, and the app follows it as ${job.id} "${job.title}".`
+    + ` When all of it is finished and you have told the human the result, write ONE outbox message: {"to":"human","act":"done","job":"${job.id}","subject":"<the result in one line>"}.${before(book, job)}`
+    + ' For small talk, or a question you can answer at once, send nothing.';
+}
+
 /** Added to the bear's prompt. `current` is the job his prompt just opened. */
 export function jobContext(book: JobBook, current: string | null): string | null {
   const job = book.find(current);
-  const others = book.open().filter((j) => j !== job).slice(-8);
+  const others = book.open().filter((j) => j !== job && !j.by).slice(-8);
   const lines: string[] = [];
   if (job) lines.push(`[JOB] This turn is about ${job.id}. Put "job":"${job.id}" on the cards, requests and temps you make for it.`
     + ` When all of it is finished and you have told the human the result, send {"to":"human","act":"done","job":"${job.id}","subject":"<the result in one line>"}.`
     + (others.length ? ` If the human was only adding to a job that is still open, send {"to":"human","act":"note","job":"${job.id}","joins":"<that job>"} instead.` : '')
+    + before(book, job)
     + ' For small talk, or a question you can answer at once, send nothing.');
   if (others.length) lines.push(`[OPEN JOBS] ${others.map(brief).join(' | ')}`);
   return lines.length ? lines.join('\n') : null;

@@ -23,7 +23,7 @@
 - Agents that are already running write to you in the new language when you switch back to English, too
 - The prompts the app comes with, such as the response style, are shown in your language
 - Fixed: setup and settings described an agent gallery and an Automations screen that the app doesn't have
-- The Jobs tab follows each request from the moment you ask until the bear delivers it: who has it, who's stuck, what needs your answer, and every step so far. It's kept when the app restarts
-- The bear and the pig act out taking work and finishing it, and a portrait crosses the floor to say who and what. The other animals share a simpler version. There's no sound yet
+- The Jobs tab follows each request from the moment you ask until the bear delivers it: who has it, who's stuck, what needs your answer, and every step so far. What you type straight to a worker counts too. It's kept when the app restarts
+- The bear and the pig act out taking work and finishing it, and a portrait crosses the floor to say who and what. The other animals share a simpler version. If the window was hidden, you see what finished when you come back. There's no sound yet
 - Agents no longer cheer because they were busy for a minute. Only recorded work counts
 - "Act out the work" in the settings turns all of that off, and it keeps still if your computer asks for less motion

@@ -29,7 +29,10 @@ export function actFor(event: JobEvent, job: Job | undefined, boss: string | und
     }
     case 'taken': return act('pickup', event.agent, piece?.title ?? job.title);
     case 'finished': return act('finish', event.agent, piece?.title ?? job.title);
-    case 'delivered': return act('deliver', event.agent ?? boss, job.title);
+    case 'delivered':
+      // Asked directly, a worker has already had its moment for finishing.
+      if (job.by) return job.events.some((e) => e.kind === 'finished' && e.agent === job.by) ? null : act('finish', job.by, job.title);
+      return act('deliver', event.agent ?? boss, job.title);
     default: return null;
   }
 }
@@ -44,6 +47,6 @@ export function stageOf(job: Job): JobStage {
   if (some((p) => p.state === 'blocked' && p.question)) return 'question';
   if (some((p) => p.state === 'blocked' || p.state === 'returned')) return 'blocked';
   if (some((p) => p.state === 'working')) return 'working';
-  if (!live.length) return 'asked';
+  if (!live.length) return job.by ? 'waiting' : 'asked';
   return live.every((p) => p.state === 'finished') ? 'finishing' : 'waiting';
 }

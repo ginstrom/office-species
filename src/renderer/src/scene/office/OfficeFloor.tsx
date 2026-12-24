@@ -1955,7 +1955,7 @@ export function OfficeFloor() {
     <FloorEdge fill={hex(colors.ink[900])}>
       {(inner) => {
         const r = fitRect(inner.w, inner.h, OFFICE_FLOOR.w, OFFICE_FLOOR.h);
-        return <><div ref={hostRef} style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, overflow: 'hidden', imageRendering: 'pixelated' }} /><JobCutIns paused={paused} /></>;
+        return <><div ref={hostRef} style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, overflow: 'hidden', imageRendering: 'pixelated' }} /><JobCutIns hidden={docHidden || windowHidden} covered={!!fullscreenAgentId || ideOpen} /></>;
       }}
     </FloorEdge>
   );

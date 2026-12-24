@@ -27,13 +27,14 @@ async function office(t) {
       godId: () => 'bear',
       cards: () => { const { stamp, tasks } = hive.tasksSince(''); return stamp === 'empty' ? null : tasks.tasks; },
       personTyped: () => o.typed,
+      nameOf: (id) => ({ bear: 'ランバーグマ', pig: 'ミル豚' })[id],
       people: () => new Set(['human', 'slack']),
       seesPickup: () => true,
-      notify: (subject, body, job) => hive.send({ to: 'god', act: 'inform', subject, body, job: job ?? undefined }, 'system'),
+      notify: (subject, body, job, to = 'god') => hive.send({ to, act: 'inform', subject, body, job: job ?? undefined }, 'system'),
       announce: (change) => o.announced.push(...change.events),
       now: () => (o.clock += 5000)
     });
-    hive.setJobObservers((msg, delivered) => jobs.onMail(msg, delivered), () => jobs.tick());
+    hive.setJobObservers((msg, delivered) => jobs.onMail(msg, delivered), () => jobs.tick(), (msg) => jobs.isDirect(msg));
     Object.assign(o, { hive, jobs });
   };
   o.start();
@@ -227,6 +228,59 @@ test('small talk lapses, and more of the same joins', async (t) => {
   // Its old ID still works.
   o.say('bear', { to: 'human', act: 'done', job: 'job-3', subject: 'typed', final: true });
   assert.equal(o.job('job-2').state, 'delivered');
+});
+
+test('the name the app starts remote control with is not a request', async (t) => {
+  const o = await office(t);
+  o.ask('ランバーグマ');
+  assert.equal(o.jobs.since().jobs.length, 0);
+});
+
+test('a worker asked directly has a job of its own, and finishes it', async (t) => {
+  const o = await office(t);
+  const pig = (event, prompt) => o.jobs.onHook('pig', event, prompt);
+  assert.match(pig('UserPromptSubmit', 'Sort my todos'), /asked you this directly[\s\S]*job-1/);
+  assert.deepEqual(o.kinds('job-1'), ['requested'], 'talking is not working');
+  pig('PreToolUse');
+  pig('PreToolUse');
+  assert.deepEqual(o.kinds('job-1'), ['requested', 'taken']);
+  pig('Stop');
+  assert.equal(o.job('job-1').state, 'open', 'going quiet is not finishing');
+  // More of the same.
+  assert.match(pig('UserPromptSubmit', 'yes'), /job-1/);
+  assert.equal(o.jobs.since().jobs.length, 1);
+  // The bear neither sees it as his nor can lose it.
+  assert.doesNotMatch(o.ask('Fix the login page'), /job-1/);
+  for (let i = 0; i < 2; i++) o.say('pig', { to: 'human', act: 'done', job: 'job-1', subject: 'sorted' });
+  assert.deepEqual(o.kinds('job-1'), ['requested', 'taken', 'finished', 'delivered']);
+  assert.equal(o.job('job-1').result, 'sorted');
+  assert.equal(o.job('job-2').state, 'open');
+  assert.equal(o.hive.inbox('bear').length, 0, 'the bear is not woken for it');
+  // The bear's own work still reaches him.
+  o.say('pig', { to: 'human', act: 'done', job: 'job-2', subject: 'fixed' });
+  assert.equal(o.hive.inbox('bear').length, 1);
+});
+
+test('typing to a worker about work the bear gave it opens nothing', async (t) => {
+  const o = await office(t);
+  o.ask('Fix the login page');
+  o.say('bear', { to: 'pig', act: 'request', subject: 'Fix it' });
+  o.wake('pig');
+  assert.equal(o.jobs.onHook('pig', 'UserPromptSubmit', 'use the new form'), null);
+  o.typed = false;
+  assert.equal(o.jobs.onHook('frog', 'UserPromptSubmit', 'You are a frog'), null);
+  assert.equal(o.jobs.since().jobs.length, 1);
+});
+
+test('an answer can go back to the request it was about', async (t) => {
+  const o = await office(t);
+  o.ask('Sort my todos');
+  o.stop();
+  assert.match(o.ask('Yes, by date'), /about job-1 "Sort my todos"[\s\S]*"joins":"job-1"/);
+  o.say('bear', { to: 'human', act: 'note', job: 'job-2', joins: 'job-1' });
+  o.say('bear', { to: 'human', act: 'done', job: 'job-2', subject: 'sorted' });
+  assert.equal(o.job('job-1').state, 'delivered');
+  assert.equal(o.job('job-2').state, 'joined');
 });
 
 test('a board that cannot be read drops nothing, and a deleted card does', async (t) => {

@@ -4,6 +4,7 @@
   display: flex; flex-direction: column; gap: 6px;
   pointer-events: none; overflow: hidden;
 }
+.cth-cutins[data-covered] { position: fixed; top: 44px; z-index: 300; }
 .cth-cutin {
   position: relative; display: flex; align-items: center; gap: 14px;
   height: 84px; padding: 0 28px; overflow: hidden;

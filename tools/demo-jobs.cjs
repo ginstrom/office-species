@@ -7,6 +7,7 @@
 //   node tools/demo-jobs.cjs ja --quiet                  with nothing acted out
 //   node tools/demo-jobs.cjs ja --still                  with motion reduced
 //   node tools/demo-jobs.cjs ja --temp                   a temp, who leaves once done
+//   node tools/demo-jobs.cjs ja --direct                 asked directly, and finished out of sight
 //
 // One worker has to try again, one says "done" twice, and the app is killed and
 // started again before the bear delivers. Fails if a job loses any history, has
@@ -27,9 +28,10 @@ const code = options.find((o) => !o.startsWith('--')) ?? 'ja';
 const quiet = options.includes('--quiet');
 const still = options.includes('--still');
 const temp = options.includes('--temp');
+const direct = options.includes('--direct');
 const text = words(code);
 const cast = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/locales', code, 'flavor.json'), 'utf8')).cast;
-const OUT = path.join(ROOT, 'out', 'demo', [code, quiet && 'quiet', still && 'still', temp && 'temp'].filter(Boolean).join('-'));
+const OUT = path.join(ROOT, 'out', 'demo', [code, quiet && 'quiet', still && 'still', temp && 'temp', direct && 'direct'].filter(Boolean).join('-'));
 const LINES = code === 'ja'
   ? { login: 'ログインページの不具合を直して', form: 'ログインフォームを直す', notes: 'リリースノートを書いて', draft: '下書きを作る', again: 'Safariでまだ動かない', fixed: '直しました', written: '書きました', loginDone: 'ログインできるようになりました', notesDone: 'リリースノートができました' }
   : { login: 'Fix the login page', form: 'Fix the login form', notes: 'Write the release notes', draft: 'Draft the notes', again: 'It still fails in Safari', fixed: 'Fixed', written: 'Written', loginDone: 'Logging in works again', notesDone: 'The release notes are ready' };
@@ -39,6 +41,14 @@ const WORKERS = { pig: '#f8bcb8', frog: '#9ccf72' };
 async function office(home) {
   const ui = await launch({
     home, seconds: 100,
+    // Loaded in the main process: minimises the window while a file is there.
+    watch: (at) => `let down = false;
+      setInterval(() => {
+        const want = require('node:fs').existsSync(${JSON.stringify(at('minimised'))});
+        if (want === down) return;
+        down = want;
+        for (const w of require('electron').BrowserWindow.getAllWindows()) w[want ? 'minimize' : 'restore']();
+      }, 200).unref();`,
     config: home ? null : (at) => {
       const agents = Object.keys(WORKERS).map((id) => ({ id, name: cast[id].name, character: id, accent: 'mint', description: '', project: 'office', tmuxTarget: '', cwd: at('office'), status: 'idle', action: '', progress: 0, currentStation: 'desk', ptyId: `pty-${id}`, command: 'claude', provider: 'claude' }));
       fs.writeFileSync(at('office', 'roster.json'), JSON.stringify({ version: 1, savedAt: '', agents, archived: [], restorable: [], queues: {}, selectedId: null }));
@@ -163,6 +173,35 @@ async function hired(o) {
   assert.equal(await o.run(`document.querySelector('[data-job="job-1"]').textContent.includes('Temp')`), true, 'the temp lost its name');
 }
 
+/** Typed straight to the pig, and finished with the window minimised, then under a full-screen terminal. */
+async function asked(o) {
+  const ask = async (words, id) => {
+    await o.hook('pig', 'UserPromptSubmit', { prompt: words });
+    await o.hook('pig', 'PreToolUse', { tool_name: 'Read', tool_input: {} });
+    await o.reaches(id, 'taken');
+  };
+  const done = async (id, subject) => { o.mail('pig', { to: 'human', act: 'done', job: id, subject }); await o.reaches(id, 'delivered'); };
+  const finishes = async () => (await o.cutIns()).filter((c) => c.startsWith('finish'));
+  await ask(LINES.login, 'job-1');
+  await sleep(3500);
+  fs.writeFileSync(o.at('minimised'), '');
+  await sleep(1500);
+  await done('job-1', LINES.loginDone);
+  await sleep(2500);
+  assert.deepEqual(await finishes(), [], 'it played to nobody');
+  fs.rmSync(o.at('minimised'));
+  await sleep(2000); await o.shot('back');
+  assert.deepEqual(await finishes(), seen([`finish | ${cast.pig.name} | ${LINES.login}`]));
+  await o.hook('pig', 'Stop');
+  await ask(LINES.notes, 'job-2');
+  await o.run(`[...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === ${JSON.stringify(text.shell.toggleFocus)})?.click()`);
+  await sleep(3500);
+  await done('job-2', LINES.notesDone);
+  await sleep(1200); await o.shot('over-a-terminal');
+  assert.equal(await o.run(`!!document.querySelector('.cth-cutins[data-covered]')`), true, 'the terminal was not full screen');
+  assert.equal((await finishes()).at(-1), seen([`finish | ${cast.pig.name} | ${LINES.notes}`])[0]);
+}
+
 async function second(o, before) {
   await sleep(4000);
   assert.deepEqual(o.jobs(), before, 'the restart changed the history');
@@ -192,9 +231,9 @@ async function second(o, before) {
   let o;
   try {
     o = await office();
-    await (temp ? hired : first)(o);
+    await (temp ? hired : direct ? asked : first)(o);
     assert.deepEqual(o.errors, []);
-    if (temp) { console.log(`A temp finished and left. Pictures: ${OUT}`); await o.close(); process.exit(); }
+    if (temp || direct) { console.log(`Passed (${path.basename(OUT)}). Pictures: ${OUT}`); await o.close(); process.exit(); }
     const before = o.jobs();
     const home = o.at();
     await o.close(true);

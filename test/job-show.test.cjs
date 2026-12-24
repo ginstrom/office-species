@@ -28,6 +28,12 @@ test('each act names the work, and passing work along is not the bear handing it
   assert.equal(actFor(j.events[1], undefined, 'bear'), null);
 });
 
+test('a worker asked directly celebrates once', () => {
+  const j = { ...job([{ kind: 'requested' }, { kind: 'taken', piece: 'p', agent: 'pig' }, { kind: 'finished', piece: 'p', agent: 'pig' }, { kind: 'delivered', agent: 'pig' }]), by: 'pig' };
+  assert.deepEqual(acts(j), ['pig pickup', 'pig finish']);
+  assert.deepEqual(acts({ ...job([{ kind: 'requested' }, { kind: 'delivered', agent: 'pig' }], []), by: 'pig' }), ['pig finish']);
+});
+
 test('a job says what needs attention first', () => {
   const stage = (...states) => stageOf(job([], states.map((s, i) => piece(String(i), ...[].concat(s)))));
   assert.equal(stage(), 'asked');
