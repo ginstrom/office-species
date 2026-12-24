@@ -1,0 +1,47 @@
+# The frog. A croak, a croak, and a conclusion. For a line with no recording.
+variants = 4
+seed = 59
+group = "desk"
+max_ms = 1300
+
+[[layer]]
+synth = { kind = "saw", hz = [150, 175], hz_end = [190, 210], length = 45 }
+offset = 0
+gain = [-9, -6]
+envelope = [[0, -40], [14, 0], [31, -5], [45, -60]]
+filter = [{ type = "lowpass", hz = 1000 }]
+
+[[layer]]
+synth = { kind = "saw", hz = [150, 175], hz_end = [190, 210], length = 45 }
+offset = 55
+gain = [-9, -6]
+envelope = [[0, -40], [14, 0], [31, -5], [45, -60]]
+filter = [{ type = "lowpass", hz = 1000 }]
+
+[[layer]]
+synth = { kind = "saw", hz = [155, 180], hz_end = [195, 215], length = 45 }
+offset = 230
+gain = [-9, -6]
+envelope = [[0, -40], [14, 0], [31, -5], [45, -60]]
+filter = [{ type = "lowpass", hz = 1000 }]
+
+[[layer]]
+synth = { kind = "saw", hz = [155, 180], hz_end = [195, 215], length = 45 }
+offset = 285
+gain = [-9, -6]
+envelope = [[0, -40], [14, 0], [31, -5], [45, -60]]
+filter = [{ type = "lowpass", hz = 1000 }]
+
+[[layer]]
+synth = { kind = "saw", hz = [190, 215], hz_end = [135, 150], length = 320 }
+offset = 480
+gain = [-9, -6]
+envelope = [[0, -40], [14, 0], [224, -5], [320, -60]]
+filter = [{ type = "lowpass", hz = 1000 }]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -20, predelay_ms = 5 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 60 },
+  { type = "fade_out", ms = 30 },
+]

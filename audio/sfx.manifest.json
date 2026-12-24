@@ -1,10 +1,10 @@
 {
   "banks": {
     "office": {
-      "durationMs": 22550,
+      "durationMs": 50726,
       "opus": {
-        "bytes": 237262,
-        "sha256": "b85f988edaa7e00c6b4eadf7f7f07435f9a6a8b94243c73c744307c053a61b17"
+        "bytes": 512303,
+        "sha256": "1d6a83400e0495f9fce3082f2071cdebfab017636011610c0421f42535939166"
       }
     }
   },
@@ -133,6 +133,118 @@
         "office.say.bear#3"
       ]
     },
+    "office.say.bobcata": {
+      "bank": "office",
+      "durationsMs": [
+        619,
+        618,
+        598,
+        619
+      ],
+      "inputs": "3fd10202ed17e50548b3aace05f92d7ee688d77090041ff5ec3617acc7f5cca8",
+      "markers": [
+        "office.say.bobcata#0",
+        "office.say.bobcata#1",
+        "office.say.bobcata#2",
+        "office.say.bobcata#3"
+      ]
+    },
+    "office.say.bobcatb": {
+      "bank": "office",
+      "durationsMs": [
+        641,
+        638,
+        621,
+        596
+      ],
+      "inputs": "997776a6fd848df3806442f00cfd9355c118af0eef0736b1fa7cc0d9768fd90b",
+      "markers": [
+        "office.say.bobcatb#0",
+        "office.say.bobcatb#1",
+        "office.say.bobcatb#2",
+        "office.say.bobcatb#3"
+      ]
+    },
+    "office.say.colt": {
+      "bank": "office",
+      "durationsMs": [
+        783,
+        814,
+        802,
+        791
+      ],
+      "inputs": "54026af190b77a139c1b3123342e89f589c3cb7e82598164c4c074d365e02da2",
+      "markers": [
+        "office.say.colt#0",
+        "office.say.colt#1",
+        "office.say.colt#2",
+        "office.say.colt#3"
+      ]
+    },
+    "office.say.donkey": {
+      "bank": "office",
+      "durationsMs": [
+        1041,
+        1042,
+        1030,
+        1062
+      ],
+      "inputs": "1860ffec5377777058cce003c9a13138b3ddf912b8fc2abf0df10afec1f54033",
+      "markers": [
+        "office.say.donkey#0",
+        "office.say.donkey#1",
+        "office.say.donkey#2",
+        "office.say.donkey#3"
+      ]
+    },
+    "office.say.frog": {
+      "bank": "office",
+      "durationsMs": [
+        933,
+        929,
+        941,
+        932
+      ],
+      "inputs": "52c6efc34148544ca0faba18d33c69f323895254067d77c6bbb1303ac7e2d0b9",
+      "markers": [
+        "office.say.frog#0",
+        "office.say.frog#1",
+        "office.say.frog#2",
+        "office.say.frog#3"
+      ]
+    },
+    "office.say.gibbon": {
+      "bank": "office",
+      "durationsMs": [
+        830,
+        818,
+        830,
+        818
+      ],
+      "inputs": "ab613c5dd5e492b74cd6ff38233c806b16b4c5da7bf1d9ff8ec64d1e6b05af08",
+      "markers": [
+        "office.say.gibbon#0",
+        "office.say.gibbon#1",
+        "office.say.gibbon#2",
+        "office.say.gibbon#3"
+      ]
+    },
+    "office.say.kangaroo": {
+      "bank": "office",
+      "durationsMs": [
+        746,
+        752,
+        757,
+        749
+      ],
+      "inputs": "e83173f834991799c32a185d7a51ee51a0cf6e0c33013278e8f87d0284144f2c",
+      "markers": [
+        "office.say.kangaroo#0",
+        "office.say.kangaroo#1",
+        "office.say.kangaroo#2",
+        "office.say.kangaroo#3"
+      ]
+    },
     "office.say.pig": {
       "bank": "office",
       "durationsMs": [
@@ -147,6 +259,22 @@
         "office.say.pig#1",
         "office.say.pig#2",
         "office.say.pig#3"
+      ]
+    },
+    "office.say.shark": {
+      "bank": "office",
+      "durationsMs": [
+        1061,
+        1050,
+        1070,
+        1045
+      ],
+      "inputs": "d3349691bf30c75b1014765148cb2ae6a8bfddfbb5db3755cbe02994247c3597",
+      "markers": [
+        "office.say.shark#0",
+        "office.say.shark#1",
+        "office.say.shark#2",
+        "office.say.shark#3"
       ]
     }
   },

@@ -110,7 +110,7 @@ export class WebSpeakers implements Speakers {
       source.addEventListener('ended', () => { this.talking--; this.volumes(this.levels.music, this.levels.effects); });
     };
     // With no recording, a few notes in its own voice.
-    if (!recorded.length) { this.play(`say.${species}`, talk); return; }
+    if (!recorded.length) { this.play(`say.${species.replace('-', '')}`, talk); return; }
     void fetch(this.next(takes[0], recorded)).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((buffer) => {
       if (hushes !== this.hushes) { talk(null, 0); return; }
       talk(this.sound(buffer), buffer.duration);

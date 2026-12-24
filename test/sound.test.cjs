@@ -173,7 +173,8 @@ test('a track chosen while muted starts once the sound is on', () => {
 test('every cue has its effect, and every effect a cue', () => {
   const bank = require('../assets/sfx/office.json').spritemap;
   const effects = new Set(Object.keys(bank).map((m) => m.replace(/^office\.(.*)#\d+$/, '$1')));
-  // say.pig and the like are the noises an animal makes when a line has no recording.
-  const { SPECIES } = loadTs('src/shared/species.ts');
-  assert.deepEqual([...effects].filter((e) => !SPECIES.includes(e.replace(/^say\./, ''))).sort(), Object.keys(CUES).sort());
+  // say.pig and the like are the noises somebody makes when a line has no recording. Nobody goes without.
+  const { SPECIES, CONSULTANTS } = loadTs('src/shared/species.ts');
+  const noises = [...SPECIES, ...CONSULTANTS].map((id) => `say.${id.replace('-', '')}`);
+  assert.deepEqual([...effects].sort(), [...Object.keys(CUES), ...noises].sort());
 });
