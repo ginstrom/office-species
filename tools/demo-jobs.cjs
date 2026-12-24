@@ -16,13 +16,10 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const net = require('node:net');
 const path = require('node:path');
-const { ROOT, launch, sleep, words } = require('./app-driver.cjs');
-const loadTs = require('../test/load-ts.cjs');
+const { ROOT, sleep, words } = require('./app-driver.cjs');
+const { office } = require('./demo-office.cjs');
 
-const { inboxNudgeText } = loadTs('src/shared/hiveNudge.ts');
-const { shortHookSockPath, hookSockTooLong } = loadTs('src/core/hookSockPlace.ts');
 const options = process.argv.slice(2);
 const code = options.find((o) => !o.startsWith('--')) ?? 'ja';
 const quiet = options.includes('--quiet');
@@ -35,74 +32,7 @@ const OUT = path.join(ROOT, 'out', 'demo', [code, quiet && 'quiet', still && 'st
 const LINES = code === 'ja'
   ? { login: 'ログインページの不具合を直して', form: 'ログインフォームを直す', notes: 'リリースノートを書いて', draft: '下書きを作る', again: 'Safariでまだ動かない', fixed: '直しました', written: '書きました', loginDone: 'ログインできるようになりました', notesDone: 'リリースノートができました' }
   : { login: 'Fix the login page', form: 'Fix the login form', notes: 'Write the release notes', draft: 'Draft the notes', again: 'It still fails in Safari', fixed: 'Fixed', written: 'Written', loginDone: 'Logging in works again', notesDone: 'The release notes are ready' };
-const WORKERS = { pig: '#f8bcb8', frog: '#9ccf72' };
-
-/** Start the app, and return the parts an agent would play. */
-async function office(home) {
-  const ui = await launch({
-    home, seconds: 100,
-    // Loaded in the main process: minimises the window while a file is there.
-    watch: (at) => `let down = false;
-      setInterval(() => {
-        const want = require('node:fs').existsSync(${JSON.stringify(at('minimised'))});
-        if (want === down) return;
-        down = want;
-        for (const w of require('electron').BrowserWindow.getAllWindows()) w[want ? 'minimize' : 'restore']();
-      }, 200).unref();`,
-    config: home ? null : (at) => {
-      const agents = Object.keys(WORKERS).map((id) => ({ id, name: cast[id].name, character: id, accent: 'mint', description: '', project: 'office', tmuxTarget: '', cwd: at('office'), status: 'idle', action: '', progress: 0, currentStation: 'desk', ptyId: `pty-${id}`, command: 'claude', provider: 'claude' }));
-      fs.writeFileSync(at('office', 'roster.json'), JSON.stringify({ version: 1, savedAt: '', agents, archived: [], restorable: [], queues: {}, selectedId: null }));
-      return { onboardingComplete: true, harnessHome: at('office'), language: code, quietJobs: quiet };
-    }
-  });
-  const { at, run, send, until } = ui;
-  const root = at('office', 'hive');
-  const own = path.join(root, 'hooks.sock');
-  const sock = hookSockTooLong(own) ? shortHookSockPath(root) : own;
-  /** What an agent's CLI tells the app. */
-  const hook = (id, event, more = {}) => new Promise((resolve, reject) => {
-    let answer = '';
-    const c = net.createConnection(sock, () => c.write(`${JSON.stringify({ hook_event_name: event, agent_id: id, session_id: `demo-${id}`, cwd: at('office'), ...more })}\n`));
-    c.on('data', (d) => { answer += d; }).on('end', () => resolve(answer)).on('error', reject);
-  });
-  let n = 0;
-  const mail = (id, message) => {
-    const file = path.join(root, 'agents', id, 'outbox', `${Date.now()}-${++n}.json`);
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify(message));
-    fs.renameSync(`${file}.tmp`, file);
-  };
-  const jobs = () => JSON.parse(fs.readFileSync(path.join(root, 'jobs.json'), 'utf8')).jobs;
-  const kinds = (id) => jobs().find((j) => j.id === id)?.events.map((e) => e.kind) ?? [];
-  const reaches = (id, kind, times = 1) => until(`${id} to have ${times} ${kind}`, async () => kinds(id).filter((k) => k === kind).length >= times);
-  /** Read the mail in an inbox, as a wake does. */
-  const wake = async (id) => {
-    const inbox = path.join(root, 'agents', id, 'inbox');
-    const letters = await until(`${id}'s mail`, async () => {
-      const all = fs.readdirSync(inbox).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(inbox, f), 'utf8')));
-      return all.length && all;
-    });
-    await hook(id, 'UserPromptSubmit', { prompt: inboxNudgeText(letters, inbox, {}) });
-    fs.mkdirSync(path.join(inbox, '.done'), { recursive: true });
-    for (const f of fs.readdirSync(inbox).filter((f) => f.endsWith('.json'))) fs.renameSync(path.join(inbox, f), path.join(inbox, '.done', f));
-    return letters;
-  };
-
-  if (still) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-  await until('the office picker', () => ui.press(text.hivePicker.open));
-  await until('the office floor', () => run("[...document.querySelectorAll('canvas')].some((c) => c.width > 200 && c.height > 100)"));
-  await until('the bear', async () => fs.existsSync(path.join(root, 'agents', 'god', 'outbox')) && fs.existsSync(sock));
-  for (const id of Object.keys(WORKERS)) {
-    const started = await run(`window.cth.spawnPty(${JSON.stringify({ id: `pty-${id}`, cwd: at('office'), command: 'claude', provider: 'claude', args: [], cols: 100, rows: 30, hive: { id, name: cast[id].name, provider: 'claude', cwd: at('office') } })}).then((r) => r.ok || r.error)`);
-    assert.equal(started, true, `${id} didn't start: ${started}`);
-  }
-  for (const id of ['god', ...Object.keys(WORKERS)]) await hook(id, 'SessionStart', { source: 'startup' });
-  // Keep what each cut-in said, since they don't stay.
-  await run(`(() => { window.cutIns = []; const seen = new WeakSet(); new MutationObserver(() => { for (const e of document.querySelectorAll('.cth-cutin')) if (!seen.has(e)) { seen.add(e); window.cutIns.push([e.dataset.kind, e.querySelector('.cth-cutin-who').textContent, e.querySelector('.cth-cutin-task').textContent].join(' | ')); } }).observe(document.body, { childList: true, subtree: true }); })()`);
-  let shots = fs.readdirSync(OUT).length;
-  const shot = (name) => ui.picture(path.join(OUT, `${String(++shots).padStart(2, '0')}-${name}.png`));
-  return { ...ui, hook, mail, wake, root, jobs, kinds, reaches, shot, cutIns: () => run('window.cutIns') };
-}
-
+const setup = { code, out: OUT, still, config: { quietJobs: quiet } };
 const seen = (lines) => (quiet ? [] : lines);
 
 async function first(o) {
@@ -230,14 +160,14 @@ async function second(o, before) {
   fs.mkdirSync(OUT, { recursive: true });
   let o;
   try {
-    o = await office();
+    o = await office(setup);
     await (temp ? hired : direct ? asked : first)(o);
     assert.deepEqual(o.errors, []);
     if (temp || direct) { console.log(`Passed (${path.basename(OUT)}). Pictures: ${OUT}`); await o.close(); process.exit(); }
     const before = o.jobs();
     const home = o.at();
     await o.close(true);
-    o = await office(home);
+    o = await office({ ...setup, home });
     await second(o, before);
     console.log(`Two jobs, a retry, a repeated done and a restart (${path.basename(OUT)}): one result each. Pictures: ${OUT}`);
   } catch (error) {

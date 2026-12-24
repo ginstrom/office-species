@@ -138,6 +138,7 @@ async function firstRun() {
   try {
     await switchLanguage(ui);
     await press(ui, 'onboarding.persona.technicalTitle');
+    await press(ui, 'sound.no');
     await look(ui, 'first-window');
     // Each step has the same button. The home step needs a folder.
     for (const step of ['welcome', 'home', 'engine', 'projects', 'permissions']) {

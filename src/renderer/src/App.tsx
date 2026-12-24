@@ -45,6 +45,8 @@ import { TaskDetailOverlay } from '@/components/TaskDetailOverlay';
 import { IdePanel } from '@/ide/IdePanel';
 import { IdeShortcut } from '@/ide/IdeShortcut';
 import { AppOverlaySlot } from '@/components/AppSlots';
+import { MuteButton } from '@/components/SoundControls';
+import { useOfficeSound } from '@/sound/useOfficeSound';
 import brandLogo from '@brand/logo.png?url';
 import { OWN_FRAME, windowBarRef } from '@/design/windowChrome';
 import { WindowMenuButton } from '@/components/WindowMenuButton';
@@ -272,6 +274,7 @@ export function App() {
     setSeason(normalizeSeason(config.seasonalTheme));
   }, [config?.seasonalTheme]);
   useEffect(() => { setQuietJobs(config?.quietJobs === true); }, [config?.quietJobs]);
+  useOfficeSound(hiveOpened ? config : null);
 
   // Quit warning subscription
   useEffect(() => window.cth.onCloseRequested((info) => setQuitWarn(info)), []);
@@ -463,6 +466,7 @@ export function App() {
         {/* Usage limits: 28 px to match the buttons beside it. It takes the
             right hand push. */}
         <LimitsChip />
+        <MuteButton config={config} style={TOP_BUTTON} />
         {/* v0.3.4: theme + fullscreen live HERE (top right), not buried in the
             terminal header — and the theme darkens the whole app, terminals
             included (design/theme.ts + tokens.css dark block). */}

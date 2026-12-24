@@ -1,3 +1,4 @@
+import { playCue } from '@/sound/cues';
 import { useEffect, useRef } from 'react';
 import { useStore, type Agent, type QueuedMessage, type StationKind, type ToolKind } from '@/store/store';
 import { startedRowPatch } from './startedRow';
@@ -1467,6 +1468,7 @@ export function useHive(config: HarnessConfig | null): void {
       }
       const agent = agentFromSpawned(rec, OFFICE_CAST, DEFAULT_CHARACTER, GOD_ID);
       useStore.getState().addAgent(agent, { keepSelection: true });
+      if (!agent.isGod) playCue('hired');
     });
     const offArchive = window.cth.onHiveAgentArchived?.((e) => {
       if (e?.id) useStore.getState().archiveAgent(e.id);

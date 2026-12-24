@@ -6,6 +6,7 @@ import { DEFAULT_SPECIES, speciesOf } from '@shared/species';
 import { actFor, type JobAct } from '@shared/jobShow';
 import { jobsAreQuiet, onJobEvents } from '@/store/jobs';
 import { useStore, type Agent } from '@/store/store';
+import { playCue } from '@/sound/cues';
 import { SpritePortrait } from './SpritePortrait';
 import './jobCutIns.css';
 
@@ -16,6 +17,7 @@ const isEnd = (a: JobAct): boolean => a.kind === 'finish' || a.kind === 'deliver
 /** On screen at once. The rest wait their turn. */
 const ROWS = 3;
 const WAITING = 6;
+const CUES = { handout: null, pickup: 'pickup', finish: 'finish', deliver: 'report' } as const;
 const SECONDS = { handout: 2.6, pickup: 2.6, finish: 3.4, deliver: 4.6 } as const;
 
 /**
@@ -76,9 +78,10 @@ export function JobCutIns({ hidden, covered }: { hidden: boolean; covered: boole
   return covered ? createPortal(bars, document.body) : bars;
 }
 
-function CutIn({ kind, seconds, onDone, children }: { kind: string; seconds: number; onDone: () => void; children: React.ReactNode }) {
+function CutIn({ kind, seconds, onDone, children }: { kind: JobAct['kind']; seconds: number; onDone: () => void; children: React.ReactNode }) {
   const end = useRef(onDone);
   end.current = onDone;
+  useEffect(() => { const cue = CUES[kind]; if (cue) playCue(cue); }, [kind]);
   useEffect(() => {
     const timer = setTimeout(() => end.current(), seconds * 1000);
     return () => clearTimeout(timer);

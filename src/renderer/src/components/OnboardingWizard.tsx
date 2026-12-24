@@ -18,6 +18,7 @@ import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import { useFolderCheck } from '@/hooks/useFolderCheck';
 import { mainText } from '@/i18n';
 import { LanguageButtons } from './LanguageButtons';
+import { SoundQuestion } from './SoundControls';
 
 export interface OnboardingWizardProps {
   onComplete: (config: HarnessConfig) => void;
@@ -103,6 +104,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
   // the rest of the wizard reads `plain` to swap copy registers.
   const [audience, setAudience] = useState<Audience | undefined>();
   const plain = audience === 'non-technical';
+  const [sound, setSound] = useState<boolean | undefined>();
 
   const [home, setHome] = useState<string>('');
   const [repos, setRepos] = useState<string[]>([]);
@@ -236,6 +238,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
       audience: audience ?? 'technical',
       harnessHome, // the same trimmed value we just mkdir'd, not the raw field
       registeredRepos: repos,
+      sound: { on: sound === true },
       autoMode,
       godProvider,
       godModel
@@ -321,6 +324,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                     onClick={() => { setAudience('non-technical'); setError(undefined); }}
                   />
                 </div>
+                <SoundQuestion answer={sound} onAnswer={setSound} />
               </>
             )}
 
@@ -777,7 +781,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                       setError(undefined);
                       setStep(nextStep(step));
                     }}
-                    disabled={(step === 'persona' && !audience) || (step === 'home' && found === 'file') || (step === 'orchestrator' && engineBlocked)}
+                    disabled={(step === 'persona' && (!audience || sound === undefined)) || (step === 'home' && found === 'file') || (step === 'orchestrator' && engineBlocked)}
                   >
                     {step === 'welcome' ? t('onboarding.permissions.setItUp') : t('common.next')}
                   </PixelButton>

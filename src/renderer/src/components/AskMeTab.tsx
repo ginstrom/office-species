@@ -4,6 +4,7 @@ import { PixelButton } from './PixelButton';
 import { PixelBadge } from './PixelBadge';
 import { useStore } from '@/store/store';
 import { type HiveTask, type HumanQA, openQuestion, waitsOnHuman } from './TasksKanban';
+import { playCue } from '@/sound/cues';
 import { compareByNewestAsk } from './askMeOrder';
 import { saveAnswer, saveDismissal, sendAnswerNotice, withDismissal } from './askMeActions';
 import { picksKey, recordAnswer } from './humanQuestion';
@@ -133,6 +134,7 @@ export function AskMeTab() {
     try {
       // 1) Document the answer ON the card (main changes that one entry).
       const result = await saveAnswer(task, open, text, chosen);
+      if (result.ok) playCue('approval.given');
       if (!result.ok) {
         // Gone: the question changed or closed meanwhile. The box empties for
         // the new one and what was written shows below it, to copy. Any other

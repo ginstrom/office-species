@@ -393,6 +393,8 @@ export interface HarnessConfig {
   seasonalTheme?: 'halloween' | 'none';
   /** Keep the office from acting out work taken and finished. The Jobs tab still shows it. */
   quietJobs?: boolean;
+  /** Music and effects. Unset until someone has said whether to play any. */
+  sound?: import('../shared/sound').SoundSettings;
   /** Settings, Graphics: 'auto' (absent), 'gpu' or 'cpu'; applies on the next start. */
   graphicsMode?: GraphicsMode;
   /** The project `.codex` folders a person allowed for hive Codex agents. */

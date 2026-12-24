@@ -6,6 +6,7 @@ import { useStore } from '@/store/store';
 import { UpdatesSection } from './UpdatesSection';
 import { WorktreesPanel } from './WorktreesPanel';
 import { SetupPanel } from './SetupPanel';
+import { SoundSettings } from './SoundControls';
 import { PixelButton } from './PixelButton';
 import { PixelPanel } from './PixelPanel';
 import { Icon } from './Icon';
@@ -769,6 +770,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           </PixelButton>
                         </div>
                       </div>
+
+                      <div style={{ height: 1, background: 'var(--cth-ink-300)' }} />
+
+                      <SoundSettings config={config} head={sectionHead} />
 
                       <div style={{ height: 1, background: 'var(--cth-ink-300)' }} />
 
