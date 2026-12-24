@@ -24,13 +24,14 @@ async function office({ code, out, home, still = false, config: more = {}, watch
   const cast = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/locales', code, 'flavor.json'), 'utf8')).cast;
   const ui = await launch({
     home, seconds: 100,
-    // Loaded in the main process: minimises the window while a file is there.
+    // Loaded in the main process: minimises the window while a file is there. CI's
+    // display has no window manager, so nothing there can be minimised, only hidden.
     watch: (at) => `let down = false;
       setInterval(() => {
         const want = require('node:fs').existsSync(${JSON.stringify(at('minimised'))});
         if (want === down) return;
         down = want;
-        for (const w of require('electron').BrowserWindow.getAllWindows()) w[want ? 'minimize' : 'restore']();
+        for (const w of require('electron').BrowserWindow.getAllWindows()) w[${JSON.stringify(process.platform === 'linux' ? ['hide', 'show'] : ['minimize', 'restore'])}[want ? 0 : 1]]();
       }, 200).unref();
       ${also(at)}`,
     config: home ? null : (at) => {
