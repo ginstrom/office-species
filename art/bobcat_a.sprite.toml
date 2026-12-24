@@ -1,0 +1,77 @@
+# Bob, of the two Bobs. He's only here to ask a few questions.
+canvas = "actor"
+outline = "auto"
+[frames]
+front_0 = """
+......................
+...IB............BI...
+...BB............BB...
+..BbBB..........BBbB..
+..BbbBB.BBBBBB.BBbbB..
+..BBbBBIBBBBBBIBBbBB..
+..BBBAAAIBBBBIBBBBBB..
+..BBAAABBBIIBBBBBBBB..
+..BBBBBBBBBBBBBBBBBB..
+..BBBBBBBBBBBBBBBBBB..
+..BBBkkBBBBBBBBkkBBB..
+..IBkBBkBBwwBBkBBkBI..
+..bbbBwwwwkkwwwwBbbb..
+..AAwwwwwkwwkwwwwwAA..
+..AAAwwwwwwwwwwwwAAA..
+...IAAwwwkkkkwwwAAI...
+....AAAAwwwwwwAAAA....
+.....CCCwwwwwwCCC.....
+....BCCCCwrrwCCCCB....
+....CCCCCCrrCCCCCC....
+....CCCCCCrrCCCCCC....
+....BBCCCCCCCCCCBB....
+.....CCCCCCCCCCCC.....
+.....CCCCC..CCCCC.....
+.....RRRRR..RRRRR.....
+......................
+"""
+
+[frames.front_1]
+from = "front_0"
+move = { rows = [23, 25], cols = [4, 10], by = [0, -1] }
+
+[frames.front_2]
+from = "front_0"
+move = { rows = [23, 25], cols = [11, 17], by = [0, -1] }
+
+[frames.back_0]
+from = "front_0"
+[frames.back_0.rows]
+3 = "..BBBB..........BBBB.."
+4 = "..BBBBB.BBBBBB.BBBBB.."
+5 = "..BBBBBIBBBBBBIBBBBB.."
+8 = "..BBBBIBBBBBBBBIBBBB.."
+9 = "..BBBBBBBBIIBBBBBBBB.."
+10 = "..BBIBBBBBBBBBBBBIBB.."
+11 = "..BBBBBBIBBBBIBBBBBB.."
+12 = "..BBBBBBBBBBBBBBBBBB.."
+13 = "..BBBIBBBBIIBBBBIBBB.."
+14 = "..BBBBBBBBBBBBBBBBBB.."
+15 = "...BBBBIBBBBBBIBBBB..."
+16 = "....BBBBBBBBBBBBBB...."
+17 = ".....CCCCCCCCCCCC....."
+18 = "....BCCCCCCCCCCCCB...."
+19 = "....CCCCCCCCCCCCCC...."
+20 = "....CCCCCCCCCCCCCC...."
+21 = "....BBCCCCBBCCCCBB...."
+
+[frames.back_1]
+from = "back_0"
+move = { rows = [23, 25], cols = [4, 10], by = [0, -1] }
+
+[frames.back_2]
+from = "back_0"
+move = { rows = [23, 25], cols = [11, 17], by = [0, -1] }
+
+[anim.walk]
+frames = ["front_1", "front_0", "front_2", "front_0"]
+ms = 150
+
+[anim.walk_back]
+frames = ["back_1", "back_0", "back_2", "back_0"]
+ms = 150
