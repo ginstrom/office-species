@@ -4,8 +4,10 @@
 //   npm run build && node tools/demo-corner.cjs          in Japanese
 //   node tools/demo-corner.cjs en                        in English
 //   node tools/demo-corner.cjs ja --still                with motion reduced
+//   node tools/demo-corner.cjs ja --chatter              wait for a mutter (a minute or so)
+//   node tools/demo-corner.cjs ja --listen               out loud
 //
-// Fails if a picture doesn't show, or the copier jams with nothing wrong. The
+// Fails if a picture doesn't show, a line that's on screen isn't the one spoken, or the copier jams with nothing wrong. The
 // pictures go in out/corner: look at them, since a test can't tell if it's funny.
 
 const assert = require('node:assert/strict');
@@ -17,11 +19,30 @@ const { office, notices } = require('./demo-office.cjs');
 const options = process.argv.slice(2);
 const code = options.find((o) => !o.startsWith('--')) ?? 'ja';
 const still = options.includes('--still');
+const chatter = options.includes('--chatter');
+const listen = options.includes('--listen');
 const text = words(code);
-const OUT = path.join(ROOT, 'out', 'corner', still ? `${code}-still` : code);
+const OUT = path.join(ROOT, 'out', 'corner', still ? `${code}-still` : chatter ? `${code}-chatter` : code);
 const LINES = code === 'ja'
   ? { job: 'TPS報告書の表紙を直して', piece: '表紙を付け直す', done: '付け直しました', all: '新しい表紙になりました' }
   : { job: 'Fix the cover sheet on the TPS reports', piece: 'Redo the cover sheet', done: 'Redone', all: 'The reports have the new cover sheet' };
+
+/** Note which recordings are asked for, by name. */
+const EAR = `(() => { window.spoken = []; const real = window.fetch; window.fetch = (url, ...more) => { const m = String(url).match(/([^/]+-\\d+)-[^/-]+\\.opus$/); if (m) window.spoken.push(m[1]); return real(url, ...more); }; })()`;
+const flavor = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/locales', code, 'flavor.json'), 'utf8'));
+const lineOf = (take) => [flavor.chatter, flavor.work].flatMap((p) => Object.values(p).flatMap((s) => Object.values(s).flat())).find((l) => take.startsWith(`${l.id}-`));
+
+/** Leave them at their desks until one of them says something. */
+async function mutter(o) {
+  await sleep(4000);
+  // The shortest wait there is, instead of a random one.
+  await o.run(`(async () => { const real = Math.random; const sound = { on: true, effects: ${listen ? 0.7 : 0.01} }; await window.cth.updateConfig({ sound: { ...sound, chatter: 'off' } }); await new Promise((r) => setTimeout(r, 1500)); Math.random = () => 0; await window.cth.updateConfig({ sound: { ...sound, chatter: 'often' } }); await new Promise((r) => setTimeout(r, 1500)); Math.random = real; window.spoken.length = 0; })()`);
+  const [take] = await o.until('somebody to mutter', async () => { const said = await o.run('window.spoken'); return said.length && said; });
+  await sleep(500);
+  await o.shot('mutter');
+  assert.match(take, /\.desk\./);
+  console.log(`  ${take}: ${lineOf(take).text}`);
+}
 
 async function play(o) {
   const pictured = () => o.run("!!document.querySelector('.cth-cutin canvas[height=\"34\"]')");
@@ -31,6 +52,7 @@ async function play(o) {
     let t = 0;
     for (const [i, ms] of at.entries()) { await sleep(ms - t); t = ms; await o.shot(at.length > 1 ? `${name}-${i + 1}` : name); }
     await o.until(`${name} to end`, async () => !(await pictured()));
+    await sleep(5000); // nobody speaks right after somebody else
   };
   await sleep(3000);
   await o.shot('desks');
@@ -51,7 +73,8 @@ async function play(o) {
   await o.reaches('job-1', 'delivered');
   await act('bear-delivers', 900);
 
-  await sleep(2000);
+  const cutIns = await o.run('window.lines');
+  await sleep(6000);
   fs.writeFileSync(o.at('notice.json'), JSON.stringify(['hive:degraded', { agentId: 'pig', name: 'pig', reason: 'demo', message: 'demo' }]));
   await o.until('the notice', () => o.run("!!document.querySelector('[role=alert]')"));
   await sleep(1200);
@@ -59,6 +82,19 @@ async function play(o) {
   await o.run(`document.querySelector('[role=alert] button[aria-label=${JSON.stringify(text.toast.dismiss)}]').click()`);
   await sleep(1000);
   await o.shot('copier-mended');
+  const spoken = await o.run('window.spoken');
+  for (const take of spoken) console.log(`  ${take}: ${lineOf(take).text}`);
+  const voiced = fs.existsSync(path.join(ROOT, 'src/locales', code, 'voice'));
+  if (!voiced) assert.deepEqual(spoken, []);
+  else {
+    // What's said at a cut-in is what's written there, in order. One can be missing,
+    // because somebody in the break room had the floor.
+    const said = spoken.map(lineOf).filter((l) => /\.(please|handout|pickup|finish|deliver)/.test(l.id)).map((l) => l.text);
+    assert.ok(said.length >= cutIns.length - 1, `said ${said.length} of ${cutIns.length} lines`);
+    let from = 0;
+    for (const text of said) { from = cutIns.indexOf(text, from) + 1; assert.ok(from > 0, `said, and not on screen: ${text}`); }
+    if (!spoken.some((s) => /\.(any|desk)\./.test(s))) assert.match(spoken.at(-1), /\.jam\./);
+  }
   assert.deepEqual(o.errors, []);
 }
 
@@ -67,8 +103,9 @@ async function play(o) {
   fs.mkdirSync(OUT, { recursive: true });
   let o;
   try {
-    o = await office({ code, out: OUT, still, watch: notices });
-    await play(o);
+    o = await office({ code, out: OUT, still, watch: notices, config: { sound: { on: true, chatter: 'often', effects: listen ? 0.7 : 0.01, music: 0.4 } },
+      onPage: `${EAR}; window.lines = []; { const seen = new WeakSet(); new MutationObserver(() => { for (const e of document.querySelectorAll('.cth-cutin-line')) if (!seen.has(e)) { seen.add(e); window.lines.push(e.textContent); } }).observe(document.body, { childList: true, subtree: true }); }` });
+    await (chatter ? mutter : play)(o);
     console.log(`The corner (${path.basename(OUT)}). Pictures: ${OUT}`);
   } catch (error) {
     await o?.shot?.('failed').catch(() => {});

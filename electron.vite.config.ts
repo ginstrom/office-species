@@ -64,6 +64,8 @@ export default defineConfig({
     define,
     root: resolve(__dirname, 'src/renderer'),
     build: {
+      // A short recording would be put in the script as a data: URL, which the page isn't allowed to fetch.
+      assetsInlineLimit: (file) => (file.endsWith('.opus') ? false : undefined),
       rollupOptions: {
         input: { index: resolve(__dirname, 'src/renderer/index.html') }
       }

@@ -58,6 +58,8 @@ jobs:
         run: xvfb-run -a node tools/demo-jobs.cjs
       - name: Every sound, and every time there should be none
         run: xvfb-run -a node tools/demo-sound.cjs
+      - name: The bear, the pig and the copier, and what they say
+        run: xvfb-run -a node tools/demo-corner.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -67,4 +69,5 @@ jobs:
             out/walk
             out/demo
             out/sound
+            out/corner
           if-no-files-found: ignore

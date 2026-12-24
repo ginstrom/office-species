@@ -12,6 +12,8 @@ import { DeskScreen } from './DeskScreen';
 import { Copier } from './Copier';
 import { FLOOR_COPIER, FLOOR_DESK_SIDE, FLOOR_DESK_THINGS } from '@/theme/floor';
 import { followJam } from '@/store/jam';
+import { chatterNow, speak } from '@/sound/speak';
+import { nextMutter } from '@shared/speech';
 import { MessageEnvelope, type MessageAct } from './MessageEnvelope';
 import { hexToNumber, DEFAULT_CHARACTER, castMemberFor } from './cast';
 import { waitsOnHuman } from '@shared/humanAsk';
@@ -33,7 +35,7 @@ import type { TFunction } from 'i18next';
 import { floorPaused, applyFloorPause, drawOnceWhilePaused, drawSettledWhilePaused, FLOOR_MAX_FPS } from './floorPause';
 import { actFor } from '@shared/jobShow';
 import { workLine, ownLine } from '@shared/language';
-import { DEFAULT_SPECIES, speciesOf } from '@shared/species';
+import { DEFAULT_SPECIES, speciesOf, type SpeciesId } from '@shared/species';
 import { jobsAreQuiet, onJobEvents, stillMotion } from '@/store/jobs';
 import { JobCutIns } from '@/components/JobCutIns';
 import i18n from '@/i18n';
@@ -688,7 +690,9 @@ export function OfficeFloor() {
           return;
         }
         const line = pickSoloLine(character, spot.spot, seed);
-        if (line) rt.character.showThought(line);
+        if (!line) return;
+        rt.character.showThought(line);
+        speak(speciesOf(character) ?? DEFAULT_SPECIES, line, 'aside');
       };
 
       // If the newcomer's table-mate is already lingering (and neither is mid-
@@ -1733,17 +1737,40 @@ export function OfficeFloor() {
       charLayer.addChild(copier.container);
       const runCopier = (): void => copier.update(app.ticker.deltaMS / 1000, stillMotion());
       app.ticker.add(runCopier);
-      let jams = 0;
+      const speciesFor = (id: string): SpeciesId => speciesOf(agentById(id)?.character ?? '') ?? DEFAULT_SPECIES;
       const offJam = followJam((jammed) => {
         const quiet = jobsAreQuiet();
         copier.jam(jammed && !quiet);
         if (!jammed || quiet || pausedRef.current) return;
-        jams++;
         for (const [id, rt] of runtimes) {
-          const line = ownLine(speciesOf(agentById(id)?.character ?? '') ?? DEFAULT_SPECIES, 'jam', jams);
-          if (line) rt.character.showThought(line);
+          const species = speciesFor(id);
+          const line = ownLine(species, 'jam');
+          if (!line) continue;
+          rt.character.mutter(line, 6);
+          // After the copier's own noise. Whoever is first gets the floor.
+          setTimeout(() => speak(species, line, 'work'), 1500);
         }
       });
+      // Now and then somebody at a desk says something to nobody in particular.
+      // Not in front of the bear, and never on top of a question for you.
+      let muttersIn: number | null = null;
+      const mutters = setInterval(() => {
+        const chatter = chatterNow();
+        muttersIn = chatter === 'off' ? null : (muttersIn ?? nextMutter(chatter, Math.random())!) - 1000;
+        if (muttersIn === null || muttersIn > 0 || pausedRef.current) return;
+        muttersIn = null;
+        const able = [...runtimes].filter(([id, rt]) => {
+          const agent = agentById(id);
+          const at = rt.character.getPixelPosition();
+          return agent && !agent.blockReason && rt.character.isSittingAtDesk() && (agent.isGod || godDistance(at.x, at.y) > 96);
+        });
+        const chosen = able[Math.floor(Math.random() * able.length)];
+        const species = chosen && speciesFor(chosen[0]);
+        const line = species && ownLine(species, 'desk');
+        if (!line) return;
+        chosen[1].character.mutter(line);
+        speak(species, line, 'aside');
+      }, 1000);
       const offJobs = onJobEvents((events, find) => {
         if (pausedRef.current) return;
         const boss = useStore.getState().agents.find((a) => a.isGod)?.id;
@@ -1759,13 +1786,14 @@ export function OfficeFloor() {
           rt.character.act(species, act.kind, stillMotion());
           if (act.kind === 'finish') copier.print();
           const line = workLine(species, act.kind, act.seq);
-          if (line) rt.character.showThought(line);
+          if (line) rt.character.mutter(line);
           else if (act.kind === 'finish') say(rt.character, CHEER_KEYS[act.seq % CHEER_KEYS.length]);
         }
       });
       (app as any).__offMessage = () => {
         offJobs();
         offJam();
+        clearInterval(mutters);
         app.ticker.remove(runCopier);
         offMessage();
         window.removeEventListener('cth:demo-handoff', onDemoHandoff);

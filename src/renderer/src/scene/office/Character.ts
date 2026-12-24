@@ -432,12 +432,30 @@ export class Character {
   /** Show what the agent is doing right now in the thought cloud above its head.
    *  Empty text renders an animated "…" (thinking); `tool` adds a small glyph. */
   showThought(text: string, tool?: string): void {
+    this.muttering = 0;
+    this.thought = { text, tool };
     this.thoughtBubble.show(text, tool);
+  }
+
+  /** Say something in passing. Whatever the bubble said before comes back afterwards. */
+  mutter(text: string, seconds = 5): void {
+    this.muttering = seconds;
+    this.thoughtBubble.show(text);
+  }
+
+  private muttering = 0;
+  private thought: { text: string; tool?: string } | null = null;
+
+  private updateMutter(dt: number): void {
+    if (this.muttering <= 0 || (this.muttering -= dt) > 0) return;
+    if (this.thought) this.thoughtBubble.show(this.thought.text, this.thought.tool);
+    else this.thoughtBubble.startLinger();
   }
 
   /** Fade the thought cloud out after a short linger — the agent went quiet. */
   hideThought(): void {
-    this.thoughtBubble.startLinger();
+    this.thought = null;
+    if (this.muttering <= 0) this.thoughtBubble.startLinger();
   }
 
   /** The thought cloud's current base screen rect (no lift), or null if hidden.
@@ -712,6 +730,7 @@ export class Character {
 
     this.updateStatusGlyph(dt);
     this.updateFx(dt);
+    this.updateMutter(dt);
     this.updateAct(dt);
   }
 

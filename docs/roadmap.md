@@ -58,7 +58,7 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 - [x] Give it a language setting, and hold a Japanese listening test: the bear and the pig, two engines, five lines each. One of the bear's is 「……助かるんだよねえ」, and the engine that can't make it sound like an order loses
 - [x] Sound player: volumes, mute, pause rules, and music that follows the office
 - [x] Give each job a history ([#4](https://github.com/ginstrom/office-species/issues/4))
-- [ ] Act out real work ([#5](https://github.com/ginstrom/office-species/issues/5)). The bear and the pig take and finish it, without sound so far
+- [ ] Act out real work ([#5](https://github.com/ginstrom/office-species/issues/5)). The bear and the pig take and finish it, with their own pictures, sound and voices. The others still share a simpler version
 - [ ] One corner, complete with art, lines, animation, spoken lines, one music track and its sound effects
 - [ ] Show it to a Japanese reader who hasn't seen the film
 - [ ] Tiles for the whole floor, drawn in sprite-tool, and the map, drawn in Tiled
@@ -104,7 +104,7 @@ The text was brought forward, so that a release offers English and Japanese. The
 
 ## Upkeep
 
-CI has only Linux, and it isn't getting a Mac. Run the same checks on a Mac before merging a milestone and before a release: `npm run typecheck`, `npm run check:locales`, `npm run build`, `npm run test:focused`, `node tools/smoke.cjs`, `node tools/walk-locale.cjs` alone and with `ja` and `en`, `node tools/demo-jobs.cjs`, and `node tools/demo-sound.cjs`.
+CI has only Linux, and it isn't getting a Mac. Run the same checks on a Mac before merging a milestone and before a release: `npm run typecheck`, `npm run check:locales`, `npm run build`, `npm run test:focused`, `node tools/smoke.cjs`, `node tools/walk-locale.cjs` alone and with `ja` and `en`, `node tools/demo-jobs.cjs`, `node tools/demo-sound.cjs`, and `node tools/demo-corner.cjs`.
 
 Fix sprite-tool's rough edges in sprite-tool, not here. Each fix is a tagged release, and this repo moves its pin.
 

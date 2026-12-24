@@ -12,8 +12,10 @@ import englishFlavor from '../locales/en/flavor.json';
 import { SOURCE_LANGUAGE, type Flavor, type LocaleInfo, type TextTree } from './locales';
 import type { SpeciesId } from './species';
 import type { ActKind } from './jobShow';
+import { Rotation, takesOf, textOf, type Line, type Utterance } from './speech';
 
-let flavor: Flavor = englishFlavor;
+let flavor: Flavor = englishFlavor as Flavor;
+let turns = new Rotation();
 let writeIn = 'English';
 
 const native = createInstance();
@@ -26,6 +28,7 @@ void native.init({
 
 export function applyLocale(info: LocaleInfo, itsFlavor: Flavor | undefined, itsNative?: TextTree): void {
   flavor = itsFlavor ?? {};
+  turns = new Rotation();
   writeIn = info.english;
   if (itsNative) native.addResourceBundle(info.code, 'translation', { native: itsNative }, true, true);
   void native.changeLanguage(info.code);
@@ -52,23 +55,33 @@ export function castBlurb(id: SpeciesId): string {
 const pick = <T,>(lines: readonly T[], seed: number): T | undefined =>
   lines.length ? lines[((seed % lines.length) + lines.length) % lines.length] : undefined;
 
+const text = (line: Line | undefined): string | undefined => line && textOf(line);
+
 /** What one animal mutters somewhere. Undefined where nothing has been written
  *  in this language: it stays quiet, and never falls back to another's joke. */
 export function chatterLine(id: SpeciesId, place: string, seed: number): string | undefined {
   const own = flavor.chatter?.[id];
   const all = flavor.chatter?.all;
-  return pick([...(own?.[place] ?? []), ...(own?.any ?? []), ...(all?.[place] ?? []), ...(all?.any ?? [])], seed);
+  return text(pick([...(own?.[place] ?? []), ...(own?.any ?? []), ...(all?.[place] ?? []), ...(all?.any ?? [])], seed));
 }
 
 /** What one animal says as it takes or finishes work. Undefined for an animal
  *  that has no line for it yet. */
 export function workLine(id: SpeciesId, kind: ActKind, seed: number): string | undefined {
-  return pick(flavor.work?.[id]?.[kind] ?? [], seed);
+  return text(pick(flavor.work?.[id]?.[kind] ?? [], seed));
 }
 
-/** What one animal says about one thing. Undefined when it has nothing of its own to say. */
-export function ownLine(id: SpeciesId, place: string, seed: number): string | undefined {
-  return pick(flavor.chatter?.[id]?.[place] ?? [], seed);
+/** What one animal says about one thing, each of its lines in turn. Undefined
+ *  when it has nothing of its own to say. */
+export function ownLine(id: SpeciesId, place: string, roll = Math.random()): string | undefined {
+  return text(turns.next(`${id}.${place}`, flavor.chatter?.[id]?.[place] ?? [], roll));
+}
+
+/** The recordings of something an animal is saying. None, if it isn't one of its recorded lines. */
+export function utterance(species: SpeciesId, words: string): Utterance {
+  const lines = [flavor.chatter, flavor.work].flatMap((part) => Object.values(part?.[species] ?? {}).flat());
+  const line = lines.find((l) => l !== undefined && typeof l !== 'string' && l.text === words);
+  return { species, text: words, takes: line ? takesOf(line) : [] };
 }
 
 export function chatterExchange(seed: number): readonly string[] | undefined {

@@ -1,11 +1,12 @@
 /** Tells the player what's going on. Mounted once, by the main window. */
 import { useEffect } from 'react';
-import { Audit, moodOf } from '@shared/sound';
+import { Audit, moodOf, soundOf } from '@shared/sound';
 import { useRealtimeMichael } from '@/realtime/session';
 import type { HarnessConfig } from '@/store/config';
 import { onJobEvents } from '@/store/jobs';
 import { useStore } from '@/store/store';
 import { onCue } from './cues';
+import { onSpeak, setChatter } from './speak';
 import { useWindowHidden } from './useWindowHidden';
 import { SoundPlayer } from './player';
 import { WebSpeakers } from './webAudio';
@@ -27,13 +28,14 @@ export function useOfficeSound(config: HarnessConfig | null): void {
   const microphone = useRealtimeMichael().status !== 'off';
   const open = config?.onboardingComplete === true;
 
-  useEffect(() => { player.settings(open ? config?.sound : undefined); }, [open, config?.sound]);
+  useEffect(() => { player.settings(open ? config?.sound : undefined); setChatter(soundOf(config?.sound).chatter); }, [open, config?.sound]);
   useEffect(() => { player.surroundings({ hidden, microphone }); }, [hidden, microphone]);
   useEffect(() => {
     if (!open) return;
     lookRound();
     const timer = setInterval(lookRound, 5000);
     const offCues = onCue((cue) => player.cue(cue));
+    const offSpeak = onSpeak((what, occasion) => player.speak(what, occasion));
     // The sounds of taking and finishing work come with their cut-ins (JobCutIns.tsx).
     // These call for someone, so they don't wait for the window to be seen.
     const offJobs = onJobEvents((events) => { if (events.some((e) => e.kind === 'question')) player.cue('approval.asked'); });
@@ -49,6 +51,6 @@ export function useOfficeSound(config: HarnessConfig | null): void {
       if (audit.see(s.agentId, s.level)) player.cue('budget');
       lookRound();
     });
-    return () => { clearInterval(timer); offCues(); offJobs(); offStore(); offBreaker?.(); window.removeEventListener('click', click, true); };
+    return () => { clearInterval(timer); offCues(); offSpeak(); offJobs(); offStore(); offBreaker?.(); window.removeEventListener('click', click, true); };
   }, [open]);
 }

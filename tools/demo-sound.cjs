@@ -63,7 +63,7 @@ async function firstRun() {
 }
 
 async function cues() {
-  const o = await office({ code, out: OUT, watch: notices, onPage: EAR, config: { sound: { on: true, music: 0.4, effects: listen ? 0.7 : 0.01 } } });
+  const o = await office({ code, out: OUT, watch: notices, onPage: EAR, config: { sound: { on: true, chatter: 'off', music: 0.4, effects: listen ? 0.7 : 0.01 } } });
   const triggered = new Set();
   const heard = async () => (await o.run('window.heard.splice(0)')).filter((h) => h.from !== undefined).map(cueAt);
   /** Do something, and hear exactly this. Clicks on the way don't count, unless asked for. */
