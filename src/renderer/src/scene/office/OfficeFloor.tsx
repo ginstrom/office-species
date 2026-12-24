@@ -9,6 +9,7 @@ import { TiledMapRenderer } from './TiledMapRenderer';
 import { Camera } from './Camera';
 import { Character, paintCup } from './Character';
 import { DeskScreen } from './DeskScreen';
+import { Bobs } from './Bobs';
 import { Copier } from './Copier';
 import { FLOOR_COPIER, FLOOR_DESK_SIDE, FLOOR_DESK_THINGS } from '@/theme/floor';
 import { followJam } from '@/store/jam';
@@ -1737,12 +1738,21 @@ export function OfficeFloor() {
       charLayer.addChild(copier.container);
       const runCopier = (): void => copier.update(app.ticker.deltaMS / 1000, stillMotion());
       app.ticker.add(runCopier);
+      const bobs = new Bobs({
+        map: mapRenderer, layer: charLayer, door: entrance, area: theme.art, quiet: jobsAreQuiet, still: stillMotion,
+        deskOf: (id) => runtimes.get(id)?.character.getDeskTile() ?? null
+      });
+      const runBobs = (): void => bobs.update(app.ticker.deltaMS / 1000);
+      app.ticker.add(runBobs);
+      const offBobs = window.cth.onBreakerState?.((s) => bobs.report(s.agentId, s.level));
       const speciesFor = (id: string): SpeciesId => speciesOf(agentById(id)?.character ?? '') ?? DEFAULT_SPECIES;
       const offJam = followJam((jammed) => {
         const quiet = jobsAreQuiet();
         copier.jam(jammed && !quiet);
         if (!jammed || quiet || pausedRef.current) return;
-        for (const [id, rt] of runtimes) {
+        // A few of them. A full floor all talking would hide the desks.
+        const anyone = [...runtimes].sort(() => Math.random() - 0.5).slice(0, 3);
+        for (const [id, rt] of anyone) {
           const species = speciesFor(id);
           const line = ownLine(species, 'jam');
           if (!line) continue;
@@ -1795,6 +1805,9 @@ export function OfficeFloor() {
         offJam();
         clearInterval(mutters);
         app.ticker.remove(runCopier);
+        app.ticker.remove(runBobs);
+        offBobs?.();
+        bobs.destroy();
         offMessage();
         window.removeEventListener('cth:demo-handoff', onDemoHandoff);
       };

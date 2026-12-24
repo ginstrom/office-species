@@ -54,6 +54,8 @@ export function moodOf({ working, auditing, hour }: OfficeNow): Mood {
 export class Audit {
   private levels = new Map<string, string>();
   get on(): boolean { return this.levels.size > 0; }
+  /** Somebody who has left isn't being watched. */
+  keep(present: ReadonlySet<string>): void { for (const id of this.levels.keys()) if (!present.has(id)) this.levels.delete(id); }
   /** Take a report. True if it has just stopped somebody. */
   see(agent: string, level: string): boolean {
     const stopped = level === 'stopped' && this.levels.get(agent) !== 'stopped';

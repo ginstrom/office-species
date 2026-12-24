@@ -7,7 +7,7 @@ import {
   CueGate, MoodKeeper, cueMayPlay, musicMayPlay, soundOf, trackFor,
   type Cue, type Mood, type Sound, type Surroundings
 } from '@shared/sound';
-import { Floor, type Occasion, type Utterance } from '@shared/speech';
+import { Floor, mayTalk, type Occasion, type Utterance } from '@shared/speech';
 
 export interface Speakers {
   /** The tracks there are, by file name without its ending. May be none. */
@@ -25,6 +25,8 @@ export interface Speakers {
 }
 
 const PLEASE_MS = 1200;
+/** The answer's bubble comes up this long after the question's (scene/office/Bobs.ts). */
+const ANSWER_MS = 3100;
 
 export class SoundPlayer {
   private sound: Sound = soundOf(undefined);
@@ -78,7 +80,18 @@ export class SoundPlayer {
   }
 
   private say(what: Utterance, occasion: Occasion): void {
-    if (this.floor.ask(occasion, this.sound, this.around, this.now())) this.speakers.say(what, (ms) => this.floor.lasts(ms, this.now()));
+    if (this.floor.ask(occasion, this.sound, this.around, this.now())) this.aloud(what);
+  }
+
+  /** With an answer to come, the floor stays taken until that's over too. */
+  private aloud({ then, ...what }: Utterance): void {
+    this.speakers.say(what, (ms) => {
+      if (!then) { this.floor.lasts(ms, this.now()); return; }
+      setTimeout(() => {
+        if (mayTalk(this.sound, this.around)) this.aloud(then);
+        else this.floor.lasts(0, this.now());
+      }, Math.max(ms, ANSWER_MS));
+    });
   }
 
   private change(ended = false): void {

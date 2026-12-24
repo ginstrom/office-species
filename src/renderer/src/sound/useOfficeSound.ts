@@ -17,11 +17,11 @@ const WORKING = new Set(['thinking', 'working', 'compacting', 'looping']);
 
 const audit = new Audit();
 
-const lookRound = (): void => player.office(moodOf({
-  working: useStore.getState().agents.filter((a) => WORKING.has(a.status)).length,
-  auditing: audit.on,
-  hour: new Date().getHours()
-}));
+const lookRound = (): void => {
+  const { agents } = useStore.getState();
+  audit.keep(new Set(agents.map((a) => a.id)));
+  player.office(moodOf({ working: agents.filter((a) => WORKING.has(a.status)).length, auditing: audit.on, hour: new Date().getHours() }));
+};
 
 export function useOfficeSound(config: HarnessConfig | null): void {
   const hidden = useWindowHidden();

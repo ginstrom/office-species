@@ -56,8 +56,13 @@ export async function loadActs(id: string): Promise<Map<string, HTMLImageElement
 }
 
 /** The walking pictures, seen from the front and from behind. */
-export async function loadPoses(id: string): Promise<{ front: HTMLImageElement[]; back: HTMLImageElement[] }> {
-  const side = (view: 'front' | 'back') => Promise.all(POSES.map((pose) => load(`${drawable(id)}__${view}_${pose}`)));
+export const loadPoses = (id: string) => posesOf(drawable(id));
+
+/** The Bobs aren't in the cast, and sprite-tool allows no dash in a name. */
+export const loadConsultant = (id: string) => posesOf(id.replace('-', '_'));
+
+async function posesOf(sprite: string): Promise<{ front: HTMLImageElement[]; back: HTMLImageElement[] }> {
+  const side = (view: 'front' | 'back') => Promise.all(POSES.map((pose) => load(`${sprite}__${view}_${pose}`)));
   const [front, back] = await Promise.all([side('front'), side('back')]);
   return { front, back };
 }
