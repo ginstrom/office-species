@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { ROOT, launch, sleep, words } = require('./app-driver.cjs');
-const { office } = require('./demo-office.cjs');
+const { office, notices } = require('./demo-office.cjs');
 const loadTs = require('../test/load-ts.cjs');
 
 const { CUES } = loadTs('src/shared/sound.ts');
@@ -62,21 +62,8 @@ async function firstRun() {
   } finally { await ui.close(); }
 }
 
-/** Main's own notices, which nothing in a healthy office would send. */
-const notices = (at) => `
-  const { ipcMain, BrowserWindow } = require('electron');
-  let waiting = [];
-  setInterval(() => {
-    const file = ${JSON.stringify(at('notice.json'))};
-    if (!require('node:fs').existsSync(file)) return;
-    const [channel, payload] = JSON.parse(require('node:fs').readFileSync(file, 'utf8'));
-    require('node:fs').rmSync(file);
-    if (channel === 'hive:degraded') { waiting = [payload]; ipcMain.removeHandler('hive:takeDegraded'); ipcMain.handle('hive:takeDegraded', () => waiting.splice(0)); }
-    for (const w of BrowserWindow.getAllWindows()) w.webContents.send(channel, payload);
-  }, 100).unref();`;
-
 async function cues() {
-  const o = await office({ code, out: OUT, watch: notices, onPage: EAR, config: { sound: { on: true, music: 0.4, effects: listen ? 0.7 : 0.01 } } });
+  const o = await office({ code, out: OUT, watch: notices, onPage: EAR, config: { sound: { on: true, chatter: 'off', music: 0.4, effects: listen ? 0.7 : 0.01 } } });
   const triggered = new Set();
   const heard = async () => (await o.run('window.heard.splice(0)')).filter((h) => h.from !== undefined).map(cueAt);
   /** Do something, and hear exactly this. Clicks on the way don't count, unless asked for. */

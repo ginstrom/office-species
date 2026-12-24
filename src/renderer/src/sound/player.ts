@@ -7,6 +7,7 @@ import {
   CueGate, MoodKeeper, cueMayPlay, musicMayPlay, soundOf, trackFor,
   type Cue, type Mood, type Sound, type Surroundings
 } from '@shared/sound';
+import { Floor, type Occasion, type Utterance } from '@shared/speech';
 
 export interface Speakers {
   /** The tracks there are, by file name without its ending. May be none. */
@@ -16,16 +17,22 @@ export interface Speakers {
   /** Hold the music where it is, or carry on from there. */
   hold(held: boolean): void;
   effect(cue: Cue): void;
+  /** Say it, with the music down, and call back with how many ms it lasts. */
+  say(what: Utterance, lasts: (ms: number) => void): void;
   volumes(music: number, effects: number): void;
   /** Cut off everything that's sounding, at once. */
   hush(): void;
 }
+
+const PLEASE_MS = 1200;
 
 export class SoundPlayer {
   private sound: Sound = soundOf(undefined);
   private around: Surroundings = { hidden: false, microphone: false };
   private readonly moods = new MoodKeeper();
   private readonly gate = new CueGate();
+  private readonly floor = new Floor();
+  private please: ReturnType<typeof setTimeout> | undefined;
   private mood: Mood | null = null;
   private track: string | null = null;
   private held = true;
@@ -61,6 +68,17 @@ export class SoundPlayer {
 
   cue(cue: Cue): void {
     if (cueMayPlay(cue, this.sound, this.around) && this.gate.pass(cue, this.now())) this.speakers.effect(cue);
+  }
+
+  /** Somebody wants to say what's on screen. Often the answer is no. */
+  speak(what: Utterance, occasion: Occasion): void {
+    // Handing out several jobs at once, the bear says it once, at the last desk.
+    if (occasion === 'please') { clearTimeout(this.please); this.please = setTimeout(() => this.say(what, occasion), PLEASE_MS); }
+    else this.say(what, occasion);
+  }
+
+  private say(what: Utterance, occasion: Occasion): void {
+    if (this.floor.ask(occasion, this.sound, this.around, this.now())) this.speakers.say(what, (ms) => this.floor.lasts(ms, this.now()));
   }
 
   private change(ended = false): void {

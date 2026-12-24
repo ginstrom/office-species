@@ -7,7 +7,7 @@
 .cth-cutins[data-covered] { position: fixed; top: 44px; z-index: 300; }
 .cth-cutin {
   position: relative; display: flex; align-items: center; gap: 14px;
-  height: 84px; padding: 0 28px; overflow: hidden;
+  height: 108px; padding: 0 28px; overflow: hidden;
   color: #fff8e6; background: #2b2130;
   border-block: 3px solid #fff8e6;
   animation: cutin-left .28s steps(7) both, cutin-out .25s var(--cutin-out) steps(5) forwards;
@@ -28,8 +28,8 @@
   background: repeating-conic-gradient(from 0deg at 82% 50%, rgba(255, 248, 230, .75) 0 8deg, transparent 8deg 20deg);
   animation: none;
 }
-.cth-cutin[data-kind=deliver] { height: 104px; background: #f8bcb8; }
-.cth-cutin-face { flex: none; align-self: flex-end; height: 78px; }
+.cth-cutin[data-kind=deliver] { background: #f8bcb8; }
+.cth-cutin-face { flex: none; align-self: flex-end; width: 120px; display: flex; justify-content: center; }
 .cth-cutin-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .cth-cutin-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cth-cutin-who { font: 13px/18px var(--cth-font-display); }

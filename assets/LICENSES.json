@@ -16,6 +16,20 @@
       "text": "LICENSE"
     },
     {
+      "files": ["src/locales/*/voice/*.opus"],
+      "what": "The animals' spoken lines, written for this app and spoken by Chatterbox Multilingual (MIT) in the voices from audio/sources/voices. Nobody's voice was cloned.",
+      "author": "Ryan Ginstrom",
+      "license": "MIT",
+      "text": "LICENSE"
+    },
+    {
+      "files": ["audio/sources/voices/*"],
+      "what": "The clip each character's voice starts from, designed from a written description with Qwen3-TTS. No real person's voice was used.",
+      "author": "Ryan Ginstrom",
+      "license": "MIT",
+      "text": "LICENSE"
+    },
+    {
       "files": ["src/renderer/src/assets/glyphs.svg"],
       "what": "Icon glyphs from Munder Difflin",
       "author": "Chaitanya Giri",

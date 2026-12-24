@@ -7,6 +7,13 @@ display_scale = 4
 outline = ["k"]
 grounded = true
 
+[canvas.act]            # an actor holding something up: the same body, with room round it
+size = [40, 44]
+anchor = [20, 44]
+display_scale = 4
+outline = ["k"]
+grounded = true
+
 [canvas.tile]
 size = [16, 16]
 anchor = [0, 0]
@@ -35,7 +42,7 @@ background = "#3a3a3a"
 [[export]]
 type = "frames"
 out = "../assets/sprites"
-canvases = ["actor"]
+canvases = ["actor", "act"]
 
 # Everything the office map is drawn with. office.tiles.lock.json keeps each
 # tile's number, because the map refers to tiles by number: commit it.

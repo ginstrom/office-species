@@ -6,6 +6,8 @@
  * the app runs the same without it.
  */
 import type { Cue } from '@shared/sound';
+import type { Utterance } from '@shared/speech';
+import { localeInfo } from '@/i18n';
 import type { Speakers } from './player';
 
 const nameOf = (path: string): string => path.split('/').pop()!.replace(/\.[^.]+$/, '');
@@ -14,12 +16,17 @@ const byName = (found: Record<string, unknown>): Map<string, string> =>
 
 const MUSIC = byName(import.meta.glob('@assets/music/*.{opus,ogg,mp3}', { eager: true, query: '?url', import: 'default' }));
 const BANKS = byName(import.meta.glob('@assets/sfx/*.opus', { eager: true, query: '?url', import: 'default' }));
+/** `ja/bear.please-1`, and so on. A language can have all of its lines recorded, some or none. */
+const VOICES = new Map(Object.entries(import.meta.glob('../../../locales/*/voice/*.opus', { eager: true, query: '?url', import: 'default' }))
+  .map(([path, url]) => { const [code, , file] = path.split('/').slice(-3); return [`${code}/${nameOf(file)}`, url as string]; }));
 const SPRITES = Object.values(import.meta.glob('@assets/sfx/*.json', { eager: true, import: 'default' })) as Bank[];
 
 interface Bank { resources: string[]; spritemap: Record<string, { start: number; end: number }> }
 
 const FADE = 2.5;
 const BANK = 'office';
+/** How far the music drops while somebody is talking. */
+const DUCK = 0.35;
 
 export class WebSpeakers implements Speakers {
   readonly tracks = [...MUSIC.keys()];
@@ -30,7 +37,8 @@ export class WebSpeakers implements Speakers {
   private deck: { audio: HTMLAudioElement; gain: GainNode } | null = null;
   private sounding = new Set<AudioBufferSourceNode>();
   private bank: Promise<AudioBuffer | null> | null = null;
-  private turn = new Map<Cue, number>();
+  private turn = new Map<string, number>();
+  private talking = 0;
   /** Raised by `hush`, so an effect still being decoded doesn't play after it. */
   private hushes = 0;
 
@@ -51,7 +59,7 @@ export class WebSpeakers implements Speakers {
   volumes(music: number, effects: number): void {
     this.levels = { music, effects };
     if (!this.ctx) return;
-    this.musicOut.gain.setTargetAtTime(music, this.ctx.currentTime, 0.05);
+    this.musicOut.gain.setTargetAtTime(this.talking ? music * DUCK : music, this.ctx.currentTime, 0.05);
     this.effectsOut.gain.setTargetAtTime(effects, this.ctx.currentTime, 0.05);
   }
 
@@ -83,25 +91,57 @@ export class WebSpeakers implements Speakers {
     else void this.deck.audio.play().catch((e) => console.warn(`[sound] music: ${e}`));
   }
 
-  effect(cue: Cue): void {
+  /** The next take of something that has several, so the same one isn't heard twice running. */
+  private next(of: string, takes: readonly string[]): string {
+    const turn = this.turn.get(of) ?? 0;
+    this.turn.set(of, turn + 1);
+    return takes[turn % takes.length];
+  }
+
+  say({ species, takes }: Utterance, lasts: (ms: number) => void): void {
+    const recorded = takes.map((take) => VOICES.get(`${localeInfo().code}/${take}`)).filter((url) => url !== undefined);
+    const ctx = this.open();
+    const hushes = this.hushes;
+    const talk = (source: AudioBufferSourceNode | null, seconds: number): void => {
+      lasts(seconds * 1000);
+      if (!source) return;
+      this.talking++;
+      this.volumes(this.levels.music, this.levels.effects);
+      source.addEventListener('ended', () => { this.talking--; this.volumes(this.levels.music, this.levels.effects); });
+    };
+    // With no recording, a few notes in its own voice.
+    if (!recorded.length) { this.play(`say.${species}`, talk); return; }
+    void fetch(this.next(takes[0], recorded)).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((buffer) => {
+      if (hushes !== this.hushes) { talk(null, 0); return; }
+      talk(this.sound(buffer), buffer.duration);
+    }).catch((e) => { console.warn(`[sound] ${takes[0]}: ${e}`); talk(null, 0); });
+  }
+
+  private sound(buffer: AudioBuffer, from = 0, length = buffer.duration): AudioBufferSourceNode {
+    const source = new AudioBufferSourceNode(this.ctx!, { buffer });
+    source.connect(this.effectsOut);
+    source.addEventListener('ended', () => { this.sounding.delete(source); });
+    this.sounding.add(source);
+    source.start(0, from, length);
+    return source;
+  }
+
+  effect(cue: Cue): void { this.play(cue); }
+
+  /** One of the takes of something in the bank. `then` hears what played, or null for nothing, and for how long. */
+  private play(name: string, then: (source: AudioBufferSourceNode | null, seconds: number) => void = () => {}): void {
     const url = BANKS.get(BANK);
     const sprite = SPRITES.find((s) => s.resources.includes(`${BANK}.opus`));
-    const takes = Object.keys(sprite?.spritemap ?? {}).filter((m) => m.startsWith(`${BANK}.${cue}#`));
-    if (!url || !sprite || !takes.length) return;
+    const takes = Object.keys(sprite?.spritemap ?? {}).filter((m) => m.startsWith(`${BANK}.${name}#`));
+    if (!url || !sprite || !takes.length) { then(null, 0); return; }
     const ctx = this.open();
     this.bank ??= fetch(url).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b))
       .catch((e) => { console.warn(`[sound] effects: ${e}`); return null; });
-    const turn = this.turn.get(cue) ?? 0;
-    this.turn.set(cue, turn + 1);
-    const { start, end } = sprite.spritemap[takes[turn % takes.length]];
+    const { start, end } = sprite.spritemap[this.next(name, takes)];
     const hushes = this.hushes;
     void this.bank.then((buffer) => {
-      if (!buffer || hushes !== this.hushes) return;
-      const source = new AudioBufferSourceNode(ctx, { buffer });
-      source.connect(this.effectsOut);
-      source.onended = () => { this.sounding.delete(source); };
-      this.sounding.add(source);
-      source.start(0, start, end - start);
+      if (!buffer || hushes !== this.hushes) { then(null, 0); return; }
+      then(this.sound(buffer, start, end - start), end - start);
     });
   }
 

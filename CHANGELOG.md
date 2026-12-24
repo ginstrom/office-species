@@ -29,3 +29,6 @@
 - "Act out the work" in the settings turns all of that off, and it keeps still if your computer asks for less motion
 - The office has sound effects, and a place for music. Setup asks before anything plays, music and effects have their own volumes, and one button in the title bar mutes the lot
 - With the window hidden, only an approval or a failure makes a sound. Nothing does while your microphone is on
+- The bear and the pig have pictures of their own for handing out, taking and finishing work
+- There's a copier. It prints when work is finished, and jams for as long as something needs fixing
+- The bear and the pig talk out loud in Japanese, one at a time and not often. The settings have off, sometimes and often. In English they make noises for now

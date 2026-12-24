@@ -13,12 +13,30 @@
     "all": {
       "coffee": ["we're out of beans again", "first cup of the day. and the fifth.", "who took my mug?"],
       "vending": ["it’s stuck. classic.", "shaking it. gently. respectfully.", "the machine ate my change"],
-      "snack": ["who finished the chips??", "just a little treat", "second breakfast"],
+      "snack": ["who had the last of the chips??", "just a little treat", "second breakfast"],
       "table": ["big day. lots of meetings.", "just five more minutes", "pretending to read my notes"]
     },
-    "bear": { "any": ["no rush. if I could have it by five, that would be great."] },
+    "bear": {
+      "any": ["no rush. if I could have it by five, that would be great."],
+      "jam": ["yeah, if somebody could go ahead and fix that, that would be great.", "it says check the tray. so, did we check the tray?"],
+      "desk": [
+        "got a second? it’s about four hours.",
+        "so, Saturday. you’re not doing anything Saturday.",
+        "busy, busy. I should get more coffee.",
+        "we’re like a family here. families don’t get overtime."
+      ]
+    },
     "gibbon": { "any": ["is there a version of Monday that’s optional?"] },
-    "pig": { "any": ["they moved my desk again. there’s a boiler in it."] },
+    "pig": {
+      "any": ["they moved my desk again. there’s a boiler in it."],
+      "jam": ["it wasn’t me. not today.", "one of the pages landed on my desk. I’m keeping it."],
+      "desk": [
+        "has anyone seen my stapler? it’s the red one.",
+        "these aren’t my boxes. I’m just where the boxes go.",
+        "the cake ran out right before me. again.",
+        "they said by end of day. they didn’t say whose."
+      ]
+    },
     "shark": { "any": ["the printer and I are not on speaking terms."] },
     "colt": { "any": ["no relation. please stop asking."] },
     "kangaroo": { "any": ["I’ve run out of pouch for these badges."] },

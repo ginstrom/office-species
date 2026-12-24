@@ -1,10 +1,10 @@
 {
   "banks": {
     "office": {
-      "durationMs": 13236,
+      "durationMs": 22550,
       "opus": {
-        "bytes": 145859,
-        "sha256": "a2674418a2e49dcab866f4d50ba937c7554bc08401d279da6ded2f6a56a544f1"
+        "bytes": 237262,
+        "sha256": "b85f988edaa7e00c6b4eadf7f7f07435f9a6a8b94243c73c744307c053a61b17"
       }
     }
   },
@@ -115,6 +115,38 @@
         "office.report#0",
         "office.report#1",
         "office.report#2"
+      ]
+    },
+    "office.say.bear": {
+      "bank": "office",
+      "durationsMs": [
+        1275,
+        1287,
+        1284,
+        1300
+      ],
+      "inputs": "174ca8cdd71817b2e676f41631c9f593875b920279deebf2c5ac927f5272dead",
+      "markers": [
+        "office.say.bear#0",
+        "office.say.bear#1",
+        "office.say.bear#2",
+        "office.say.bear#3"
+      ]
+    },
+    "office.say.pig": {
+      "bank": "office",
+      "durationsMs": [
+        947,
+        955,
+        912,
+        954
+      ],
+      "inputs": "331fcdd6e151950f4522bbaa371857f9b6fb6051e45dd9073d00691381889417",
+      "markers": [
+        "office.say.pig#0",
+        "office.say.pig#1",
+        "office.say.pig#2",
+        "office.say.pig#3"
       ]
     }
   },

@@ -89,4 +89,18 @@ async function office({ code, out, home, still = false, config: more = {}, watch
   return { ...ui, hook, mail, wake, root, jobs, kinds, reaches, shot, cutIns: () => run('window.cutIns') };
 }
 
-module.exports = { office };
+/** Main's own notices, which nothing in a healthy office would send. Pass it as `watch`,
+ *  then write [channel, payload] to notice.json. */
+const notices = (at) => `
+  const { ipcMain, BrowserWindow } = require('electron');
+  let waiting = [];
+  setInterval(() => {
+    const file = ${JSON.stringify(at('notice.json'))};
+    if (!require('node:fs').existsSync(file)) return;
+    const [channel, payload] = JSON.parse(require('node:fs').readFileSync(file, 'utf8'));
+    require('node:fs').rmSync(file);
+    if (channel === 'hive:degraded') { waiting = [payload]; ipcMain.removeHandler('hive:takeDegraded'); ipcMain.handle('hive:takeDegraded', () => waiting.splice(0)); }
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send(channel, payload);
+  }, 100).unref();`;
+
+module.exports = { office, notices };

@@ -1,0 +1,21 @@
+# The bear's: his name plate, his good mug, and a stack of forms for somebody else.
+canvas = "tile"
+[frames]
+main = """
+................
+..kkkkkkkk......
+..kwwwwwwkk.....
+..kllllllwk.....
+kkkwwwwwwlkkkkkk
+kukllllllwkuuuuu
+kukwwwwwwlkkkkuu
+kukllllllwkwwkku
+kukwrrwwwlkwwkku
+kukkkkkkkkkkkkuu
+kukyyyyyyyyykuuu
+kukkkkkkkkkkkuuu
+kkkkkkkkkkkkkkkk
+kUUUUUUUUUUUUUUU
+kUUUUUUUUUUUUUUU
+kkkkkkkkkkkkkkkk
+"""

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import { soundOf, type SoundSettings as Saved } from '@shared/sound';
+import { soundOf, type Chatter, type SoundSettings as Saved } from '@shared/sound';
 import type { HarnessConfig } from '@/store/config';
 import { PixelButton } from './PixelButton';
 
@@ -44,6 +44,16 @@ export function SoundSettings({ config, head }: { config: HarnessConfig; head: C
         </div>
         <Volume label={t('sound.music')} value={sound.music} disabled={!sound.on} onChange={(music) => save(config.sound, { music })} />
         <Volume label={t('sound.effects')} value={sound.effects} disabled={!sound.on} onChange={(effects) => save(config.sound, { effects })} />
+        <label style={{ ...ROW, opacity: sound.on ? 1 : 0.5 }}>
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span style={LABEL}>{t('sound.chatter')}</span>
+            <span style={NOTE}>{t('sound.chatterDesc')}</span>
+          </span>
+          <select data-chatter value={sound.chatter} disabled={!sound.on} onChange={(e) => save(config.sound, { chatter: e.target.value as Chatter })}
+            style={{ width: 160, padding: '4px 6px', fontSize: 13, color: 'var(--cth-ink-900)', background: 'var(--cth-paper-100)', border: '1px solid var(--cth-ink-300)' }}>
+            {(['off', 'sometimes', 'often'] as const).map((c) => <option key={c} value={c}>{t(`sound.chatter_${c}`)}</option>)}
+          </select>
+        </label>
       </div>
     </div>
   );

@@ -1,0 +1,40 @@
+# The bear, in no hurry. For a line with no recording. The last note is drawn out.
+variants = 4
+seed = 31
+group = "desk"
+max_ms = 1700
+
+[[layer]]
+synth = { kind = "triangle", hz = [150, 185], hz_end = [140, 160], length = 190 }
+offset = 0
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [133, -5], [190, -60]]
+filter = [{ type = "lowpass", hz = 1400 }]
+
+[[layer]]
+synth = { kind = "triangle", hz = [165, 200], hz_end = [150, 175], length = 170 }
+offset = 230
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [118, -5], [170, -60]]
+filter = [{ type = "lowpass", hz = 1400 }]
+
+[[layer]]
+synth = { kind = "triangle", hz = [140, 170], hz_end = [130, 150], length = 190 }
+offset = 440
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [133, -5], [190, -60]]
+filter = [{ type = "lowpass", hz = 1400 }]
+
+[[layer]]
+synth = { kind = "triangle", hz = [170, 200], hz_end = [95, 110], length = 560 }
+offset = 680
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [392, -5], [560, -60]]
+filter = [{ type = "lowpass", hz = 1400 }]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -18, predelay_ms = 5 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 60 },
+  { type = "fade_out", ms = 30 },
+]

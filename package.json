@@ -26,10 +26,12 @@
     "check:locales": "node tools/check-locales.cjs",
     "check:licenses": "node tools/check-licenses.cjs",
     "check:art": "cd art && uvx --from git+https://github.com/ginstrom/sprite-tool@v0.9.1 sprite build --check",
-    "check:sounds": "npm run sound -- sfx check",
-    "sound": "uvx --from 'sound-tool[spectrogram] @ git+https://github.com/ginstrom/sound-tool@v0.2.0' sound",
-    "sound:tts": "uvx --from 'sound-tool[tts] @ git+https://github.com/ginstrom/sound-tool@v0.2.0' sound",
-    "sounds": "npm run sound -- sfx build"
+    "check:voices": "node tools/voice-lines.cjs --check",
+    "check:sounds": "npm run sound -- sfx check && npm run sound -- voice check",
+    "sound": "uvx --from 'sound-tool[spectrogram] @ git+https://github.com/ginstrom/sound-tool@b118078ecd4ca42846a26b02e7c95efa00143584' sound",
+    "sound:tts": "uvx --from 'sound-tool[tts] @ git+https://github.com/ginstrom/sound-tool@b118078ecd4ca42846a26b02e7c95efa00143584' sound",
+    "sounds": "npm run sound -- sfx build",
+    "voice": "f() { node tools/voice-lines.cjs \"$1\" && npm run sound:tts -- voice render --language \"$1\"; }; f"
   },
   "dependencies": {
     "@codemirror/lang-css": "^6.3.1",
@@ -82,6 +84,7 @@
     "electron": "^32.2.0",
     "electron-builder": "^25.1.8",
     "electron-vite": "^2.3.0",
+    "toml": "^3.0.0",
     "typescript": "^5.6.3",
     "vite": "^5.4.8"
   },

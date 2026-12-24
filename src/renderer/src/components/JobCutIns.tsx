@@ -7,7 +7,8 @@ import { actFor, type JobAct } from '@shared/jobShow';
 import { jobsAreQuiet, onJobEvents } from '@/store/jobs';
 import { useStore, type Agent } from '@/store/store';
 import { playCue } from '@/sound/cues';
-import { SpritePortrait } from './SpritePortrait';
+import { speak } from '@/sound/speak';
+import { ActPortrait } from './ActPortrait';
 import './jobCutIns.css';
 
 interface Shown extends JobAct { name: string; character: Agent['character'] }
@@ -18,6 +19,8 @@ const isEnd = (a: JobAct): boolean => a.kind === 'finish' || a.kind === 'deliver
 const ROWS = 3;
 const WAITING = 6;
 const CUES = { handout: null, pickup: 'pickup', finish: 'finish', deliver: 'report' } as const;
+/** The line is spoken after the cut-in's own sound. */
+const LINE_AFTER = { handout: 0, pickup: 0.7, finish: 1.3, deliver: 1.2 } as const;
 const SECONDS = { handout: 2.6, pickup: 2.6, finish: 3.4, deliver: 4.6 } as const;
 
 /**
@@ -61,13 +64,15 @@ export function JobCutIns({ hidden, covered }: { hidden: boolean; covered: boole
     <div className="cth-cutins" data-covered={covered || undefined} role="status" aria-live="polite">
       {shown.map((act) => {
         const species = speciesOf(act.character);
+        const line = species && workLine(species, act.kind, act.seq);
         return (
-          <CutIn key={act.seq} kind={act.kind} seconds={SECONDS[act.kind]} onDone={() => done(act.seq)}>
-            <span className="cth-cutin-face"><SpritePortrait character={act.character} scale={3} /></span>
+          <CutIn key={act.seq} kind={act.kind} seconds={SECONDS[act.kind]} onDone={() => done(act.seq)}
+            onLine={() => { if (species && line) speak(species, line, act.kind === 'handout' ? 'please' : 'work'); }}>
+            <span className="cth-cutin-face"><ActPortrait character={act.character} kind={act.kind} /></span>
             <span className="cth-cutin-words">
               <span className="cth-cutin-who">{act.name}</span>
               <span className="cth-cutin-task">{act.title}</span>
-              {species && <span className="cth-cutin-line">{workLine(species, act.kind, act.seq)}</span>}
+              {line && <span className="cth-cutin-line">{line}</span>}
             </span>
             <span className="cth-cutin-stamp">{t(`jobs.stamp.${act.kind}`)}</span>
           </CutIn>
@@ -78,9 +83,14 @@ export function JobCutIns({ hidden, covered }: { hidden: boolean; covered: boole
   return covered ? createPortal(bars, document.body) : bars;
 }
 
-function CutIn({ kind, seconds, onDone, children }: { kind: JobAct['kind']; seconds: number; onDone: () => void; children: React.ReactNode }) {
+function CutIn({ kind, seconds, onDone, onLine, children }: { kind: JobAct['kind']; seconds: number; onDone: () => void; onLine: () => void; children: React.ReactNode }) {
   const end = useRef(onDone);
   end.current = onDone;
+  const line = useRef(onLine);
+  useEffect(() => {
+    const timer = setTimeout(() => line.current(), LINE_AFTER[kind] * 1000);
+    return () => clearTimeout(timer);
+  }, [kind]);
   useEffect(() => { const cue = CUES[kind]; if (cue) playCue(cue); }, [kind]);
   useEffect(() => {
     const timer = setTimeout(() => end.current(), seconds * 1000);

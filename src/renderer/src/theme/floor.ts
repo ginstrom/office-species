@@ -33,6 +33,19 @@ export const FLOOR_MONITOR: MonitorConfig = {
   onGids: deskOn.flatMap((row, dy) => row.map((tile, dx) => [FIRST_GID + tile, dx, dy] as const))
 };
 
+/** The copier. The map paints it at rest, and scene/office/Copier.ts draws it printing and jammed. */
+export const FLOOR_COPIER = {
+  tile: { x: 23, y: 2 },
+  frames: Object.fromEntries(Object.entries(tiles.sprites.copier.frames)
+    .map(([name, rows]) => [name, rows.map((row) => row.map((tile) => FIRST_GID + tile))]))
+};
+
+/** What an animal keeps on the left of its desk, in place of the usual notepad. */
+export const FLOOR_DESK_THINGS = Object.fromEntries(Object.entries(tiles.sprites)
+  .filter(([name]) => name.startsWith('desk_side_'))
+  .map(([name, sprite]) => [name.slice('desk_side_'.length), FIRST_GID + (sprite.frames as { main: number[][] }).main[0][0]])) as Record<string, number | undefined>;
+export const FLOOR_DESK_SIDE = FIRST_GID + tiles.sprites.desk_side.frames.main[0][0];
+
 export const FLOOR_COFFEE: CoffeeConfig = {
   trayTile: { x: 29, y: 15 },
   trayStand: { x: 29, y: 16 },

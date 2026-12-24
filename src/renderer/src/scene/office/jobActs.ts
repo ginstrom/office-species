@@ -3,7 +3,8 @@
  * his hanko and later holds up the certificate, the bear slides a memo over his
  * mug and, at the very end, presents the folder.
  *
- * Drawn on the floor in code, around the usual sprite. (0, 0) is between the
+ * Those two have pictures for it (art/bear_act, art/pig_act), and only what
+ * flies is drawn here. The others get simple shapes round their usual sprite. (0, 0) is between the
  * feet, up is minus, and the animal is 22 by 26 pixels.
  */
 import type { Graphics } from 'pixi.js';
@@ -13,13 +14,42 @@ import type { ActKind } from '@shared/jobShow';
 export interface ActPose { up: number; wide: number; tall: number; lean: number }
 const REST: ActPose = { up: 0, wide: 1, tall: 1, lean: 0 };
 
-export const ACT_SECONDS: Record<ActKind, number> = { handout: 1.7, pickup: 1.4, finish: 2, deliver: 2.8 };
+export const ACT_SECONDS: Record<ActKind, number> = { handout: 1.7, pickup: 1.8, finish: 2, deliver: 2.8 };
 /** The moment that says it best, for when nothing may move. */
 const STILL_AT: Record<ActKind, number> = { handout: 0.7, pickup: 0.75, finish: 1, deliver: 1.4 };
 
 const INK = 0x2b2130, PAPER = 0xfff8e6, RED = 0xd63a3a, WOOD = 0x8a5a3c, GOLD = 0xffd166, MUG = 0xf4f1ea;
 const CONFETTI = [0xffd93d, 0xff6b6b, 0x6bcb77, 0x4d96ff, 0xf6a6ff];
 const IMPACT = 0.55;
+
+const PICTURES: Record<string, Record<ActKind, readonly (readonly [until: number, frame: string])[]>> = {
+  bear: { handout: [[9, 'handout']], pickup: [[9, 'pickup']], finish: [[9, 'finish']], deliver: [[9, 'deliver']] },
+  pig: { handout: [[9, 'stand']], pickup: [[IMPACT, 'windup'], [1.05, 'slam'], [9, 'stamped']], finish: [[9, 'finish']], deliver: [[9, 'finish']] }
+};
+
+/** Which picture of the act to show, for a species that has them. */
+export function pictureAt(species: string, kind: ActKind, at: number, still = false): string | null {
+  if (at < 0 || at >= ACT_SECONDS[kind]) return null;
+  const t = still ? STILL_AT[kind] : at;
+  return PICTURES[species]?.[kind].find(([until]) => t < until)?.[1] ?? null;
+}
+
+/** What flies about round a picture. */
+function flourish(g: Graphics, species: string, kind: ActKind, t: number, fade: number, still: boolean): void {
+  if (kind === 'deliver') {
+    rays(g, 0, -20, 16, 27, 36 + (still ? 0 : Math.sin(t * 6) * 3), GOLD, fade * 0.9, still ? 0 : t * 0.5, true);
+    if (!still) { confetti(g, t - 0.35, 34, -30); confetti(g, t - 1, 20, -30); }
+  } else if (kind === 'finish' && species === 'pig') {
+    if (!still) confetti(g, t - 0.15, 24, -44);
+  } else if (kind === 'pickup' && species === 'pig') {
+    if (!still && t > 0.42 && t < IMPACT) for (const dx of [-13, -9, 9, 13]) g.rect(dx, -44, 1, 22).fill({ color: PAPER, alpha: 0.9 });
+    const hit = part(t, IMPACT, IMPACT + 0.4);
+    if (still || (t >= IMPACT && hit < 1)) rays(g, 0, -4, 16, 17 + (still ? 0 : hit * 8), 23 + (still ? 0 : hit * 16), RED, still ? 1 : 1 - hit, 0, true);
+  } else if (kind === 'handout' && !still) {
+    const push = part(t, 0.1, 0.5);
+    for (const y of [-9, -6, -3]) g.rect(-20 - push * 6, y, Math.round(4 * (1 - push)) + 1, 1).fill({ color: PAPER, alpha: (1 - push) * 0.9 });
+  }
+}
 
 const clamp = (v: number): number => Math.max(0, Math.min(1, v));
 const part = (t: number, from: number, to: number): number => clamp((t - from) / (to - from));
@@ -32,6 +62,7 @@ export function poseAt(species: string, kind: ActKind, t: number): ActPose {
     const grow = Math.min(part(t, 0, 0.35), 1 - part(t, length - 0.4, length));
     return { up: 3 * grow, wide: 1 + 0.12 * grow, tall: 1 + 0.16 * grow, lean: 0 };
   }
+  if (kind === 'finish' && species === 'bear') return REST; // he's drinking
   if (kind === 'finish') return { ...REST, up: Math.abs(Math.sin(t * Math.PI * 1.5)) * 8 * (1 - t / length) };
   if (species !== 'pig') return { ...REST, up: Math.sin(part(t, 0.1, 0.6) * Math.PI) * 4 };
   if (t < IMPACT) { const wind = part(t, 0, 0.4); return { up: 2 * wind, wide: 1 - 0.06 * wind, tall: 1 + 0.08 * wind, lean: 0 }; }
@@ -70,13 +101,14 @@ function sheet(g: Graphics, up: number, w: number, h: number, fill: number, alph
   g.circle(w / 2 - 4, top + h - 4, 2.5).fill({ color: RED, alpha });
 }
 
-/** Draw one moment. `still` leaves out everything that flies. */
-export function drawAct(g: Graphics, species: string, kind: ActKind, at: number, still = false): void {
+/** Draw one moment. `still` leaves out everything that flies, and `pictured` everything that's in the picture. */
+export function drawAct(g: Graphics, species: string, kind: ActKind, at: number, still = false, pictured = false): void {
   g.clear();
   const length = ACT_SECONDS[kind];
   if (at < 0 || at >= length) return;
   const t = still ? STILL_AT[kind] : at;
   const fade = still ? 1 : Math.min(part(t, 0, 0.1), 1 - part(t, length - 0.25, length));
+  if (pictured) { flourish(g, species, kind, t, fade, still); return; }
   const up = still ? 0 : poseAt(species, kind, t).up;
 
   if (kind === 'handout') {

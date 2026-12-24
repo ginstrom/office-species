@@ -8,6 +8,7 @@
  *
  * Pure, so the checks in tools/check-locales.cjs run on the same rules.
  */
+import type { Line } from './speech';
 import type { ActKind } from './jobShow';
 import type { SpeciesId } from './species';
 
@@ -45,9 +46,9 @@ export interface LocaleInfo {
 export interface Flavor {
   cast?: Partial<Record<SpeciesId, { name: string; blurb: string }>>;
   /** By species, then by place. `any` fits every place, and `all` every animal. */
-  chatter?: Partial<Record<SpeciesId | 'all', Partial<Record<string, string[]>>>>;
+  chatter?: Partial<Record<SpeciesId | 'all', Partial<Record<string, Line[]>>>>;
   /** Said when handing work out, taking it, finishing it and delivering it. */
-  work?: Partial<Record<SpeciesId, Partial<Record<ActKind, string[]>>>>;
+  work?: Partial<Record<SpeciesId, Partial<Record<ActKind, Line[]>>>>;
   /** Conversations for two, taking turns. */
   exchanges?: string[][];
 }
