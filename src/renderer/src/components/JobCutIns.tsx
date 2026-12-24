@@ -9,6 +9,7 @@ import { useStore, type Agent } from '@/store/store';
 import { playCue } from '@/sound/cues';
 import { speak } from '@/sound/speak';
 import { ActPortrait } from './ActPortrait';
+import { JobEndings } from './JobEndings';
 import './jobCutIns.css';
 
 interface Shown extends JobAct { name: string; character: Agent['character'] }
@@ -32,6 +33,7 @@ const SECONDS = { handout: 2.6, pickup: 2.6, finish: 3.4, deliver: 4.6 } as cons
 export function JobCutIns({ hidden, covered }: { hidden: boolean; covered: boolean }) {
   const { t } = useTranslation();
   const [queue, setQueue] = useState<Shown[]>([]);
+  const [finale, setFinale] = useState(false);
   const away = useRef(hidden);
   away.current = hidden;
 
@@ -58,7 +60,7 @@ export function JobCutIns({ hidden, covered }: { hidden: boolean; covered: boole
   }), []);
   useEffect(() => { if (hidden) setQueue((q) => q.filter(isEnd)); }, [hidden]);
 
-  const shown = hidden ? [] : queue.slice(0, ROWS);
+  const shown = hidden || finale ? [] : queue.slice(0, ROWS);
   const done = (seq: number): void => setQueue((q) => q.filter((a) => a.seq !== seq));
   const bars = (
     <div className="cth-cutins" data-covered={covered || undefined} role="status" aria-live="polite">
@@ -80,7 +82,7 @@ export function JobCutIns({ hidden, covered }: { hidden: boolean; covered: boole
       })}
     </div>
   );
-  return covered ? createPortal(bars, document.body) : bars;
+  return <>{covered ? createPortal(bars, document.body) : bars}<JobEndings ready={!hidden && !covered && !queue.length} onPlaying={setFinale} /></>;
 }
 
 function CutIn({ kind, seconds, onDone, onLine, children }: { kind: JobAct['kind']; seconds: number; onDone: () => void; onLine: () => void; children: React.ReactNode }) {

@@ -88,6 +88,7 @@ import { HIVE_COMPACT_SCRIPT } from '../shared/hiveCompact';
 import { MD_LIMITS_SCRIPT, MD_MODELS_SCRIPT } from '../shared/mdLimitsScript';
 import { limitsSummary } from '../shared/limitsText';
 import type { UsageLimitsSnapshot } from '../shared/usageLimits';
+import { jobLink } from '../shared/jobs';
 import { cleanWorkId } from '../shared/workId';
 import { HOOK_TOKEN_ENV, PROMPT_HOOK_TIMEOUT_S, httpHookEntry, httpHookHost, withLoopbackNoProxy, type HookTransport } from './hookTransport';
 import type { OfficeHost } from '../core/host';
@@ -139,6 +140,7 @@ export interface HiveMessage {
   job?: string;
   joins?: string;
   final?: boolean;
+  link?: string;
 }
 
 /** One hive message reshaped for the voice read-layer (`hive:messages`): the
@@ -2728,7 +2730,7 @@ export class HiveManager {
       '7. TASKS.JSON: set "assignee" to the agent id the moment you dispatch and never clear it; a done card must say who did the work. Leave "id" out of a new card; the harness assigns the ticket key (e.g. V53-299). Refer to cards by that key.',
       '8. ASKING THE HUMAN: when a card can move only with the human (a question, or an action only they can do: create an account, approve a spend, hand over credentials, test on their device), set the card "blocked" and push {"q":"...","askedAt":"<iso>","from":"<agent id>"} onto its "humanQA" array, where "from" is the agent whose question it is (leave it out for your own, floor wide question); keep every past entry. Write the ask short, in markdown, under about 700 characters: one **bold** sentence saying what you need, `backticks` for paths and values, one "-" bullet or "1." line per option, a blank line between paragraphs. When the ask is a choice, put the choices in "options": [{"label":"...","detail":"..."}] (at most 8; "detail" optional) instead of bullets in "q", add "recommended": <the index, counting from 0, of the one you advise> and "multi": true only if several may be picked; the answer still arrives as text in "a", and "chosen" lists the indexes picked, counting from 0. Rewrite an agent\'s report into that shape; never paste it. The ask shows on the ASK ME board; the answer lands in the same entry as "a" and goes to the agent the ask belongs to ("from", else the card\'s assignee), which acts on it and unblocks the card; it reaches your inbox for your own floor wide question, or when that agent is no longer on the floor: then act on it and unblock the card. Never park questions in files and never sit waiting for a reply.',
       '9. STEWARD THE TOKEN BUDGET.',
-      `10. JOBS. The app follows each of the human\'s requests until you deliver it, and names it in a [JOB] line with their prompt (or read ${inRoot('jobs.json')}, which only the app writes). Put its id in "job" on every card, outbox request and spawn request you make for it. When all of its work is finished and you have told the human the result, send ONE outbox message with "to":"human", "act":"done", "job":"<its id>" and the result in one line as "subject". That is what marks it delivered: a finished agent or an empty board does not. Never send it for progress. If the human was only adding to an open job, send "to":"human", "act":"note", "job":"<the new id>", "joins":"<the open one>" instead.`
+      `10. JOBS. The app follows each of the human\'s requests until you deliver it, and names it in a [JOB] line with their prompt (or read ${inRoot('jobs.json')}, which only the app writes). Put its id in "job" on every card, outbox request and spawn request you make for it. When all of its work is finished and you have told the human the result, send ONE outbox message with "to":"human", "act":"done", "job":"<its id>" and the result in one line as "subject". That is what marks it delivered: a finished agent or an empty board does not. If the result is a file or a page, add "link" with its full path or https address. If the job cannot be done, send "act":"refuse" with the reason as "subject" instead; never report it done. Never send it for progress. If the human was only adding to an open job, send "to":"human", "act":"note", "job":"<the new id>", "joins":"<the open one>" instead.`
     ] : [];
     // Item 11, redone for 0.4.11: the spawn mechanism is ALWAYS stated to god,
     // switch or not, because the switch is read at his spawn and a later flip
@@ -2860,7 +2862,8 @@ export class HiveManager {
       ...(cleanWorkId(partial.work) ? { work: cleanWorkId(partial.work) } : {}),
       ...(cleanWorkId(partial.job) ? { job: cleanWorkId(partial.job) } : {}),
       ...(cleanWorkId(partial.joins) ? { joins: cleanWorkId(partial.joins) } : {}),
-      ...(partial.final === true ? { final: true } : {})
+      ...(partial.final === true ? { final: true } : {}),
+      ...(jobLink(partial.link) ? { link: jobLink(partial.link) } : {})
     };
   }
 

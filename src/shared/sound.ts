@@ -98,7 +98,7 @@ export function trackFor(tracks: readonly string[], mood: Mood, last: string | n
 // ─── Effects ────────────────────────────────────────────────────────────────
 
 export type Cue =
-  | 'pickup' | 'finish' | 'report' | 'approval.asked' | 'approval.given' | 'hired' | 'failure' | 'budget' | 'click';
+  | 'pickup' | 'finish' | 'report' | 'victory' | 'approval.asked' | 'approval.given' | 'hired' | 'failure' | 'budget' | 'click';
 
 interface CueRule {
   /** Plays with the window hidden too, because someone may be needed. */
@@ -111,6 +111,7 @@ export const CUES: Record<Cue, CueRule> = {
   pickup: { gapMs: 600 },
   finish: { gapMs: 1500 },
   report: { gapMs: 1500 },
+  victory: { gapMs: 10_000 },
   'approval.asked': { away: true, gapMs: 3000 },
   'approval.given': { gapMs: 300 },
   hired: { gapMs: 2000 },

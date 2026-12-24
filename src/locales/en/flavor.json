@@ -389,6 +389,7 @@
     "badges": "{{count}} badges. That’s the minimum, apparently",
     "fraction": "{{amount}} of that went somewhere",
     "monday": "MONDAY",
-    "basement": "BASEMENT"
+    "basement": "BASEMENT",
+    "clear": "MISSION CLEAR"
   }
 }

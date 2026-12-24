@@ -92,7 +92,7 @@ export class JobHistory {
 
   /** What a worker says to the human about a job asked of it directly. */
   isDirect(msg: JobMail): boolean {
-    return (msg.act === 'done' || !!msg.joins) && this.load()?.find(msg.job)?.by === msg.from;
+    return (msg.act === 'done' || msg.act === 'refuse' || !!msg.joins) && this.load()?.find(msg.job)?.by === msg.from;
   }
 
   /** A message the router has just handled. */

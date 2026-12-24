@@ -1,10 +1,10 @@
 {
   "banks": {
     "office": {
-      "durationMs": 50726,
+      "durationMs": 55622,
       "opus": {
-        "bytes": 512303,
-        "sha256": "1d6a83400e0495f9fce3082f2071cdebfab017636011610c0421f42535939166"
+        "bytes": 565212,
+        "sha256": "18600376936598f1279e8717249d6e1a4c3cd175340931acba0497081dd2fedd"
       }
     }
   },
@@ -275,6 +275,16 @@
         "office.say.shark#1",
         "office.say.shark#2",
         "office.say.shark#3"
+      ]
+    },
+    "office.victory": {
+      "bank": "office",
+      "durationsMs": [
+        4846
+      ],
+      "inputs": "271e8757058bcef95c643ca4348ca0c42240794d4b8dc8cb05713f9a637c6e2c",
+      "markers": [
+        "office.victory#0"
       ]
     }
   },
