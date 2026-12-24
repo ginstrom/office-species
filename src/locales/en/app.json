@@ -252,7 +252,7 @@
       "autoCompactDesc": "Compacts an agent when its context passes the bar, as its turn ends. An engine that reports no token count is compacted on a timer instead. On by default. Set the bar and the timer in Automations (Triggers in Classic).",
       "telemetry": "Usage data",
       "language": "Language",
-      "languageDesc": "Choose the language for the app interface. English is the default.",
+      "languageDesc": "Choose the language for the app. You can switch at any time.",
       "dangerZone": "DANGER ZONE",
       "dangerDesc": "Reset wipes {{godName}}'s memories, the entire hive (every agent, message, task, and the board), the semantic-memory palace, and all settings - then takes you back to onboarding.",
       "resetStartOver": "reset & start over",

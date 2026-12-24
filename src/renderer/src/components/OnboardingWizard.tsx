@@ -14,7 +14,8 @@ import {
 import type { ToolStatus } from '@shared/toolCatalog';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import { useFolderCheck } from '@/hooks/useFolderCheck';
-import { OFFERED_LANGUAGES, mainText, setLanguage } from '@/i18n';
+import { mainText } from '@/i18n';
+import { LanguageButtons } from './LanguageButtons';
 
 export interface OnboardingWizardProps {
   onComplete: (config: HarnessConfig) => void;
@@ -270,6 +271,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
 
             {step === 'persona' && (
               <>
+                <LanguageButtons />
                 <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
                   <div style={{
                     width: 56, height: 56, flexShrink: 0,

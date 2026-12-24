@@ -13,5 +13,6 @@
 - Fixed: Codex never got a message taller than its terminal
 - The app is in Japanese, including its menus, dialogs and notifications
 - A language is a folder in `src/locales`. Adding one needs no code change
+- Choose the language on the first setup screen, and switch at any time in the settings
 - Agents are asked to write to you in the language you chose
 - Fixed: in several text boxes, the Enter that picks a kanji also sent or saved what you were typing

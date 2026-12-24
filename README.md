@@ -20,7 +20,7 @@ We decided to clone it rather than contribute a theme because we want to follow 
 
 **It works, but the jokes haven't arrived yet.** You can hire the animals, give the bear a job, and watch him hand it out. We've had a bear and two workers write and test a small tool with Claude Code, and again with Codex. The other engines are still there, but we haven't tested them.
 
-**It's in Japanese,** from the first window to the quit dialog. When you run it from source you can switch to English in the settings (設定 → 一般). We haven't been through the English yet, so a release won't offer it until we have.
+**It's in Japanese,** from the first window to the quit dialog. When you run it from source you can switch to English on the first setup screen, or at any time in the settings (設定 → 一般). We haven't been through the English yet, so a release won't offer it until we have.
 
 ![Hiring: a gibbon, a pig, a shark, a colt, a kangaroo, a frog and a donkey to choose from](docs/media/hiring.png)
 

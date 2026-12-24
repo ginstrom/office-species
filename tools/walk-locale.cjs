@@ -32,7 +32,7 @@ const SAME = new Set(`Office Species Claude Code Codex Grok Kimi Antigravity Qwe
 // editors show the agents' own output, and a log its entries as they were written.
 const COLLECT = `(() => {
   const found = [];
-  const skip = (e) => e.closest('.xterm, .monaco-editor, .cm-editor, script, style, svg, code, pre, textarea, [data-log]');
+  const skip = (e) => e.closest('.xterm, .monaco-editor, .cm-editor, script, style, svg, code, pre, textarea, [data-log], button[lang]');
   const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const nodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (nodes.nextNode()) { const e = nodes.currentNode.parentElement; if (e && !skip(e) && seen(e)) found.push(nodes.currentNode.data); }
@@ -107,10 +107,22 @@ function lookOutside(ui) {
   for (const [what, line] of lines) if (pseudo && plainWords(line).length && !plain.has(line)) plain.set(line, what);
 }
 
+/** To another language and back, on the first screen. Both have to be saved. */
+async function switchLanguage(ui) {
+  const other = code === 'en' ? 'ja' : 'en';
+  for (const next of [other, code]) {
+    const title = next === code ? say('onboarding.persona.technicalTitle') : words(next).onboarding.persona.technicalTitle;
+    await ui.until(`the ${next} button`, () => ui.run(`(() => { const b = document.querySelector('button[lang="${next}"]'); b?.click(); return !!b; })()`));
+    await ui.until(`the first screen in ${next}`, () => ui.run(`document.body.textContent.includes(${JSON.stringify(title)})`));
+    await ui.until(`${next} to be saved`, async () => JSON.parse(fs.readFileSync(ui.at('data', 'config.json'), 'utf8')).language === next);
+  }
+}
+
 /** A fresh install, from its first window. */
 async function firstRun() {
   const ui = await launch({ config: languageOnly, seconds: 60, watch });
   try {
+    await switchLanguage(ui);
     await press(ui, 'onboarding.persona.technicalTitle');
     await look(ui, 'first-window');
     // Each step has the same button. The home step needs a folder.
