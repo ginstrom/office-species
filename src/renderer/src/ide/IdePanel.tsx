@@ -65,6 +65,7 @@ import { routeFindKey } from './ideFind';
 import { IS_MAC_PLATFORM } from './ideKeys';
 import { windowBarRef } from '@/design/windowChrome';
 import { ProjectAgentsPanel, type CompareOpen } from './ProjectAgentsPanel';
+import { mainText } from '@/i18n';
 
 // v0.3.4 markdown preview: per-md-tab view mode, defaulted from the last choice.
 type MdView = 'code' | 'split' | 'preview';
@@ -305,7 +306,7 @@ export function IdePanel() {
     setDiffData((p) => ({ ...p, [rel]: { status: 'loading', head: '', working: '' } }));
     window.cth.gitDiff(root, rel).then((res) => {
       if (!('ok' in res) || res.ok !== true) {
-        const error = 'error' in res && typeof res.error === 'string' ? res.error : 'diff failed';
+        const error = 'error' in res && typeof res.error === 'string' ? res.error : t('codeEditor.diffFailed');
         setDiffData((p) => ({ ...p, [rel]: { status: 'error', head: '', working: '', error } }));
         return;
       }
@@ -367,7 +368,7 @@ export function IdePanel() {
       window.cth.gitShowFile(repo, revB, rel)
     ]).then(([a, b]) => {
       if (!a.ok || !b.ok) {
-        const error = (!a.ok ? a.error : !b.ok ? (b as { error: string }).error : 'diff failed');
+        const error = (!a.ok ? a.error : !b.ok ? (b as { error: string }).error : t('codeEditor.diffFailed'));
         setDiffData((p) => ({ ...p, [key]: { status: 'error', head: '', working: '', error } }));
         return;
       }
@@ -737,7 +738,7 @@ export function IdePanel() {
     const at = (parent: string, name: string) => (parent ? `${parent}/${name}` : name);
     // A change that worked moves the search index along with the tree.
     const err = (r: { ok: true } | { ok: false; error: string }) => {
-      if (!r.ok) return r.error;
+      if (!r.ok) return mainText(r.error);
       setIndexNonce((n) => n + 1);
       return null;
     };
@@ -750,7 +751,7 @@ export function IdePanel() {
       },
       remove: async (rel) => {
         const r = await window.cth.trashPath(root, rel);
-        if (!r.ok) return r.error;
+        if (!r.ok) return mainText(r.error);
         setIndexNonce((n) => n + 1);
         // Its unsaved text goes with it: the person deleted the file, and a buffer
         // for a file that is gone can never be saved, only block (finding 6).
@@ -1204,7 +1205,7 @@ export function IdePanel() {
                     )} />
                 );
                 if (!buf || buf.status === 'loading') return <>{crumbs}<Centered>{t('ide.status.loadingFile')}</Centered></>;
-                if (buf.status === 'error') return <>{crumbs}<Centered tone="error">{buf.error}</Centered></>;
+                if (buf.status === 'error') return <>{crumbs}<Centered tone="error">{mainText(buf.error ?? '')}</Centered></>;
                 const outline = md ? markdownOutline(buf.content) : [];
                 return (
                   <>
@@ -1284,7 +1285,7 @@ export function IdePanel() {
                     )} />
                 );
                 if (!d || d.status === 'loading') return <>{crumbs}<Centered>{t('idePanel.loadingDiff')}</Centered></>;
-                if (d.status === 'error') return <>{crumbs}<Centered tone="error">{d.error}</Centered></>;
+                if (d.status === 'error') return <>{crumbs}<Centered tone="error">{mainText(d.error ?? '')}</Centered></>;
                 if (d.status === 'binary') return <>{crumbs}<Centered>{t('idePanel.binaryDiff')}</Centered></>;
                 return (
                   <>

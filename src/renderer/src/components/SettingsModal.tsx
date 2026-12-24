@@ -1,3 +1,4 @@
+import { defaultGodName } from '@shared/godIdentity';
 import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { agentModels, type HarnessConfig } from '@/store/config';
@@ -21,7 +22,7 @@ import {
   setArabicTerminalEnabled
 } from '@/terminal/arabicSetting';
 import { notifyArabicTerminalChangeAll } from '@/components/terminalPool';
-import { OFFERED_LANGUAGES, setLanguage } from '@/i18n';
+import i18n, { OFFERED_LANGUAGES, setLanguage, mainText, caughtText } from '@/i18n';
 import { TASK_HYGIENE_DEFAULTS, TASK_HYGIENE_KEYS, resolveTaskHygiene, type TaskHygieneConfig, type TaskHygieneKey } from '@shared/taskHygiene';
 import { settingsKit } from './settings/classicChrome';
 import { createSettingsDraft } from './settings/draftStore';
@@ -95,7 +96,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     statusDot, warnTile, dangerHead, errorText
   } = settingsKit;
   const { t, i18n } = useTranslation();
-  const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? 'the orchestrator';
+  const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? defaultGodName();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeSection, setActiveSection] = useState<Section>(initialSection && NAV_SECTIONS.includes(initialSection) ? initialSection : 'General');
@@ -334,7 +335,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       setTimeout(() => setSaveNote(''), 1800);
     } catch (e) {
       setSaveBad(true);
-      setSaveNote(e instanceof Error ? e.message : String(e));
+      setSaveNote(caughtText(e));
     } finally { setSaveBusy(false); }
   };
 
@@ -360,7 +361,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
         aria-invalid={!ticketPrefixValid}
         style={{ ...slackInputStyle, width: 140, fontFamily: 'var(--cth-font-mono)', ...(ticketPrefixValid ? {} : { borderColor: 'var(--cth-coral)' }) }}
       />
-      <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('settings.autonomy.ticketPrefixHint', { example: `${ticketPrefix.length === 3 && ticketPrefixValid ? ticketPrefix : ticketPrefixNow || 'V53'}-299` })}</span>
+      <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 11, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>{t('settings.autonomy.ticketPrefixHint', { example: `${ticketPrefix.length === 3 && ticketPrefixValid ? ticketPrefix : ticketPrefixNow || 'V53'}-299` })}</span>
     </label>
   );
 
@@ -390,12 +391,12 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     setKgBusy(true); setKgNote('');
     try {
       const res = await window.cth.kgAddFiles();
-      if (!res.ok) { setKgNote(res.error === 'cancelled' ? '' : (res.error ?? 'failed')); return; }
+      if (!res.ok) { setKgNote(res.error === 'cancelled' ? '' : (res.error ? mainText(res.error) : t('settingsMore.failed'))); return; }
       const added = res.results.filter((r) => r.ok).length;
       const failed = res.results.length - added;
-      setKgNote(`added ${added} document${added === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''}`);
+      setKgNote([t('settingsMore.docsAdded', { count: added }), failed ? t('settingsMore.docsFailed', { count: failed }) : ''].filter(Boolean).join(' '));
       await refreshKgStatus();
-    } catch (e) { setKgNote(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { setKgNote(caughtText(e)); }
     finally { setKgBusy(false); }
   };
 
@@ -480,10 +481,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     try {
       if (changeMode === 'fresh') clearLocalState();
       const res = await window.cth.changeHome(changeHome, changeMode);
-      if (!res.ok) { setChangeErr(res.error ?? 'Could not change the home folder.'); setChangeBusy(false); }
+      if (!res.ok) { setChangeErr(res.error ? mainText(res.error) : t('settingsMore.homeFailed')); setChangeBusy(false); }
       // ok === true never returns (the process relaunches).
     } catch (e) {
-      setChangeErr(e instanceof Error ? e.message : String(e));
+      setChangeErr(caughtText(e));
       setChangeBusy(false);
     }
   };
@@ -587,7 +588,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         onClick={() => { if (section !== activeSection) guardedLeave(() => setActiveSection(section)); }}
                         style={navRow(active)}
                       >
-                        {section === 'MCP Servers' ? t(NAV_SECTION_KEYS[section], 'MCP SERVERS') : t(NAV_SECTION_KEYS[section])}
+                        {t(NAV_SECTION_KEYS[section])}
                       </button>
                     );
                   })}
@@ -654,8 +655,8 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             </PixelButton>
                           </div>
                           <label style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-                            Sleep agents after inactivity (minutes)
-                            <input aria-label="Agent sleep timeout in minutes" type="number" min={1} step={1} value={idleMinutes}
+                            {t('settingsMore.sleepAfter')}
+                            <input aria-label={t('settingsMore.sleepAfter')} type="number" min={1} step={1} value={idleMinutes}
                               onChange={(e) => { const value = Number(e.target.value); if (Number.isFinite(value) && value >= 1) { setIdleMinutes(value); stage({ agentIdleMinutes: value }); } }} />
                           </label>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -773,12 +774,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                             <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
-                              {t('settings.general.updateNotice', { defaultValue: 'Update notices' })}
+                              {t('settings.general.updateNotice')}
                             </span>
                             <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
-                              {t('settings.general.updateNoticeDesc', {
-                                defaultValue: 'Check GitHub releases every 6 hours and say when a newer version is out. Nothing is downloaded or installed.'
-                              })}
+                              {t('settings.general.updateNoticeDesc')}
                             </span>
                           </div>
                           <PixelButton variant={autoUpdateOn ? 'primary' : 'secondary'} size="sm" onClick={toggleAutoUpdate}>
@@ -888,16 +887,16 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                             <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
-                              Who can add agents
+                              {t('settingsMore.whoAdds')}
                             </span>
                             <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                               {orchSpawnOn
-                                ? `${godName} can hire on his own. Every agent he starts spends tokens you did not approve.`
-                                : `Only you. ${godName} can still ask, and his request waits in the queue instead of failing.`}
+                                ? t('settingsMore.bothAdd', { godName })
+                                : t('settingsMore.onlyYouAdd', { godName })}
                             </span>
                           </div>
                           <PixelButton variant={orchSpawnOn ? 'primary' : 'secondary'} size="sm" onClick={toggleOrchSpawn}>
-                            {orchSpawnOn ? `me and ${godName}` : 'only me'}
+                            {orchSpawnOn ? t('settingsMore.meAnd', { godName }) : t('settingsMore.onlyMe')}
                           </PixelButton>
                         </div>
                       </div>

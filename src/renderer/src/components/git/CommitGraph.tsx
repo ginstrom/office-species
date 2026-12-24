@@ -1,5 +1,7 @@
 import { useMemo } from 'react';
 import { layoutGraph, LANE_COLORS } from './graph';
+import i18n from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 /**
  * Commit history — lane rail + one line per commit.
@@ -56,11 +58,11 @@ const BEND = 8;
 
 function relTime(ms: number): string {
   const delta = Math.max(0, Date.now() / 1000 - ms / 1000);
-  if (delta < 60) return `${Math.round(delta)}s`;
-  if (delta < 3600) return `${Math.round(delta / 60)}m`;
-  if (delta < 86400) return `${Math.round(delta / 3600)}h`;
-  if (delta < 86400 * 30) return `${Math.round(delta / 86400)}d`;
-  return `${Math.round(delta / (86400 * 30))}mo`;
+  if (delta < 60) return i18n.t('interval.seconds', { n: Math.round(delta) });
+  if (delta < 3600) return i18n.t('interval.minutes', { n: Math.round(delta / 60) });
+  if (delta < 86400) return i18n.t('interval.hours', { n: Math.round(delta / 3600) });
+  if (delta < 86400 * 30) return i18n.t('interval.days', { n: Math.round(delta / 86400) });
+  return i18n.t('interval.months', { n: Math.round(delta / (86400 * 30)) });
 }
 
 /** Strip git's decoration noise down to something chip-sized. */
@@ -75,6 +77,7 @@ function cleanRefs(refs: string[]): string[] {
 }
 
 export function CommitGraph({ commits, currentBranch, onCommitClick }: CommitGraphProps) {
+  const { t } = useTranslation();
   const { rows, railW, rowIndex } = useMemo(() => {
     const layout = layoutGraph(commits.map((c) => ({ sha: c.sha, parents: c.parents })));
     const idx = new Map<string, number>();
@@ -157,7 +160,7 @@ export function CommitGraph({ commits, currentBranch, onCommitClick }: CommitGra
           <div
             key={c.sha}
             onClick={onCommitClick ? () => onCommitClick(c.sha) : undefined}
-            title={`${c.shortSha} · ${c.subject}\n${c.author} · ${relTime(c.time * 1000)} ago`}
+            title={`${c.shortSha} · ${c.subject}\n${c.author} · ${t('commitGraph.ago', { time: relTime(c.time * 1000) })}`}
             style={{
               height: ROW_H,
               display: 'flex',

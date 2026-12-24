@@ -231,7 +231,7 @@ export function AgentCard({
             {/* God: voice on its own compact row, above the gauge as before. */}
             {isGod && (
               <div
-                style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden', height: 14 }}
+                style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden', height: 22 }}
                 onClick={(e) => e.stopPropagation()}
               >
                 <RealtimeMichaelToggle />

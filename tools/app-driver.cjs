@@ -1,0 +1,99 @@
+'use strict';
+// Start the built app for a check, and talk to its window. Each run gets a
+// temporary home folder and a stand-in for `claude`, so it never starts a real
+// agent or touches your own settings.
+
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const WebSocket = require('ws');
+
+const ROOT = path.join(__dirname, '..');
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** What a button says in a language, to find it on screen. */
+const words = (code) => JSON.parse(fs.readFileSync(path.join(ROOT, 'src/locales', code, 'app.json'), 'utf8'));
+
+/**
+ * `config` is what is saved before the app starts: null for a fresh install.
+ * `watch` is a script loaded before the app, given `at` for its files.
+ * `env` is added to its environment.
+ */
+async function launch({ config = null, seconds = 45, watch, args: more = () => [], env = {} } = {}) {
+  const deadline = Date.now() + seconds * 1000;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'office-smoke-'));
+  const at = (...parts) => path.join(home, ...parts);
+  for (const dir of ['bin', 'data', 'office']) fs.mkdirSync(at(dir));
+  for (const name of ['claude', 'codex']) {
+    fs.writeFileSync(at('bin', name), '#!/bin/sh\ncase "$1" in --version) echo "99.0.0"; exit 0;; esac\necho "stand-in agent"\nexec sleep 600\n', { mode: 0o755 });
+  }
+  fs.writeFileSync(at('.profile'), `PATH="${at('bin')}:/usr/bin:/bin"\n`);
+  if (config) fs.writeFileSync(at('data', 'config.json'), JSON.stringify(typeof config === 'function' ? config(at) : config));
+  if (watch) fs.writeFileSync(at('watch.cjs'), watch(at));
+
+  const args = [...(watch ? ['-r', at('watch.cjs')] : []), ROOT, '--remote-debugging-port=0', '--use-mock-keychain', ...more(at)];
+  if (process.platform === 'linux') args.push('--no-sandbox');
+  const app = spawn(require('electron'), args, {
+    cwd: ROOT,
+    detached: true, // its own process group, so its agents stop with it
+    env: { HOME: home, USER: 'smoke', PATH: `${at('bin')}:/usr/bin:/bin`, SHELL: '/bin/sh', LANG: 'en_US.UTF-8', TMPDIR: os.tmpdir(), MD_USER_DATA: at('data'), DISPLAY: process.env.DISPLAY ?? '', XAUTHORITY: process.env.XAUTHORITY ?? '', ...env }
+  });
+  let log = '';
+  for (const stream of [app.stdout, app.stderr]) stream.on('data', (chunk) => { log += chunk; });
+
+  async function until(what, probe) {
+    while (Date.now() < deadline) {
+      if (app.exitCode !== null) throw new Error(`the app quit with code ${app.exitCode} before ${what}`);
+      const value = await probe().catch(() => null);
+      if (value) return value;
+      await sleep(300);
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  }
+
+  const close = () => new Promise((resolve) => {
+    try { process.kill(-app.pid, 'SIGKILL'); } catch { /* already gone */ }
+    setTimeout(() => { fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); resolve(); }, 500);
+  });
+  try {
+    const port = await until('its debug port', async () => log.match(/DevTools listening on ws:\/\/[^:]+:(\d+)/)?.[1]);
+    const page = await until('its window', async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page'));
+    const errors = [];
+    const send = await attach(page.webSocketDebuggerUrl, ({ method, params }) => {
+      if (method === 'Runtime.exceptionThrown') errors.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
+    });
+    await send('Runtime.enable');
+    const run = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
+    /** Click the button that says exactly this. */
+    const press = (text) => run(`(() => { const b = [...document.querySelectorAll('button, [role=button], [role=tab]')].find((e) => e.textContent.trim() === ${JSON.stringify(text)}); b?.click(); return !!b; })()`);
+    const picture = async (file) => {
+      const shot = await send('Page.captureScreenshot', { format: 'png' });
+      if (shot) fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
+    };
+    return { app, at, close, errors, log: () => log, picture, press, run, send, until };
+  } catch (error) {
+    await close();
+    throw Object.assign(error, { log });
+  }
+}
+
+/** Talk to the app's window over the DevTools protocol. */
+async function attach(url, onEvent) {
+  const socket = new WebSocket(url);
+  await new Promise((resolve, reject) => socket.once('open', resolve).once('error', reject));
+  const waiting = new Map();
+  let id = 0;
+  socket.on('message', (data) => {
+    const message = JSON.parse(data);
+    if (message.id) { waiting.get(message.id)?.(message.result); waiting.delete(message.id); } else onEvent(message);
+  });
+  return (method, params = {}) => new Promise((resolve, reject) => {
+    // A call is dropped without an answer when the page reloads under it.
+    setTimeout(() => reject(new Error(`${method} got no answer`)), 8000).unref();
+    waiting.set(++id, resolve);
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+}
+
+module.exports = { ROOT, launch, sleep, words };

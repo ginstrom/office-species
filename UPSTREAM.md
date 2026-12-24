@@ -36,6 +36,8 @@ The sync stops if upstream adds a binary file we haven't looked at. Find out whe
 - `munder-difflin/hire@1`, the hire file format, so that a shared file works in both apps
 - `window.cth` and the `md-` prefixes, which only the code sees
 
+**It moves the translations.** Upstream keeps them in `src/renderer/src/i18n/locales/ja.json`, and we keep them in `src/locales/ja/app.json`. The filter puts each one in our place, so a merge finds the right file. After a sync, run `npm run check:locales`: it lists new English that has no Japanese, and new text written straight into the code.
+
 ## Changing upstream's code
 
 Put new things in new files where you can. `src/renderer/src/theme/floor.ts` has our whole office, and upstream's scene reads it from a few lines. Every line we edit in one of their files is one that may conflict later.

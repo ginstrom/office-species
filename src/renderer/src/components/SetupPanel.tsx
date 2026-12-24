@@ -48,6 +48,7 @@ function StatusChip({ tool }: { tool: ToolStatus }) {
 
 function ToolRow({ tool }: { tool: ToolStatus }) {
   const { t } = useTranslation();
+  const say = (part: 'label' | 'why' | 'note') => t(`setupTool.${tool.id}.${part}`, '');
   const [copied, setCopied] = useState(false);
   const copy = () => {
     void navigator.clipboard.writeText(tool.installCommand).then(
@@ -62,7 +63,7 @@ function ToolRow({ tool }: { tool: ToolStatus }) {
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 11, flex: 1, minWidth: 0 }}>
-          {tool.label.toUpperCase()}
+          {(say('label') || tool.label).toUpperCase()}
         </span>
         {tool.essential && !tool.found && (
           <span style={{ fontSize: 10, color: 'var(--cth-ink-500)', flexShrink: 0 }}>{t('setupPanel.recommended')}</span>
@@ -70,7 +71,7 @@ function ToolRow({ tool }: { tool: ToolStatus }) {
         <StatusChip tool={tool} />
       </div>
 
-      <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.5 }}>{tool.why}</div>
+      <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.5 }}>{tool.kind === 'engine' ? t('setupTool.engine', { command: tool.bin }) : say('why') || tool.why}</div>
 
       {/* Found: show WHERE, so a "ready" claim is verifiable rather than trusted. */}
       {tool.found && tool.path && (
@@ -106,7 +107,7 @@ function ToolRow({ tool }: { tool: ToolStatus }) {
 
       {(tool.note || tool.docsUrl) && (
         <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {tool.note && <span>{tool.note}</span>}
+          {tool.note && <span>{say('note') || tool.note}</span>}
           {tool.docsUrl && (
             <a
               href={tool.docsUrl}
@@ -160,7 +161,7 @@ export function SetupPanel({ onDone }: { onDone?: () => void } = {}) {
           <div style={{ fontSize: 12, color: 'var(--cth-ink-500)', marginTop: 2 }}>
             {tools === null
               ? t('setupPanel.checking')
-              : t('setupPanel.summary', { ready: readyCount, total: tools.length, missing: missingEssential.length })}
+              : t('setupPanel.summary', { ready: readyCount, total: tools.length })}
           </div>
         </div>
         <PixelButton variant="ghost" onClick={() => void refresh()} disabled={busy}>

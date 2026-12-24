@@ -2,7 +2,8 @@
 // No pixi and no pictures, so the store and the modals can import it cheaply.
 // Who is in the cast is decided in src/shared/species.ts.
 
-import { DEFAULT_SPECIES, ORCHESTRATOR, SPECIES, SPECIES_INFO, speciesOf, type SpeciesId } from '@shared/species';
+import { castBlurb, castName } from '@shared/language';
+import { DEFAULT_SPECIES, ORCHESTRATOR, SPECIES, SPECIES_COLOR, speciesOf, type SpeciesId } from '@shared/species';
 import { SPRITE_H, SPRITE_W } from '@/theme/cast';
 
 /** What an agent's `character` field may hold. */
@@ -10,17 +11,22 @@ export type OfficeCharacterName = SpeciesId;
 
 export interface CastMember {
   name: OfficeCharacterName;
-  displayName: string;
+  /** In the language in use, like the blurb: read it when you need it. */
+  readonly displayName: string;
   /** Accent colour (hex), for the glow around a selected character. */
   shirt: string;
   /** Shown when this character is picked and has no description yet. */
-  blurb: string;
+  readonly blurb: string;
 }
 
 /** Everyone, in display order. */
 export const OFFICE_CAST: CastMember[] = SPECIES.map((name) => {
-  const { displayName, color, blurb } = SPECIES_INFO[name];
-  return { name, displayName, shirt: color, blurb };
+  return {
+    name,
+    shirt: SPECIES_COLOR[name],
+    get displayName() { return castName(name); },
+    get blurb() { return castBlurb(name); }
+  };
 });
 
 /** Everyone the user can hire: the bear already runs the place. */

@@ -16,7 +16,8 @@
     "search": "search",
     "tokens": "tokens",
     "restarting": "restarting…",
-    "add": "add"
+    "add": "add",
+    "noReason": "It didn't work, and no reason was given."
   },
   "commandBar": {
     "free": "free",
@@ -219,7 +220,8 @@
       "agentsModels": "Agents & Models",
       "autonomyBudgets": "Autonomy & Budgets",
       "voice": "Orchestrator's voice",
-      "memoryKnowledge": "Memory & Knowledge"
+      "memoryKnowledge": "Memory & Knowledge",
+      "mcpServers": "MCP servers"
     },
     "changeHome": {
       "newHome": "New home folder",
@@ -250,13 +252,15 @@
       "autoCompactDesc": "Compacts an agent when its context passes the bar, as its turn ends. An engine that reports no token count is compacted on a timer instead. On by default. Set the bar and the timer in Automations (Triggers in Classic).",
       "telemetry": "Usage data",
       "language": "Language",
-      "languageDesc": "Choose the language for the app interface. English is the default.",
+      "languageDesc": "Choose the language for the app. You can switch at any time.",
       "dangerZone": "DANGER ZONE",
       "dangerDesc": "Reset wipes {{godName}}'s memories, the entire hive (every agent, message, task, and the board), the semantic-memory palace, and all settings - then takes you back to onboarding.",
       "resetStartOver": "reset & start over",
       "arabicTerminal": "Arabic / RTL text in terminals",
       "arabicTerminalDesc": "Renders terminals with the browser's text engine so Arabic joins and reads right-to-left (xterm has no bidi of its own). Off is the GPU renderer: faster, but RTL-blind. Applies to open terminals and new ones alike.",
-      "arabicTerminalFollowsLanguage": "Following your app language. Switch it here to override that either way — the choice sticks even if you change language again."
+      "arabicTerminalFollowsLanguage": "Following your app language. Switch it here to override that either way — the choice sticks even if you change language again.",
+      "updateNotice": "Update notices",
+      "updateNoticeDesc": "Check GitHub releases every 6 hours and say when a newer version is out. Nothing is downloaded or installed."
     },
     "agentsModels": {
       "defaultModel": "Default agent model",
@@ -832,7 +836,12 @@
     "telemetryNote": "live from each agent's OpenTelemetry · token limits per period are set on the orchestrator's Budget and breaker tab",
     "deliveryResumeAria": "Resume automatic delivery for the whole floor",
     "deliveryHoldAria": "Hold automatic delivery for the whole floor",
-    "openIdeAria": "Open the IDE"
+    "openIdeAria": "Open the IDE",
+    "meterTitle": "Session usage: {{used}} of {{limit}} tokens{{note}}, not the context window",
+    "agentLimit": " (agent limit: work tokens, cache reads excluded)",
+    "tokenLimitTitle": "Set this agent's token limit (work tokens: input, output and cache writes; cache reads do not count)",
+    "tokenLimit": "limit {{value}}",
+    "setLimit": "set limit"
   },
   "addAgent": {
     "title": "ADD AGENT",
@@ -933,7 +942,20 @@
     "errFolder": "Pick a folder first",
     "errCommand": "Command is required",
     "hireProgress": "hire {{current}} of {{total}}",
-    "skipHire": "skip hire"
+    "skipHire": "skip hire",
+    "templateDesc": {
+      "repoJanitor": "keeps the codebase tidy and healthy",
+      "docsWriter": "keeps docs in sync with the code",
+      "bugTriager": "investigates and root-causes bugs",
+      "researchAssistant": "gathers and summarizes information",
+      "releaseManager": "prepares and ships releases"
+    },
+    "skippedFiles_one": "Skipped {{count}} invalid file: {{why}}",
+    "skippedFiles_other": "Skipped {{count}} invalid files: {{why}}",
+    "freshHarness": "no description yet",
+    "spawnFailed": "The agent could not be started.",
+    "removeProjectTip": "Remove {{name}} from this list. The folder itself is left alone.",
+    "removeProject": "Remove {{name}} from the project list"
   },
   "onboarding": {
     "homeHoldsWorkspace": "{{path}} already holds a workspace. Go on to open it as it is, or choose another folder.",
@@ -1115,7 +1137,10 @@
         "restarting": "restarting",
         "continuing": "continuing",
         "recreatingTerminal": "recreating terminal",
-        "switchingTo": "switching to {{engine}}"
+        "switchingTo": "switching to {{engine}}",
+        "freshSession": "starting a new session",
+        "neverStarted": "never started here",
+        "sleeping": "sleeping"
       }
     }
   },
@@ -1199,7 +1224,7 @@
     "versionNotice": "Installed {{installed}}. This app is tested with {{pinned}}. Nothing was changed.",
     "title": "PREREQUISITES",
     "checking": "Checking what is installed…",
-    "summary": "{{ready}} of {{total}} ready{{missing}}",
+    "summary": "{{ready}} of {{total}} ready",
     "recheck": "re-check",
     "checkingBtn": "checking…",
     "statusReady": "READY",
@@ -1234,7 +1259,12 @@
     "runningOpenModels": "Running open models? Step-by-step guides:",
     "runOnOpenModels": "run Office Species on open models",
     "setUpMacMini": "set it up on a Mac Mini",
-    "autoModeCaveat": "⚠ In auto mode these engines run with full filesystem + shell access (no sandbox) — like Claude's bypass mode. Turn auto mode off (General) to make them ask first. Live end-to-end verification with real model calls is pending your keys / a local LLM."
+    "autoModeCaveat": "⚠ In auto mode these engines run with full filesystem + shell access (no sandbox) — like Claude's bypass mode. Turn auto mode off (General) to make them ask first. Live end-to-end verification with real model calls is pending your keys / a local LLM.",
+    "hint": {
+      "opencode": "Base URL: http://localhost:11434/v1 (Ollama), added as a local provider",
+      "proxy": "Base URL: an OpenAI-compatible endpoint, used behind the proxy",
+      "pi": "Base URL: not used yet. Local models come from models.json"
+    }
   },
   "devicePicker": {
     "microphone": "Microphone",
@@ -1272,7 +1302,8 @@
     "latestDetail": "You're already up to date — nothing to install.",
     "checkAgainBtn": "Check again",
     "idleDetail": "Updates are checked automatically every 6 hours. Check now if you want to be sure.",
-    "checkBtn": "Check for updates"
+    "checkBtn": "Check for updates",
+    "sourceDetail": "You're on v{{v}}. Releases ship as source, so build it the way you built this one."
   },
   "triggersTab": {
     "intro": "Everything that can start work without you typing.",
@@ -1339,7 +1370,12 @@
     "noPrompt": "No prompt set.",
     "saved": "saved",
     "when": "WHEN",
-    "beatCeiling": "The beat adapts to how quiet the floor is, so this is the ceiling, not the exact gap."
+    "beatCeiling": "The beat adapts to how quiet the floor is, so this is the ceiling, not the exact gap.",
+    "heartbeatLabel": "Floor heartbeat",
+    "everyDayAt": "every day at {{time}}",
+    "weekdaysAt": "weekdays at {{time}}",
+    "weekendsAt": "weekends at {{time}}",
+    "daysAt": "{{days}} at {{time}}"
   },
   "webhooksSection": {
     "summaryNone": "none",
@@ -1536,7 +1572,31 @@
     "installFailed": "install failed",
     "removeFailed": "could not remove it",
     "uninstallFailed": "uninstall failed",
-    "catalogUnreachable": "could not reach the catalog"
+    "catalogUnreachable": "could not reach the catalog",
+    "bundled": {
+      "capabilities": "What agents can use: date skills, connected services, usage limits and engines. They read it when they start.",
+      "temporal": "Turns any named period, such as yesterday or last quarter, into exact dates.",
+      "md-audit": "Looks through a folder for bugs, dead code and security problems. It changes nothing.",
+      "md-fetch-summarize": "Reads a web page and sums it up. It writes no files.",
+      "md-hive-sync": "What an agent does before a task: read its memory, check its inbox, and note what it learns.",
+      "today": "The exact dates for today.",
+      "yesterday": "The exact dates for yesterday.",
+      "thisWeek": "The exact dates for this week so far.",
+      "lastWeek": "The exact dates for last week, Monday to Sunday.",
+      "last7Days": "The exact dates for the last 7 days.",
+      "last30Days": "The exact dates for the last 30 days.",
+      "thisMonth": "The exact dates for this month so far.",
+      "lastMonth": "The exact dates for last month.",
+      "thisQuarter": "The exact dates for this quarter so far.",
+      "lastQuarter": "The exact dates for last quarter.",
+      "thisYear": "The exact dates for this year so far.",
+      "lastYear": "The exact dates for last year."
+    },
+    "scope": {
+      "bundled": "bundled",
+      "project": "project",
+      "user": "personal"
+    }
   },
   "workersTab": {
     "stopping": "stopping",
@@ -1783,6 +1843,10 @@
           "custom": "Any service that can call a web address"
         }
       }
+    },
+    "git": {
+      "hostTaken": "There is already a Git repositories connection for {{host}}. Change that one, or remove it first.",
+      "tokenHelp": "Make a token on this host that can read and write repositories, and limit it to the repositories your agents need. A new token reaches an agent when it is next started."
     }
   },
   "kanban": {
@@ -2447,5 +2511,568 @@
     "unsafeSegment": "the path encodes a separator or ..",
     "loading": "loading",
     "decodeFailed": "could not decode"
+  },
+  "native": {
+    "window": "Main Office",
+    "floor": {
+      "refusedTitle": "This floor cannot be opened",
+      "refusedBody": "{{why}}\n\nOpen the floor from the app instead: File, New Floor, and choose its folder.",
+      "otherInstall": "This floor was started on another install's data folder ({{folder}}). This app's own is {{own}}.",
+      "notOurs": "This floor's data folder ({{folder}}) is not one the app made. A floor's data is kept in {{own}}.",
+      "lockedTitle": "This hive is open in another floor",
+      "lockedMessage": "The folder {{folder}} is already open in another floor of Office Species ({{holder}}).",
+      "lockedDetail": "A hive can be open in one floor at a time, or the two floors would take each other's agents. Close that floor and start again, or choose a different folder for this one.",
+      "chooseAnother": "Choose another folder…",
+      "choose": "Choose a folder for this floor",
+      "chooseAgain": "Choose again",
+      "openToo": "That folder is open too",
+      "unusable": "Could not use that folder",
+      "unknown": "Unknown error",
+      "current": "That folder is the hive this floor is already on.",
+      "held": "That folder is open in another floor.",
+      "heldBy": "That folder is open in another floor ({{holder}}).",
+      "sameData": "A floor cannot use this floor's own data folder.",
+      "invalid": "That is not a folder this app can open."
+    },
+    "quit": "Quit",
+    "cancel": "Cancel",
+    "close": {
+      "floorButton": "Close floor",
+      "floor_one": "Close this floor? {{count}} running terminal on it will be stopped.",
+      "floor_other": "Close this floor? {{count}} running terminals on it will be stopped.",
+      "floorDetail": "Other floors keep running.",
+      "windowButton": "Close window",
+      "window_one": "Close this window? {{count}} running terminal on it will stop.",
+      "window_other": "Close this window? {{count}} running terminals on it will stop.",
+      "windowDetail": "Your other windows stay open."
+    },
+    "unsaved": {
+      "message_one": "{{count}} file in the IDE has unsaved changes.",
+      "message_other": "{{count}} files in the IDE have unsaved changes.",
+      "detail": "Closing now loses them. Unsaved text is never stored. Go back and save, or discard the changes from the tab menu.",
+      "back": "Go back",
+      "lose": "Lose the changes"
+    },
+    "health": {
+      "reload": "Reload window",
+      "leave": "Leave it",
+      "wait": "Keep waiting",
+      "crashed": "The Office Species window keeps crashing.",
+      "crashedDetail": "The interface crashed {{times}} times in a row ({{reason}}). Your agents are still running. This window is the only thing affected.\n\nDiagnostics: {{log}}",
+      "hung": "The Office Species window has stopped responding.",
+      "hungDetail": "Your agents keep running either way: reloading only rebuilds the interface. Closing the window from the desktop instead would stop every running agent.\n\nDiagnostics: {{log}}"
+    },
+    "pick": {
+      "folder": "Pick a folder",
+      "documents": "Add documents to the Knowledge Graph",
+      "hires": "Import hire manifests",
+      "hireType": "Hire manifest",
+      "attachFolders": "Attach folders",
+      "attachFiles": "Attach files",
+      "attachAny": "Attach files or folders",
+      "allFiles": "All Files",
+      "images": "Images",
+      "videos": "Videos"
+    },
+    "menu": {
+      "about": "About Office Species",
+      "services": "Services",
+      "hide": "Hide Office Species",
+      "hideOthers": "Hide Others",
+      "showAll": "Show All",
+      "quitApp": "Quit Office Species",
+      "file": "File",
+      "newFloor": "New Floor",
+      "closeWindow": "Close Window",
+      "edit": "Edit",
+      "undo": "Undo",
+      "redo": "Redo",
+      "cut": "Cut",
+      "copy": "Copy",
+      "paste": "Paste",
+      "selectAll": "Select All",
+      "view": "View",
+      "reload": "Reload",
+      "forceReload": "Force Reload",
+      "devTools": "Toggle Developer Tools",
+      "actualSize": "Actual Size",
+      "zoomIn": "Zoom In",
+      "zoomOut": "Zoom Out",
+      "fullScreen": "Toggle Full Screen",
+      "window": "Window",
+      "minimize": "Minimize",
+      "zoom": "Zoom",
+      "front": "Bring All to Front"
+    },
+    "notify": {
+      "agent": "Agent",
+      "finished": "Finished and idle",
+      "attention": "Needs your attention",
+      "stopped": "{{name}} stopped",
+      "constrained": "{{name}} constrained",
+      "breakerStopped": "{{name}} stopped by circuit breaker",
+      "noticeFailed": "{{name}}: circuit breaker notice not sent",
+      "uncounted": "Its token count is switched off. Remove CLAUDE_CODE_ENABLE_TELEMETRY and any OTEL_ settings from the env block of ~/.claude/settings.json and from the command that starts it, then start it again. If your organization manages your Claude Code settings, ask your administrator.",
+      "needsFix": "An agent needs a fix",
+      "restartTitle": "Agents need a restart",
+      "restart_one": "{{count}} agent terminal didn't survive sleep. Open it again to resume.",
+      "restart_other": "{{count}} agent terminals didn't survive sleep. Open them again to resume.",
+      "hooksDown": "Hive hooks are down",
+      "hooksDownBody": "Nothing is listening at {{socket}} ({{code}}). Every agent hook is being allowed and no cost is recorded until this recovers.",
+      "noticeFailedSteer": "The agent may not have been told to change its approach. Check it before you do anything else.",
+      "noticeFailedConstrain": "The agent may not have been told to stop its work. Check it before you do anything else."
+    },
+    "permission": {
+      "NSDocumentsFolderUsageDescription": "Office Species runs your coding agents, which read and write files in the project folders you point them at.",
+      "NSDesktopFolderUsageDescription": "Your agents may work on projects on your Desktop.",
+      "NSDownloadsFolderUsageDescription": "Your agents may work on projects in your Downloads folder.",
+      "NSRemovableVolumesUsageDescription": "Your agents may work on projects on external drives.",
+      "NSNetworkVolumesUsageDescription": "Your agents may work on projects on network drives.",
+      "NSMicrophoneUsageDescription": "The microphone is used only for two optional voice features: dictation (transcribed by Groq) and talking to the orchestrator (streamed to OpenAI). It's off unless you turn one of them on."
+    },
+    "known": {
+      "looping": "looping: {{count}}× identical tool call ({{tool}})",
+      "errorStorm": "error storm: {{count}} consecutive api errors/retries",
+      "tokenLimit": "token limit: {{used}} work tokens over the agent cap of {{cap}}",
+      "costCap": "cost cap: floor total over ${{cap}} (top spender ${{top}})",
+      "velocity": "token velocity {{rate}}/min > {{limit}}/min",
+      "noProgress": "no-progress: generating tokens without coordinating (stale log/files)",
+      "recovering": "recovering — signals cleared",
+      "pausedByOperator": "Paused by operator — resume from the floor to continue.",
+      "toolGated": "Tool {{tool}} is gated by the operator.",
+      "didNotStart": "{{id}} did not start",
+      "stillRunning": "{{id}} is still running",
+      "couldNotStart": "{{id}} could not start",
+      "noStartCommand": "{{id}}: no saved start command",
+      "notOnTeam": "{{id}} is not on the current team",
+      "resumeFailed": "Existing session could not be resumed; no replacement process was started.",
+      "noWorktree": "no worktree of its own could be made, and it may not run in the folder it was given",
+      "gitMissing": "spawn git ENOENT",
+      "ghMissing": "spawn gh ENOENT",
+      "gitInsideFolder": "git on PATH is inside this folder; git was not run",
+      "gitElsewhere": "the .git of this folder points somewhere the app will not follow; git was not run",
+      "gitExited": "git exited {{code}}",
+      "ghExited": "gh exited {{code}}",
+      "invalidRevision": "invalid revision",
+      "unsafeBranch": "unsafe branch name",
+      "diffTooLarge": "file too large to diff ({{size}} MB)",
+      "dirtyTree": "working tree dirty",
+      "uncommitted": "working tree has {{count}} uncommitted change — commit or stash first",
+      "uncommittedMany": "working tree has {{count}} uncommitted changes — commit or stash first",
+      "checkedOut": "'{{ref}}' is checked out in another worktree: {{path}}",
+      "statusFailed": "status query failed",
+      "cannotRead": "cannot be read: {{why}}",
+      "fileTooLarge": "file too large ({{size}} MB)",
+      "binaryFile": "binary file (not displayable)",
+      "fileGrew": "file grew past the size limit while reading",
+      "badPattern": "bad pattern",
+      "alreadyExists": "already exists",
+      "noParentFolder": "the folder above it does not exist",
+      "notRegularFile": "not a regular file",
+      "escapesRoot": "path escapes root",
+      "escapesRepo": "path escapes repository root",
+      "notFound": "not found",
+      "timedOut": "timed out",
+      "labelTimedOut": "{{what}} timed out",
+      "unknownError": "unknown error",
+      "agentNotFound": "Agent not found",
+      "unknownAgent": "unknown agent",
+      "nameRequired": "Name is required",
+      "renameFailed": "Could not rename agent",
+      "hiveOff": "hive disabled",
+      "hiveNoHome": "hive disabled (no harnessHome)",
+      "boardBusy": "hive: tasks.json could not be read just now ({{why}}); nothing was written. Try again in a moment",
+      "noHires": "no valid hire manifests selected",
+      "hireInvalid": "invalid hire manifest: {{why}}",
+      "hireNotJson": "manifest is not valid JSON",
+      "hireTooLarge": "manifest too large",
+      "hireUnreadable": "could not read manifest: {{why}}",
+      "badUrl": "not a valid URL",
+      "fetchFailed": "fetch failed",
+      "fetchFailedWhy": "fetch failed: {{why}}",
+      "tooManyRedirects": "too many redirects",
+      "sameHome": "That is already the current home folder.",
+      "nestedHome": "Pick a folder that is not inside (or a parent of) the current home.",
+      "copyFailed": "Could not copy data: {{why}}",
+      "workspaceItself": "that is the workspace itself",
+      "repoBusy": "an agent is actively working in this repo ({{id}}) — try again when it goes quiet",
+      "outsideSkills": "outside a managed skills directory",
+      "noClipboardImage": "no image in clipboard",
+      "tooLargeToKeep": "file too large to persist",
+      "blockedUrl": "blocked url",
+      "alreadyStarting": "already starting",
+      "slackOff": "slack disabled",
+      "slackIncomplete": "slack disabled or missing signing secret",
+      "noSigningSecret": "missing signing secret",
+      "noBotToken": "missing bot token",
+      "noAppToken": "missing app token",
+      "noWebhooks": "no enabled webhook endpoints",
+      "engineMissing": "engine CLI \"{{bin}}\" is not installed",
+      "keyRequired": "key required",
+      "nameNeeded": "name required",
+      "valueRequired": "value required",
+      "secretRequired": "secret required",
+      "unknownIntegration": "unknown integration",
+      "baseUrlRequired": "baseUrl is required",
+      "baseUrlBad": "baseUrl must be a valid URL",
+      "baseUrlHttps": "baseUrl must be https (http allowed only for 127.0.0.1/localhost)",
+      "labelLength": "label is required and must be <= 60 chars",
+      "saveIntegrationFirst": "save the integration before its key",
+      "keychain": "the system keychain did not answer, so the saved keys cannot be opened right now; nothing was changed. Unlock the keychain or allow the app, then try again",
+      "noEncryption": "OS secret encryption is unavailable; refusing to store a secret in plaintext",
+      "memoryOff": "semantic memory not active",
+      "emptyQuery": "empty query",
+      "ptyExists": "pty already exists for id {{id}}",
+      "noFolder": "cwd does not exist: {{path}}",
+      "noTerminal": "no pty: {{id}}",
+      "terminalGone": "pty gone: {{id}}",
+      "terminalWrite": "pty write failed: {{id}}",
+      "terminalEarlyExit": "PTY exited before becoming ready: {{id}}",
+      "terminalNotReady": "PTY did not become ready within {{ms}}ms: {{id}}",
+      "skillCatalog": "catalog format changed",
+      "skillNoSource": "Source is not a GitHub folder.",
+      "skillInstalled": "Already installed at {{path}}",
+      "skillNoFiles": "No files found at that source.",
+      "skillGone": "Already gone.",
+      "skillNotOurs": "That folder is not inside a skills directory this app manages.",
+      "skillNoFile": "That folder has no SKILL.md — refusing to delete it.",
+      "codexWaits": "Codex would load this project's own settings (hooks, MCP servers or command rules) from {{folders}}. It waits for the person's OK in Settings, Codex folders; start the agent again after that.",
+      "proxyDown": "{{name}} is running without hive events: its proxy bridge did not bind after {{count}} attempts. Live status, cost and inbox wake will not work for this session. Respawn the agent to try again.",
+      "noSavedCommand": "no saved command",
+      "keyRefused": "{{engine}} key was refused",
+      "codexWaitsMany": "Codex would load this project's own settings (hooks, MCP servers or command rules) from {{folders}}. They wait for the person's OK in Settings, Codex folders; start the agent again after that."
+    }
+  },
+  "shell": {
+    "clockingIn": "CLOCKING IN",
+    "autoOn": "auto mode on",
+    "autoOff": "auto mode off",
+    "lightTheme": "Light theme",
+    "darkTheme": "Dark theme",
+    "toggleDark": "Toggle dark mode",
+    "settings": "Settings",
+    "exitFocus": "Exit focus mode (Esc)",
+    "focus": "Focus mode",
+    "toggleFocus": "Toggle focus mode",
+    "emptyFloor": "EMPTY FLOOR",
+    "emptyFloorBody": "No agents on the floor yet. Add one, and its output appears here.",
+    "addAgent": "add agent",
+    "waking": "WAKING THE FLOOR",
+    "wakingName": "{{name}} is clocking in.",
+    "wakingBody": "The terminal will appear here once he's seated.",
+    "noAgent": "NO AGENT SELECTED",
+    "noAgentBody": "Add an agent from the strip below.",
+    "noAgentBody2": "The terminal and command bar will appear here.",
+    "settlingIn": "{{godName}} is settling into the corner office and getting the floor ready. Hang tight…"
+  },
+  "app": {
+    "booting": "opening the office…"
+  },
+  "editAgent": {
+    "tip": "Edit {{name}}: their name and face, which engine they run on, and the briefing that tells them what they are for.",
+    "editNamed": "Edit {{name}}",
+    "edit": "edit",
+    "title": "EDIT AGENT",
+    "identity": "Identity",
+    "identityHint": "name · character · color",
+    "name": "Name",
+    "character": "Character",
+    "color": "Color",
+    "engine": "Engine",
+    "engineHint": "provider · model · next restart",
+    "provider": "Provider",
+    "model": "Model",
+    "currentModel": "{{model}} (current)",
+    "cliDefault": "The CLI's default model",
+    "engineNote": "Engine changes apply from the next restart. To move a running session to a new provider or model now, use Command Center → Floor.",
+    "briefing": "Briefing",
+    "briefingHint": "description · goal",
+    "description": "Description",
+    "descriptionPlaceholder": "what is this agent for",
+    "goal": "Goal (optional)",
+    "goalPlaceholder": "a standing instruction, sent with every prompt",
+    "cancel": "cancel",
+    "save": "save changes"
+  },
+  "focusMode": {
+    "title": "OFFICE SPECIES · FOCUS MODE",
+    "restoring": "restoring your team…",
+    "restorable": "{{name}}: can be restored from the last session",
+    "dismissTip": "Remove {{name}} from the restore list for good",
+    "dismiss": "Dismiss {{name}}",
+    "exitCode": "exit {{code}}",
+    "signal": "signal {{signal}}",
+    "privateNote": "PRIVATE NOTE"
+  },
+  "hold": {
+    "couldNot": "The 1:1 could not be changed.",
+    "end": "End the 1:1 and release this agent to {{godName}}",
+    "start": "Take this agent aside for a 1:1",
+    "failed": "1:1 failed",
+    "on": "in 1:1",
+    "off": "1:1",
+    "endTip": "End the 1:1. {{godName}} can hand {{name}} work again.",
+    "startTip": "Take {{name}} aside. {{godName}} stops sending them work until you end it. Unlike the two buttons here, this does not restrain the agent: they keep running and keep answering you.",
+    "restart": "Restart the app to use this button."
+  },
+  "rename": {
+    "label": "Rename {{name}}",
+    "doubleClick": "{{name}}: double-click to rename"
+  },
+  "codeEditor": {
+    "noFile": "No file open",
+    "pickFile": "Pick a file from the tree to view it here.",
+    "copyPathTip": "Copy absolute path",
+    "copyPath": "copy path",
+    "saveTip": "Save (Cmd-S)",
+    "saved": "saved",
+    "failed": "failed",
+    "save": "save",
+    "openIde": "Open in the IDE",
+    "loading": "loading…",
+    "loadingDiff": "loading diff…",
+    "loadingEditor": "loading editor…",
+    "diffFailed": "The comparison failed."
+  },
+  "issues": {
+    "noRepo": "No repo selected.",
+    "failed": "Could not get the issues.",
+    "couldNotStop": "Could not stop the current process.",
+    "restartFailed": "Could not restart.",
+    "currentModel": "current",
+    "defaultModel": "default",
+    "otherProvider": "Cannot resume a session through a different provider."
+  },
+  "toast": {
+    "needsFix": "needs a fix",
+    "completed": "completed",
+    "dismiss": "Dismiss"
+  },
+  "hivePicker": {
+    "couldNotOpen": "Could not open that folder.",
+    "title": "CHOOSE AN OFFICE",
+    "current": "CURRENT",
+    "recent": "RECENT",
+    "open": "open",
+    "switchTo": "Switch to {{folder}} (reloads the app)",
+    "opening": "opening…",
+    "switch": "switch →",
+    "openingName": "Opening {{name}}. The app will reload…",
+    "openExisting": "open an existing office…",
+    "createNew": "create a new office…",
+    "about": "An <strong>office</strong> is the folder where the app keeps everything for one workspace: its settings, your agents and their memory, tasks, triggers and history.",
+    "aboutMore": "Each office is separate, so you can run different setups side by side. Open the one you were working in, switch to another, or start a new one."
+  },
+  "memoryGraphMore": {
+    "quiet": "No messages yet. The agents are shown on their own.",
+    "sharedBy_one": "shared by {{count}} agent",
+    "sharedBy_other": "shared by {{count}} agents",
+    "toYou": "questions sent to you",
+    "toAll": "sent to everyone",
+    "everyone": "everyone",
+    "you": "you"
+  },
+  "queueUnblock": {
+    "picker": "Close the picker this agent has open so queued messages can be delivered",
+    "leftover": "Move the leftover text on this agent's prompt into this box so queued messages can be delivered"
+  },
+  "onboardingEngine": {
+    "checking": "checking...",
+    "check": "check again",
+    "instructions": "install instructions",
+    "missing": "{{engine}} is not installed. Install it and press \"check again\", or pick another engine.",
+    "badge": {
+      "installed": "INSTALLED",
+      "installs-on-first-run": "INSTALLS ON FIRST RUN",
+      "not-installable": "NOT INSTALLED"
+    }
+  },
+  "terminalBar": {
+    "live": "live · {{id}}",
+    "zoomOut": "Zoom out (Cmd -)",
+    "zoomReset": "Reset zoom (Cmd 0)",
+    "zoomIn": "Zoom in (Cmd +)"
+  },
+  "recentText": {
+    "title": "recent",
+    "idle": "idle",
+    "live": "live"
+  },
+  "releaseDrop": {
+    "newIn": "What's new in Office Species {{version}}",
+    "notes": "release notes",
+    "close": "Close release notes",
+    "closeTip": "Close (Esc)",
+    "loading": "Loading"
+  },
+  "settingsMore": {
+    "failed": "That did not work.",
+    "docsAdded_one": "Added {{count}} document.",
+    "docsAdded_other": "Added {{count}} documents.",
+    "docsFailed_one": "{{count}} could not be added.",
+    "docsFailed_other": "{{count}} could not be added.",
+    "homeFailed": "Could not change the home folder.",
+    "sleepAfter": "Put agents to sleep after this many idle minutes",
+    "whoAdds": "Who can add agents",
+    "bothAdd": "{{godName}} can hire on his own. Every agent he starts spends tokens you did not approve.",
+    "onlyYouAdd": "Only you. {{godName}} can still ask, and his request waits in the queue instead of failing.",
+    "meAnd": "me and {{godName}}",
+    "onlyMe": "only me"
+  },
+  "sidebarMore": {
+    "resize": "Drag to resize · double-click to reset",
+    "untitled": "(untitled)",
+    "orchestrator": "the orchestrator",
+    "orchestratorJob": "Runs the office, sorts requests, and asks you only about critical calls."
+  },
+  "updateMore": {
+    "badge": "Version {{version}}: check for updates",
+    "latest": "You are on the latest version.",
+    "latestBody": "v{{version}} is the newest release. Checked just now.",
+    "available": "v{{version}} is available",
+    "source": "Releases ship as source. Build it the way you built this one; the release page has the notes.",
+    "whatsNew": "What’s new",
+    "readMore": "Read more",
+    "star": "⭐ Star us on GitHub",
+    "later": "later",
+    "openPage": "open release page",
+    "badgeAvailable": "v{{version}} available",
+    "badgeAvailableTip": "v{{version}} is out. Click to open its release page.",
+    "badgeChecking": "checking…",
+    "badgeCheckingTip": "Checking for updates (you're on v{{version}})",
+    "badgeError": "update check failed",
+    "badgeErrorTip": "{{message}}. Click to try again.",
+    "badgeLatest": "latest",
+    "badgeLatestTip": "v{{version}} is the latest version. Click to check again.",
+    "badgeIdleTip": "v{{version}}. Click to check for updates."
+  },
+  "blockedMore": {
+    "waiting": "Waiting for your reply",
+    "detail": "The agent is waiting for input. Check the terminal for the exact prompt.",
+    "approve": "Approve",
+    "deny": "Deny"
+  },
+  "realtimeSession": {
+    "greetings": [
+      "Hi, what's up?",
+      "Hey, how's it going?",
+      "Hello, how can I help you?",
+      "Hey there, {{name}} here. What can I do for you?",
+      "Hi! What are we working on today?",
+      "Hello! What do you need?"
+    ],
+    "micDenied": "The microphone is blocked. Allow it to talk to {{name}}.",
+    "micMissing": "No microphone found. Check your input device.",
+    "failed": "The voice session failed."
+  },
+  "mcpCatalog": {
+    "sequential-thinking": "A scratchpad for reasoning one step at a time. It touches nothing outside itself.",
+    "time": "The current time and conversions between time zones.",
+    "fetch": "Fetches a web address and returns the page as markdown. It can reach addresses on the local network too.",
+    "context7": "Looks up current documentation for libraries and frameworks. Works with no key, at lower limits.",
+    "terraform": "Looks up providers, modules and policies in the public Terraform Registry. Needs Docker. It is started with no token, so it cannot reach HCP Terraform.",
+    "filesystem": "Reads, writes, edits and moves files in the agent's folder and in every other folder the agent has been given.",
+    "git": "Reads status, log and diff, and can stage, commit, reset, branch and check out in the repository that holds the agent's folder.",
+    "playwright": "Drives a browser: opens pages, clicks, types, uploads files, runs page scripts and saves screenshots. It acts as whoever is signed in on a site.",
+    "chrome-devtools": "Controls and inspects a Chrome browser: navigation, input, scripts, network and performance traces. Needs Chrome.",
+    "github": "Issues, pull requests, repositories and workflows on GitHub, from GitHub. It can delete files and repositories. Needs Docker and a personal access token.",
+    "dbhub": "Runs SQL against one database: PostgreSQL, MySQL, MariaDB, SQL Server, Oracle or SQLite. It can change and delete data. Needs a connection string and Node 22.5 or later.",
+    "mcp-toolbox-databases": "Google's database tools, set up for PostgreSQL: run SQL, list tables, read plans and statistics. It can change and delete data. Needs the database name, user and password.",
+    "brave-search": "Web, news, image, video and local search through the Brave Search API. Needs a Brave API key.",
+    "firecrawl": "Scrapes, crawls and searches the web through Firecrawl. Calls draw on the account's credits. Needs a Firecrawl API key and Node 22 or later."
+  },
+  "terminalLine": {
+    "exited": "process exited (code {{code}})",
+    "exitedSignal": "process exited (code {{code}}, signal {{signal}})",
+    "resuming": "resuming existing session"
+  },
+  "restoreNote": {
+    "crashLoop": "it ended on its own twice right after starting",
+    "guardrail": "the circuit breaker stopped it",
+    "failure": "{{name}} ({{why}})",
+    "restored": "{{count}} restored",
+    "already": "{{count}} already running",
+    "fresh": "{{count}} started fresh, last session not found: {{names}}",
+    "failed": "{{count}} failed: {{why}}",
+    "held": "{{count}} not started automatically: {{why}}. Press Restore team to start.",
+    "nothing": "nothing to restore"
+  },
+  "floorThought": {
+    "pin": "pinning a new task 📌",
+    "take": "grabbing my task",
+    "done": "filing it as done ✔",
+    "stuck": "this one is stuck 😤",
+    "noGpu": "The office floor could not get a GPU context.\n\nThe GPU may still be restarting, or too many terminals are\nusing it at once. Close a few agent terminals, or restart\nthe app, to bring the floor back.",
+    "failed": "The office floor failed to start:"
+  },
+  "triggerMode": {
+    "strict": "strict",
+    "strictBlurb": "Ask me before anything reaches the hive.",
+    "allow-all": "allow all",
+    "allow-allBlurb": "Messages, directives and communication all flow.",
+    "communication-only": "communication only",
+    "communication-onlyBlurb": "Chatter flows; directives need my approval."
+  },
+  "interval": {
+    "off": "off",
+    "weekly": "weekly",
+    "weeks": "{{n}}w",
+    "days": "{{n}}d",
+    "hours": "{{n}}h",
+    "minutes": "{{n}}m",
+    "seconds": "{{n}}s",
+    "months": "{{n}}mo",
+    "now": "now"
+  },
+  "mcpGrants": {
+    "saved": "Saved. The agent gets it the next time it starts.",
+    "title": "Per agent",
+    "desc": "Give one agent a server the floor does not have, or take one away from it. Follow floor uses the default above.",
+    "noAgents": "No agents on the floor yet.",
+    "agent": "Agent",
+    "followFloor": "Follow floor ({{state}})"
+  },
+  "mcpDefaults": {
+    "toggleNote": "{{id}}: {{state}}",
+    "couldNotSave": "could not save",
+    "title": "Default MCP servers",
+    "desc": "These servers are merged into each new agent's session settings. Safe servers are on by default; write and secret servers are off until you consent. Changes take effect the next time an agent starts; running agents are not affected.",
+    "tiers": {
+      "safeReadonly": "Safe and read only (on by default)",
+      "write": "Write access (consent required)",
+      "secret": "Needs a secret or API key (consent required)",
+      "safeReadonlyNote": "These servers read data only, need no secrets, and are scoped to the agent workspace. They are on for every new agent.",
+      "writeNote": "These servers can change things beyond the workspace. Off by default: turn one on only after reviewing it.",
+      "secretNote": "These servers need an API key or credentials. Off by default: add your credentials and turn one on after consent."
+    }
+  },
+  "commitGraph": {
+    "ago": "{{time}} ago"
+  },
+  "accent": {
+    "coral": "coral",
+    "mint": "mint",
+    "sky": "sky",
+    "lemon": "lemon",
+    "lilac": "lilac",
+    "peach": "peach"
+  },
+  "setupTool": {
+    "uv": {
+      "why": "Installs and runs MemPalace. It has its own Python, and leaves yours alone."
+    },
+    "mempalace": {
+      "label": "MemPalace: search by meaning",
+      "why": "Lets agents search everything they have learned by meaning. Without it they still keep plain notes.",
+      "note": "Needs uv first."
+    },
+    "git": {
+      "why": "Lets agents work side by side without fighting over one copy of your project. The office also keeps its history in git."
+    },
+    "node": {
+      "why": "Runs the engines that npm installs, such as OpenCode.",
+      "note": "The app installs this when an engine needs it, so there is nothing to do."
+    },
+    "engine": "Agent engine. Command: {{command}}"
   }
 }

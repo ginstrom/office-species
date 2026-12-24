@@ -13,6 +13,8 @@ import { css } from '@codemirror/lang-css';
 import { yaml } from '@codemirror/lang-yaml';
 import { Icon } from './Icon';
 import { PixelButton } from './PixelButton';
+import { mainText } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 // ─── Theme matching CTH palette ─────────────────────────────────────────────
 // UNLIKE xterm AND MONACO, CodeMirror can read CSS. It emits real stylesheet
@@ -103,6 +105,7 @@ export interface CodeEditorProps {
 export function CodeEditor({
   root, filePath, onOpenInIde, onCopyPath
 }: CodeEditorProps) {
+  const { t } = useTranslation();
   const appTheme = useAppTheme();
   const [content, setContent] = useState<string>('');
   const [originalContent, setOriginalContent] = useState<string>('');
@@ -132,7 +135,7 @@ export function CodeEditor({
         setContent('');
         setOriginalContent('');
         setAbsPath(undefined);
-        setError(res.error);
+        setError(mainText(res.error));
       }
     });
     return () => { cancelled = true; };
@@ -150,7 +153,7 @@ export function CodeEditor({
       setTimeout(() => setSaveState('idle'), 1200);
     } else {
       setSaveState('error');
-      setError(res.error);
+      setError(mainText(res.error));
       setTimeout(() => setSaveState('idle'), 4000);
     }
   }, [filePath, dirty, content, root]);
@@ -188,13 +191,13 @@ export function CodeEditor({
           textTransform: 'uppercase', letterSpacing: 1,
           color: 'var(--cth-ink-700)'
         }}>
-          No file open
+          {t('codeEditor.noFile')}
         </div>
         <div style={{
           fontFamily: 'var(--cth-font-ui)', fontSize: 13,
           color: 'var(--cth-ink-500)'
         }}>
-          Pick a file from the tree to view it here.
+          {t('codeEditor.pickFile')}
         </div>
       </div>
     );
@@ -222,23 +225,23 @@ export function CodeEditor({
         {onCopyPath && (
           <button
             onClick={onCopyPath}
-            title="Copy absolute path"
+            title={t('codeEditor.copyPathTip')}
             style={editorBtn}
-          >copy path</button>
+          >{t('codeEditor.copyPath')}</button>
         )}
         <button
           onClick={save}
           disabled={!dirty || saveState === 'saving'}
-          title="Save (Cmd-S)"
+          title={t('codeEditor.saveTip')}
           style={{ ...editorBtn, opacity: dirty ? 1 : 0.5 }}
         >
-          {saveState === 'saving' ? '...' : saveState === 'saved' ? 'saved' : saveState === 'error' ? 'err' : 'save'}
+          {saveState === 'saving' ? '...' : saveState === 'saved' ? t('codeEditor.saved') : saveState === 'error' ? t('codeEditor.failed') : t('codeEditor.save')}
         </button>
         {onOpenInIde && (
           <button
             onClick={onOpenInIde}
-            title="Open in the IDE"
-            aria-label="Open in the IDE"
+            title={t('codeEditor.openIde')}
+            aria-label={t('codeEditor.openIde')}
             style={editorBtn}
           >
             <Icon name="code" />
@@ -249,7 +252,7 @@ export function CodeEditor({
       {/* Body */}
       <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
         {loading ? (
-          <div style={{ padding: 12, color: 'var(--cth-ink-500)' }}>loading…</div>
+          <div style={{ padding: 12, color: 'var(--cth-ink-500)' }}>{t('codeEditor.loading')}</div>
         ) : error ? (
           <div style={{ padding: 12, color: 'var(--cth-coral)' }}>{error}</div>
         ) : (

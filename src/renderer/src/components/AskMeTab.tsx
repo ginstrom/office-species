@@ -172,7 +172,7 @@ export function AskMeTab() {
     setTasks(next); // optimistic — the card disappears immediately
     try {
       const result = await saveDismissal(task, open);
-      if (!result.ok) throw new Error('task changed before ask could be dismissed');
+      if (!result.ok) throw new Error('task changed');
     } catch {
       setTasks(tasks); // restore on failure so the user can retry
     }

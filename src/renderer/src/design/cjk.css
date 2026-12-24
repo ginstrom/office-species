@@ -1,0 +1,13 @@
+/* Line breaks for languages written without spaces.
+   `auto-phrase` breaks Japanese between phrases, not in the middle of a word,
+   and `strict` keeps 、。ー and small kana off the start of a line. Code and the
+   terminal keep their own rules. */
+:root:lang(ja) {
+  line-break: strict;
+  word-break: auto-phrase;
+  overflow-wrap: anywhere;
+}
+:root:lang(ja) :is(pre, code, textarea, input, .xterm, .monaco-editor, .cm-editor) {
+  line-break: auto;
+  word-break: normal;
+}

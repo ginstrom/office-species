@@ -28,9 +28,18 @@
  * all load it (test/load-ts.cjs cannot resolve react or load a .tsx).
  */
 
+import { agentLanguage } from './language';
+
 /** The tag the brief is wrapped in, so an agent can see where it starts and
  *  ends, the same shape as the `<goal>` block it travels beside. */
 export const RESPONSE_STYLE_TAG = 'response_style';
+
+/** The language the person reads, when it isn't English. Only what is written to
+ *  them: code, commits and mail between agents follow the project. */
+function languageLine(): string {
+  const language = agentLanguage();
+  return language ? `\nWrite to the user in ${language}. Keep code, commit messages, file contents and messages to other agents in the language the project already uses.` : '';
+}
 
 /** The shipped brief. Written as instructions to an agent, not as marketing.
  *  House rule: no dashes anywhere in copy a person or an agent reads. */
@@ -93,7 +102,7 @@ export function normalizeResponseStyle(value: unknown): string {
  * brief by forgetting to sanitize first.
  */
 export function renderResponseStyle(value: unknown): string {
-  return `<${RESPONSE_STYLE_TAG}>\n${normalizeResponseStyle(value)}\n</${RESPONSE_STYLE_TAG}>`;
+  return `<${RESPONSE_STYLE_TAG}>\n${normalizeResponseStyle(value)}${languageLine()}\n</${RESPONSE_STYLE_TAG}>`;
 }
 
 /** True when the effective brief is the shipped one, so Settings can say

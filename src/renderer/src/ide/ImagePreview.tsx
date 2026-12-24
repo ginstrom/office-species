@@ -20,6 +20,7 @@ import { useWorkspaceImage } from '@/hooks/useWorkspaceImage';
 import { formatBytes } from '@shared/imageTypes';
 import { ideBarStyle, ideIconBtn, ideTextBtn } from './chrome';
 import { FileIcon, IdeIcon } from './ideIcons';
+import { mainText } from '@/i18n';
 
 export interface ImagePreviewProps {
   /** Absolute workspace root the path is confined to. */
@@ -109,7 +110,7 @@ export function ImagePreview({ root, rel, onCopyPath, onViewSource }: ImagePrevi
         backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px'
       }}>
         {img.status === 'loading' && <Centered>{t('imagePreview.loading')}</Centered>}
-        {img.status === 'error' && <Centered tone="error">{img.error}</Centered>}
+        {img.status === 'error' && <Centered tone="error">{mainText(img.error)}</Centered>}
         {img.status === 'ready' && decodeFailed && (
           <Centered tone="error">
             {t('imagePreview.decodeFailed')}

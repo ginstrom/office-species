@@ -292,6 +292,8 @@ export interface HarnessConfig {
   /** Onboarding audience ('technical' | 'non-technical'); drives onboarding copy.
    *  Mirrors src/main/config.ts. */
   audience?: 'technical' | 'non-technical';
+  /** See main's HarnessConfig. */
+  language?: string;
   harnessHome: string | null;
   /** Recently-opened hive home folders (most-recent first). Mirrors src/main/config.ts. */
   recentHives?: string[];
@@ -1862,6 +1864,10 @@ const api = {
   rosterReadSync: (): RosterSnapshot | null => {
     try { return ipcRenderer.sendSync('roster:readSync') ?? null; } catch { return null; }
   },
+  /** The language to start in, and whether drafts are offered. Synchronous, so
+   *  the first words on screen are already in it. */
+  languageSync: (): { language: string; development: boolean } =>
+    ipcRenderer.sendSync('config:languageSync'),
   /** Which hive is open, synchronously — same boot-time constraint as
    *  `rosterReadSync`, and read in the same breath: the store has to know which
    *  hive its localStorage keys belong to before it decides to trust them. */

@@ -11,6 +11,7 @@ import type { Agent } from '@/store/store';
 import { ORCHESTRATOR } from '../../../shared/species';
 import type { SpawnedCard } from '../../../shared/spawnedCard';
 import type { OfficeCharacterName } from '@/scene/office/castRoster';
+import { NO_DESCRIPTION } from '@shared/agentRole';
 
 /** Accent palette for MAIN-spawned (voice-hired) agents — picked deterministically
  *  from the agent id so the same agent always gets the same colour. Mirrors the
@@ -57,7 +58,7 @@ export function agentFromSpawned(
     name: rec.name || rec.id,
     character,
     accent: askedAccent ?? SPAWN_ACCENTS[h],
-    description: rec.role || 'a fresh harness',
+    description: rec.role || NO_DESCRIPTION,
     project,
     tmuxTarget: '',
     cwd: rec.cwd,

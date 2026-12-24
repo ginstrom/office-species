@@ -1199,7 +1199,7 @@
     "versionNotice": "الإصدار المثبت {{installed}}. تم اختبار هذا التطبيق مع {{pinned}}. لم يتم تغيير أي شيء.",
     "title": "المتطلّبات",
     "checking": "جارٍ التحقّق ممّا هو مثبَّت…",
-    "summary": "{{ready}} من {{total}} جاهز{{missing}}",
+    "summary": "{{ready}} من {{total}} جاهز",
     "recheck": "أعِد الفحص",
     "checkingBtn": "جارٍ الفحص…",
     "statusReady": "جاهز",

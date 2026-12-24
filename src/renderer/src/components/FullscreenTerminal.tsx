@@ -356,7 +356,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
         <span style={{
           fontFamily: 'var(--cth-font-display)', fontSize: 12, lineHeight: '20px',
           color: 'var(--cth-ink-900)'
-        }}>OFFICE SPECIES · FOCUS MODE</span>
+        }}>{t('focusMode.title')}</span>
         {/* Same top-right controls as the main title bar — fullscreen covers
             it, so theme / exit-fullscreen / IDE must live here too. */}
         <div className="cth-titlebar-nodrag" style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -407,8 +407,8 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
           <button
             className="cth-settings-btn"
             onClick={() => window.dispatchEvent(new CustomEvent('cth:open-settings'))}
-            title="Settings"
-            aria-label="Settings"
+            title={t('shell.settings')}
+            aria-label={t('shell.settings')}
             style={{
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
               width: 28, height: 28, padding: 0,
@@ -536,7 +536,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                   background: 'var(--cth-status-working)',
                   boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
                 }}>
-                  <Icon name="play" /> restoring your team…
+                  <Icon name="play" /> {t('focusMode.restoring')}
                 </div>
               )}
               {!autoRestoring && restorableAgents.length > 0 && (
@@ -558,7 +558,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                   {restorableAgents.map((a: Agent) => (
                     <span
                       key={a.id}
-                      title={`${a.name} — restorable from last session`}
+                      title={t('focusMode.restorable', { name: a.name })}
                       style={{
                         display: 'inline-flex', alignItems: 'center', gap: 2,
                         height: 20, padding: '0 2px 0 6px',
@@ -570,8 +570,8 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                       {a.name}
                       <button
                         onClick={() => useStore.getState().removeRestorableAgent(a.id)}
-                        title={`Dismiss ${a.name} — remove permanently from the restore list`}
-                        aria-label={`Dismiss ${a.name}`}
+                        title={t('focusMode.dismissTip', { name: a.name })}
+                        aria-label={t('focusMode.dismiss', { name: a.name })}
                         style={{
                           display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                           width: 14, height: 14, padding: 0, lineHeight: 1,
@@ -915,7 +915,7 @@ export const SidebarRow = memo(function SidebarRow({
             }}>
               <b style={{ flexShrink: 0, fontFamily: 'var(--cth-font-display)', fontSize: 7, fontWeight: 400 }}>{crashed ? t('agentRow.crashed') : agent.exit.verdict === 'finished' ? t('agentRow.finished') : t('agentRow.stopped')}</b>
               <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {agent.exit.exitCode !== undefined ? `exit ${agent.exit.exitCode}` : agent.exit.signal !== undefined ? `signal ${agent.exit.signal}` : ''}
+                {agent.exit.exitCode !== undefined ? t('focusMode.exitCode', { code: agent.exit.exitCode }) : agent.exit.signal !== undefined ? t('focusMode.signal', { signal: agent.exit.signal }) : ''}
               </span>
               <Ago ts={agent.exit.at} />
               {noteAdd}
@@ -987,7 +987,7 @@ export const SidebarRow = memo(function SidebarRow({
             fontSize: noteLabelSize,
             lineHeight: `${Math.round(noteLabelSize * 1.5)}px`,
             color: 'var(--cth-ink-700)'
-          }}>PRIVATE NOTE</div>
+          }}>{t('focusMode.privateNote')}</div>
           {/* A textarea, not an input: the note is a bullet list, so Enter has
               to make a new line rather than doing nothing. */}
           <textarea
@@ -1085,8 +1085,8 @@ function Header({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
         <PixelButton variant="secondary" size="sm" onClick={onEdit}>
           <span
             className="cth-tip cth-tip-left cth-tip-wrap"
-            data-tip={`Edit ${agent.name}: their name and face, which engine they run on, and the briefing that tells them what they are for.`}
-            aria-label={`Edit ${agent.name}`}
+            data-tip={t('editAgent.tip', { name: agent.name })}
+            aria-label={t('editAgent.editNamed', { name: agent.name })}
             style={{ display: 'inline-flex', alignItems: 'center', lineHeight: 0 }}
           >
             <Icon name="edit" />

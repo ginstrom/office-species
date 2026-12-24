@@ -19,7 +19,10 @@ export function isTempAgentId(id: string): boolean {
  * no connection (main/config.ts `setAgentConnection`).
  */
 export function namedAgentId(name: string, stamp: string): string {
-  const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${stamp}`;
+  // A Japanese name has nothing left after this, and an id that starts with a
+  // dash reads as an option to git and the agent CLIs.
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '') || 'agent';
+  const id = `${slug}-${stamp}`;
   return isTempAgentId(id) ? `agent-${id}` : id;
 }
 

@@ -137,6 +137,10 @@ function upstreamLicense(mit) {
   ].join('\n\n') + '\n';
 }
 
+/** Upstream's translations are our drafts, in the folder of their language. */
+const LOCALE = /^src\/renderer\/src\/i18n\/locales\/([\w-]+)\.json$/;
+const place = (file) => file.replace(LOCALE, 'src/locales/$1/app.json');
+
 /** The imported form of one upstream file, as `{ path, content }`. */
 function transform(file, content) {
   if (file === 'LICENSE') {
@@ -146,7 +150,7 @@ function transform(file, content) {
   const original = content.toString('utf8');
   let text = rename(original);
   if (REWRITE[file]) text = REWRITE[file](text);
-  return { path: file, content: text === original ? content : Buffer.from(text) };
+  return { path: place(file), content: text === original ? content : Buffer.from(text) };
 }
 
 module.exports = { KNOWN_BINARIES, bannedBlobs, isBinary, isIncluded, rename, transform };

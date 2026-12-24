@@ -24,6 +24,7 @@ import {
   sortWorktreeRows, worktreeAgeLine, worktreeHoldsWork, worktreeSizeLabel, worktreeWorkLines,
   type WorktreeRow, type WorktreeWork
 } from '@shared/worktreeList';
+import { mainText, caughtText } from '@/i18n';
 
 /** "1.1 GB" read left to right wherever it lands. In an Arabic line the digits
  *  and the unit are two runs and swap ("GB 1.1") unless they are isolated. */
@@ -98,11 +99,11 @@ export function WorktreesPanel() {
         setRows((list) => (list ?? []).map((r) => (r.path === row.path ? { ...r, live: true } : r)));
         setAsking(null);
       } else {
-        setErrors((m) => ({ ...m, [row.path]: res.code === 'git-failed' ? t('settings.worktrees.refused.gitFailed', { error: res.error }) : t('settings.worktrees.refused.notOurs') }));
+        setErrors((m) => ({ ...m, [row.path]: res.code === 'git-failed' ? t('settings.worktrees.refused.gitFailed', { error: mainText(res.error) }) : t('settings.worktrees.refused.notOurs') }));
         setAsking(null);
       }
     } catch (e) {
-      setErrors((m) => ({ ...m, [row.path]: String(e) }));
+      setErrors((m) => ({ ...m, [row.path]: caughtText(e) }));
     } finally { setBusy(null); }
   };
 

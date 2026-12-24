@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useStore, type ToolKind, type StationKind } from '@/store/store';
 import { createAnsiStripper } from '@/components/ansiText';
+import i18n from '@/i18n';
 
 // Tool call lines look like: `● Read SPEC.md`, `● Bash npm test`, `● Edit src/foo.ts`
 const TOOL_RE = /●\s+([A-Za-z][A-Za-z_]*)(?:\s+(.+))?/g;
@@ -158,11 +159,11 @@ export function usePtyParser(agentId: string) {
           action: 'waiting on you',
           currentStation: 'mailbox',
           blockReason: {
-            summary: 'Waiting for your reply',
-            detail: 'Claude is waiting for input. Check the terminal for the exact prompt.',
+            summary: i18n.t('blockedMore.waiting'),
+            detail: i18n.t('blockedMore.detail'),
             actions: [
-              { label: 'Approve', kind: 'approve', send: 'y\r' },
-              { label: 'Deny',    kind: 'deny',    send: 'n\r' }
+              { label: i18n.t('blockedMore.approve'), kind: 'approve', send: 'y\r' },
+              { label: i18n.t('blockedMore.deny'),    kind: 'deny',    send: 'n\r' }
             ]
           }
         });

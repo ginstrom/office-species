@@ -61,6 +61,7 @@ import {
 import { INTEGRATIONS_EVENT, peekWantedIntegration, takeWantedIntegration } from './integrationsNav';
 import { useConnTests } from './integrationsStore';
 import { IntegrationActivity } from './IntegrationActivity';
+import { caughtText } from '@/i18n';
 
 /** Which tab an item is on: a door may name any of them. */
 function hubTabOf(key: string | null): HubTab {
@@ -359,7 +360,7 @@ function Body({ config, draft }: { config: HarnessConfig; draft: SettingsDraft }
       setNote({ bad: false, text: t('pro.saveBar.saved') });
       return true;
     } catch (e) {
-      setNote({ bad: true, text: e instanceof Error ? e.message : String(e) });
+      setNote({ bad: true, text: caughtText(e) });
       return false;
     } finally { setSaving(false); }
   };

@@ -22,6 +22,7 @@ import { isExternal, resolveLocalImageSource, resolveMdLinkRel, type LocalImageR
 import { remarkSoftBreaks } from './remarkSoftBreaks';
 import { rehypeAutoDir } from './rehypeAutoDir';
 import { useRtl } from '@/i18n/useDirection';
+import { mainText } from '@/i18n';
 
 /** How the rendered markdown sits in its host.
  *  - `document` (default): a page — its own type scale, 72ch measure, page padding.
@@ -152,7 +153,7 @@ function MdImage({ root, rel, alt, src }: { root: string; rel: string; alt?: str
   const img = useWorkspaceImage(root, rel);
   const [decodeFailed, setDecodeFailed] = useState(false);
   if (img.status === 'loading') return <ImageChip alt={alt} src={src} note={t('markdownImage.loading')} />;
-  if (img.status === 'error') return <ImageChip alt={alt} src={src} note={img.error} />;
+  if (img.status === 'error') return <ImageChip alt={alt} src={src} note={mainText(img.error)} />;
   if (decodeFailed) return <ImageChip alt={alt} src={src} note={t('markdownImage.decodeFailed')} />;
   return (
     <img

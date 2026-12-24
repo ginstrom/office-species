@@ -49,6 +49,9 @@ import type * as IntegrationsModule from '../main/integrations';
 import { githubStartEnv, githubToken } from '../shared/githubToken';
 import type { AgentProvider } from '../shared/agentProvider';
 import type { CliMissingState } from '../shared/cliMissing';
+import { knownText } from '../shared/knownText';
+import { nativeText } from '../shared/language';
+import { sessionLabel } from '../shared/sessionLabel';
 
 /** One live agent run, as main keeps it (the spawn path writes it). */
 export interface AgentRun<O extends PtyOwner> {
@@ -469,7 +472,7 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
         // A degraded spawn (proxy bridge never bound) is told to the user the same
         // way breaker escalations are: a native toast, gated on the notifications
         // setting. The hive already logged it and pushed hive:degraded to the floor.
-        if (inj.degraded) breakerToast('An agent needs a fix', inj.degraded);
+        if (inj.degraded) breakerToast(nativeText('native.notify.needsFix'), knownText(inj.degraded, nativeText));
         // Point the agent's mempalace CLI at the shared palace + the `kg` CLI at the
         // enterprise knowledge store (both no-ops / empty when their flags are off).
         opts.env = { ...(opts.env ?? {}), ...inj.env, ...memory.env(), ...knowledge.env() };
@@ -536,8 +539,7 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
       // on, where RC auto-enables for every session. Slugify the friendly name into a
       // single safe token; Claude still appends its own random suffix for uniqueness.
       if (!args.includes('--remote-control-session-name-prefix')) {
-        const label = (opts.hive.name || opts.hive.id || '')
-          .trim().replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+        const label = sessionLabel(opts.hive.name, opts.hive.id);
         if (label) args.push('--remote-control-session-name-prefix', label);
       }
       // Coarse runaway cap.

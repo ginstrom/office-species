@@ -1,3 +1,4 @@
+import './imeGuard'; // before anything else listens for keys
 import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
@@ -10,7 +11,7 @@ import { crashReloadAtBoot } from './components/crashReload';
 import { holdBootSplash } from './components/bootSplash';
 import brandLogo from '@brand/logo.png?url';
 import './design/global.css';
-import './i18n';
+import i18n from './i18n';
 // Stamps data-cth-season on <html> before the first paint, so the painter
 // dresses the cast from the very first portrait.
 import './design/season';
@@ -22,6 +23,9 @@ favicon.rel = 'icon';
 favicon.type = 'image/png';
 favicon.href = brandLogo;
 document.head.appendChild(favicon);
+
+const splashHint = document.querySelector('#cth-splash .hint');
+if (splashHint) splashHint.textContent = i18n.t('app.booting');
 
 const splashMark = document.querySelector('#cth-splash .mk');
 if (splashMark) {

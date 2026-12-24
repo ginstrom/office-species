@@ -1,4 +1,5 @@
 import { HEAD_DROP } from '@/theme/cast';
+import { bubbleFont, fitBubble } from './bubbleText';
 import { Container, Graphics, Text } from 'pixi.js';
 import { colors } from '@/design/tokens';
 import { toolIcon } from './ToolBubble';
@@ -31,9 +32,6 @@ const DOTS_CYCLE_SPEED = 0.45;
 // RENDER_SCALE, so the on-screen cap is MAX_WIDTH. breakWords splits unbroken
 // tokens (long paths/hashes) that would otherwise still spill past the cloud.
 const WRAP_WIDTH = MAX_WIDTH / RENDER_SCALE - PADDING_X * 2;
-// Hard cap on raw characters so a pathological action string wraps to a few
-// lines instead of a runaway-tall cloud (~4 lines at this width).
-const MAX_CHARS = 160;
 
 type BubbleState = 'hidden' | 'fading-in' | 'visible' | 'lingering' | 'fading-out';
 
@@ -87,7 +85,7 @@ export class ThoughtBubble {
         fontSize: FONT_SIZE,
         fontWeight: 'bold',
         fill: TEXT_COLOR,
-        fontFamily: 'monospace',
+        fontFamily: bubbleFont(),
         align: 'left',
         wordWrap: true,
         wordWrapWidth: WRAP_WIDTH,
@@ -114,9 +112,7 @@ export class ThoughtBubble {
       // Word-wrap (style.wordWrap) handles the horizontal fit, so the card can no
       // longer overflow; we only cap the raw length so a very long action wraps to
       // a few lines rather than a wall of text.
-      this.label.text = display.length > MAX_CHARS
-        ? display.slice(0, MAX_CHARS - 1).trimEnd() + '…'
-        : display;
+      this.label.text = fitBubble(display);
     }
     this.redraw();
     this.reveal();

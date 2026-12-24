@@ -57,7 +57,7 @@ On an Apple silicon Mac, the typecheck and build pass. So does the test suite: 1
 | There are no sound effects or music. The only audio is the optional voice chat | Sound is all new work |
 | Portraits are built from human parts: skin, hair, glasses | Animals need a different source of sprites |
 | Settings content, the model list and update checks come from upstream's GitHub | These must be removed or repointed |
-| CI runs only on macOS | Linux needs its own job |
+| Upstream's CI runs only on macOS | Ours runs only on Linux, and macOS is checked by hand |
 
 Upstream also moves fast: at least 36 commits touched `src` in the past week. `main/index.ts` (8,573 lines) and `main/hive.ts` (5,742) are among the busiest files, so that's where our edits would hurt most.
 
@@ -145,7 +145,7 @@ A GitHub fork would be quicker to start, but it would carry the tilesets, over 5
 
 Internal names such as `window.cth` and the `md-` prefixes stay. Users don't see them, and renaming them would make every sync conflict.
 
-### Theme and language (proposed paths)
+### Theme and language
 
 ```text
 src/
@@ -178,12 +178,13 @@ assets/                sprites, tiles, fonts, LICENSES.json
   "label": "日本語",
   "dir": "ltr",
   "status": "supported",
+  "english": "Japanese",
   "fonts": { "ui": ["Hiragino Sans", "Noto Sans CJK JP"], "pixel": ["DotGothic16"] },
-  "bubble": { "maxChars": 60 }
+  "bubble": { "columns": 120 }
 }
 ```
 
-The numbers and fonts above are starting points to be tested on screen.
+Bubbles are measured in columns: a kanji takes two and a Latin letter one, so the limit is about the same width in any language.
 
 Rules:
 
@@ -193,7 +194,8 @@ Rules:
 4. English stays the source for `app` keys, because upstream adds them there. Japanese is the default the user sees.
 5. The language is saved in the app's config file. The main process and the renderer both read it from there.
 6. A generated `qps` pseudo-locale (`［Śàvé～～］`) makes hardcoded text visible.
-7. Upstream's other nine translations are imported as `draft`. They're complete, but no one has checked them against this theme.
+7. Messages that main writes in English for upstream's own code to read stay as they are. The window translates them when it shows them (`src/shared/knownText.ts`).
+8. Upstream's other nine translations are imported as `draft`. No one has checked them against this theme, and they don't have the text we've moved out of the code. `node tools/check-locales.cjs --drafts` lists what's missing.
 
 ### What agents are told
 
@@ -362,8 +364,8 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 | | macOS | Linux |
 |---|---|---|
 | Package | Universal `.dmg` | x64 AppImage and `.deb` |
-| CI | Typecheck, tests, build | The same, plus a launch under a virtual display |
-| Check by hand | Japanese input, permission prompts, sleep and wake | Japanese input with fcitx5 and ibus, on X11 and Wayland, and saved keys with no keyring |
+| CI | None. We don't have a Mac there | Typecheck, tests, build, and a launch under a virtual display |
+| Check by hand | Everything CI does on Linux, Japanese input, permission prompts, sleep and wake | Japanese input with fcitx5 and ibus, on X11 and Wayland, and saved keys with no keyring |
 
 **Windows, to do:** keep upstream's `win32` branches and tests as imported, remove the Windows packaging targets, and open an issue listing what's needed to turn them back on.
 
@@ -385,7 +387,7 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 | R4 | Pseudo-locale walk through every screen, dialog, menu and notification |
 | R5 | A CI test adds a throwaway locale folder and expects it to be found and validated |
 | R6 | Install the packaged app on a clean Mac and a clean Linux machine |
-| R7 | Upstream's Windows logic tests keep passing on macOS and Linux |
+| R7 | Upstream's Windows logic tests keep passing on Linux in CI, and on a Mac by hand |
 | R8 | `sprite build --check` confirms the exported art matches its sources. CI also compares asset folders with `LICENSES.json`, and rejects the known LimeZu files by hash |
 | R9 | Search the build for upstream hosts, then record the packaged app's network requests from launch through one task |
 | R10 | Read the credits screen, and check that both notices are in the packaged app |

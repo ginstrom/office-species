@@ -1199,7 +1199,7 @@
     "versionNotice": "已安装 {{installed}}。本应用基于 {{pinned}} 测试。未做任何更改。",
     "title": "前置条件",
     "checking": "正在检查已安装的工具…",
-    "summary": "{{ready}} / {{total}} 就绪{{missing}}",
+    "summary": "{{ready}} / {{total}} 就绪",
     "recheck": "重新检查",
     "checkingBtn": "检查中…",
     "statusReady": "就绪",

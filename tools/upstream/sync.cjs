@@ -121,7 +121,8 @@ function main(argv) {
       git(source, ['config', 'remote.origin.promisor', 'true']);
       git(source, ['config', 'remote.origin.partialclonefilter', 'blob:none']);
       const ids = listFiles(source, 'FETCH_HEAD').filter((entry) => isIncluded(entry.path)).map((entry) => entry.id);
-      git(source, ['fetch', '-q', '--no-tags', '--no-write-fetch-head', '--filter=blob:none', '--stdin', 'origin'], {
+      // Without `noop`, git looks for these files among the commits it has, and fails.
+      git(source, ['-c', 'fetch.negotiationAlgorithm=noop', 'fetch', '-q', '--no-tags', '--no-write-fetch-head', '--filter=blob:none', '--stdin', 'origin'], {
         input: `${[...new Set(ids)].join('\n')}\n`
       });
     }

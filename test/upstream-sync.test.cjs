@@ -128,3 +128,8 @@ test('the banned list has every LimeZu tileset we know of', () => {
     assert.ok(banned.has(id), id);
   }
 });
+
+test("upstream's translations land in our language folders", () => {
+  const [file] = [].concat(transform('src/renderer/src/i18n/locales/pt-BR.json', Buffer.from('{}')));
+  assert.equal(file.path ?? file, 'src/locales/pt-BR/app.json');
+});

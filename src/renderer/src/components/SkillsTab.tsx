@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { skillInstallError } from './skillInstallError';
 import { PixelButton } from './PixelButton';
 import type { LocalSkill, CatalogSkill } from '../../../preload';
+import { mainText, caughtText } from '@/i18n';
 
 type Mode = 'installed' | 'browse';
 
@@ -127,7 +128,7 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
         setAction((a) => ({ ...a, [c.url]: { error: skillInstallError(t, res, t('skillsTab.installFailed')) } }));
       }
     } catch (e) {
-      setAction((a) => ({ ...a, [c.url]: { error: e instanceof Error ? e.message : t('skillsTab.installFailed') } }));
+      setAction((a) => ({ ...a, [c.url]: { error: e instanceof Error ? caughtText(e) : t('skillsTab.installFailed') } }));
     }
   };
 
@@ -137,9 +138,9 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
     try {
       const res = await window.cth.skillsUninstall(sk.path);
       if (res.ok) { setAction((a) => { const n = { ...a }; delete n[sk.path]; return n; }); void loadLocal(); }
-      else setAction((a) => ({ ...a, [sk.path]: { error: res.error ?? t('skillsTab.removeFailed') } }));
+      else setAction((a) => ({ ...a, [sk.path]: { error: res.error ? mainText(res.error) : t('skillsTab.removeFailed') } }));
     } catch (e) {
-      setAction((a) => ({ ...a, [sk.path]: { error: e instanceof Error ? e.message : t('skillsTab.uninstallFailed') } }));
+      setAction((a) => ({ ...a, [sk.path]: { error: e instanceof Error ? caughtText(e) : t('skillsTab.uninstallFailed') } }));
     }
   };
 
@@ -246,11 +247,11 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
                       {s.name.toUpperCase()}
                     </span>
                     <Chip text={PROVIDER_LABEL[s.provider]} />
-                    <Chip text={s.scope} tone={s.scope === 'project' ? 'accent' : 'quiet'} />
+                    <Chip text={t(`skillsTab.scope.${s.scope}`)} tone={s.scope === 'project' ? 'accent' : 'quiet'} />
                   </div>
                   {s.description && (
                     <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>
-                      {s.description.length > 220 ? `${s.description.slice(0, 220)}…` : s.description}
+                      {(s.scope === 'bundled' && t(`skillsTab.bundled.${s.name}`, '')) || (s.description.length > 220 ? `${s.description.slice(0, 220)}…` : s.description)}
                     </div>
                   )}
                   <div style={{

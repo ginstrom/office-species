@@ -43,6 +43,7 @@ import { classicCodeBox, classicInput as inputStyle, classicLabel, classicMonoIn
 import { recordConnTest, useConnTests } from '../integrations/integrationsStore';
 import { connectNeeds, keepsTokenWord } from '../integrations/integrationsHub';
 import { useSettingsDraft } from './SettingsFrame';
+import { mainText } from '@/i18n';
 
 interface Draft {
   isNew: boolean; id: string; label: string; kind: IntegrationKind; baseUrl: string; authType: IntegrationAuthType;
@@ -95,7 +96,7 @@ export function useFmtTest(): (r: TestResult) => string {
     const verdict = testVerdict(r.status);
     if (verdict === 'key_rejected') return t('pro.conn.keyRejected', { status: r.status });
     if (verdict === 'not_found') return t('pro.conn.pathNotFound');
-    return t('pro.conn.fail', { error: [r.error, r.status].filter(Boolean).join(' ') });
+    return t('pro.conn.fail', { error: [r.error && mainText(r.error), r.status].filter(Boolean).join(' ') });
   };
 }
 
@@ -154,7 +155,7 @@ export function useConnectionDraft({ record, template, templates, records, onSav
       const address = gitAddressProblem(d.baseUrl.trim());
       if (address) return t(address === 'host-only' ? 'office.conn.git.host.hostOnly' : 'office.conn.git.host.notHttps');
       const taken = gitHostTaken({ id: idOf(d), templateId: d.templateId, baseUrl: d.baseUrl.trim() }, records ?? []);
-      if (taken) return t('integrations.git.hostTaken', { host: taken, defaultValue: 'There is already a Git repositories connection for {{host}}. Change that one, or remove it first.' });
+      if (taken) return t('integrations.git.hostTaken', { host: taken });
     }
     if (d.kind === 'custom-rest') {
       const u = d.baseUrl.trim();
@@ -194,7 +195,7 @@ export function useConnectionDraft({ record, template, templates, records, onSav
     const id = idOf(d);
     const record = recordOf(d);
     const res = await integrationsClient.save(record, d.secret.trim() ? d.secret : undefined);
-    if (!res.ok) throw new Error(res.error || t('pro.conn.saveFailed'));
+    if (!res.ok) throw new Error(res.error ? mainText(res.error) : t('pro.conn.saveFailed'));
     // A new key has not been tested; the old verdict was for the old key.
     if (d.secret.trim()) recordConnTest(id, null);
     setDraft((x) => (x ? { ...x, secret: '', hasSecret: x.hasSecret || !!d.secret.trim(), isNew: false } : x));
@@ -335,7 +336,7 @@ export function ConnectionSetup({ c }: { c: ConnectionDraft }) {
             <Field
               label={t('office.conn.git.token.label')}
               // A git credential says what agents can do with the token, and no line about how it is kept.
-              hint={[!draft.isNew && draft.hasSecret ? t('pro.conn.secretKeep') : '', t('integrations.git.tokenHelp', 'Make a token on this host that can read and write repositories, and limit it to the repositories your agents need. A new token reaches an agent when it is next started.')].filter(Boolean).join(' ')}
+              hint={[!draft.isNew && draft.hasSecret ? t('pro.conn.secretKeep') : '', t('integrations.git.tokenHelp')].filter(Boolean).join(' ')}
             >
               <input aria-label={t('office.conn.git.token.label')} type="password" autoComplete="off" value={draft.secret} onChange={(e) => patch({ secret: e.target.value })} style={{ ...monoInputStyle, maxWidth: 520 }} />
             </Field>

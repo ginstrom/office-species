@@ -36,6 +36,7 @@ import { useTranslation } from 'react-i18next';
 import { breadcrumb, countLines, detectLineEnding, languageLabel, utf8Bytes } from '@shared/ideStatus';
 import { formatBytes } from '@shared/imageTypes';
 import { IdeIcon } from './ideIcons';
+import { mainText } from '@/i18n';
 
 /** Electron reports the host platform in the UA; there is no platform helper in
  *  the renderer, and printing ⌘ to a Linux user would be worse than useless. */
@@ -131,7 +132,7 @@ export function SaveChip({ dirty, saveState, error, onSave }: {
   }
   if (saveState === 'error') {
     return (
-      <span title={error} style={{ ...chip, background: 'var(--cth-coral-light)', color: 'var(--cth-ink-900)' }}>
+      <span title={error && mainText(error)} style={{ ...chip, background: 'var(--cth-coral-light)', color: 'var(--cth-ink-900)' }}>
         {t('ide.status.saveFailed')}
       </span>
     );

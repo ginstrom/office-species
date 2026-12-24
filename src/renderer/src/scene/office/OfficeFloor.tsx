@@ -28,6 +28,7 @@ import { SeasonDecor } from './SeasonDecor';
 import { floorActionWord } from '@shared/floorActionWord';
 import type { TFunction } from 'i18next';
 import { floorPaused, applyFloorPause, drawOnceWhilePaused, drawSettledWhilePaused, FLOOR_MAX_FPS } from './floorPause';
+import i18n from '@/i18n';
 
 // The map, tileset atlases, desk-claim order, errand spots, coffee-economy
 // tiles, prop anchors, monitor gids and palette all come from OFFICE_THEME
@@ -685,7 +686,8 @@ export function OfficeFloor() {
           say(rt.character, GOSSIP_KEYS[Math.floor(Math.random() * GOSSIP_KEYS.length)]);
           return;
         }
-        rt.character.showThought(pickSoloLine(character, spot.spot, seed));
+        const line = pickSoloLine(character, spot.spot, seed);
+        if (line) rt.character.showThought(line);
       };
 
       // If the newcomer's table-mate is already lingering (and neither is mid-
@@ -702,6 +704,7 @@ export function OfficeFloor() {
         if (rt.brk.chat || rt.brk.chattingWith || prt.brk.chat || prt.brk.chattingWith) return false;
         const character = agentById(id)?.character ?? DEFAULT_CHARACTER;
         const lines = pickExchange(character, Math.floor(Math.random() * 1e6));
+        if (!lines) return false;
         rt.brk.chat = { lines, partnerId, idx: 0, beat: 0 };
         prt.brk.chattingWith = id;
         return true;
@@ -1405,16 +1408,16 @@ export function OfficeFloor() {
             let mv: BoardMove | null = null;
             if (!old && (t.status === 'todo' || t.status === 'blocked')) {
               const actor = actorFor(undefined, true);
-              if (actor) mv = { kind: 'pin', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS[t.status], stand: t.status === 'blocked' ? PIN_STAND : TAKE_STAND, thought: 'pinning a new task 📌' };
+              if (actor) mv = { kind: 'pin', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS[t.status], stand: t.status === 'blocked' ? PIN_STAND : TAKE_STAND, thought: i18n.t('floorThought.pin') };
             } else if (oldS !== 'doing' && t.status === 'doing') {
               const actor = actorFor(t.assignee, false);
-              if (actor && actor === t.assignee) mv = { kind: 'take', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS.doing, stand: TAKE_STAND, thought: 'grabbing my task' };
+              if (actor && actor === t.assignee) mv = { kind: 'take', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS.doing, stand: TAKE_STAND, thought: i18n.t('floorThought.take') };
             } else if (t.status === 'done' && oldS !== 'done') {
               const actor = actorFor(old?.assignee ?? t.assignee, false);
-              if (actor) mv = { kind: 'archive', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS.done, stand: ARCHIVE_STAND, thought: 'filing it as done ✔' };
+              if (actor) mv = { kind: 'archive', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS.done, stand: ARCHIVE_STAND, thought: i18n.t('floorThought.done') };
             } else if (t.status === 'blocked' && oldS !== 'blocked') {
               const actor = actorFor(old?.assignee ?? t.assignee, false);
-              if (actor) mv = { kind: 'pin', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS.blocked, stand: PIN_STAND, thought: 'this one is stuck 😤' };
+              if (actor) mv = { kind: 'pin', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS.blocked, stand: PIN_STAND, thought: i18n.t('floorThought.stuck') };
             }
             if (mv && !busyActors.has(mv.actorId) && !moveQueue.some((q) => q.actorId === mv!.actorId)) {
               if (!visualTasks.has(t.id) && mv.kind !== 'pin') visualTasks.set(t.id, { status: oldS ?? 'todo', assignee: old?.assignee });
@@ -1919,16 +1922,13 @@ export function OfficeFloor() {
       if (plan.action === 'give-up') {
         console.error(`[OfficeFloor] still no WebGL context after ${DEFAULT_MAX_INIT_RETRIES} retries:`, err);
         host.appendChild(floorNote(
-          'The office floor could not get a GPU context.\n\n' +
-          'The GPU may still be restarting, or too many terminals are\n' +
-          'using it at once. Close a few agent terminals, or restart\n' +
-          'the app, to bring the floor back.'));
+          i18n.t('floorThought.noGpu')));
         return;
       }
 
       console.error('[OfficeFloor] init failed:', err);
       host.appendChild(floorNote(
-        'OfficeFloor failed to start:\n' + (err?.stack || err?.message || String(err))));
+        i18n.t('floorThought.failed') + '\n' + (err?.stack || err?.message || String(err))));
     });
 
     return () => {

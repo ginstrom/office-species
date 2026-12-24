@@ -9,25 +9,18 @@ import { ProviderLogo } from './ProviderLogo';
 import { modelsForProvider, onboardingEngineChoices, type AgentProvider, type HarnessConfig } from '@/store/config';
 import { providerPreset } from '@shared/agentProvider';
 import {
-  classifyEngineAvailability, engineAvailabilityBadge, engineAvailabilityMessage, engineBlocksOnboarding
+  classifyEngineAvailability, engineAvailabilityBadge, engineBlocksOnboarding
 } from '@shared/engineAvailability';
 import type { ToolStatus } from '@shared/toolCatalog';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import { useFolderCheck } from '@/hooks/useFolderCheck';
-import { OFFERED_LANGUAGES, hasSavedLanguage, setLanguage } from '@/i18n';
-import { systemLanguageOf } from '@/i18n/systemLanguage';
+import { mainText } from '@/i18n';
+import { LanguageButtons } from './LanguageButtons';
 
 export interface OnboardingWizardProps {
   onComplete: (config: HarnessConfig) => void;
 }
 
-/** The computer's language among the offered ones, else English. Read only by
- *  onboarding: the app itself never reads the system language (i18n/index.ts). */
-function systemLanguage(): string {
-  let wanted: readonly string[] = [];
-  try { wanted = navigator.languages?.length ? navigator.languages : [navigator.language]; } catch { /* none */ }
-  return systemLanguageOf(wanted, OFFERED_LANGUAGES.map((l) => l.code));
-}
 
 type Audience = 'technical' | 'non-technical';
 type Step = 'persona' | 'welcome' | 'home' | 'orchestrator' | 'repos' | 'permissions' | 'done';
@@ -135,9 +128,6 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     finally { setProbing(false); }
   };
   useEffect(() => { void probeEngines(); }, []);
-  // A fresh install starts in the computer's language when the app has it,
-  // saved as the Settings language; a language picked before is kept.
-  useEffect(() => { if (!hasSavedLanguage()) setLanguage(systemLanguage()); }, []);
   const selectedEngine = classifyEngineAvailability(engines, godProvider);
   const engineBlocked = engineBlocksOnboarding(selectedEngine);
 
@@ -200,14 +190,14 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     setError(undefined);
     const res = await window.cth.chooseFolder();
     if (res.ok) setHome(res.path);
-    else if (res.error !== 'cancelled') setError(res.error);
+    else if (res.error !== 'cancelled') setError(mainText(res.error));
   };
 
   const pickRepo = async () => {
     setError(undefined);
     const res = await window.cth.chooseFolder();
     if (res.ok && !repos.includes(res.path)) setRepos([...repos, res.path]);
-    else if (!res.ok && res.error !== 'cancelled') setError(res.error);
+    else if (!res.ok && res.error !== 'cancelled') setError(mainText(res.error));
   };
 
   const removeRepo = (path: string) => setRepos(repos.filter(r => r !== path));
@@ -227,7 +217,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     // A folder that is a workspace already is said on the home step (useFolderCheck), so going on from there is the person's choice and nothing stops here.
     const ensure = await window.cth.ensureHarnessHome(harnessHome);
     if (!ensure.ok) {
-      setError(ensure.error ?? t('onboarding.errCreateHome'));
+      setError(ensure.error ? mainText(ensure.error) : t('onboarding.errCreateHome'));
       setBusy(false);
       return;
     }
@@ -281,6 +271,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
 
             {step === 'persona' && (
               <>
+                <LanguageButtons />
                 <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
                   <div style={{
                     width: 56, height: 56, flexShrink: 0,
@@ -428,23 +419,9 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                   <span style={{ flexShrink: 0, marginTop: 1 }}><Icon name="sparkle" /></span>
                   <span>
                     {plain ? (
-                      <Trans i18nKey="onboarding.orchestrator.cliAgentPlain" components={{ strong: <strong /> }}>
-                        A <strong>CLI agent</strong> is an AI coding assistant that runs on your
-                        computer — popular ones are Claude Code (Anthropic), Codex (OpenAI) and
-                        Antigravity (Google Gemini). <strong>Your clone</strong> is the always-on
-                        one that runs your whole office. We recommend Claude Code on Opus 4.8 (1M).
-                        You can add or switch the others later.
-                      </Trans>
+                      <Trans i18nKey="onboarding.orchestrator.cliAgentPlain" components={{ strong: <strong /> }} />
                     ) : (
-                      <Trans i18nKey="onboarding.orchestrator.cliAgent" components={{ strong: <strong /> }}>
-                        Each option is a <strong>CLI engine</strong> (Claude Code, Codex,
-                        Antigravity/Gemini, or a local proxy like Qwen). Engines marked
-                        INSTALLED are already on this machine; INSTALLS ON FIRST RUN means the app
-                        sets it up when Michael first starts.
-                        <strong> Your clone</strong> (Michael) is the engine that orchestrates the whole
-                        hive. Recommended: Claude Code · Opus 4.8 · 1M. Other providers can be wired
-                        per agent later.
-                      </Trans>
+                      <Trans i18nKey="onboarding.orchestrator.cliAgent" components={{ strong: <strong /> }} />
                     )}
                   </span>
                 </div>
@@ -491,8 +468,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                         </span>
                         {(() => {
                           const a = classifyEngineAvailability(engines, p.id);
-                          const badge = engineAvailabilityBadge(a);
-                          if (!badge) return null;
+                          if (!engineAvailabilityBadge(a)) return null;
                           const bad = a.state === 'not-installable';
                           return (
                             <span title={a.path ?? undefined} style={{
@@ -501,7 +477,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                               color: bad ? 'var(--cth-ink-500)' : 'var(--cth-ink-900)',
                               boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
                               fontFamily: 'var(--cth-font-display)', flexShrink: 0
-                            }}>{badge}</span>
+                            }}>{t(`onboardingEngine.badge.${a.state}`)}</span>
                           );
                         })()}
                         {p.id === 'claude' && (
@@ -557,14 +533,14 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                     background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 2px var(--cth-ink-900)',
                     fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-900)'
                   }}>
-                    <span>{engineAvailabilityMessage(selectedEngine, providerPreset(godProvider).label)}</span>
+                    <span>{t('onboardingEngine.missing', { engine: providerPreset(godProvider).label })}</span>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                       <PixelButton variant="secondary" size="sm" onClick={() => { void probeEngines(); }} disabled={probing}>
-                        {probing ? 'checking...' : 'check again'}
+                        {probing ? t('onboardingEngine.checking') : t('onboardingEngine.check')}
                       </PixelButton>
                       {selectedEngine.docsUrl && (
                         <PixelButton variant="ghost" size="sm" onClick={() => { void window.cth.openExternal(selectedEngine.docsUrl!); }}>
-                          install instructions
+                          {t('onboardingEngine.instructions')}
                         </PixelButton>
                       )}
                     </div>
@@ -788,7 +764,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                       // screen, instead of letting a pick that cannot boot through
                       // to a Michael that never starts.
                       if (step === 'orchestrator' && engineBlocked) {
-                        setError(`${providerPreset(godProvider).label} is not installed. Install it and press "check again", or pick another engine.`);
+                        setError(t('onboardingEngine.missing', { engine: providerPreset(godProvider).label }));
                         return;
                       }
                       setError(undefined);

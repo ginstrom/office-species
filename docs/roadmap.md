@@ -14,7 +14,7 @@ Get upstream into the repo without anything we can't distribute, settle what clo
 - [x] Add a `tiled` export to sprite-tool and release it: [sprite-tool#4](https://github.com/ginstrom/sprite-tool/issues/4)
 - [x] Draw rough tiles and a placeholder map. The bear, pig and furniture in `art/` are a start, and set the style
 - [x] Pin that sprite-tool release (0.9.1), commit the exported art, and run `sprite build --check` in CI
-- [x] Run typecheck, tests and build in CI on macOS and Linux
+- [x] Run typecheck, tests and build in CI on Linux
 - [x] New app ID, name, URL scheme, data folder and default office folder
 - [x] Remove upstream's branding, analytics, remote settings content and paid-plan links (R9)
 - [x] Take a second look at the name and the parody question
@@ -22,7 +22,7 @@ Get upstream into the repo without anything we can't distribute, settle what clo
 
 **Before going public:** no LimeZu file is anywhere in the git history on any branch, both licence notices are in place, nothing presents itself as Munder Difflin, and a secrets scan of the history is clean.
 
-**Done when:** CI is green on both, the app launches with placeholder tiles, and the repo is public.
+**Done when:** CI is green, the app launches with placeholder tiles, and the repo is public.
 
 ## M1: Make it ours
 
@@ -37,13 +37,14 @@ Get upstream into the repo without anything we can't distribute, settle what clo
 
 This comes before the jokes, so they're written once, in the right place.
 
-- [ ] Locale folders, discovery, and separate `app` and `flavor` files (R5)
-- [ ] Save the language in config, and read it from the main process
-- [ ] Pseudo-locale and CI checks
-- [ ] Move hardcoded text out of components, dialogs, menus and notifications (R4)
-- [ ] Japanese fonts, bubble sizes and line breaks
-- [ ] Test Japanese input on macOS, and on Linux with fcitx5 and ibus
-- [ ] Read all of the imported Japanese and fix what sounds translated
+- [x] Locale folders, discovery, and separate `app` and `flavor` files (R5)
+- [x] Save the language in config, and read it from the main process
+- [x] Pseudo-locale and CI checks
+- [x] Move hardcoded text out of components, dialogs, menus and notifications (R4)
+- [x] Japanese fonts, bubble sizes and line breaks
+- [x] Test Japanese input on Linux (Ubuntu 24.04, X11) with fcitx5 and ibus
+- [ ] Test Japanese input by hand on macOS, and on Linux under Wayland
+- [x] Read all of the imported Japanese and fix what sounds translated
 
 **Done when:** a pseudo-locale walk finds no hardcoded text, and a fresh install is in Japanese from the first window to the quit dialog.
 
@@ -94,6 +95,8 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 - [ ] A landing page
 
 ## Upkeep
+
+CI has only Linux, and it isn't getting a Mac. Run the same checks on a Mac before merging a milestone and before a release: `npm run typecheck`, `npm run check:locales`, `npm run build`, `npm run test:focused`, `node tools/smoke.cjs` and `node tools/walk-locale.cjs`.
 
 Fix sprite-tool's rough edges in sprite-tool, not here. Each fix is a tagged release, and this repo moves its pin.
 

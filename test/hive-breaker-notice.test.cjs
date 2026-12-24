@@ -15,6 +15,8 @@ const loadTs = require('./load-ts.cjs');
 const { removeHive } = require('./hive-cleanup.cjs');
 
 const { HiveManager } = loadTs('src/main/hive.ts');
+const { knownText } = loadTs('src/shared/knownText.ts');
+const { nativeText } = loadTs('src/shared/language.ts');
 const { BREAKER_SENDER, sendBreakerNotice } = loadTs('src/main/breakerNotice.ts');
 
 const mainPath = path.join(__dirname, '..', 'src', 'main', 'index.ts');
@@ -72,7 +74,9 @@ function breakerBeat(hive, decisions) {
     ptyManager: { kill: (ptyId) => stopped.push(ptyId) },
     teardownPty: (ptyId) => tornDown.push(ptyId),
     breakerToast: (title, body) => notifications.push({ title, body }),
-    sendBreakerNotice
+    sendBreakerNotice,
+    nativeText,
+    knownText
   };
   const createBeat = new Function(...Object.keys(dependencies), `${beatSource}\nreturn runBreakerBeat;`);
   const run = createBeat(...Object.values(dependencies));
@@ -229,11 +233,11 @@ test('the production beat logs each original failure once and continues later se
     { kind: 'breaker-notice-send-error', action: 'constrain', agentId: 'pam-1' }
   ]);
   assert.deepEqual(beat.notifications.map((notice) => notice.title), [
-    'jim-1: circuit breaker notice send failed', 'pam-1: circuit breaker notice send failed',
+    'jim-1: circuit breaker notice not sent', 'pam-1: circuit breaker notice not sent',
     'creed-1 constrained', 'dwight-1 stopped by circuit breaker'
   ]);
-  assert.match(beat.notifications[1].body, /constrain/);
-  assert.match(beat.notifications[1].body, /Delivery is unconfirmed/);
+  assert.match(beat.notifications[1].body, /stop its work/);
+  assert.match(beat.notifications[1].body, /may not have been told/);
   assert.doesNotMatch(JSON.stringify(beat.notifications.slice(0, 2)), /private reason/);
 });
 
@@ -248,7 +252,7 @@ test('a log write failure cannot mask the send cause or interrupt a later stop',
   assert.equal(beat.errorLogs.length, 1);
   assert.equal(beat.errorLogs[0][2], cause);
   assert.deepEqual(beat.stopped, ['pty-dwight-1']);
-  assert.match(beat.notifications[0].title, /send failed/);
+  assert.match(beat.notifications[0].title, /not sent/);
 });
 
 test('a partially persisted send is not retried and leaves a structured failure event', async (testContext) => {
@@ -272,5 +276,5 @@ test('a partially persisted send is not retried and leaves a structured failure 
   assert.equal(failureEvents[0].action, 'constrain');
   assert.equal(failureEvents[0].agentId, 'jim-1');
   assert.equal(JSON.stringify(failureEvents[0]).includes('private reason'), false);
-  assert.match(beat.notifications[0].title, /send failed/);
+  assert.match(beat.notifications[0].title, /not sent/);
 });

@@ -1,5 +1,7 @@
 import { DiffEditor } from '@monaco-editor/react';
 import { setupMonaco, useMonacoTheme, languageForPath } from './monaco';
+import { monoStack } from '@/i18n/localeFonts';
+import { useTranslation } from 'react-i18next';
 
 setupMonaco();
 
@@ -15,6 +17,7 @@ export interface MonacoDiffProps {
 /** Read-only side-by-side diff (working tree vs HEAD) backed by Monaco's
  *  built-in DiffEditor — the same dependency as the editor, no extra view layer. */
 export function MonacoDiff({ path, original, modified }: MonacoDiffProps) {
+  const { t } = useTranslation();
   const monacoTheme = useMonacoTheme();
   return (
     <DiffEditor
@@ -24,11 +27,11 @@ export function MonacoDiff({ path, original, modified }: MonacoDiffProps) {
       modified={modified}
       // Left to right in every language, as the editor (MonacoEditor.tsx).
       wrapperProps={{ dir: 'ltr' }}
-      loading={<div style={{ padding: 12, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-ui)' }}>loading diff…</div>}
+      loading={<div style={{ padding: 12, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-ui)' }}>{t('codeEditor.loadingDiff')}</div>}
       options={{
         readOnly: true,
         renderSideBySide: true,
-        fontFamily: '"JetBrains Mono", "SF Mono", Menlo, monospace',
+        fontFamily: monoStack(),
         fontSize: 12,
         lineHeight: 20,
         minimap: { enabled: false },

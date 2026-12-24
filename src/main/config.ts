@@ -190,6 +190,9 @@ export interface HarnessConfig {
    *  flag lingo, 'non-technical' explains each concept in plain language. Unset =
    *  not yet chosen (treated as technical for any incidental copy). */
   audience?: 'technical' | 'non-technical';
+  /** Code of the language in use, one of the folders in src/locales. Unset is the
+   *  default, Japanese. Read through main/localeFiles.ts, which checks it. */
+  language?: string;
   /** Folder where the harness keeps its own state (agent metadata, logs). */
   harnessHome: string | null;
   /** Recently-opened hive home folders (most-recent first), surfaced by the

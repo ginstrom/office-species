@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { FileIcon, IdeIcon } from './ideIcons';
 import { Marked } from './QuickOpen';
 import { useWorkspaceSearch, type SearchOptions, type TextHit } from './useWorkspaceSearch';
+import { mainText } from '@/i18n';
 
 export interface SearchPaneProps {
   root: string;
@@ -92,7 +93,7 @@ export function SearchPane({ root, indexNonce, focusNonce, query: handed, onOpen
         {!hasQuery && <div>{t('ide.search.hint')}</div>}
         {hasQuery && search.status === 'indexing' && <div>{t('ide.find.indexing')}</div>}
         {hasQuery && search.status === 'searching' && <div>{t('ide.search.working')}</div>}
-        {hasQuery && search.status === 'error' && <div style={{ color: 'var(--cth-coral)' }}>{search.error}</div>}
+        {hasQuery && search.status === 'error' && <div style={{ color: 'var(--cth-coral)' }}>{mainText(search.error ?? '')}</div>}
         {hasQuery && search.status === 'ready' && (
           <div>
             {search.hits.length === 0 ? t('ide.search.none') : t('ide.search.count', { hits: search.hits.length, files: search.hitFiles })}

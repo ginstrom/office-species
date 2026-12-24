@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CodexWaitingFolder } from '@shared/codexFolders';
 import { PixelButton } from './PixelButton';
+import { mainText } from '@/i18n';
 
 const POLL_MS = 5000;
 
@@ -54,7 +55,7 @@ export function CodexFoldersSection() {
     try {
       const r = await window.cth.codexAllowWaitingFolder(folder);
       // 'not-waiting': the row was already gone; reading the lists again drops it.
-      if (!r.ok && r.error !== 'not-waiting') setRefused({ folder, error: r.error ?? 'refused' });
+      if (!r.ok && r.error !== 'not-waiting') setRefused({ folder, error: r.error ? mainText(r.error) : t('common.noReason') });
     } catch (e) {
       setRefused({ folder, error: e instanceof Error ? e.message : String(e) });
     }

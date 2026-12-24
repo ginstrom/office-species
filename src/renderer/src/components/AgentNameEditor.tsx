@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isComposingKey } from '@shared/imeGuard';
+import { mainText, caughtText } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 export interface AgentNameEditorProps {
   name: string;
@@ -24,6 +26,7 @@ export function AgentNameEditor({
   editRequest,
   pencil = true
 }: AgentNameEditorProps) {
+  const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
   const [error, setError] = useState<string>();
@@ -53,7 +56,7 @@ export function AgentNameEditor({
     if (committing.current || cancelling.current) return;
     const nextName = draft.trim();
     if (!nextName) {
-      setError('Name is required');
+      setError(mainText('Name is required'));
       return;
     }
     if (nextName === name) {
@@ -66,9 +69,9 @@ export function AgentNameEditor({
     try {
       const result = await onCommit(nextName);
       if (result.ok) setEditing(false);
-      else setError(result.error ?? 'Could not rename agent');
+      else setError(result.error ? mainText(result.error) : t('common.noReason'));
     } catch (commitError) {
-      setError(commitError instanceof Error ? commitError.message : 'Could not rename agent');
+      setError(commitError instanceof Error ? caughtText(commitError) : mainText('Could not rename agent'));
     } finally {
       committing.current = false;
     }
@@ -80,7 +83,7 @@ export function AgentNameEditor({
         autoFocus
         draggable={false}
         value={draft}
-        aria-label={`Rename ${name}`}
+        aria-label={t('rename.label', { name })}
         title={error}
         onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => setDraft(event.target.value)}
@@ -117,7 +120,7 @@ export function AgentNameEditor({
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, minWidth: 0, flex: 1 }}>
       <span
         onDoubleClick={(event) => { event.stopPropagation(); beginEditing(); }}
-        title={`${name} — double-click to rename`}
+        title={t('rename.doubleClick', { name })}
         style={{
           fontFamily: 'var(--cth-font-display)', fontSize,
           color: 'var(--cth-ink-900)',
@@ -127,8 +130,8 @@ export function AgentNameEditor({
       {pencil && <button
         type="button"
         draggable={false}
-        aria-label={`Rename ${name}`}
-        title={`Rename ${name}`}
+        aria-label={t('rename.label', { name })}
+        title={t('rename.label', { name })}
         onClick={(event) => { event.stopPropagation(); beginEditing(); }}
         onMouseDown={(event) => event.stopPropagation()}
         style={{

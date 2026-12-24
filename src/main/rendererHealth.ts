@@ -1,6 +1,7 @@
 import { app, dialog, type BrowserWindow, type WebContents } from 'electron';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { nativeText } from '../shared/language';
 
 /**
  * Renderer liveness: detection, diagnosis and bounded recovery.
@@ -240,14 +241,11 @@ export function installWindowHealth(win: BrowserWindow, opts: WindowHealthOption
     logHealthEvent('reload-budget-exhausted', { label, reason, exitCode });
     void dialog.showMessageBox(win, {
       type: 'error',
-      buttons: ['Reload window', 'Leave it'],
+      buttons: [nativeText('native.health.reload'), nativeText('native.health.leave')],
       defaultId: 0,
       cancelId: 1,
-      message: 'The Office Species window keeps crashing.',
-      detail:
-        `The interface crashed ${BUDGET_LIMIT} times in a row (${reason}). Your agents are ` +
-        'still running — this window is the only thing affected.\n\n' +
-        `Diagnostics: ${healthLogPath()}`
+      message: nativeText('native.health.crashed'),
+      detail: nativeText('native.health.crashedDetail', { times: BUDGET_LIMIT, reason, log: healthLogPath() })
     }).then(({ response }) => { if (response === 0) reload('user:after-budget'); });
   });
 
@@ -263,15 +261,11 @@ export function installWindowHealth(win: BrowserWindow, opts: WindowHealthOption
       logHealthEvent('unresponsive-prompt', { label, afterMs: HANG_PROMPT_AFTER_MS });
       void dialog.showMessageBox(win, {
         type: 'warning',
-        buttons: ['Reload window', 'Keep waiting'],
+        buttons: [nativeText('native.health.reload'), nativeText('native.health.wait')],
         defaultId: 1,
         cancelId: 1,
-        message: 'The Office Species window has stopped responding.',
-        detail:
-          'Your agents keep running either way — reloading only rebuilds the ' +
-          'interface. Closing the window from the desktop instead would stop ' +
-          'every running agent.\n\n' +
-          `Diagnostics: ${healthLogPath()}`
+        message: nativeText('native.health.hung'),
+        detail: nativeText('native.health.hungDetail', { log: healthLogPath() })
       }).then(({ response }) => {
         hangPromptOpen = false;
         if (response === 0) reload('user:unresponsive');

@@ -7,6 +7,10 @@
  * captions are status, not a job.
  */
 
+/** Stored for an agent nobody has described. Shown in the language in use, never
+ *  as it is, and never sent as a role (the pattern below). */
+export const NO_DESCRIPTION = 'a fresh harness';
+
 const TRANSIENT_ROLE_RE = /^(on\s+)?standby$|^(idle|awaiting|paused|resumed|working|thinking|archived|starting up|reconnecting…?|running the (?:floor|office)|a fresh harness)$/i;
 
 export function isDurableRole(text: string | undefined | null): boolean {

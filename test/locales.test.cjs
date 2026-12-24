@@ -1,0 +1,178 @@
+'use strict';
+// Languages are folders in src/locales. These tests cover finding them, checking
+// them, and the text that reaches people from main.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const loadTs = require('./load-ts.cjs');
+const { checkCode, checkLocales, hardcodedText, keyProblems } = require('../tools/check-locales.cjs');
+const { promptFiles } = require('../build/permission-prompts.cjs');
+
+const ROOT = path.join(__dirname, '..');
+const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
+const app = (code) => JSON.parse(read(`src/locales/${code}/app.json`));
+const locales = loadTs('src/shared/locales.ts');
+const { cutBubble, mayBreakBetween } = loadTs('src/shared/bubble.ts');
+
+const leaves = (node, prefix = '') => (node && typeof node === 'object'
+  ? Object.entries(node).flatMap(([k, v]) => leaves(v, prefix ? `${prefix}.${k}` : k)) : [[prefix, node]]);
+
+test('supported languages are complete, and no language has broken text', () => {
+  const all = checkLocales();
+  for (const [code, { problems }] of Object.entries(all)) assert.deepEqual(problems, [], code);
+  assert.equal(all[locales.DEFAULT_LANGUAGE].status, 'supported', 'a new install opens in a finished language');
+});
+
+test('no text is written in the code, and every key has English', () => {
+  assert.deepEqual(checkCode(), []);
+});
+
+test('the check sees text written in the code', () => {
+  const found = (code) => hardcodedText('src/renderer/src/components/X.tsx', code).length;
+  assert.equal(found('const X = () => <button title="Close it">Save</button>;'), 2);
+  assert.equal(found("const X = () => <p>{busy ? 'Saving now' : t('a.b')}</p>;"), 1);
+  assert.equal(found("const X = () => <p className=\"big box\">{t('a.b')}</p>;"), 0);
+  const keys = (code) => keyProblems('x.tsx', code, (key) => key === 'a.b', (start) => start === 'a.').length;
+  assert.equal(keys("t('a.b')"), 0);
+  assert.equal(keys("t('a.c')"), 1);
+  assert.equal(keys("t('a.b', 'English here')"), 1);
+  assert.equal(keys("const KEYS = { x: 'a.c' };"), 1);
+});
+
+test('a new folder is a new language, with no change to the code', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'locales-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const code of ['en', 'ja']) fs.cpSync(path.join(ROOT, 'src/locales', code), path.join(dir, code), { recursive: true });
+  const add = (info, text, flavor) => {
+    fs.mkdirSync(path.join(dir, 'xx'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'xx/locale.json'), JSON.stringify({ code: 'xx', label: 'Test', english: 'Test', dir: 'ltr', ...info }));
+    fs.writeFileSync(path.join(dir, 'xx/app.json'), JSON.stringify(text));
+    fs.writeFileSync(path.join(dir, 'xx/flavor.json'), JSON.stringify(flavor));
+    return checkLocales(dir).xx;
+  };
+  const whole = JSON.parse(read('src/locales/ja/flavor.json'));
+  assert.deepEqual(add({ status: 'supported' }, app('en'), whole).problems, []);
+  const { [Object.keys(app('en'))[0]]: _, ...short } = app('en');
+  assert.ok(add({ status: 'supported' }, short, whole).problems.length > 0, 'a supported language has every key');
+  assert.deepEqual(add({ status: 'draft' }, short, {}).problems, [], 'a draft may have gaps');
+  const wrong = app('en');
+  wrong.common.next += ' {{nobody}}';
+  assert.ok(add({ status: 'draft' }, wrong, {}).problems.some((p) => p.includes('nobody')), 'a wrong placeholder fails even in a draft');
+  // The window and main find it by its path, and the picker shows it.
+  assert.equal(locales.codeOfPath('../../../locales/xx/app.json'), 'xx');
+  for (const file of ['src/renderer/src/i18n/index.ts', 'src/main/localeFiles.ts']) {
+    assert.match(read(file), /import\.meta\.glob/, file);
+    for (const code of fs.readdirSync(path.join(ROOT, 'src/locales'))) assert.doesNotMatch(read(file), new RegExp(`['"]${code}['"]`), `${file} names ${code}`);
+  }
+});
+
+test('drafts are offered in development only', () => {
+  const infos = [{ code: 'fr', label: 'Français', status: 'draft' }, { code: 'ja', label: '日本語', status: 'supported' }];
+  assert.deepEqual(locales.offeredLocales(infos, false).map((l) => l.code), ['ja']);
+  assert.deepEqual(locales.offeredLocales(infos, true).map((l) => l.code), ['ja', 'fr', locales.PSEUDO_LANGUAGE]);
+});
+
+test('the pseudo-locale keeps placeholders and markup', () => {
+  assert.equal(locales.pseudo('Save {{count}} <b>now</b>').replace(/～+/, ''), '［Śàvé {{count}} <b>ñöŵ</b>］');
+  const vars = (s) => String(s).match(/\{\{[^}]*\}\}/g) ?? [];
+  const plain = new Map(leaves(app('en')));
+  for (const [key, text] of leaves(locales.pseudoTree(app('en')))) assert.deepEqual(vars(text), vars(plain.get(key)), key);
+});
+
+test("messages written in the code are still worded the way native.known expects", () => {
+  const source = fs.readdirSync(path.join(ROOT, 'src'), { recursive: true }).filter((f) => /^(main|core|shared|renderer)\/.*\.tsx?$/.test(f)).map((f) => read(`src/${f}`)).join('\n')
+    // A message is often split over lines, and holds values.
+    .replace(/['"`]\s*\+\s*\n?\s*['"`]/g, '').replace(/\\(['"`])/g, '$1');
+  const plural = /\$\{\w+ === 1 \? '' : 's'\}/g;
+  const said = source.replace(plural, '') + source.replace(plural, 's');
+  const composed = ['ghMissing', 'codexWaits', 'codexWaitsMany']; // Node's own words, and one made from parts
+  const gone = Object.entries(app('en').native.known).filter(([key]) => !composed.includes(key))
+    .flatMap(([key, text]) => text.split(/\{\{\w+\}\}/).filter((part) => part.trim().length > 3 && !said.includes(part.trim())).map((part) => `${key}: ${part.trim()}`));
+  assert.deepEqual(gone, [], 'nothing in the code says these now');
+  const { knownText } = loadTs('src/shared/knownText.ts');
+  assert.equal(knownText('something from the system', () => 'x'), 'something from the system');
+});
+
+test('every item in a catalog has its description', () => {
+  const en = app('en');
+  assert.deepEqual(loadTs('src/shared/mcpCatalog.ts').MCP_CATALOG.map((m) => m.id).filter((id) => !en.mcpCatalog[id]), []);
+  assert.deepEqual(loadTs('src/shared/toolCatalog.ts').toolCatalog().filter((x) => x.kind !== 'engine' && !en.setupTool[x.id]?.why).map((x) => x.id), []);
+  assert.deepEqual(fs.readdirSync(path.join(ROOT, 'resources/skills')).filter((id) => fs.existsSync(path.join(ROOT, 'resources/skills', id, 'SKILL.md')) && !en.skillsTab.bundled[id]), []);
+});
+
+test('the language in use decides the names, the small talk and what agents write in', (t) => {
+  const language = loadTs('src/shared/language.ts');
+  const info = (code) => JSON.parse(read(`src/locales/${code}/locale.json`));
+  const use = (code) => language.applyLocale(info(code), JSON.parse(read(`src/locales/${code}/flavor.json`)), app(code).native);
+  t.after(() => use('en'));
+  assert.equal(language.agentLanguage(), null);
+  use('ja');
+  assert.equal(language.agentLanguage(), 'Japanese');
+  assert.match(language.castName('bear'), /[ぁ-んァ-ヶ一-龠]/);
+  assert.match(language.chatterLine('gibbon', 'any', 0), /[ぁ-んァ-ヶ一-龠]/);
+  assert.match(language.nativeText('native.notify.attention'), /[ぁ-んァ-ヶ一-龠]/);
+  // No jokes written: quiet, and not another language's.
+  language.applyLocale({ code: 'xx', english: 'Test' }, undefined, undefined);
+  assert.equal(language.chatterLine('gibbon', 'any', 0), undefined);
+  assert.ok(language.castName('bear'), 'but everyone has a name');
+});
+
+test('bubbles are cut by width, and lines break where Japanese allows', () => {
+  assert.equal(cutBubble('短い', 4), '短い');
+  assert.equal(cutBubble('あいうえお', 6), 'あいう…');
+  assert.equal(cutBubble('あい「うえ', 6), 'あい…', 'no opening bracket left hanging');
+  const run = 'テストをnpm testで実行、完了。';
+  assert.ok(mayBreakBetween('ト', 'を', run));
+  assert.ok(!mayBreakBetween('行', '、', run), 'no line starts with 、');
+  assert.ok(!mayBreakBetween('n', 'p', run), 'a Latin word stays whole');
+  assert.ok(mayBreakBetween('a', 'b', '/a/long/path'), 'a run of only Latin may break');
+});
+
+test("macOS shows its permission prompts in the computer's language", () => {
+  const files = Object.fromEntries(promptFiles());
+  assert.match(files['ja.lproj'], /^NSMicrophoneUsageDescription = ".*[ぁ-んァ-ヶ].*";$/m);
+  const builder = read('electron-builder.yml');
+  for (const key of files['ja.lproj'].match(/^\w+/gm)) assert.ok(builder.includes(key), `${key} isn't in electron-builder.yml`);
+});
+
+test('Enter and Escape reach nothing while a kanji conversion is open', (t) => {
+  let listener;
+  const had = { window: global.window, Element: global.Element };
+  global.Element = class { constructor(inside) { this.inside = inside; } closest() { return this.inside; } };
+  global.window = { addEventListener: (type, handler, capture) => { assert.deepEqual([type, capture], ['keydown', true]); listener = handler; } };
+  t.after(() => Object.assign(global, had));
+  loadTs('src/renderer/src/imeGuard.ts');
+  const stopped = (event, inside = null) => {
+    let is = false;
+    listener({ target: new global.Element(inside), stopImmediatePropagation: () => { is = true; }, ...event });
+    return is;
+  };
+  assert.ok(stopped({ key: 'Enter', keyCode: 229, isComposing: true }));
+  assert.ok(stopped({ key: 'Escape', keyCode: 27, isComposing: true }));
+  assert.ok(!stopped({ key: 'Enter', keyCode: 13, isComposing: false }), 'the next Enter works');
+  assert.ok(!stopped({ key: 'Enter', keyCode: 229, isComposing: true }, 'xterm'), 'the terminal does its own');
+  const main = read('src/renderer/src/main.tsx');
+  assert.ok(main.indexOf("import './imeGuard'") === main.indexOf('import '), 'first, or a box could hear the key before it');
+});
+
+test('a weekly schedule is in the language in use', () => {
+  const { weekdayNames, weeklyWords } = loadTs('src/renderer/src/i18n/time.ts');
+  const words = (code, schedule) => weeklyWords(schedule, (key, vars) => key.split('.').reduce((node, part) => node[part], app(code)).replace(/\{\{(\w+)\}\}/g, (_, name) => vars[name]), code);
+  const mondayThursday = { days: [1, 4], minute: 870 };
+  assert.equal(words('en', mondayThursday), 'Mon, Thu at 14:30');
+  assert.equal(words('ja', mondayThursday), '月、木 14:30');
+  assert.equal(words('en', { days: [1, 2, 3, 4, 5], minute: 540, zone: 'Asia/Tokyo' }), 'weekdays at 09:00 (Asia/Tokyo)');
+  assert.equal(words('ja', { days: [0, 6], minute: 540 }), '土日 09:00');
+  assert.equal(weekdayNames('ja', 'narrow').join(''), '日月火水木金土');
+  assert.equal(weekdayNames('en', 'long')[0], 'Sunday');
+});
+
+test('a session is called after the agent, or its id when the name has no Latin letters', () => {
+  const { sessionLabel } = loadTs('src/shared/sessionLabel.ts');
+  assert.equal(sessionLabel('Peter Gibbon', 'gibbon-1a2b'), 'Peter-Gibbon');
+  assert.equal(sessionLabel('ランバーグマ', 'god'), 'god');
+  assert.equal(sessionLabel('クマ2', 'bear-1a2b'), 'bear-1a2b');
+  assert.equal(sessionLabel(undefined, 'god'), 'god');
+});

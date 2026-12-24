@@ -102,7 +102,7 @@ function toastsFor(fields) {
 test('toast: Claude idle_prompt notifies, whatever the wording', () => {
   assert.deepEqual(
     toastsFor({ message: 'Claude is waiting for your input', notification_type: 'idle_prompt' }),
-    [{ title: 'alice', body: 'Claude is waiting for your input' }]
+    [{ title: 'alice', body: 'Needs your attention' }]
   );
   assert.equal(toastsFor({ message: 'Claude has finished', notification_type: 'idle_prompt' }).length, 1);
 });

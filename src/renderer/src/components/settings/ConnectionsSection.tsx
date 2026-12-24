@@ -17,7 +17,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import i18n from '@/i18n';
+import i18n, { mainText, caughtText } from '@/i18n';
 import type { HarnessConfig } from '@/store/config';
 import { SLACK_BOT_SCOPES, SLACK_CATCHUP_CHOICES, SLACK_MODES, SLACK_POLL_CHOICES, joinSlackChannels, resolveCatchupSeconds, resolvePollSeconds, resolveSlackChannels, resolveSlackMode, type SlackChannel, type SlackMode, type SlackStatus } from '@shared/slackMode';
 import { slackFieldsShown, slackMissingFields, slackModeFor, slackSaveAction, type SlackFields, type SlackWay } from '@shared/slackSetup';
@@ -79,7 +79,7 @@ export async function applySlack(): Promise<void> {
   const action = slackSaveAction(f);
   if (action === 'start') {
     const r = await window.cth.slackStart();
-    if (!r.ok) throw new Error(`Slack: ${r.error ?? i18n.t('settings.connections.slackWay.startFailed')}`);
+    if (!r.ok) throw new Error(`Slack: ${r.error ? mainText(r.error) : i18n.t('settings.connections.slackWay.startFailed')}`);
   }
   // Switched on but something is missing: the fields are saved, and Save says
   // what is missing instead of a happy Saved (slack-bridge-never-starts). The
@@ -177,12 +177,12 @@ export function SlackSetup({ config, live, onRecheck }: { config: HarnessConfig;
       }
       const parts: string[] = [];
       if (r.team) parts.push(t('settings.connections.diag.ok', { team: r.team, bot: r.botName ?? '?' }));
-      else if (r.error) parts.push(t('settings.connections.diag.authFail', { error: r.error }));
+      else if (r.error) parts.push(t('settings.connections.diag.authFail', { error: mainText(r.error) }));
       if (r.socket) parts.push(r.socket.ok ? t('settings.connections.diag.socketOk') : t('settings.connections.diag.socketFail', { error: r.socket.error ?? '?' }));
       if (r.missingScopes?.length) parts.push(t('settings.connections.scopes.missing', { scopes: r.missingScopes.join(', ') }));
       setTestNote(parts.join(' ') || t('settings.connections.diag.noToken'));
     } catch (e) {
-      setTestNote(e instanceof Error ? e.message : String(e));
+      setTestNote(caughtText(e));
     } finally { setTesting(false); }
   };
 
@@ -294,7 +294,7 @@ export function SlackSetup({ config, live, onRecheck }: { config: HarnessConfig;
         </PixelButton>
       </div>
       {testNote && <span style={{ fontSize: 12, color: 'var(--cth-ink-700)' }} data-slack-test>{testNote}</span>}
-      {live?.lastError && <span style={{ fontSize: 12, color: 'var(--cth-status-blocked)' }} data-slack-error>{live.lastError}</span>}
+      {live?.lastError && <span style={{ fontSize: 12, color: 'var(--cth-status-blocked)' }} data-slack-error>{mainText(live.lastError)}</span>}
       {running && live?.catchupError && <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }} data-slack-catchup-off>{t('settings.conn.slack.catchupOff', { error: live.catchupError })}</span>}
       {pending && <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }} data-slack-pending>{t('settings.conn.appliesOnSave')}</span>}
 

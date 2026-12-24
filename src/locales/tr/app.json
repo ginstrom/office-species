@@ -1199,7 +1199,7 @@
     "versionNotice": "Yüklü sürüm: {{installed}}. Bu uygulama {{pinned}} sürümüyle test edildi. Hiçbir şey değiştirilmedi.",
     "title": "ÖN GEREKSİNİMLER",
     "checking": "Nelerin yüklü olduğu denetleniyor…",
-    "summary": "{{ready}}/{{total}} hazır{{missing}}",
+    "summary": "{{ready}}/{{total}} hazır",
     "recheck": "yeniden denetle",
     "checkingBtn": "denetleniyor…",
     "statusReady": "HAZIR",

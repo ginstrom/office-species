@@ -37,6 +37,7 @@ import { liveModelOf } from '../shared/liveModel';
 import type { HookFacts } from '../shared/switchClear';
 import { renderResponseStyle } from '../shared/responseStyle';
 import type { HookHttpEndpoint } from '../main/hookTransport';
+import { nativeText } from '../shared/language';
 
 /** Maximum JSON payload bytes in one newline-delimited hook frame. */
 const MAX_HOOK_FRAME_BYTES = 256 * 1024;
@@ -367,7 +368,7 @@ export class HookServer {
       this.retryTimer.unref();
     } else if (!this.alerted) {
       this.alerted = true;
-      this.notify('Hive hooks are down', `Nothing is listening at ${sock} (${code}). Every agent hook is being allowed and no cost is recorded until this recovers.`);
+      this.notify(nativeText('native.notify.hooksDown'), nativeText('native.notify.hooksDownBody', { socket: sock, code }));
     }
   }
 
@@ -728,7 +729,7 @@ export class HookServer {
       // path bypassed terminal-draft/HITL safety and could spend credits while a
       // user was answering a question. Inbox files remain durable; the renderer
       // wakes the agent later through its guarded idle-only delivery path.
-      this.notify(agentId ?? 'Agent', 'finished — idle');
+      this.notify(this.nameOf(agentId), nativeText('native.notify.finished'));
       this.emit(agentId, event, p);
       return {};
     }
@@ -865,7 +866,7 @@ export class HookServer {
     // (approvable remotely via /remote-control). Claude Code tags this one
     // `idle_prompt`; isIdleWaitNotification shares the watchdog's type rules.
     if (isIdleWaitNotification(event, p.message, p.notification_type)) {
-      this.notify(agentId ?? 'Agent', p.message ?? 'needs your attention');
+      this.notify(this.nameOf(agentId), nativeText('native.notify.attention'));
     }
 
     // Forward everything else to the renderer so avatars reflect real activity.
@@ -873,6 +874,13 @@ export class HookServer {
     return {};
   }
 
+
+  /** Who a toast is about, by the name on their desk. */
+  private nameOf(agentId: string | undefined | null): string {
+    let name: string | undefined;
+    try { name = agentId ? this.hive.registry?.().agents[agentId]?.name : undefined; } catch { /* the id will do */ }
+    return name ?? agentId ?? nativeText('native.notify.agent');
+  }
 
   /** Fire a native desktop notification — gated on the user's `notifications`
    *  setting. Only the OS toast is gated; the hive:hookEvent emit is always sent

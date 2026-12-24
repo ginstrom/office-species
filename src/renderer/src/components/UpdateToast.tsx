@@ -41,6 +41,7 @@ import { ReleaseDrop } from '@/components/ReleaseDrop';
 import { dropSeen, offerUnlessSeen, releaseDropKey } from '@/components/releaseDropSeen';
 import { useBootSettled } from '@/store/bootGate';
 import { REPO, type UpdateStatus } from '@shared/updateState';
+import { useTranslation } from 'react-i18next';
 
 /** The toast is the LOUD half: it only interrupts for a newer release and for
  *  the release page of the version just updated to. Everything else (checking,
@@ -78,6 +79,7 @@ function markStarAsked(): void {
 }
 
 export function UpdateToast() {
+  const { t } = useTranslation();
   const [status, setStatus] = useState<ToastStatus | null>(null);
   // Read once per window, so persisting the flag below cannot make the link
   // vanish from under the cursor of the person currently looking at it.
@@ -195,11 +197,11 @@ export function UpdateToast() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <Icon name="sparkle" />
         <span style={{ fontSize: 13, color: 'var(--cth-ink-900)', fontWeight: 600 }}>
-          v{status.version} is available
+          {t('updateMore.available', { version: status.version })}
         </span>
       </div>
       <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-700)' }}>
-        Releases ship as source. Build it the way you built this one; the release page has the notes.
+        {t('updateMore.source')}
       </span>
 
       {notes.length > 0 && (
@@ -208,7 +210,7 @@ export function UpdateToast() {
             fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
             color: 'var(--cth-ink-500)', textTransform: 'uppercase'
           }}>
-            What’s new
+            {t('updateMore.whatsNew')}
           </div>
           {/* The digest is already capped at ~280 chars; the clamp is the second
               belt, for the day a release body defeats the parser. */}
@@ -232,13 +234,13 @@ export function UpdateToast() {
               href={status.url}
               onClick={(e) => { e.preventDefault(); openRelease(); }}
               style={linkStyle}
-            >Read more</a>
+            >{t('updateMore.readMore')}</a>
             {showStar && (
               <a
                 href={GITHUB_REPO_URL}
                 onClick={(e) => { e.preventDefault(); void window.cth.openExternal(GITHUB_REPO_URL); }}
                 style={linkStyle}
-              >⭐ Star us on GitHub</a>
+              >{t('updateMore.star')}</a>
             )}
           </div>
         </div>
@@ -249,10 +251,10 @@ export function UpdateToast() {
           onClick={() => setStatus(null)}
           style={{ ...buttonStyle, background: 'var(--cth-cream-100)' }}
         >
-          later
+          {t('updateMore.later')}
         </button>
         <button onClick={openRelease} style={buttonStyle}>
-          open release page
+          {t('updateMore.openPage')}
         </button>
       </div>
     </div>
