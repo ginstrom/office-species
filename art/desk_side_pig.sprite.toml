@@ -1,0 +1,21 @@
+# The pig's: other people's boxes, and the stapler, which is his.
+canvas = "tile"
+[frames]
+main = """
+..kkkkkkkk......
+..kuUwwUuk......
+.kkkkkkkkkkk....
+.kuuuUwwUuuk....
+kkuuuUwwUuukkkkk
+kkuuuUUUUuukuuuu
+kkuuuuuuuuukuuuu
+kkkkkkkkkkkkkkku
+kuuuuuukrrrrrrku
+kuuuuuukrPrrrrrk
+kuuuuuuukkkkkkkk
+kuuuuuukddddddkk
+kkkkkkkkkkkkkkkk
+kUUUUUUUUUUUUUUU
+kUUUUUUUUUUUUUUU
+kkkkkkkkkkkkkkkk
+"""

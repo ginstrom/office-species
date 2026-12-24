@@ -1,0 +1,95 @@
+canvas = "prop2x2"
+[frames]
+idle = """
+................................
+................................
+................................
+....kkkkkkkkkkkkkkkkkkkkkk......
+...kwwwwwwwwwwwwwwwwwwwwwwk.....
+...kwllllllllllllllllllllwk.....
+..kkkkkkkkkkkkkkkkkkkkkkkkkkkk..
+..kwwwwwwwwwwwwwwwwwwwwwwwwwwk..
+..kwCCCCCCwwwwwwwwwwwwwwwwwwlk..
+..kwCgggCCwwyywwggwwwwwwwwwwlk..
+..kwCCCCCCwwwwwwwwwwwwwwwwwwlk..
+..kllllllllllllllllllllllllllk..
+..kkkkkkkkkkkkkkkkkkkkkkkkkkkk..
+..kwwwwwwwwwwwwwwwwwwwwwwwwwlk..
+..kwkkkkkkkkkkkkkkkkkkkkwwwwlk..
+..kwkCCCCCCCCCCCCCCCCCCkwwwwlk..
+..kwkkkkkkkkkkkkkkkkkkkkwwwwlk..
+..kwwwwwwwwwwwwwwwwwwwwwwwwwlk..
+..kllllllllllllllllllllllllllk..
+..kddddddddddddddddddddddddddk..
+..kwwwwwwwwwwwwwwwwwwwwwwwwwlk..
+..kwwwwwwwwwwkkkkkkwwwwwwwwwlk..
+..kllllllllllllllllllllllllllk..
+..kddddddddddddddddddddddddddk..
+..kwwwwwwwwwwwwwwwwwwwwwwwwwlk..
+..kwwwwwwwwwwkkkkkkwwwwwwwwwlk..
+..kllllllllllllllllllllllllllk..
+..kddddddddddddddddddddddddddk..
+..kkkkkkkkkkkkkkkkkkkkkkkkkkkk..
+....kkkk................kkkk....
+................................
+................................
+"""
+[frames.print_0]
+from = "idle"
+[frames.print_0.runs]
+9 = [[12, "gg"]]
+16 = [[7, "kwwwwwwwwwwwwk"]]
+17 = [[7, "kwddddddddwwwk"]]
+18 = [[7, "kkkkkkkkkkkkkk"]]
+[frames.print_1]
+from = "idle"
+[frames.print_1.runs]
+9 = [[12, "yy"]]
+16 = [[7, "kwwwwwwwwwwwwk"]]
+17 = [[7, "kwddddddddwwwk"]]
+18 = [[7, "kwwwwwwwwwwwwk"]]
+19 = [[7, "kwdddddddddwwk"]]
+20 = [[7, "kwwwwwwwwwwwwk"]]
+21 = [[7, "kkkkkkkkkkkkkk"]]
+
+# PC LOAD LETTER, in any language.
+[frames.jam_0]
+from = "idle"
+[frames.jam_0.runs]
+0 = [[22, "WW"]]
+1 = [[21, "WMMW"]]
+2 = [[22, "WW"]]
+8 = [[4, "rrrrrr"]]
+9 = [[4, "rrwwrr"], [12, "rr"], [16, "rr"]]
+10 = [[4, "rrrrrr"]]
+14 = [[8, "kkkkkkkkkkkk"]]
+15 = [[8, "kwwwwwwwwwwk"]]
+16 = [[7, "kwdddddddwwk"]]
+17 = [[6, "kllllllllllk"]]
+18 = [[7, "kwwwwwwwwwwk"]]
+19 = [[8, "kwdddddddwwk"]]
+20 = [[9, "kllllllllllk"]]
+21 = [[8, "kwwwwwwwwwwk"]]
+22 = [[7, "kwddddwwkkwk"]]
+23 = [[6, "kllllllkwwkwk"]]
+24 = [[6, "kkkkkkkkkkkk"]]
+[frames.jam_1]
+from = "jam_0"
+[frames.jam_1.runs]
+0 = [[20, "WMMW"], [24, "."]]
+1 = [[20, "."], [21, "WW"], [23, "WW"]]
+2 = [[22, ".WMW"]]
+8 = [[4, "CCCCCC"]]
+9 = [[4, "CCrrCC"], [12, "ww"], [16, "ww"]]
+10 = [[4, "CCCCCC"]]
+17 = [[5, "kllllllllllk"], [17, "w"]]
+20 = [[10, "kllllllllllk"], [9, "w"]]
+[anim.rest]
+frames = ["idle"]
+ms = 1000
+[anim.print]
+frames = ["print_0", "print_1"]
+ms = 350
+[anim.jam]
+frames = ["jam_0", "jam_1"]
+ms = 400
