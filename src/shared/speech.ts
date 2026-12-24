@@ -3,7 +3,7 @@
  * are in the design, section 5 ("Chatter"). Pure: the player does the speaking.
  */
 import type { Chatter, Sound, Surroundings } from './sound';
-import type { SpeciesId } from './species';
+import type { SpeakerId } from './species';
 
 /** A line, and how to record it. One that's only text has no recording. */
 export type Line = string | {
@@ -29,7 +29,7 @@ export function takesOf(line: Line): string[] {
   return Array.from({ length: count }, (_, i) => `${line.id}-${i + 1}`);
 }
 
-export interface Utterance { species: SpeciesId; text: string; takes: readonly string[] }
+export interface Utterance { species: SpeakerId; text: string; takes: readonly string[] }
 
 /** `please` is the bear handing out work. `work` goes with a cut-in, and `aside` is small talk. */
 export type Occasion = 'please' | 'work' | 'aside';

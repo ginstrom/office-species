@@ -10,7 +10,7 @@
  */
 import type { Line } from './speech';
 import type { ActKind } from './jobShow';
-import type { SpeciesId } from './species';
+import { CONSULTANTS, type SpeakerId, type SpeciesId } from './species';
 
 /** What a new install shows. */
 export const DEFAULT_LANGUAGE = 'ja';
@@ -44,9 +44,9 @@ export interface LocaleInfo {
 }
 
 export interface Flavor {
-  cast?: Partial<Record<SpeciesId, { name: string; blurb: string }>>;
+  cast?: Partial<Record<SpeakerId, { name: string; blurb: string }>>;
   /** By species, then by place. `any` fits every place, and `all` every animal. */
-  chatter?: Partial<Record<SpeciesId | 'all', Partial<Record<string, Line[]>>>>;
+  chatter?: Partial<Record<SpeakerId | 'all', Partial<Record<string, Line[]>>>>;
   /** Said when handing work out, taking it, finishing it and delivering it. */
   work?: Partial<Record<SpeciesId, Partial<Record<ActKind, Line[]>>>>;
   /** Conversations for two, taking turns. */
@@ -162,8 +162,18 @@ export function checkLocale(code: string, files: LocaleFiles, source: TextTree, 
     else names.add(who.name.toLowerCase());
     if (!Object.values(flavor?.chatter?.[id as SpeciesId] ?? {}).some((lines) => lines?.length)) missing.push(`flavor: ${id} has no lines`);
   }
+  // The Bobs share a name. That's the joke, and nobody types it to pick one.
+  for (const id of CONSULTANTS) {
+    if (!flavor?.cast?.[id]?.name) missing.push(`flavor: ${id} needs a name`);
+    for (const place of ['audit', 'stop']) if (!flavor?.chatter?.[id]?.[place]?.length) missing.push(`flavor: ${id} has no ${place} lines`);
+  }
+  for (const place of ['audit', 'stop']) {
+    const [a, b] = CONSULTANTS.map((id) => flavor?.chatter?.[id]?.[place]?.length ?? 0);
+    if (a !== b) errors.push(`flavor: the Bobs speak in pairs, and their ${place} lines don't match up`);
+  }
+  const known: readonly string[] = [...species, ...CONSULTANTS, 'all'];
   for (const id of [...Object.keys(flavor?.cast ?? {}), ...Object.keys(flavor?.chatter ?? {}), ...Object.keys(flavor?.work ?? {})]) {
-    if (id !== 'all' && !species.includes(id)) errors.push(`flavor: there's no ${id} in the cast`);
+    if (!known.includes(id)) errors.push(`flavor: there's no ${id} in the cast`);
   }
   return { errors, missing };
 }

@@ -3,14 +3,18 @@
  * stay the same when a name changes.
  *
  * Plain data, for main and the window alike. The sprites are in
- * src/renderer/src/theme/cast.ts. The Bobs aren't here because they aren't
- * agents: they come with the spending checks. See docs/designs/office-species.md.
+ * src/renderer/src/theme/cast.ts. See docs/designs/office-species.md.
  *
  * Their names and blurbs are written per language, in src/locales, and read
  * through castName() and castBlurb() in ./language.ts.
  */
 export const SPECIES = ['bear', 'gibbon', 'pig', 'shark', 'colt', 'kangaroo', 'frog', 'donkey'] as const;
 export type SpeciesId = typeof SPECIES[number];
+
+/** The Bobs. They aren't agents and can't be hired: they come with the spending checks. */
+export const CONSULTANTS = ['bobcat-a', 'bobcat-b'] as const;
+/** Anyone with a name and lines. */
+export type SpeakerId = SpeciesId | typeof CONSULTANTS[number];
 
 /** Runs the office. Everyone else can be hired. */
 export const ORCHESTRATOR: SpeciesId = 'bear';
