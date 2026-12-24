@@ -66,6 +66,8 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 - [ ] Desk and break-room chatter, recorded in Japanese
 - [ ] 稟議 and ハンコ, TPS報告書, the Bobs, the printer, and the basement (R2)
 - [ ] The rest of the music and sound effects (R12)
+- [ ] The big finish when the bear delivers a job ([#6](https://github.com/ginstrom/office-species/issues/6)): a victory sequence you can skip, a results card, and endings just as clear for failed, canceled and blocked jobs
+- [ ] Stamps in the ledger and a souvenir shelf ([#7](https://github.com/ginstrom/office-species/issues/7)). If the release drags, this moves out first, because nothing else depends on it
 - [ ] Settle the Japanese title
 
 **Done when:** no placeholder art is left and every joke in the design has a screenshot, and you can work beside it for a day with the sound on.
@@ -73,7 +75,7 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 ## M4: Prove the machinery with English
 
 - [x] Write the English `flavor` file for the cast we have
-- [ ] Record the English chatter, with voices that suit the English lines
+- [ ] Record the English chatter, with voices that suit the English lines. This comes after #6 and #7, so their lines are recorded too
 - [x] Check every English `app` string against the new theme
 - [x] Mark English `supported`, so a release offers it
 - [ ] Write a short guide to adding a language
@@ -82,7 +84,7 @@ The text was brought forward, so that a release offers English and Japanese. The
 
 **Done when:** English has its voices, and adding them touched no code. If it did, fix the machinery first.
 
-## M5: First release, 0.1
+## M5: First release, 0.0.1
 
 - [ ] Universal `.dmg`, AppImage and `.deb`
 - [ ] Decide on Mac signing
