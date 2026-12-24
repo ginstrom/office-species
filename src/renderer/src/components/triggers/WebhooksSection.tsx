@@ -1,6 +1,7 @@
 import { defaultGodName } from '@shared/godIdentity';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { shown, stored } from '@/i18n/defaults';
 import { PixelButton } from '../PixelButton';
 import { useStore } from '@/store/store';
 import { TRIGGER_MODES, type TriggerMode, type WebhookTrigger } from '@shared/triggers';
@@ -126,13 +127,13 @@ function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
   onPatch: (fields: Partial<WebhookTrigger>, persist?: boolean) => void;
   onDelete: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? defaultGodName();
   const [open, setOpen] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState<'url' | 'secret' | null>(null);
   const [schemaOpen, setSchemaOpen] = useState(false);
-  const [schemaText, setSchemaText] = useState(hook.schema);
+  const [schemaText, setSchemaText] = useState(shown(hook.schema, t));
   const [schemaError, setSchemaError] = useState<string | null>(null);
   const [schemaSaved, setSchemaSaved] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -149,11 +150,11 @@ function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
 
   useEffect(() => {
     if (!schemaOpen) return;
-    setSchemaText(hook.schema);
+    setSchemaText(shown(hook.schema, t));
     setSchemaError(null);
     setSchemaSaved(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schemaOpen]);
+  }, [schemaOpen, i18n.language]);
 
   useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
 
@@ -174,7 +175,7 @@ function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
       return;
     }
     setSchemaError(null);
-    onPatch({ schema: schemaText });
+    onPatch({ schema: stored(schemaText, t) });
     setSchemaSaved(true);
     setTimeout(() => setSchemaSaved(false), 1300);
   };

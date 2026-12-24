@@ -12,7 +12,7 @@ import type { SpeciesId } from './species';
 
 /** What a new install shows. */
 export const DEFAULT_LANGUAGE = 'ja';
-/** Where keys are added first, and what a missing string falls back to. */
+/** Where keys are added first. No other language falls back to it. */
 export const SOURCE_LANGUAGE = 'en';
 /** Made from English on the fly. Text that stays plain in it is hardcoded. */
 export const PSEUDO_LANGUAGE = 'qps';

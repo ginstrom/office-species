@@ -108,7 +108,9 @@ void i18n
   .init({
     resources: Object.fromEntries(Object.entries(TEXTS).map(([code, translation]) => [code, { translation }])),
     lng: current,
-    fallbackLng: SOURCE_LANGUAGE,
+    // A gap shows its key, in a draft too. A sentence in another language looks
+    // finished, and nobody reports it. CI keeps gaps out of what we release.
+    fallbackLng: false,
     // Resources are bundled inline, so nothing ever suspends — the string is
     // there at init time. Keeping this false lets every component call
     // useTranslation() without wrapping the tree in <Suspense>.

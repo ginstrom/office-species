@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { mainText } from '@/i18n';
 import { PixelBadge, labelKeyByStatus } from './PixelBadge';
 import { PixelButton } from './PixelButton';
 import { PtyTerminalView } from './PtyTerminalView';
@@ -738,7 +739,7 @@ export const SidebarRow = memo(function SidebarRow({
   const bullets = (agent.note ?? '').split('\n').map(x => x.trim()).filter(Boolean);
   const pct = contextPercent(agent.contextTokens, agent.contextLimit);
   const segments = pct !== null ? segmentsOf(pct) : Math.min(8, Math.max(0, agent.progress ?? 0));
-  const word = modelWord(agent.provider, agent.model) ?? t('fullscreenTerminal.cliDefault');
+  const word = mainText(modelWord(agent.provider, agent.model) ?? t('fullscreenTerminal.cliDefault'));
   const ticket = ticketOf(tasks, agent.id);
   const crashed = agent.exit?.verdict === 'crashed';
   const metaSize = Math.max(9, scale.name - 3);

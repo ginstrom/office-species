@@ -75,7 +75,7 @@ The film went straight to video in Japan, as 『リストラ・マン』, and fe
 
 IDs are species, so they stay the same when names change. Names are written fresh for each language. The puns were chosen in Japanese, and an English pun doesn't have to match.
 
-| ID | Riff on | Japanese | English (draft) | The joke |
+| ID | Riff on | Japanese | English | The joke |
 |---|---|---|---|---|
 | `bear` | Lumbergh | ランバーグマ | Bill Lumbear | ランバーグ + 熊. The orchestrator. Holds a mug, asks for one more thing |
 | `gibbon` | Peter Gibbons | ギボン | Peter Gibbon | He was nearly one already. The default worker |
@@ -124,7 +124,7 @@ Other sample lines, original to this project:
 
 Anything that deletes, spends, grants access or reports an error is written plainly. The joke can stand beside the message, but it can't be the message. A person deciding whether to delete a folder shouldn't have to work out what the bear means.
 
-If a joke is missing in some language, the character stays quiet. If a plain UI string is missing, English appears and CI reports it.
+If a joke is missing in some language, the character stays quiet. If a plain UI string is missing, its key appears and CI fails. A sentence in another language would look finished, and nobody would report it.
 
 ## 5. Technical design
 
@@ -195,11 +195,20 @@ Rules:
 5. The language is saved in the app's config file. The main process and the renderer both read it from there.
 6. A generated `qps` pseudo-locale (`［Śàvé～～］`) makes hardcoded text visible.
 7. Messages that main writes in English for upstream's own code to read stay as they are. The window translates them when it shows them (`src/shared/knownText.ts`).
-8. Upstream's other nine translations are imported as `draft`. No one has checked them against this theme, and they don't have the text we've moved out of the code. `node tools/check-locales.cjs --drafts` lists what's missing.
+8. No language falls back to another. A gap in a draft shows its key.
+9. The prompts the app comes with, such as the response style and the compaction focus, are shown in the language in use and sent to agents in English until someone edits them (`src/renderer/src/i18n/defaults.ts`).
+10. Upstream's other nine translations are imported as `draft`. No one has checked them against this theme, and they don't have the text we've moved out of the code. `node tools/check-locales.cjs --drafts` lists what's missing.
 
 ### What agents are told
 
 The instructions that make the harness work (mailbox format, commands, task states) stay in English and stay identical in every language. They're a protocol, and upstream's tests cover them.
+
+When you switch language, everything the app says follows at once. Text that's already there stays as it was:
+
+- Agents keep the names they were hired with. A name is how you and the other agents refer to one, and it's in their notes.
+- Messages, tasks, notes and the board stay in the language they were written in.
+- A prompt you've edited is yours, so it isn't translated.
+- Agents that are running write to you in the new language from their next message, without a restart. That's why the line below names English too: an agent whose conversation began in Japanese has to be told.
 
 Two things are added per agent: a line asking it to write to the user in the chosen language, and an optional short persona. The persona is **off by default** and applies only to messages addressed to the user. A gibbon who hates his job is funny in a speech bubble and less so in a commit message.
 
@@ -384,7 +393,7 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 |---|---|
 | R1 | Upstream's test suite on each push, plus the three-agent task by hand before a release |
 | R2, R3 | Screenshot of each joke and character. A Japanese reader who hasn't seen the film reads the lines |
-| R4 | Pseudo-locale walk through every screen, dialog, menu and notification |
+| R4 | Pseudo-locale walk through every screen, dialog, menu and notification. The same walk in Japanese and in English fails on text in the other language |
 | R5 | A CI test adds a throwaway locale folder and expects it to be found and validated |
 | R6 | Install the packaged app on a clean Mac and a clean Linux machine |
 | R7 | Upstream's Windows logic tests keep passing on Linux in CI, and on a Mac by hand |

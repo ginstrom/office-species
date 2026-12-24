@@ -15,7 +15,15 @@
       "vending": ["it’s stuck. classic.", "shaking it. gently. respectfully.", "the machine ate my change"],
       "snack": ["who finished the chips??", "just a little treat", "second breakfast"],
       "table": ["big day. lots of meetings.", "just five more minutes", "pretending to read my notes"]
-    }
+    },
+    "bear": { "any": ["no rush. if I could have it by five, that would be great."] },
+    "gibbon": { "any": ["is there a version of Monday that’s optional?"] },
+    "pig": { "any": ["they moved my desk again. there’s a boiler in it."] },
+    "shark": { "any": ["the printer and I are not on speaking terms."] },
+    "colt": { "any": ["no relation. please stop asking."] },
+    "kangaroo": { "any": ["I’ve run out of pouch for these badges."] },
+    "frog": { "any": ["haven’t read it. I know exactly what’s wrong."] },
+    "donkey": { "any": ["thin walls. I’ve been to all your meetings."] }
   },
   "exchanges": [
     ["standup ran 40 minutes.", "could’ve been an email."],

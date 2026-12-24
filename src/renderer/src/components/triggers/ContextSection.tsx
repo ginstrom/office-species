@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { shown, stored } from '@/i18n/defaults';
 import { CONTEXT_MESSAGE_MAX, type ContextRule, type ContextTriggerConfig } from '@shared/triggers';
 import { ruleBarTokens } from '@shared/contextBar';
 import { SWITCH_CLEAR_MAX_MS, SWITCH_CLEAR_MIN_MS, type SwitchClearRule } from '@shared/switchClear';
@@ -211,8 +212,8 @@ function RuleCard({ title, blurb, rule, turnEnd, messageLabel, messageHint, mess
           <Field label={messageLabel}>
             <textarea
               dir={rtl ? 'auto' : undefined}
-              value={rule.message}
-              onChange={(e) => onPatch({ message: e.target.value })}
+              value={shown(rule.message, t)}
+              onChange={(e) => onPatch({ message: stored(e.target.value, t) })}
               rows={3}
               maxLength={CONTEXT_MESSAGE_MAX}
               placeholder={messagePlaceholder}

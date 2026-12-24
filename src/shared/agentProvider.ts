@@ -110,7 +110,8 @@ export interface AgentProviderPreset {
   /** The model the GOD orchestrator ("Michael") defaults to when this provider
    *  powers it — surfaced as the picker default and the advisory "give Michael a
    *  longer-context, higher-capability model". `modelForRole` resolves the GOD
-   *  model as `config.godModel ?? preset.recommendedOrchestratorModel ?? MODEL_GOD`.
+   *  model as `config.godModel ?? preset.recommendedOrchestratorModel`. Codex and
+   *  Antigravity have none: they're asked (shared/recommendedModel.ts).
    *  Advisory + user-overridable. */
   recommendedOrchestratorModel?: string;
   /** Whether the router may DELIVER inbox mail to this provider (vs bouncing it
@@ -181,9 +182,8 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     autoFlag: '--permission-mode bypassPermissions',
     hiveAware: true,
     canReceiveInbox: true,
-    // Longest-context Claude variant — matches the "give Michael a bigger model"
-    // advisory and the Recommended tag on the orchestrator picker.
-    recommendedOrchestratorModel: 'claude-opus-5-5',
+    // Claude Code's alias for the latest Opus, so it never goes out of date.
+    recommendedOrchestratorModel: 'opus',
     resumeFlag: '--resume',
     // Official Claude Code install (npm global). Used by the missing-CLI auto-install.
     installCommand: 'npm install -g @anthropic-ai/claude-code',
@@ -235,12 +235,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     canReceiveInbox: true,
     initialPromptFlag: undefined,
     positionalInitialPrompt: true,
-    // `model/list` under a ChatGPT login reports this as Codex's default
-    // (verified 2026-08-25, #330). gpt-5-codex made a Codex god fail its first
-    // message there. gpt-6-astra leads the picker but needs codex 0.153.1 or
-    // later, so an older CLI would reject it. Must stay an id in the codex list
-    // of modelCatalog.json (provider-config.test.cjs checks it).
-    recommendedOrchestratorModel: 'gpt-5.6-sol',
+    // No recommendedOrchestratorModel: Codex is asked (shared/recommendedModel.ts).
     // Codex resumes via a SUBCOMMAND, not a flag: `codex resume [OPTIONS]
     // [SESSION_ID]`. A `--resume <id>` flag does not exist, which is why restarts
     // used to silently start a brand-new session instead of continuing.
@@ -352,7 +347,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     hookBridge: 'agy', // installAgyHooks() → ~/.gemini/.../hooks.json (translating shim)
     canReceiveInbox: true, // via the agy-hook bridge (Stop→drain); verified agy honors hook decisions
     initialPromptFlag: '-i', // agy --prompt-interactive: orient the session, then continue
-    recommendedOrchestratorModel: 'Gemini 3.1 Pro (High)', // agy takes the display-name label
+    // No recommendedOrchestratorModel: agy is asked (shared/recommendedModel.ts).
     resumeFlag: '--conversation', // agy: resume a previous conversation by ID
     // Google's own installer, a standalone binary into ~/.local/bin, no Node
     // (I2, 23 Sep): the script the blog documents; both URLs answered 200 on

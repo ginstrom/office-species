@@ -12,23 +12,20 @@ import englishFlavor from '../locales/en/flavor.json';
 import { SOURCE_LANGUAGE, type Flavor, type LocaleInfo, type TextTree } from './locales';
 import type { SpeciesId } from './species';
 
-const SOURCE_FLAVOR: Flavor = englishFlavor;
-
-let flavor: Flavor = SOURCE_FLAVOR;
-let writeIn: string | null = null;
+let flavor: Flavor = englishFlavor;
+let writeIn = 'English';
 
 const native = createInstance();
 void native.init({
   lng: SOURCE_LANGUAGE,
-  fallbackLng: SOURCE_LANGUAGE,
+  fallbackLng: false, // see renderer/src/i18n
   resources: { [SOURCE_LANGUAGE]: { translation: { native: english } } },
   interpolation: { escapeValue: false }
 });
 
 export function applyLocale(info: LocaleInfo, itsFlavor: Flavor | undefined, itsNative?: TextTree): void {
   flavor = itsFlavor ?? {};
-  // Agents already write English, and a brief that says so costs tokens on every turn.
-  writeIn = info.english === 'English' ? null : info.english;
+  writeIn = info.english;
   if (itsNative) native.addResourceBundle(info.code, 'translation', { native: itsNative }, true, true);
   void native.changeLanguage(info.code);
 }
@@ -37,18 +34,18 @@ export function nativeText(key: string, vars: Record<string, unknown> = {}): str
   return native.t(key, vars) as string;
 }
 
-/** The language agents are asked to write to the user in, or null for English. */
-export function agentLanguage(): string | null {
+/** The language agents are asked to write to the user in. */
+export function agentLanguage(): string {
   return writeIn;
 }
 
-/** A name is needed even where nobody has written one yet, so it falls back. */
+/** Everyone needs something to be called, so without a name it's the species. */
 export function castName(id: SpeciesId): string {
-  return flavor.cast?.[id]?.name || SOURCE_FLAVOR.cast?.[id]?.name || id;
+  return flavor.cast?.[id]?.name || id;
 }
 
 export function castBlurb(id: SpeciesId): string {
-  return flavor.cast?.[id]?.blurb || SOURCE_FLAVOR.cast?.[id]?.blurb || '';
+  return flavor.cast?.[id]?.blurb || '';
 }
 
 const pick = <T,>(lines: readonly T[], seed: number): T | undefined =>

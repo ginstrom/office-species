@@ -9,6 +9,7 @@ import {
 } from '@shared/responseStyle';
 import { PixelButton } from './PixelButton';
 import { CLAUDE_OUTPUT_STYLES, normalizeClaudeOutputStyle } from '@shared/outputStyle';
+import { shown, stored } from '@/i18n/defaults';
 import { settingsKit } from './settings/classicChrome';
 import { useConfigValue, useSettingsDraft } from './settings/SettingsFrame';
 
@@ -32,7 +33,7 @@ const noteStyle: React.CSSProperties = {
 };
 
 export function ResponseStyleSection({ config }: ResponseStyleSectionProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const kit = settingsKit;
   const labelStyle = kit.label;
   // What the agents are getting right now. Normalized here as well as in main so
@@ -42,15 +43,15 @@ export function ResponseStyleSection({ config }: ResponseStyleSectionProps) {
   const [staged, stageStyle] = useConfigValue(config, 'responseStyle', saved);
   const [outputStyle, stageOutputStyle] = useConfigValue(config, 'claudeOutputStyle', normalizeClaudeOutputStyle(config?.claudeOutputStyle));
   // The box keeps what was typed; the draft holds it normalized for Save.
-  const [draft, setDraft] = useState(staged);
+  const [draft, setDraft] = useState(shown(staged, t));
 
   // Follow the stored value when it changes underneath us (another floor
   // window, a save coming back normalized), unless an edit is waiting for Save.
-  useEffect(() => { if (!page || !('responseStyle' in page.patch())) setDraft(saved); }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!page || !('responseStyle' in page.patch())) setDraft(shown(saved, t)); }, [saved, i18n.language]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pending = normalizeResponseStyle(staged) !== saved;
   const atCap = draft.length >= RESPONSE_STYLE_MAX;
-  const edit = (value: string) => { setDraft(value); stageStyle(normalizeResponseStyle(value)); };
+  const edit = (value: string) => { setDraft(value); stageStyle(normalizeResponseStyle(stored(value, t))); };
 
   // A style of the person's own (from ~/.claude/output-styles) stays selectable.
   const currentStyle = normalizeClaudeOutputStyle(outputStyle);
@@ -108,8 +109,8 @@ export function ResponseStyleSection({ config }: ResponseStyleSectionProps) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <PixelButton variant="secondary"
           size="sm"
-          disabled={isDefaultStyle(normalizeResponseStyle(draft))}
-          onClick={() => edit(DEFAULT_RESPONSE_STYLE)}
+          disabled={isDefaultStyle(stored(draft, t))}
+          onClick={() => edit(shown(DEFAULT_RESPONSE_STYLE, t))}
         >
           {t('responseStyle.reset')}
         </PixelButton>

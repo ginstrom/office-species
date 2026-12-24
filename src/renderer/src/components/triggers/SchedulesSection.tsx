@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { shown, stored } from '@/i18n/defaults';
 import type { TFunction } from 'i18next';
 import { PixelButton } from '../PixelButton';
 import { useStore } from '@/store/store';
@@ -206,33 +207,34 @@ function MissionRow({ mission, targetName, agents, onPatch, onDelete }: {
   const targets = missionTargets(agents, t);
   const rtl = useRtl();
   const [open, setOpen] = useState(false);
-  const [label, setLabel] = useState(mission.label);
+  const [label, setLabel] = useState(shown(mission.label, t));
   const [to, setTo] = useState(mission.to);
   const [intervalMs, setIntervalMs] = useState(mission.intervalMs);
   const [weekly, setWeekly] = useState<WeeklyDraft | null>(weeklyDraft(mission.weekly));
-  const [body, setBody] = useState(mission.body);
+  const [body, setBody] = useState(shown(mission.body, t));
   const [saved, setSaved] = useState(false);
 
   // Seed the draft when the row opens — never on every render, or the scheduler
-  // stamping `lastFiredAt` mid-edit would wipe what you are typing.
+  // stamping `lastFiredAt` mid-edit would wipe what you are typing. A switch of
+  // language does seed it again, or a default would look like your own edit.
   useEffect(() => {
     if (!open) return;
-    setLabel(mission.label);
+    setLabel(shown(mission.label, t));
     setTo(mission.to);
     setIntervalMs(mission.intervalMs);
     setWeekly(weeklyDraft(mission.weekly));
-    setBody(mission.body);
+    setBody(shown(mission.body, t));
     setSaved(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, i18n.language]);
 
   const heartbeat = mission.kind === 'heartbeat';
   const storedWeekly = weeklyDraft(mission.weekly);
   // Compare the CANONICAL form, not the raw object: [1,3] and [3,1] mean the
   // same schedule, and a row that reads as dirty after a no-op click is noise.
   const weeklyKey = (w: WeeklyDraft | null) => (w ? `${[...w.days].sort((a, b) => a - b).join(',')}@${w.minute}` : '');
-  const dirty = label !== mission.label || to !== mission.to
-    || intervalMs !== mission.intervalMs || body !== mission.body
+  const dirty = stored(label, t) !== mission.label || to !== mission.to
+    || intervalMs !== mission.intervalMs || stored(body, t) !== mission.body
     || weeklyKey(weekly) !== weeklyKey(storedWeekly);
   const whenIsUsable = !weekly || weeklyIsUsable(weekly);
 
@@ -258,7 +260,7 @@ function MissionRow({ mission, targetName, agents, onPatch, onDelete }: {
     // `weekly: undefined` is the switch back to interval mode. It has to be sent
     // explicitly — the backend merges by id and spreads, so simply omitting the
     // key would leave the old schedule in place and the row would snap back.
-    onPatch({ label: trimmed, to, intervalMs, body, weekly: weekly && weeklyKey(weekly) !== weeklyKey(storedWeekly) ? withSavedZone(weekly) : weekly ?? undefined });
+    onPatch({ label: stored(trimmed, t), to, intervalMs, body: stored(body, t), weekly: weekly && weeklyKey(weekly) !== weeklyKey(storedWeekly) ? withSavedZone(weekly) : weekly ?? undefined });
     setSaved(true);
     setTimeout(() => setSaved(false), 1300);
   };
@@ -274,7 +276,7 @@ function MissionRow({ mission, targetName, agents, onPatch, onDelete }: {
               {heartbeat ? t('schedulesSection.beat') : storedWeekly ? weeklyWords(storedWeekly, t, i18n.language) : fmtInterval(mission.intervalMs)}
             </Chip>
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {heartbeat && mission.label === 'Floor heartbeat' ? t('schedulesSection.heartbeatLabel') : mission.label}
+              {shown(mission.label, t)}
             </span>
           </span>
         }
@@ -290,7 +292,7 @@ function MissionRow({ mission, targetName, agents, onPatch, onDelete }: {
           background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
           fontFamily: 'var(--cth-font-mono)', fontSize: 11, lineHeight: '15px',
           color: 'var(--cth-ink-700)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
-        }} data-log>{mission.body.trim() || t('schedulesSection.noPrompt')}</div>
+        }}>{shown(mission.body, t).trim() || t('schedulesSection.noPrompt')}</div>
       )}
 
       {open && (

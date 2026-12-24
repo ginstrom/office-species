@@ -35,6 +35,7 @@ import {
 import { useRtl } from '@/i18n/useDirection';
 import { BooCopied, WebTick, settle, useKitOn } from './season/Kit';
 import { mainText } from '@/i18n';
+import { agentLanguage } from '@shared/language';
 import { NO_DESCRIPTION } from '@shared/agentRole';
 
 const ACCENTS: AccentColorName[] = ['coral', 'mint', 'sky', 'lemon', 'lilac', 'peach'];
@@ -53,34 +54,33 @@ const ossGroupHead: CSSProperties = {
 };
 
 // One-click briefing templates — fill Description + Goal with a sharp, ready-to-run
-// role so a user isn't staring at a blank field (item 7). The template BRIEFINGS
-// stay English (they become agent prompts — see the i18n report); only the
-// picker labels are translated.
-const DESCRIPTION_TEMPLATES: { labelKey: string; descriptionKey: string; goal: string }[] = [
+// role so a user isn't staring at a blank field (item 7). They're in the user's
+// language, because they land in a box the user reads and edits.
+const DESCRIPTION_TEMPLATES: { labelKey: string; descriptionKey: string; goalKey: string }[] = [
   {
     labelKey: 'addAgent.templatesHint.repoJanitor.label',
     descriptionKey: 'addAgent.templateDesc.repoJanitor',
-    goal: 'Continuously hunt for dead code, lint errors, flaky tests, and small safe refactors. Fix the safe ones and leave a note for anything risky. Never change behavior without flagging it.'
+    goalKey: 'addAgent.templatesHint.repoJanitor.goal'
   },
   {
     labelKey: 'addAgent.templatesHint.docsWriter.label',
     descriptionKey: 'addAgent.templateDesc.docsWriter',
-    goal: 'Watch for code changes that outdate the README and docs, then update them. Write for newcomers and prefer concrete examples over prose.'
+    goalKey: 'addAgent.templatesHint.docsWriter.goal'
   },
   {
     labelKey: 'addAgent.templatesHint.bugTriager.label',
     descriptionKey: 'addAgent.templateDesc.bugTriager',
-    goal: 'For each reported issue: reproduce it, find the root cause, then propose a minimal fix with evidence. No fixes without a confirmed root cause.'
+    goalKey: 'addAgent.templatesHint.bugTriager.goal'
   },
   {
     labelKey: 'addAgent.templatesHint.researchAssistant.label',
     descriptionKey: 'addAgent.templateDesc.researchAssistant',
-    goal: 'Research the questions you are given across multiple sources, verify the key claims, and return a concise, cited summary.'
+    goalKey: 'addAgent.templatesHint.researchAssistant.goal'
   },
   {
     labelKey: 'addAgent.templatesHint.releaseManager.label',
     descriptionKey: 'addAgent.templateDesc.releaseManager',
-    goal: 'Track what has shipped since the last release, update the changelog and version, and draft clear release notes.'
+    goalKey: 'addAgent.templatesHint.releaseManager.goal'
   }
 ];
 
@@ -111,12 +111,13 @@ Rules:
 - "provider" MUST be one of: cursor | claude | codex | antigravity. "model" must be a real model id for that provider (e.g. gpt-5.6-luna-high, claude-opus-4-8[1m], gpt-5-codex, "Gemini 3.1 Pro (High)").
 - Do NOT include shell commands or any flags beyond these fields.
 - Make "description" + "goal" concrete enough that the agent knows exactly what to do on its first turn.
+- Write "description" and "goal" in {{language}}.
 
---- ADD YOUR DETAILS BELOW (the AI should use these) ---
-Role / what I want this agent to do:
-Preferred engine (claude / codex / antigravity), if any:
-Repos, tools, style, or constraints to respect:
 `;
+
+/** The spec is for the AI. The part the user fills in is in their language. */
+const hirePrompt = (details: string): string =>
+  HIRE_PROMPT.replace('{{language}}', agentLanguage()) + details;
 
 // The Add Agent form has 11+ fields, so it's grouped into sections the user jumps
 // between via a left sidebar index (one section shown at a time). Engine carries
@@ -286,7 +287,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const copyHirePrompt = async () => {
     try {
-      await navigator.clipboard.writeText(HIRE_PROMPT);
+      await navigator.clipboard.writeText(hirePrompt(tr('addAgent.hirePromptDetails')));
       setCopiedPrompt(true);
       setTimeout(() => setCopiedPrompt(false), 1500);
     } catch { /* clipboard blocked — the textarea below is selectable as a fallback */ }
@@ -950,7 +951,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                               }}
                             >
                               <ProviderLogo provider={p.id} size={14} />
-                              {p.label}
+                              {mainText(p.label)}
                             </button>
                           );
                         })}
@@ -985,7 +986,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                                 color: 'var(--cth-ink-900)', cursor: 'pointer', border: 'none'
                               }}
                             >
-                              {m.label}
+                              {mainText(m.label)}
                             </button>
                           );
                         })}
@@ -1073,8 +1074,8 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                         {DESCRIPTION_TEMPLATES.map((t) => (
                           <button
                             key={t.labelKey}
-                            onClick={() => { setDescription(tr(t.descriptionKey)); setGoal(t.goal); }}
-                            title={t.goal}
+                            onClick={() => { setDescription(tr(t.descriptionKey)); setGoal(tr(t.goalKey)); }}
+                            title={tr(t.goalKey)}
                             style={{
                               padding: '3px 8px 1px',
                               background: 'var(--cth-cream-100)',
@@ -1170,7 +1171,8 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                   </span>
                   <textarea
                     readOnly
-                    value={HIRE_PROMPT}
+                    data-for-ai
+                    value={hirePrompt(tr('addAgent.hirePromptDetails'))}
                     onFocus={(e) => e.currentTarget.select()}
                     rows={10}
                     style={{

@@ -34,11 +34,11 @@ import { agentLanguage } from './language';
  *  ends, the same shape as the `<goal>` block it travels beside. */
 export const RESPONSE_STYLE_TAG = 'response_style';
 
-/** The language the person reads, when it isn't English. Only what is written to
- *  them: code, commits and mail between agents follow the project. */
+/** The language the person reads. Only what is written to them: code, commits
+ *  and mail between agents follow the project. English is named too, or an agent
+ *  whose conversation began in Japanese wouldn't notice a switch. */
 function languageLine(): string {
-  const language = agentLanguage();
-  return language ? `\nWrite to the user in ${language}. Keep code, commit messages, file contents and messages to other agents in the language the project already uses.` : '';
+  return `\nWrite to the user in ${agentLanguage()}. Keep code, commit messages, file contents and messages to other agents in the language the project already uses.`;
 }
 
 /** The shipped brief. Written as instructions to an agent, not as marketing.

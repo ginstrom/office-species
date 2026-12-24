@@ -68,6 +68,29 @@ test('a new folder is a new language, with no change to the code', (t) => {
   }
 });
 
+test('a release offers Japanese and English', () => {
+  const infos = fs.readdirSync(path.join(ROOT, 'src/locales')).map((code) => JSON.parse(read(`src/locales/${code}/locale.json`)));
+  assert.deepEqual(locales.offeredLocales(infos, false).map((l) => l.code), ['ja', 'en']);
+});
+
+test('a default prompt is shown in the language in use and stored in English', () => {
+  const { shown, stored } = loadTs('src/renderer/src/i18n/defaults.ts');
+  const { DEFAULT_RESPONSE_STYLE, RESPONSE_STYLE_MAX } = loadTs('src/shared/responseStyle.ts');
+  const { DEFAULT_COMPACTION_FOCUS, DEFAULT_WEBHOOK_SCHEMA } = loadTs('src/shared/triggers.ts');
+  const { HEARTBEAT_BODY, HEARTBEAT_LABEL } = loadTs('src/shared/heartbeat.ts');
+  for (const code of ['en', 'ja']) {
+    const t = (key) => key.split('.').reduce((node, part) => node[part], app(code));
+    for (const text of [DEFAULT_RESPONSE_STYLE, DEFAULT_COMPACTION_FOCUS, HEARTBEAT_BODY, HEARTBEAT_LABEL, DEFAULT_WEBHOOK_SCHEMA]) {
+      assert.equal(stored(shown(text, t), t), text, code);
+      if (code === 'ja') assert.match(shown(text, t), /[ぁ-んァ-ヶ]/);
+      else if (text !== DEFAULT_WEBHOOK_SCHEMA) assert.equal(shown(text, t), text, 'the English shown is the English sent');
+    }
+    assert.ok(shown(DEFAULT_RESPONSE_STYLE, t).length <= RESPONSE_STYLE_MAX);
+    assert.equal(shown('my own words', t), 'my own words');
+    assert.equal(stored('わたしの言葉', t), 'わたしの言葉');
+  }
+});
+
 test('drafts are offered in development only', () => {
   const infos = [{ code: 'fr', label: 'Français', status: 'draft' }, { code: 'ja', label: '日本語', status: 'supported' }];
   assert.deepEqual(locales.offeredLocales(infos, false).map((l) => l.code), ['ja']);
@@ -86,7 +109,8 @@ test("messages written in the code are still worded the way native.known expects
     // A message is often split over lines, and holds values.
     .replace(/['"`]\s*\+\s*\n?\s*['"`]/g, '').replace(/\\(['"`])/g, '$1');
   const plural = /\$\{\w+ === 1 \? '' : 's'\}/g;
-  const said = source.replace(plural, '') + source.replace(plural, 's');
+  const catalog = read('src/shared/modelCatalog.json');
+  const said = catalog + source.replace(plural, '') + source.replace(plural, 's');
   const composed = ['ghMissing', 'codexWaits', 'codexWaitsMany']; // Node's own words, and one made from parts
   const gone = Object.entries(app('en').native.known).filter(([key]) => !composed.includes(key))
     .flatMap(([key, text]) => text.split(/\{\{\w+\}\}/).filter((part) => part.trim().length > 3 && !said.includes(part.trim())).map((part) => `${key}: ${part.trim()}`));
@@ -107,16 +131,20 @@ test('the language in use decides the names, the small talk and what agents writ
   const info = (code) => JSON.parse(read(`src/locales/${code}/locale.json`));
   const use = (code) => language.applyLocale(info(code), JSON.parse(read(`src/locales/${code}/flavor.json`)), app(code).native);
   t.after(() => use('en'));
-  assert.equal(language.agentLanguage(), null);
+  const { renderResponseStyle } = loadTs('src/shared/responseStyle.ts');
   use('ja');
-  assert.equal(language.agentLanguage(), 'Japanese');
+  assert.match(renderResponseStyle(undefined), /Write to the user in Japanese\./);
   assert.match(language.castName('bear'), /[ぁ-んァ-ヶ一-龠]/);
   assert.match(language.chatterLine('gibbon', 'any', 0), /[ぁ-んァ-ヶ一-龠]/);
   assert.match(language.nativeText('native.notify.attention'), /[ぁ-んァ-ヶ一-龠]/);
-  // No jokes written: quiet, and not another language's.
+  // Back again. An agent that was writing Japanese has to be told.
+  use('en');
+  assert.match(renderResponseStyle(undefined), /Write to the user in English\./);
+  // Nothing written: no other language's joke, name or sentence.
   language.applyLocale({ code: 'xx', english: 'Test' }, undefined, undefined);
   assert.equal(language.chatterLine('gibbon', 'any', 0), undefined);
-  assert.ok(language.castName('bear'), 'but everyone has a name');
+  assert.equal(language.castName('bear'), 'bear');
+  assert.equal(language.nativeText('native.quit'), 'native.quit');
 });
 
 test('bubbles are cut by width, and lines break where Japanese allows', () => {

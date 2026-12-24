@@ -25,6 +25,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HarnessConfig } from '@/store/config';
 import { useTranslation } from 'react-i18next';
+import { shown, stored } from '@/i18n/defaults';
 import { useStore } from '@/store/store';
 import { TRIGGER_MODES, WEBHOOK_AUTHS, WEBHOOK_SOURCES, type TriggerMode, type WebhookAuth, type WebhookSource, type WebhookTrigger } from '@shared/triggers';
 import { authHeaderExample, inboundFormProblem, rowAddressState, webhookFromForm, type InboundWebhookForm, type RowAddressState } from '@shared/inboundWebhook';
@@ -289,7 +290,7 @@ export function AddInboundSheet({ initial, godName, onClose, onAdd }: {
         <FieldRow label={t('settings.conn.inbound.form.accepts')} info={custom ? t('settings.conn.inbound.form.acceptsInfo') : undefined}>
           {custom ? (
             <div style={{ boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', padding: 1, overflow: 'hidden' }} data-inbound-schema>
-              <JsonEditor value={f.schema} onChange={(schema) => set({ schema })} />
+              <JsonEditor value={shown(f.schema, t)} onChange={(schema) => set({ schema: stored(schema, t) })} />
             </div>
           ) : (
             <span style={{ fontSize: 13, color: 'var(--cth-ink-700)' }} data-inbound-accepts={f.source}>{t(`settings.conn.inbound.form.acceptsService.${f.source}`)}</span>

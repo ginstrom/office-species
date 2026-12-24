@@ -25,6 +25,9 @@ const {
  *  model-catalog-remote.test.cjs. */
 const SHIPPED = {
   claude: [
+    ["opus", "Opus"],
+    ["sonnet", "Sonnet"],
+    ["fable", "Fable"],
     ["claude-fable-5-2", "Fable 5.2"],
     ["claude-fable-5-1", "Fable 5.1"],
     ["claude-fable-5", "Fable 5"],
@@ -57,7 +60,7 @@ const SHIPPED = {
     ["GPT-OSS 120B (Medium)", "GPT-OSS 120B"]
   ],
   qwen: [
-    [undefined, "default"],
+    [undefined, "CLI default"],
     ["qwen3-coder-plus", "Qwen3 Coder Plus"],
     ["qwen3-coder", "Qwen3 Coder"],
     ["qwen-max", "Qwen Max"]
@@ -83,7 +86,7 @@ const SHIPPED = {
     ["openai/local", "Local · OpenAI-compatible (set base-URL)"]
   ],
   pi: [
-    [undefined, "default"],
+    [undefined, "CLI default"],
     ["anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5 (Anthropic)"],
     ["anthropic/claude-opus-4-1", "Claude Opus (Anthropic)"],
     ["openai/gpt-5", "GPT-5 (OpenAI)"],

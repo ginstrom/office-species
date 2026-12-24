@@ -214,7 +214,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     setOrchLastingOn(next);
     stage({ orchestratorMayAddLasting: next } as Partial<HarnessConfig>);
   };
-  const [defaultModelSel, setDefaultModelSel] = useState<string>(cfgX.defaultModel ?? 'claude-opus-5-5');
+  const [defaultModelSel, setDefaultModelSel] = useState<string>(cfgX.defaultModel ?? 'opus');
   const saveDefaultModel = (id: string): void => {
     setDefaultModelSel(id);
     stage({ defaultModel: id } as Partial<HarnessConfig>);

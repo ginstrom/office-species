@@ -34,6 +34,7 @@ import {
   type ContextTriggerConfig,
   type WebhookTrigger
 } from '../shared/triggers';
+import { HEARTBEAT_BODY, HEARTBEAT_LABEL } from '../shared/heartbeat';
 import { sanitizeSwitchClear } from '../shared/switchClear';
 
 /** A recurring auto-dispatched mission fired on an interval by the scheduler. */
@@ -95,13 +96,10 @@ export interface ScheduledMission {
  *  when an agent looks stuck and a slower one right after a re-engage. */
 export const HEARTBEAT_MISSION: ScheduledMission = {
   id: 'heartbeat',
-  label: 'Floor heartbeat',
+  label: HEARTBEAT_LABEL,
   intervalMs: 120_000,
   to: 'god',
-  body:
-    'Floor heartbeat: the team has gone quiet. Review the digest in your inbox, ' +
-    're-engage anyone stalled or blocked, and keep the board accurate — or rest ' +
-    'if the work is genuinely done.',
+  body: HEARTBEAT_BODY,
   enabled: false,
   kind: 'heartbeat',
   quietThresholdMs: 300_000
@@ -239,7 +237,7 @@ export interface HarnessConfig {
    *  are those that can receive inbox (claude/codex/antigravity/qwen). */
   godProvider?: AgentProvider;
   /** The model GOD runs on. Unset falls back to the provider preset's
-   *  `recommendedOrchestratorModel`, then MODEL_GOD. Default 'claude-opus-5-5'. */
+   *  `recommendedOrchestratorModel`, then the CLI's own default. */
   godModel?: string;
   /** A hand edited orchestrator command (0.5.3 bug 20). Wins over the line
    *  derived from godProvider and godModel; see shared/godCommand.ts. */
@@ -494,6 +492,8 @@ export interface HarnessConfig {
   tempsOnMigratedV053?: boolean;
   /** One-time guard for `migrateOpus55Default`. */
   opus55DefaultMigrated?: boolean;
+  /** One-time guard for `migrateGodModel`. */
+  godModelMigrated?: boolean;
   /** One-time guard for `migrateCompactBarV056`. */
   compactBarMigratedV056?: boolean;
 
@@ -553,12 +553,13 @@ const DEFAULTS: HarnessConfig = {
   orchestratorMaySpawn: true,
   defaultCommand: 'claude',
   godProvider: 'claude',
-  godModel: 'claude-opus-5-5',
+  // No godModel. "CLI default" is saved as none, and a default here would come
+  // back in its place: Codex was started with a Claude model.
   // Global default model for every agent that hasn't picked one explicitly — wins
   // over the role-based tiers (modelForRole) in the spawn handler, so all agents
-  // (incl. god) default to Opus 5.5 (founder, 24 Sep). A per-agent model choice
+  // (incl. god) default to the latest Opus. A per-agent model choice
   // still overrides it.
-  defaultModel: 'claude-opus-5-5',
+  defaultModel: 'opus',
   // Seeded from the MCP catalog so the consent defaults never drift from it
   // (safe-readonly ON, write/secret OFF).
   mcpDefaults: defaultMcpDefaults(),
@@ -712,6 +713,7 @@ function withResponseStyleDefault(cfg: HarnessConfig): HarnessConfig {
 let triggersMigrationRan = false;
 let tempsMigrationRan = false;
 let opus55MigrationRan = false;
+let godModelMigrationRan = false;
 let compactBarMigrationRan = false;
 
 /** The defaults this app shipped before 0.5.3 made Opus 5.5 the Claude default. */
@@ -734,6 +736,27 @@ function migrateOpus55Default(cfg: HarnessConfig): HarnessConfig {
   opus55MigrationRan = true;
   try {
     const next = withOpus55Default(cfg);
+    persistConfig(next);
+    return next;
+  } catch {
+    return cfg;
+  }
+}
+
+/** `godModel` used to default to a Claude model, which was saved into every
+ *  config.json, so choosing "CLI default" on another engine started it with
+ *  that. Once per install, drop it there. No other engine offers this id, so
+ *  nobody chose it. */
+export function withoutClaudeGodModel(cfg: HarnessConfig): HarnessConfig {
+  const next: HarnessConfig = { ...cfg, godModelMigrated: true };
+  if ((cfg.godProvider ?? 'claude') !== 'claude' && cfg.godModel === 'claude-opus-5-5') delete next.godModel;
+  return next;
+}
+function migrateGodModel(cfg: HarnessConfig): HarnessConfig {
+  if (cfg.godModelMigrated || godModelMigrationRan) return cfg;
+  godModelMigrationRan = true;
+  try {
+    const next = withoutClaudeGodModel(cfg);
     persistConfig(next);
     return next;
   } catch {
@@ -907,7 +930,7 @@ function readWhole(): HarnessConfig {
   try {
     const parsed = read.value as Partial<HarnessConfig>;
     const cfg = withResponseStyleDefault(
-      normalizeStoredHomes(migrateOpus55Default(migrateTempsOnV053(migrateTriggersV1(migrateCompactBarV056(withTriggerDefaults({ ...DEFAULTS, ...parsed }))))))
+      normalizeStoredHomes(migrateGodModel(migrateOpus55Default(migrateTempsOnV053(migrateTriggersV1(migrateCompactBarV056(withTriggerDefaults({ ...DEFAULTS, ...parsed })))))))
     );
     // A migration above may have saved the file, which changes its identity:
     // keep the result against the identity AFTER, or the next read misses once.
@@ -1217,7 +1240,6 @@ export function resetConfig(): HarnessConfig {
 /** Model ids by tier (Lane A #6.4). Kept in sync with the claude list in
  *  src/shared/modelCatalog.json, which `agentModels()` in
  *  src/renderer/src/store/config.ts reads. */
-const MODEL_GOD = 'claude-opus-5-5';                  // orchestration — highest capability
 const MODEL_WORKER = 'claude-sonnet-4-6';             // general execution
 const MODEL_HELPER = 'claude-haiku-4-5-20251001';     // narrow, cheap helpers
 
@@ -1240,9 +1262,9 @@ export function modelForRole(
 ): string | undefined {
   if (meta.isGod) {
     // GOD engine is selectable: an explicit godModel wins, else the chosen
-    // provider's recommended orchestrator model, else the legacy Opus default.
+    // provider's recommended orchestrator model, else the CLI's own default.
     const preset = providerPreset(config?.godProvider ?? 'claude');
-    return config?.godModel ?? preset.recommendedOrchestratorModel ?? MODEL_GOD;
+    return config?.godModel ?? preset.recommendedOrchestratorModel;
   }
   const hay = `${meta.role ?? ''} ${(meta.capabilities ?? []).join(' ')}`.toLowerCase();
   if (/\b(triage|rout|verif|lint|format|summar|classif|label)/.test(hay)) return MODEL_HELPER;
