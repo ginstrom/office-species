@@ -317,9 +317,7 @@ export class JobBook {
     const open = this.open().filter((j) => !j.by);
     const job = msg.job ? this.find(msg.job) : this.find(ctx.current) ?? (open.length === 1 ? open[0] : undefined);
     if (!job) {
-      return open.length || msg.job
-        ? { job: null, subject: 'Which job is finished?', body: `Your "done" to the human named ${msg.job ? `"${msg.job}", which isn't a job` : 'no job'}. Send it again with "job" set to one of: ${open.map((j) => `${j.id} (${j.title})`).join('; ') || 'none are open'}.` }
-        : null;
+      return open.length || msg.job ? this.which(msg, 'Which job is finished?') : null;
     }
     // Said twice, or after the person closed it: there's one result.
     if (job.state !== 'open' && job.state !== 'lapsed') return null;
@@ -341,13 +339,20 @@ export class JobBook {
   }
 
   /** It can't be done. He has to say which, because there's no taking it back. */
-  private giveUp(msg: JobMail): null {
+  private giveUp(msg: JobMail): JobNotice | null {
     const job = this.find(msg.job);
-    if (job?.state !== 'open') return null;
+    if (!job) return this.open().some((j) => !j.by) || msg.job ? this.which(msg, "Which job can't be done?") : null;
+    if (job.state !== 'open') return null;
     for (const p of job.pieces.filter((p) => !over(p))) { p.state = 'dropped'; delete p.question; this.add(job, 'dropped', p); }
     job.result = jobTitle(msg.subject || msg.body);
     this.close(job, 'failed', msg.from);
     return null;
+  }
+
+  /** Asks the bear to say it again, about a job there is. */
+  private which(msg: JobMail, subject: string): JobNotice {
+    const open = this.open().filter((j) => !j.by);
+    return { job: null, subject, body: `Your "${msg.act}" to the human named ${msg.job ? `"${msg.job}", which isn't a job` : 'no job'}. Send it again with "job" set to one of: ${open.map((j) => `${j.id} (${j.title})`).join('; ') || 'none are open'}.` };
   }
 
   private assign(msg: JobMail, ctx: MailContext): void {

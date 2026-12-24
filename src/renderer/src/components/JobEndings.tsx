@@ -38,10 +38,12 @@ export function JobEndings({ ready, onPlaying }: { ready: boolean; onPlaying: (p
 
   if (playing) {
     const done = now.playing.map(find).filter((j): j is Job => !!j);
-    const { agents, restorableAgents } = useStore.getState();
+    const { agents, restorableAgents, archivedAgents } = useStore.getState();
+    // A temp has often left by now, and still takes a bow as itself.
+    const everyone = [...agents, ...restorableAgents, ...archivedAgents];
     const boss = agents.find((a) => a.isGod);
     const crew = teamOf(done).filter((id) => id !== boss?.id).slice(0, MOST_STARS)
-      .map((id) => ({ id, agent: agents.find((a) => a.id === id) ?? restorableAgents.find((a) => a.id === id) }))
+      .map((id) => ({ id, agent: everyone.find((a) => a.id === id) }))
       .map(({ id, agent }): Star => ({ id, name: agent?.name ?? id, character: agent?.character ?? DEFAULT_SPECIES, boss: false }));
     // The bear stands in the middle, whoever did the work.
     if (boss) crew.splice(Math.ceil(crew.length / 2), 0, { id: boss.id, name: boss.name, character: boss.character, boss: true });

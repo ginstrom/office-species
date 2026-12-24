@@ -67,7 +67,11 @@ const say = (book, more) => book.mail({ id: 'm', from: 'god', to: 'human', job: 
 test('the bear can say it can\'t be done, once, and only by name', () => {
   const book = new JobBook();
   const asked = book.request('Fly');
-  say(book, { act: 'refuse', job: undefined });
+  for (const job of [undefined, 'job-9']) {
+    const notice = say(book, { act: 'refuse', job });
+    assert.match(notice.subject, /can't be done/);
+    assert.match(notice.body, /Your "refuse".*job-1 \(Fly\)/);
+  }
   assert.equal(asked.state, 'open');
   say(book, { act: 'refuse', subject: 'We have no wings' });
   say(book, { act: 'done' });
