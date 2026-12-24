@@ -1,0 +1,132 @@
+# The other eight voices in Japanese, designed from these descriptions like the
+# bear's and the pig's (bakeoff.toml). Three candidates each, and someone fluent
+# picks. None is modelled on the film's actors, or on anyone else.
+# sound-tool reads this as a bakeoff.toml.
+
+label_seed = 20261225
+candidates = 3
+
+[voices.gibbon]
+language = "ja"
+seed = 11
+description = "A Japanese man around thirty, an office worker who has quietly given up. Relaxed mid-range voice, flat and a little sleepy, dry humour, no effort at all. Close and dry, no room."
+reference_text = "ああ、おはようございます。いや、起きてはいるんですけどね。来週の予定ですか。来週のぼくに聞いてください。"
+
+[voices.shark]
+language = "ja"
+seed = 11
+description = "A Japanese man in his thirties, an engineer. Deep, powerful, slightly rough voice, fierce and intense at first, but polite and easily rattled. Clear and precise. Close and dry, no room."
+reference_text = "確認しました。手順は全部守っています。それなのに動かない。もう一度だけ、やってみます。もう一度だけです。"
+
+[voices.colt]
+language = "ja"
+seed = 11
+description = "A Japanese man in his late twenties, a programmer. Light, quick, slightly nasal tenor, irritable and tired of being asked the same question, clipped sentence endings. Close and dry, no room."
+reference_text = "はい、そうです。同じ名前です。いえ、関係ありません。よく言われます。はい、次の方どうぞ。"
+
+[voices.kangaroo]
+language = "ja"
+seed = 11
+description = "A Japanese woman in her late twenties working at a reception desk. Bright, clear professional voice with a cheerful surface, and tired sarcasm just underneath. Close and dry, no room."
+reference_text = "いらっしゃいませ。本日はどのようなご用件でしょうか。笑顔ですか。はい、いま、しております。"
+
+[voices.frog]
+language = "ja"
+seed = 11
+description = "A Japanese man in his fifties, in customer relations. Croaky, excitable, slightly high voice, talks fast, very sure of himself, jumps to conclusions. Close and dry, no room."
+reference_text = "ああ、わかりました、わかりました。最後まで言わなくて大丈夫です。つまり、電源ですよね。違いますか。"
+
+[voices.donkey]
+language = "ja"
+seed = 11
+description = "A Japanese man around forty, a construction worker who lives next door. Low, husky, very laid-back and friendly voice, slow, half amused by everything. Close and dry, no room."
+reference_text = "おう、おつかれ。いや、聞くつもりはなかったんだけどさ。壁、薄いからなあ。で、結局どうなったの。"
+
+[voices.bobcat-a]
+language = "ja"
+seed = 11
+description = "A Japanese man around fifty, a management consultant. Smooth, polished baritone, warm smile in the voice, extremely polite, quietly menacing. Close and dry, no room."
+reference_text = "本日はお時間をいただき、ありがとうございます。どうぞ、楽になさってください。いくつか、確認するだけですから。"
+
+[voices.bobcat-b]
+language = "ja"
+seed = 11
+description = "A Japanese man in his forties, a management consultant and the junior partner. Crisp, higher, brisk voice, agrees with his partner eagerly, very polite. Close and dry, no room."
+reference_text = "ええ、確認するだけです。こちらの数字なんですが、どなたがお決めになったんでしょうか。いえ、すばらしいです。"
+
+[[configuration]]
+id = "c"
+engine = "chatterbox_multilingual"
+clip = "neutral"
+
+[[run]]
+configuration = "c"
+voice = "gibbon"
+
+[[run]]
+configuration = "c"
+voice = "shark"
+
+[[run]]
+configuration = "c"
+voice = "colt"
+
+[[run]]
+configuration = "c"
+voice = "kangaroo"
+
+[[run]]
+configuration = "c"
+voice = "frog"
+
+[[run]]
+configuration = "c"
+voice = "donkey"
+
+[[run]]
+configuration = "c"
+voice = "bobcat-a"
+
+[[run]]
+configuration = "c"
+voice = "bobcat-b"
+
+[[line]]
+voice = "gibbon"
+text = "月曜日って、毎週いりますかね"
+only = { c = "げつようびって、まいしゅういりますかね。" }
+
+[[line]]
+voice = "shark"
+text = "プリンターとは、目を合わせないようにしてます"
+only = { c = "プリンターとは、めをあわせないようにしてます。" }
+
+[[line]]
+voice = "colt"
+text = "名前のことは、聞かないでください"
+only = { c = "なまえのことは、きかないでください。" }
+
+[[line]]
+voice = "kangaroo"
+text = "バッジ、あと何個つければいいんですか"
+only = { c = "バッジ、あとなんこつければいいんですか。" }
+
+[[line]]
+voice = "frog"
+text = "まだ読んでませんが、原因はわかりました"
+only = { c = "まだよんでませんが、げんいんはわかりました。" }
+
+[[line]]
+voice = "donkey"
+text = "壁が薄いんで、だいたい聞こえてます"
+only = { c = "かべがうすいんで、だいたいきこえてます。" }
+
+[[line]]
+voice = "bobcat-a"
+text = "この三時間のトークン、どなたの決裁ですか"
+only = { c = "このさんじかんのトークン、どなたのけっさいですか。" }
+
+[[line]]
+voice = "bobcat-b"
+text = "ええ、どなたの決裁ですか"
+only = { c = "ええ、どなたのけっさいですか。" }

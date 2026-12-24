@@ -10,7 +10,7 @@ const SCALE = 3;
 /** Rows of the picture that fit in the bar. */
 const ROWS = 34;
 
-/** An animal doing what it does, as big as the bar allows. One with no pictures of its own just stands there. */
+/** An animal doing what it does, as big as the bar allows. It just stands there until its pictures have loaded. */
 export function ActPortrait({ character, kind }: { character: OfficeCharacterName; kind: ActKind }) {
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const [pictures, setPictures] = useState<Map<string, HTMLImageElement> | null>(null);

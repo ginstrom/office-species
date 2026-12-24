@@ -525,7 +525,7 @@ export class Character {
     a.t += dt;
     const over = a.t >= ACT_SECONDS[a.kind];
     const picture = this.actPictures?.get(pictureAt(a.species, a.kind, a.t, a.still) ?? '');
-    drawAct(this.jobFx, a.species, a.kind, a.t, a.still, !!picture);
+    drawAct(this.jobFx, a.species, a.kind, a.t, a.still);
     this.jobFx.position.set(Math.round(this.sprite.container.x), Math.round(this.sprite.container.y));
     const pose = a.still ? poseAt(a.species, a.kind, -1) : poseAt(a.species, a.kind, a.t);
     this.sprite.setPose(pose.up, pose.wide, pose.tall, pose.lean);

@@ -53,27 +53,25 @@ test('every act ends as it began, and a still one draws the same thing throughou
     drawAct(g, ...args);
     return JSON.stringify(calls);
   };
-  const shapes = new Set();
   for (const id of SPECIES) for (const kind of Object.keys(ACT_SECONDS)) {
     assert.deepEqual(poseAt(id, kind, ACT_SECONDS[kind]), { up: 0, wide: 1, tall: 1, lean: 0 });
     assert.equal(record(id, kind, ACT_SECONDS[kind]), '[]');
     assert.equal(record(id, kind, 0.2, true), record(id, kind, 1.1, true));
-    assert.notEqual(record(id, kind, 0.2, true), '[]');
-    if (id === 'bear' || id === 'pig') shapes.add(record(id, kind, 0.7, true));
   }
-  // Handing out, delivering, finishing, and two ways to take work.
-  assert.equal(shapes.size, 5);
 });
 
-test('the bear and the pig have every picture their acts ask for', () => {
-  const { existsSync } = require('node:fs');
-  for (const id of ['bear', 'pig']) for (const kind of Object.keys(ACT_SECONDS)) {
+test('everyone has every picture their acts ask for, and nobody takes work the way somebody else does', () => {
+  const { existsSync, readFileSync } = require('node:fs');
+  const seen = new Set();
+  for (const id of SPECIES) for (const kind of Object.keys(ACT_SECONDS)) {
     for (const still of [false, true]) for (let t = 0; t < ACT_SECONDS[kind]; t += 0.05) {
       const file = `assets/sprites/${id}_act__${pictureAt(id, kind, t, still)}.png`;
-      assert.ok(existsSync(file), `${kind} at ${t}: ${file}`);
+      assert.ok(existsSync(file), `${id} ${kind} at ${t}: ${file}`);
     }
     assert.equal(pictureAt(id, kind, ACT_SECONDS[kind]), null);
+    if (kind === 'pickup' || kind === 'finish') seen.add(readFileSync(`assets/sprites/${id}_act__${pictureAt(id, kind, 0, true)}.png`, 'base64'));
   }
-  assert.equal(pictureAt('frog', 'finish', 0.5), null);
-  assert.equal(pictureAt('pig', 'pickup', 0.2, true), pictureAt('pig', 'pickup', 1.5, true));
+  // The frog has one conclusion for everything.
+  assert.equal(seen.size, SPECIES.length * 2 - 1);
+  assert.equal(pictureAt('nobody', 'finish', 0.5), null);
 });

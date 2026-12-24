@@ -48,7 +48,7 @@ export function loadPortrait(id: string): Promise<HTMLImageElement> {
   return load(`${drawable(id)}__front_0`);
 }
 
-/** The pictures of a species taking and finishing work, by name. Most have none yet. */
+/** The pictures of a species taking and finishing work, by name. */
 export async function loadActs(id: string): Promise<Map<string, HTMLImageElement>> {
   const prefix = `${id}_act__`;
   const names = [...urls.keys()].filter((name) => name.startsWith(prefix));
