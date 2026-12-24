@@ -48,6 +48,13 @@ export function loadPortrait(id: string): Promise<HTMLImageElement> {
   return load(`${drawable(id)}__front_0`);
 }
 
+/** The pictures of a species taking and finishing work, by name. Most have none yet. */
+export async function loadActs(id: string): Promise<Map<string, HTMLImageElement>> {
+  const prefix = `${id}_act__`;
+  const names = [...urls.keys()].filter((name) => name.startsWith(prefix));
+  return new Map(await Promise.all(names.map(async (name) => [name.slice(prefix.length), await load(name)] as const)));
+}
+
 /** The walking pictures, seen from the front and from behind. */
 export async function loadPoses(id: string): Promise<{ front: HTMLImageElement[]; back: HTMLImageElement[] }> {
   const side = (view: 'front' | 'back') => Promise.all(POSES.map((pose) => load(`${drawable(id)}__${view}_${pose}`)));

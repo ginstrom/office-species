@@ -118,6 +118,73 @@
       26
     ]
   },
+  "bear_act": {
+    "anchor": [
+      20,
+      44
+    ],
+    "anims": {},
+    "bounds": [
+      1,
+      18,
+      35,
+      26
+    ],
+    "canvas": "act",
+    "display_scale": 4,
+    "file": "bear_act.png",
+    "frames": {
+      "deliver": {
+        "bounds": [
+          7,
+          18,
+          26,
+          26
+        ],
+        "file": "bear_act__deliver.png"
+      },
+      "finish": {
+        "bounds": [
+          9,
+          18,
+          22,
+          26
+        ],
+        "file": "bear_act__finish.png"
+      },
+      "handout": {
+        "bounds": [
+          1,
+          18,
+          35,
+          26
+        ],
+        "file": "bear_act__handout.png"
+      },
+      "pickup": {
+        "bounds": [
+          9,
+          18,
+          24,
+          26
+        ],
+        "file": "bear_act__pickup.png"
+      },
+      "stand": {
+        "bounds": [
+          9,
+          18,
+          22,
+          26
+        ],
+        "file": "bear_act__stand.png"
+      }
+    },
+    "size": [
+      40,
+      44
+    ]
+  },
   "colt": {
     "anchor": [
       11,
@@ -830,6 +897,73 @@
     "size": [
       22,
       26
+    ]
+  },
+  "pig_act": {
+    "anchor": [
+      20,
+      44
+    ],
+    "anims": {},
+    "bounds": [
+      5,
+      1,
+      30,
+      43
+    ],
+    "canvas": "act",
+    "display_scale": 4,
+    "file": "pig_act.png",
+    "frames": {
+      "finish": {
+        "bounds": [
+          6,
+          1,
+          28,
+          43
+        ],
+        "file": "pig_act__finish.png"
+      },
+      "slam": {
+        "bounds": [
+          5,
+          18,
+          30,
+          26
+        ],
+        "file": "pig_act__slam.png"
+      },
+      "stamped": {
+        "bounds": [
+          9,
+          18,
+          22,
+          26
+        ],
+        "file": "pig_act__stamped.png"
+      },
+      "stand": {
+        "bounds": [
+          9,
+          18,
+          22,
+          26
+        ],
+        "file": "pig_act__stand.png"
+      },
+      "windup": {
+        "bounds": [
+          9,
+          1,
+          22,
+          43
+        ],
+        "file": "pig_act__windup.png"
+      }
+    },
+    "size": [
+      40,
+      44
     ]
   },
   "shark": {

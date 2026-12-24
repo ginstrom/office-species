@@ -1,7 +1,8 @@
 import type { ActKind } from '@shared/jobShow';
-import { ACT_SECONDS, drawAct, poseAt } from './jobActs';
+import { ACT_SECONDS, drawAct, pictureAt, poseAt } from './jobActs';
+import { getActPictures } from './cast';
 import { HEAD_DROP, SEAT_CROP } from '@/theme/cast';
-import { Container, Graphics, Text, Texture } from 'pixi.js';
+import { Container, Graphics, Text, Texture, Sprite } from 'pixi.js';
 import { CharacterSprite, type Direction, type AnimState } from './CharacterSprite';
 import { advanceAlongPath, findPath } from './pathfinding';
 import type { TiledMapRenderer } from './TiledMapRenderer';
@@ -157,6 +158,9 @@ export class Character {
   private acting: { species: string; kind: ActKind; still: boolean; t: number } | null = null;
   /** Hanko, certificates and confetti, in front of the desks. */
   private jobFx: Graphics;
+  /** Stands in for the usual sprite during an act that has pictures. */
+  private actSprite = new Sprite();
+  private actPictures: Map<string, Texture> | null = null;
   private carryingCup = false;
   /** The cup parked on this agent's desk (world-positioned, lives in the char
    *  layer so it survives the agent walking away). */
@@ -236,6 +240,10 @@ export class Character {
     this.jobFx = new Graphics();
     this.jobFx.eventMode = 'none';
     this.jobFx.zIndex = JOB_FX_Z;
+    this.actSprite.anchor.set(0.5, 1);
+    this.actSprite.eventMode = 'none';
+    this.actSprite.visible = false;
+    this.actSprite.zIndex = JOB_FX_Z - 1;
 
     this.deskCup = new Graphics();
     this.deskCup.eventMode = 'none';
@@ -482,6 +490,8 @@ export class Character {
    *  animal is. It turns to face us and stays put until it's over. */
   act(species: string, kind: ActKind, still: boolean): void {
     this.acting = { species, kind, still, t: 0 };
+    this.actPictures = null;
+    void getActPictures(species).then((found) => { if (this.acting?.species === species) this.actPictures = found; }).catch(() => {});
   }
 
   /** Seconds until the act in progress is over. */
@@ -496,10 +506,18 @@ export class Character {
     if (!a) return;
     a.t += dt;
     const over = a.t >= ACT_SECONDS[a.kind];
-    drawAct(this.jobFx, a.species, a.kind, a.t, a.still);
+    const picture = this.actPictures?.get(pictureAt(a.species, a.kind, a.t, a.still) ?? '');
+    drawAct(this.jobFx, a.species, a.kind, a.t, a.still, !!picture);
     this.jobFx.position.set(Math.round(this.sprite.container.x), Math.round(this.sprite.container.y));
     const pose = a.still ? poseAt(a.species, a.kind, -1) : poseAt(a.species, a.kind, a.t);
     this.sprite.setPose(pose.up, pose.wide, pose.tall, pose.lean);
+    this.actSprite.visible = !!picture;
+    this.sprite.container.renderable = !picture;
+    if (picture) {
+      this.actSprite.texture = picture;
+      this.actSprite.position.set(this.jobFx.x, this.jobFx.y - Math.round(pose.up));
+      this.actSprite.scale.set(pose.wide, pose.tall);
+    }
     this.sprite.setAnimation('idle', over ? this.direction : 'down');
     if (over) this.acting = null;
   }
@@ -603,6 +621,7 @@ export class Character {
     this.sprite.container.addChild(this.fx);
     parent.addChild(this.nameTag);
     parent.addChild(this.deskCup);
+    parent.addChild(this.actSprite);
     parent.addChild(this.jobFx);
     parent.addChild(this.thoughtBubble.container);
     this.enableClick();
@@ -979,5 +998,7 @@ export class Character {
     this.deskCup.destroy();
     this.jobFx.parent?.removeChild(this.jobFx);
     this.jobFx.destroy();
+    this.actSprite.parent?.removeChild(this.actSprite);
+    this.actSprite.destroy();
   }
 }

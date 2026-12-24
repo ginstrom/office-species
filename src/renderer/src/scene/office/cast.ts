@@ -1,7 +1,7 @@
 // The cast as the scene draws it: the roster, plus sprite frames as textures.
 
 import { Texture } from 'pixi.js';
-import { loadPoses } from '@/theme/cast';
+import { loadActs, loadPoses } from '@/theme/cast';
 import {
   OFFICE_CAST,
   CAST_BY_NAME,
@@ -15,6 +15,19 @@ import {
 // Re-exported so scene code has one place to import the roster and frames from.
 export { OFFICE_CAST, CAST_BY_NAME, DEFAULT_CHARACTER, castMemberFor, hexToNumber };
 export type { OfficeCharacterName, CastMember };
+
+const acts = new Map<string, Promise<Map<string, Texture>>>();
+
+/** A species' pictures for taking and finishing work. They're all loaded at the first ask. */
+export function getActPictures(species: string): Promise<Map<string, Texture>> {
+  let found = acts.get(species);
+  if (!found) {
+    found = loadActs(species).then((images) => new Map([...images].map(([name, image]) => [name, toTexture(image)])));
+    found.catch(() => acts.delete(species));
+    acts.set(species, found);
+  }
+  return found;
+}
 
 const frameCache = new Map<string, Texture[][]>();
 

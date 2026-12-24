@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
 const { actFor, stageOf } = loadTs('src/shared/jobShow.ts');
-const { ACT_SECONDS, poseAt, drawAct } = loadTs('src/renderer/src/scene/office/jobActs.ts');
+const { ACT_SECONDS, poseAt, pictureAt, drawAct } = loadTs('src/renderer/src/scene/office/jobActs.ts');
 const { SPECIES } = loadTs('src/shared/species.ts');
 
 const piece = (id, state, more = {}) => ({ id, title: `piece ${id}`, state, attempt: 1, mail: [], oldMail: [], ...more });
@@ -63,4 +63,17 @@ test('every act ends as it began, and a still one draws the same thing throughou
   }
   // Handing out, delivering, finishing, and two ways to take work.
   assert.equal(shapes.size, 5);
+});
+
+test('the bear and the pig have every picture their acts ask for', () => {
+  const { existsSync } = require('node:fs');
+  for (const id of ['bear', 'pig']) for (const kind of Object.keys(ACT_SECONDS)) {
+    for (const still of [false, true]) for (let t = 0; t < ACT_SECONDS[kind]; t += 0.05) {
+      const file = `assets/sprites/${id}_act__${pictureAt(id, kind, t, still)}.png`;
+      assert.ok(existsSync(file), `${kind} at ${t}: ${file}`);
+    }
+    assert.equal(pictureAt(id, kind, ACT_SECONDS[kind]), null);
+  }
+  assert.equal(pictureAt('frog', 'finish', 0.5), null);
+  assert.equal(pictureAt('pig', 'pickup', 0.2, true), pictureAt('pig', 'pickup', 1.5, true));
 });
