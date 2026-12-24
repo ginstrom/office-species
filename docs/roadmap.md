@@ -88,8 +88,8 @@ The text was brought forward, so that a release offers English and Japanese. The
 
 - [ ] Universal `.dmg`, AppImage and `.deb`
 - [ ] Decide on Mac signing
-- [ ] Clean-machine installs on both systems (R6)
-- [ ] Credits screen that names Munder Difflin and the-office first (R10), and README screenshots
+- [ ] Clean-machine installs on both systems (R6). The steps are in [releasing.md](releasing.md)
+- [x] Credits screen that names Munder Difflin and the-office first (R10), and README screenshots
 - [ ] Sync with upstream once more
 
 **Done when:** someone else can install it and finish the three-agent task without help.

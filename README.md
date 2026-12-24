@@ -4,9 +4,9 @@
 
 A desktop app that runs your AI coding agents as an office you can watch. The staff are animals, the boss is a bear, and somebody has taken the pig's stapler.
 
-![The office floor: a bear in the corner office, animals at their desks, and a few more in the break room](docs/media/office-floor.png)
+![Three animals taking work at once. Banners across the office say who they are, what they're doing, and what they think of it](docs/media/office-floor.png)
 
-*Each animal is a real agent in its own terminal. The art is a first draft. The look we're after is a cute JRPG, with music and sound effects to match.*
+*Each animal is a real agent in its own terminal. Here a gibbon, a pig and a shark take on work, and none of them sounds pleased.*
 
 It's a parody of a certain 1999 film about hating your job. Japanese comes first. Other languages are a folder you add, not a code change.
 
@@ -18,13 +18,23 @@ We decided to clone it rather than contribute a theme because we want to follow 
 
 ## Status
 
-**It works, but the jokes haven't arrived yet.** You can hire the animals, give the bear a job, and watch him hand it out. We've had a bear and two workers write and test a small tool with Claude Code, and again with Codex. The other engines are still there, but we haven't tested them.
+**It's nearly ready for its first release.** You can hire the animals, give the bear a job, and watch him hand it out. We've had a bear and two workers write and test a small tool with Claude Code, and again with Codex. The other engines are still there, but we haven't tested them.
+
+What the animals do comes from real work. A banner means somebody took a task or finished one. The finale means the bear delivered your job, and a card then says who did what and where to find it. If you'd rather have a quiet office, turn off 「仕事の様子を演出する」 in the settings.
+
+![The finale: a kangaroo, the bear and the pig pose over a banner that says the case is closed](docs/media/finale.png)
+
+Finished jobs also fill the bear's ledger and a shelf of souvenirs in the break room. Click one and somebody explains.
+
+![A page of ten stamps, a full shelf, and a kangaroo explaining that the trophy is for taking part, and that taking part was mandatory](docs/media/souvenirs.png)
+
+**Some of the sound is missing.** There's no music yet, and only the bear and the pig have voices, in Japanese. The rest make noises.
 
 **It's in Japanese or English,** from the first window to the quit dialog. It starts in Japanese. You can switch on the first setup screen, or at any time in the settings (設定 → 一般).
 
 ![Hiring: a gibbon, a pig, a shark, a colt, a kangaroo, a frog and a donkey to choose from](docs/media/hiring.png)
 
-There's no release. To run it from source, you need Node 22 and a logged-in agent CLI, such as Claude Code:
+There's no release yet. To run it from source, you need Node 22 and a logged-in agent CLI, such as Claude Code:
 
 ```sh
 npm ci
@@ -43,6 +53,7 @@ It runs agents under your own logins. Claude Code and Codex agents can read file
 
 - [Design](docs/designs/office-species.md): the cast, the jokes, localization, and how this relates to upstream
 - [Roadmap](docs/roadmap.md): what gets built, in what order, and how we know each step is done
+- [Making a release](docs/releasing.md): the packages, and the tests that need a person
 - [What comes from upstream](UPSTREAM.md): what we import, what we leave out, and how to sync
 
 ## License and credits

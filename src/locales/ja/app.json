@@ -221,7 +221,8 @@
       "autonomyBudgets": "自律性と予算",
       "voice": "オーケストレーターの音声",
       "memoryKnowledge": "記憶とナレッジ",
-      "mcpServers": "MCPサーバー"
+      "mcpServers": "MCPサーバー",
+      "credits": "クレジット"
     },
     "changeHome": {
       "newHome": "新しいホームフォルダ",
@@ -3216,5 +3217,29 @@
     "look": "見てみる",
     "shelf": "休憩室の棚",
     "hide": "おみやげを隠す"
+  },
+  "credits": {
+    "intro": "このアプリは、ほかの人たちの仕事の上に建っています。",
+    "munderDifflin": {
+      "by": "Chaitanya Giriさんと貢献者のみなさん",
+      "what": "AIエージェントが働く様子をオフィスとして眺める、という発想の元です。ターミナル、受信箱、タスクボード、安全確認など、アプリの大部分もここから来ています。"
+    },
+    "theOffice": {
+      "by": "shahar061さん",
+      "what": "オフィスのフロアの一部です。Munder Difflinを通じて受け継ぎました。"
+    },
+    "ours": {
+      "by": "Ryan Ginstrom",
+      "what": "動物たちと、その絵、せりふ、効果音です。"
+    },
+    "voices": "声は、文章で書いた説明をもとにAIで作りました。実在の人の声は使っていません。",
+    "fonts": "フォントの作者とライセンスは、下の「フォント」にあります。",
+    "parody": "Office Speciesは非公式のパロディです。映画『リストラ・マン』、ドラマ『ザ・オフィス』、Munder Difflinの制作者とは関係がなく、承認も受けていません。",
+    "notices": {
+      "upstream": "Munder Difflinとthe-officeのライセンス（原文）",
+      "ours": "Office Speciesのライセンス（原文）",
+      "assets": "音楽の利用条件（原文）",
+      "fonts": "フォント（原文）"
+    }
   }
 }

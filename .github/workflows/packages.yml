@@ -1,0 +1,42 @@
+name: Packages
+
+# Builds the Linux packages, installs them and starts them. The Mac package is
+# built and checked by hand: see docs/releasing.md.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [electron-builder.yml, 'build/**', package-lock.json, tools/check-package.cjs, .github/workflows/packages.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run dist:linux -- --publish never
+      - name: Install the .deb and start it
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./dist/*.deb
+          program=$(readlink -f "$(command -v office-species)")
+          xvfb-run -a node tools/check-package.cjs "$program"
+      - name: Start the AppImage
+        run: |
+          chmod +x dist/*.AppImage
+          (cd dist && ./*.AppImage --appimage-extract > /dev/null)
+          xvfb-run -a node tools/check-package.cjs "$PWD/dist/squashfs-root/office-species"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: |
+            dist/*.deb
+            dist/*.AppImage
+          retention-days: 14
