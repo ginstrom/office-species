@@ -94,7 +94,8 @@ async function play(o) {
     assert.ok(said.length >= cutIns.length - 1, `said ${said.length} of ${cutIns.length} lines`);
     let from = 0;
     for (const text of said) { from = cutIns.indexOf(text, from) + 1; assert.ok(from > 0, `said, and not on screen: ${text}`); }
-    if (!spoken.some((s) => /\.(any|desk)\./.test(s))) assert.match(spoken.at(-1), /\.jam\./);
+    // The same goes for the jam, after any small talk.
+    if (!spoken.some((s) => /\.(any|desk|coffee|table|basement)\./.test(s))) assert.match(spoken.at(-1), /\.jam\./);
   }
   assert.deepEqual(o.errors, []);
 }
