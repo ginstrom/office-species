@@ -87,7 +87,7 @@ export interface HarnessConfig {
    *  usual precedence. Mirrors src/main/config.ts. */
   subAgentDefaultModel?: string;
   /** Which provider+model powers the GOD orchestrator ("Michael"). Default
-   *  'claude' / 'claude-opus-5-5'. Mirrors src/main/config.ts. */
+   *  'claude' / 'opus'. Mirrors src/main/config.ts. */
   godProvider?: AgentProvider;
   godModel?: string;
   /** A hand edited orchestrator command (0.5.3 bug 20). Wins over the line

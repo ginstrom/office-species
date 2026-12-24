@@ -43,7 +43,8 @@ This comes before the jokes, so they're written once, in the right place.
 - [x] Move hardcoded text out of components, dialogs, menus and notifications (R4)
 - [x] Japanese fonts, bubble sizes and line breaks
 - [x] Test Japanese input on Linux (Ubuntu 24.04, X11) with fcitx5 and ibus
-- [ ] Test Japanese input by hand on macOS, and on Linux under Wayland
+- [x] Test Japanese input by hand on macOS
+- [ ] Test Japanese input by hand on Linux under Wayland
 - [x] Read all of the imported Japanese and fix what sounds translated
 
 **Done when:** a pseudo-locale walk finds no hardcoded text, and a fresh install is in Japanese from the first window to the quit dialog.

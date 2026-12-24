@@ -18,6 +18,7 @@ import type { ToolStatus } from '../shared/toolCatalog';
 import type { WorktreeDeleteRefusal, WorktreeRow, WorktreeWork } from '../shared/worktreeList';
 export type { ToolStatus } from '../shared/toolCatalog';
 import type { ModelCatalog } from '../shared/modelCatalogPayload';
+import type { RecommendedModel } from '../shared/recommendedModel';
 export type { ModelCatalog, CatalogModel } from '../shared/modelCatalogPayload';
 import type { HookEvent } from '../shared/hookEvents';
 export type { HookEvent } from '../shared/hookEvents';
@@ -312,7 +313,7 @@ export interface HarnessConfig {
   defaultCommand: string;
   defaultModel?: string;
   /** Which provider+model powers the GOD orchestrator ("Michael"). Default
-   *  'claude' / 'claude-opus-5-5'. Mirrors src/main/config.ts. */
+   *  'claude' / 'opus'. Mirrors src/main/config.ts. */
   godProvider?: AgentProvider;
   godModel?: string;
   /** A hand edited orchestrator command (0.5.3 bug 20). Wins over the line
@@ -1177,6 +1178,8 @@ const api = {
   modelCatalog: (force?: boolean): Promise<{
     catalog: ModelCatalog | null; fetchedAt: number; stale: boolean;
   }> => ipcRenderer.invoke('models:catalog', force),
+  /** The model an installed CLI would pick, or null to leave it to the CLI. */
+  recommendedModel: (provider: AgentProvider): Promise<RecommendedModel | null> => ipcRenderer.invoke('models:recommended', provider),
   /** Skills already installed for the coding agents on this machine. */
   skillsLocal: (cwd?: string): Promise<LocalSkill[]> => ipcRenderer.invoke('skills:local', cwd),
   /** The browsable skills catalog (cached; `force` re-fetches). */

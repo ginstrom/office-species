@@ -110,3 +110,10 @@ test('subscribers receive the same shape a config read returns', () => {
   assert.deepEqual(seen[seen.length - 1], readConfig());
   off();
 });
+
+test('"CLI default" for the orchestrator stays that way when it is read back', () => {
+  writeConfig({ godProvider: 'codex', godModel: 'some-model' });
+  writeConfig({ godModel: undefined });
+  assert.equal(readConfig().godProvider, 'codex');
+  assert.equal(readConfig().godModel, undefined);
+});

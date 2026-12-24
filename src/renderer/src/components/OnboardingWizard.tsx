@@ -11,6 +11,8 @@ import { providerPreset } from '@shared/agentProvider';
 import {
   classifyEngineAvailability, engineAvailabilityBadge, engineBlocksOnboarding
 } from '@shared/engineAvailability';
+import { ENGINE_NAME } from '@shared/engine';
+import { suggestedEngine, withModel, type RecommendedModel } from '@shared/recommendedModel';
 import type { ToolStatus } from '@shared/toolCatalog';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import { useFolderCheck } from '@/hooks/useFolderCheck';
@@ -105,10 +107,6 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
   const [home, setHome] = useState<string>('');
   const [repos, setRepos] = useState<string[]>([]);
   const [autoMode, setAutoMode] = useState<boolean>(false);
-  const [godProvider, setGodProvider] = useState<AgentProvider>('claude');
-  const [godModel, setGodModel] = useState<string | undefined>(
-    providerPreset('claude').recommendedOrchestratorModel
-  );
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   // What the home folder already is, said on the home step as soon as it is picked or typed.
@@ -121,13 +119,25 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
   // is blocked, because a broken probe must not lock a new user out.
   const [engines, setEngines] = useState<ToolStatus[] | undefined>();
   const [probing, setProbing] = useState(false);
+  // What Codex and Antigravity say they'd pick. Until they answer, and if they
+  // don't, it's "CLI default", so nobody waits for them.
+  const [asked, setAsked] = useState<Partial<Record<AgentProvider, RecommendedModel | null>>>({});
   const probeEngines = async () => {
     setProbing(true);
+    for (const id of ['codex', 'antigravity'] as const) {
+      window.cth.recommendedModel(id).then((model) => setAsked((was) => ({ ...was, [id]: model })), () => { /* CLI default */ });
+    }
     try { setEngines(await window.cth.toolsStatus()); }
     catch { /* leave undefined: unknown, never blocking */ }
     finally { setProbing(false); }
   };
   useEffect(() => { void probeEngines(); }, []);
+  // We suggest an engine and its model until the user picks one, or goes on with
+  // what's shown. After that, a late answer changes nothing.
+  const suggested = suggestedEngine(engines, onboardingEngineChoices().eligible.map((p) => p.id));
+  const [picked, setPicked] = useState<{ provider?: AgentProvider; model?: { id?: string } }>({});
+  const godProvider = picked.provider ?? suggested;
+  const godModel = picked.model ? picked.model.id : providerPreset(godProvider).recommendedOrchestratorModel ?? asked[godProvider]?.id;
   const selectedEngine = classifyEngineAvailability(engines, godProvider);
   const engineBlocked = engineBlocksOnboarding(selectedEngine);
 
@@ -419,9 +429,9 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                   <span style={{ flexShrink: 0, marginTop: 1 }}><Icon name="sparkle" /></span>
                   <span>
                     {plain ? (
-                      <Trans i18nKey="onboarding.orchestrator.cliAgentPlain" components={{ strong: <strong /> }} />
+                      <Trans i18nKey="onboarding.orchestrator.cliAgentPlain" values={{ engine: ENGINE_NAME[suggested] }} components={{ strong: <strong /> }} />
                     ) : (
-                      <Trans i18nKey="onboarding.orchestrator.cliAgent" components={{ strong: <strong /> }} />
+                      <Trans i18nKey="onboarding.orchestrator.cliAgent" values={{ engine: ENGINE_NAME[suggested] }} components={{ strong: <strong /> }} />
                     )}
                   </span>
                 </div>
@@ -442,12 +452,8 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                           name="godProvider"
                           value={p.id}
                           checked={sel}
-                          onChange={() => {
-                            setGodProvider(p.id);
-                            // Reset the model to the new provider's recommended pick so the
-                            // dropdown below always shows a valid model for the chosen engine.
-                            setGodModel(p.recommendedOrchestratorModel);
-                          }}
+                          // The model goes back to the one suggested for this engine.
+                          onChange={() => setPicked({ provider: p.id })}
                           style={{ width: 16, height: 16, flexShrink: 0 }}
                         />
                         <span style={{
@@ -480,7 +486,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                             }}>{t(`onboardingEngine.badge.${a.state}`)}</span>
                           );
                         })()}
-                        {p.id === 'claude' && (
+                        {p.id === suggested && (
                           <span style={{
                             fontSize: 10, padding: '1px 5px', lineHeight: '16px',
                             background: 'var(--cth-lemon)',
@@ -550,10 +556,10 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                   <div style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('onboarding.orchestrator.model')}</div>
                   <select
                     value={godModel ?? ''}
-                    onChange={(e) => setGodModel(e.target.value || undefined)}
+                    onChange={(e) => setPicked({ provider: godProvider, model: { id: e.target.value || undefined } })}
                     style={inputStyle}
                   >
-                    {modelsForProvider(godProvider).map((m) => (
+                    {withModel(modelsForProvider(godProvider), asked[godProvider]).map((m) => (
                       <option key={m.label} value={m.id ?? ''}>{m.label}</option>
                     ))}
                   </select>
@@ -767,6 +773,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                         setError(t('onboardingEngine.missing', { engine: providerPreset(godProvider).label }));
                         return;
                       }
+                      if (step === 'orchestrator') setPicked({ provider: godProvider, model: { id: godModel } });
                       setError(undefined);
                       setStep(nextStep(step));
                     }}

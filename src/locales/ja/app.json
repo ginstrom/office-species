@@ -1038,8 +1038,8 @@
     "orchestrator": {
       "descPlain": "{{godName}}はあなたの分身です。あなたの依頼を読んでタスクに分け、適切なエージェントに渡します。フロアのボスですが、そのボスはあなたです。{{godName}}を動かすAIエンジンを選んでください。",
       "desc": "{{godName}}はあなたの分身で、先ほど紹介したフロアのボスです。依頼を仕分けてタスクを割り当て、チームを管理し、本当にあなたの判断が必要なことだけを回します。{{godName}}を動かすエンジンとモデルを選んでください。コンテキストが長く、性能の高いモデルがおすすめです。",
-      "cliAgentPlain": "<strong>CLIエージェント</strong>とは、コンピューター上で動くAIコーディングアシスタントです。Claude Code（Anthropic）、Codex（OpenAI）、Antigravity（Google Gemini）がよく使われています。<strong>あなたの分身</strong>は常に稼働し、オフィス全体を運営します。おすすめはClaude CodeのOpus 4.8（1M）です。ほかのエージェントは後から追加・切り替えできます。",
-      "cliAgent": "各選択肢は<strong>CLIエンジン</strong>です（Claude Code、Codex、Antigravity/Gemini、またはQwenのようなローカルプロキシ）。「インストール済み」のエンジンはこのマシンにすでにあります。「初回起動時にインストール」は、{{godName}}の初回起動時にアプリがセットアップするという意味です。<strong>あなたの分身</strong>（{{godName}}）は、オフィス全体を取りまとめるエンジンです。推奨：Claude Code · Opus 4.8 · 1M。ほかのプロバイダーは後からエージェントごとに設定できます。",
+      "cliAgentPlain": "<strong>CLIエージェント</strong>とは、コンピューター上で動くAIコーディングアシスタントです。Claude Code（Anthropic）、Codex（OpenAI）、Antigravity（Google Gemini）がよく使われています。<strong>あなたの分身</strong>は常に稼働し、オフィス全体を運営します。おすすめは{{engine}}です。ほかのエージェントは後から追加・切り替えできます。",
+      "cliAgent": "各選択肢は<strong>CLIエンジン</strong>です（Claude Code、Codex、Antigravity/Gemini、またはQwenのようなローカルプロキシ）。「インストール済み」のエンジンはこのマシンにすでにあります。「初回起動時にインストール」は、{{godName}}の初回起動時にアプリがセットアップするという意味です。<strong>あなたの分身</strong>（{{godName}}）は、オフィス全体を取りまとめるエンジンです。推奨：{{engine}}。ほかのプロバイダーは後からエージェントごとに設定できます。",
       "recommended": "おすすめ",
       "workersOnly": "臨時エージェントのみ",
       "workersOnlyHint": "まだ社内メールを処理できないため、分身には使えません。臨時エージェントの採用には使えます。",

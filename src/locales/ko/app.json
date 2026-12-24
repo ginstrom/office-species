@@ -1017,8 +1017,8 @@
     "orchestrator": {
       "descPlain": "{{godName}}은(는) 나의 클론입니다. 요청을 읽고, 작업으로 나누고, 알맞은 에이전트에게 넘깁니다. 플로어의 상사는 클론이지만, 클론의 상사는 여전히 사용자입니다. 클론을 구동할 AI 엔진을 선택하세요.",
       "desc": "{{godName}}은(는) 나의 클론이자 방금 본 플로어의 상사입니다. 요청을 분류하고, 작업을 배정하고, 팀을 관리하며, 정말 사용자가 필요한 일만 올립니다. 클론을 구동할 엔진과 모델을 선택하세요. 컨텍스트가 길고 성능이 높은 모델을 권장합니다.",
-      "cliAgentPlain": "<strong>CLI 에이전트</strong>는 컴퓨터에서 실행되는 AI 코딩 어시스턴트입니다. 대표적으로 Claude Code (Anthropic), Codex (OpenAI), Antigravity (Google Gemini)가 있습니다. <strong>클론</strong>은 항상 켜져 있으면서 오피스 전체를 운영하는 에이전트입니다. Opus 4.8 (1M)에서 실행하는 Claude Code를 권장합니다. 나머지는 나중에 추가하거나 바꿀 수 있습니다.",
-      "cliAgent": "각 옵션은 <strong>CLI 엔진</strong>입니다 (Claude Code, Codex, Antigravity/Gemini 또는 Qwen 같은 로컬 프록시). 설치됨으로 표시된 엔진은 이미 이 컴퓨터에 있습니다. 첫 실행 시 설치는 {{godName}}이(가) 처음 시작할 때 앱이 설치한다는 뜻입니다. <strong>클론</strong>({{godName}})은 하이브 전체를 조율하는 엔진입니다. 권장: Claude Code · Opus 4.8 · 1M. 다른 제공자는 나중에 에이전트별로 연결할 수 있습니다.",
+      "cliAgentPlain": "<strong>CLI 에이전트</strong>는 컴퓨터에서 실행되는 AI 코딩 어시스턴트입니다. 대표적으로 Claude Code (Anthropic), Codex (OpenAI), Antigravity (Google Gemini)가 있습니다. <strong>클론</strong>은 항상 켜져 있으면서 오피스 전체를 운영하는 에이전트입니다. 권장 엔진은 {{engine}}입니다. 나머지는 나중에 추가하거나 바꿀 수 있습니다.",
+      "cliAgent": "각 옵션은 <strong>CLI 엔진</strong>입니다 (Claude Code, Codex, Antigravity/Gemini 또는 Qwen 같은 로컬 프록시). 설치됨으로 표시된 엔진은 이미 이 컴퓨터에 있습니다. 첫 실행 시 설치는 {{godName}}이(가) 처음 시작할 때 앱이 설치한다는 뜻입니다. <strong>클론</strong>({{godName}})은 하이브 전체를 조율하는 엔진입니다. 권장: {{engine}}. 다른 제공자는 나중에 에이전트별로 연결할 수 있습니다.",
       "recommended": "권장",
       "workersOnly": "임시 에이전트 전용",
       "workersOnlyHint": "아직 하이브 메일을 처리할 수 없어 클론을 실행할 수 없습니다. 임시 에이전트를 채용할 때는 계속 사용할 수 있습니다.",

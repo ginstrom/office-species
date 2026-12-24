@@ -254,7 +254,7 @@ export function engineEnv(base: Record<string, string | undefined>): Record<stri
  *  through a shell (Node refuses a .cmd or .bat without one), as claudeVersionOnce runs claude.cmd;
  *  every argument here is a fixed word, never text from a person or a file. Through a shell the
  *  engine is the shell's child, so it is ended with its tree (hardKillTree: taskkill /T). */
-function runEngine(bin: string, args: string[], env: Record<string, string>, cwd: string, stdin: boolean): {
+export function runEngine(bin: string, args: string[], env: Record<string, string>, cwd: string, stdin: boolean): {
   child: ChildProcess | null; stop(): void;
 } {
   const viaShell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(bin);
@@ -346,7 +346,7 @@ export function askOpencodeAuthList(bin: string, env: Record<string, string>, cw
 }
 
 /** Run an engine for what it prints, or null. `mustSucceed` drops the output of a failed exit. */
-function runPrint(bin: string, args: string[], env: Record<string, string>, cwd: string, mustSucceed: boolean): Promise<string | null> {
+export function runPrint(bin: string, args: string[], env: Record<string, string>, cwd: string, mustSucceed: boolean, timeoutMs = RUN_TIMEOUT_MS): Promise<string | null> {
   return new Promise((resolve) => {
     const run = runEngine(bin, args, env, cwd, false);
     const child = run.child;
@@ -358,7 +358,7 @@ function runPrint(bin: string, args: string[], env: Record<string, string>, cwd:
       run.stop();
       resolve(value);
     };
-    const timer = setTimeout(() => done(null), RUN_TIMEOUT_MS);
+    const timer = setTimeout(() => done(null), timeoutMs);
     if (!child) { done(null); return; }
     const chunks: Buffer[] = [];
     let seen = 0;

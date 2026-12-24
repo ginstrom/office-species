@@ -7,7 +7,8 @@
 // 1. Each folder in src/locales passes the rules in src/shared/locales.ts. A
 //    supported language has to be complete. A draft only gets a report.
 // 2. Every key the code asks for is in English, with no text beside the key.
-// 3. No text on screen, in a dialog, a menu or a notification is in the code.
+// 3. No language names a model. Setup asks the CLI, and names go out of date.
+// 4. No text on screen, in a dialog, a menu or a notification is in the code.
 
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -23,6 +24,13 @@ const { SPECIES } = loadTs('src/shared/species.ts');
 
 const read = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : undefined);
 
+/** A model by name: "Opus", "GPT-5.6", "Gemini 3.1 Pro". An engine's own name is fine. */
+const MODEL_NAME = /\b(Opus|Sonnet|Haiku|Fable)\b|\b(GPT|Gemini|Claude|Grok|Kimi|Qwen|Composer|Llama)[- ]?K?\d|\bclaude-[a-z]+-\d/i;
+function modelNames(node, key = '') {
+  if (typeof node === 'string') return MODEL_NAME.test(node) ? [`${key} names a model: ${node.match(MODEL_NAME)[0]}`] : [];
+  return Object.entries(node ?? {}).flatMap(([k, v]) => modelNames(v, !key ? k : key.endsWith(':') ? `${key} ${k}` : `${key}.${k}`));
+}
+
 function checkLocales(folder = path.join(REPO, 'src/locales')) {
   const source = read(path.join(folder, SOURCE_LANGUAGE, 'app.json'));
   const report = {};
@@ -30,6 +38,7 @@ function checkLocales(folder = path.join(REPO, 'src/locales')) {
     const file = (name) => path.join(folder, code, name);
     const files = { info: read(file('locale.json')), app: read(file('app.json')), flavor: read(file('flavor.json')) };
     const { errors, missing } = checkLocale(code, files, source, SPECIES);
+    errors.push(...modelNames(files.app, 'app:'), ...modelNames(files.flavor, 'flavor:'));
     for (const font of files.info?.bundledFonts ?? []) {
       if (!fs.existsSync(file(path.join('fonts', font.file)))) errors.push(`fonts/${font.file} is missing`);
     }
@@ -190,7 +199,7 @@ function checkCode(repo = REPO) {
     });
 }
 
-module.exports = { checkCode, checkLocales, hardcodedText, keyProblems };
+module.exports = { checkCode, checkLocales, hardcodedText, keyProblems, modelNames };
 
 if (require.main === module) {
   let failed = 0;

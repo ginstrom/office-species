@@ -172,6 +172,7 @@ import {
   inferAgentProvider,
   installInfoForProvider,
   isClaudeProvider,
+  isAgentProvider,
   providerPreset,
   type AgentProvider
 } from '../shared/agentProvider';
@@ -186,6 +187,7 @@ import { loginLinkToOpen, type LoginEvent } from '../shared/cliLogin';
 import { isFloorState, type FloorState } from '../shared/hivePicker';
 import { freshAfterFailedResume, freshOrSignIn, resumeRefusal, withoutResume } from '../shared/resumeRetry';
 import { loadModelCatalog } from './modelCatalog';
+import { askRecommendedModel } from './recommendedModel';
 import {
   CODEX_REMOTE_SOCKET_RELATIVE,
   codexRemoteAliasPath,
@@ -6125,6 +6127,12 @@ ipcMain.handle('hive:codexSizeClearText', (_evt, id: unknown) => (typeof id === 
 const MODEL_CATALOG_CACHE = () => join(app.getPath('userData'), 'model-catalog.json');
 ipcMain.handle('models:catalog', async (_evt, force: unknown) =>
   loadModelCatalog(MODEL_CATALOG_CACHE(), { force: force === true }));
+/** The model an installed CLI would pick, or null to leave it to the CLI (main/recommendedModel.ts). */
+ipcMain.handle('models:recommended', async (_evt, provider: unknown) => {
+  if (!isAgentProvider(provider)) return null;
+  await launchEnvReady();
+  return askRecommendedModel(provider, ptyManager.commandPath(providerPreset(provider).defaultCommand), engineEnv(ptyManager.childEnv()), homedir());
+});
 
 
 /** Reveal a skill on disk. `openExternal` is deliberately https-only, so a

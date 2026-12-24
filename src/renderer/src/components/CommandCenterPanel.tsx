@@ -30,6 +30,7 @@ import { isComposingKey } from '@shared/imeGuard';
 import { useRtl } from '@/i18n/useDirection';
 import { CommandField } from './CommandField';
 import { planAgentRestart } from '@shared/agentRestart';
+import { withModel, type RecommendedModel } from '@shared/recommendedModel';
 import { applyFloorDelivery } from './floorDelivery';
 import { mainText, caughtText } from '@/i18n';
 
@@ -355,6 +356,9 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
   const [agentTokenCaps, setAgentTokenCaps] = useState<Record<string, number>>({});
   const [engineProvider, setEngineProvider] = useState<AgentProvider>('claude');
   const [engineModel, setEngineModel] = useState<string | undefined>(undefined);
+  /** What the engine being picked says it would run, and which one was asked last. */
+  const [engineSuggestion, setEngineSuggestion] = useState<RecommendedModel | null>(null);
+  const askedEngine = useRef<AgentProvider | null>(null);
   const [restartErrors, setRestartErrors] = useState<Record<string, string>>({});
   // Hand edits to an agent's command box, keyed by agent id. No entry means the
   // box shows the stored line; a restart or a model pick drops the entry.
@@ -946,6 +950,15 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                     setEngineProvider(p);
                     const preset = AGENT_PROVIDER_PRESETS.find((x) => x.id === p);
                     setEngineModel(preset?.recommendedOrchestratorModel);
+                    setEngineSuggestion(null);
+                    askedEngine.current = p;
+                    if (!preset?.recommendedOrchestratorModel) {
+                      window.cth.recommendedModel(p).then((model) => {
+                        if (!model || askedEngine.current !== p) return;
+                        setEngineSuggestion(model);
+                        setEngineModel((now) => now ?? model.id); // unless one was picked meanwhile
+                      }, () => { /* CLI default */ });
+                    }
                   }}
                 >
                   {/* Every engine is listed; the ones that cannot run him are disabled
@@ -959,9 +972,9 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                 <Select
                   value={engineModel ?? ''}
                   disabled={restarting === a.id}
-                  onChange={(v) => setEngineModel(v || undefined)}
+                  onChange={(v) => { if (!engineSuggestion) askedEngine.current = null; setEngineModel(v || undefined); }}
                 >
-                  {modelsForProvider(engineProvider).map((m) => (
+                  {withModel(withModel(modelsForProvider(engineProvider), engineSuggestion), engineModel ? { id: engineModel, label: modelWord(engineProvider, engineModel) ?? engineModel } : null).map((m) => (
                     <option key={m.label} value={m.id ?? ''}>{m.label}</option>
                   ))}
                 </Select>

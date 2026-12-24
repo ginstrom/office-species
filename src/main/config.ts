@@ -239,7 +239,7 @@ export interface HarnessConfig {
    *  are those that can receive inbox (claude/codex/antigravity/qwen). */
   godProvider?: AgentProvider;
   /** The model GOD runs on. Unset falls back to the provider preset's
-   *  `recommendedOrchestratorModel`, then MODEL_GOD. Default 'claude-opus-5-5'. */
+   *  `recommendedOrchestratorModel`, then the CLI's own default. */
   godModel?: string;
   /** A hand edited orchestrator command (0.5.3 bug 20). Wins over the line
    *  derived from godProvider and godModel; see shared/godCommand.ts. */
@@ -553,12 +553,13 @@ const DEFAULTS: HarnessConfig = {
   orchestratorMaySpawn: true,
   defaultCommand: 'claude',
   godProvider: 'claude',
-  godModel: 'claude-opus-5-5',
+  // No godModel. "CLI default" is saved as none, and a default here would come
+  // back in its place: Codex was started with a Claude model.
   // Global default model for every agent that hasn't picked one explicitly — wins
   // over the role-based tiers (modelForRole) in the spawn handler, so all agents
-  // (incl. god) default to Opus 5.5 (founder, 24 Sep). A per-agent model choice
+  // (incl. god) default to the latest Opus. A per-agent model choice
   // still overrides it.
-  defaultModel: 'claude-opus-5-5',
+  defaultModel: 'opus',
   // Seeded from the MCP catalog so the consent defaults never drift from it
   // (safe-readonly ON, write/secret OFF).
   mcpDefaults: defaultMcpDefaults(),
@@ -1217,7 +1218,6 @@ export function resetConfig(): HarnessConfig {
 /** Model ids by tier (Lane A #6.4). Kept in sync with the claude list in
  *  src/shared/modelCatalog.json, which `agentModels()` in
  *  src/renderer/src/store/config.ts reads. */
-const MODEL_GOD = 'claude-opus-5-5';                  // orchestration — highest capability
 const MODEL_WORKER = 'claude-sonnet-4-6';             // general execution
 const MODEL_HELPER = 'claude-haiku-4-5-20251001';     // narrow, cheap helpers
 
@@ -1240,9 +1240,9 @@ export function modelForRole(
 ): string | undefined {
   if (meta.isGod) {
     // GOD engine is selectable: an explicit godModel wins, else the chosen
-    // provider's recommended orchestrator model, else the legacy Opus default.
+    // provider's recommended orchestrator model, else the CLI's own default.
     const preset = providerPreset(config?.godProvider ?? 'claude');
-    return config?.godModel ?? preset.recommendedOrchestratorModel ?? MODEL_GOD;
+    return config?.godModel ?? preset.recommendedOrchestratorModel;
   }
   const hay = `${meta.role ?? ''} ${(meta.capabilities ?? []).join(' ')}`.toLowerCase();
   if (/\b(triage|rout|verif|lint|format|summar|classif|label)/.test(hay)) return MODEL_HELPER;
