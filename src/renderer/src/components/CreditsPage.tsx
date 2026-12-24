@@ -5,13 +5,8 @@ import assetsLicense from '../../../../LICENSE-ASSETS?raw';
 import upstreamLicense from '../../../../LICENSE-UPSTREAM?raw';
 import fontsLicense from '@/assets/fonts/LICENSE.txt?raw';
 import japaneseFontLicense from '../../../locales/ja/fonts/LICENSE.txt?raw';
+import { NAMES, PROJECTS } from './credits';
 import './credits.css';
-
-const PROJECTS = [
-  { id: 'munderDifflin', name: 'Munder Difflin', license: 'MIT', url: 'https://github.com/HarnessMD/munder-difflin' },
-  { id: 'theOffice', name: 'the-office', license: 'ISC', url: 'https://github.com/shahar061/the-office' },
-  { id: 'ours', name: 'Office Species', license: 'MIT', url: 'https://github.com/ginstrom/office-species' }
-] as const;
 
 /** The notices themselves, word for word, so never translated. */
 const NOTICES = [
@@ -31,17 +26,17 @@ export function Credits() {
           <li key={id} data-credit={id}>
             <h3>{name}</h3>
             <small>{t(`credits.${id}.by`)} · {terms}</small>
-            <p>{t(`credits.${id}.what`)}</p>
+            <p>{t(`credits.${id}.what`, NAMES)}</p>
             <a href={url} onClick={(e) => { e.preventDefault(); void window.cth.openExternal(url); }}>{url.replace('https://', '')}</a>
           </li>
         ))}
       </ul>
       <p>{t('credits.voices')}</p>
       <p>{t('credits.fonts')}</p>
-      <p>{t('credits.parody')}</p>
+      <p>{t('credits.parody', NAMES)}</p>
       {NOTICES.map(({ id, text }) => (
         <details key={id} data-notice={id}>
-          <summary>{t(`credits.notices.${id}`)}</summary>
+          <summary>{t(`credits.notices.${id}`, NAMES)}</summary>
           <pre lang="en">{text}</pre>
         </details>
       ))}

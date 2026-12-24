@@ -567,6 +567,7 @@ async function sizeToProcessGrid(entry: TerminalEntry): Promise<void> {
         }
         return;
       }
+      if (!entry.held) return; // released while we were asking
       const now = Date.now();
       if (entry.held.length) {
         firstByteAt ||= now;

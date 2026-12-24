@@ -7,7 +7,7 @@ import { UpdatesSection } from './UpdatesSection';
 import { WorktreesPanel } from './WorktreesPanel';
 import { SetupPanel } from './SetupPanel';
 import { SoundSettings } from './SoundControls';
-import { Credits } from './Credits';
+import { Credits } from './CreditsPage';
 import { PixelButton } from './PixelButton';
 import { PixelPanel } from './PixelPanel';
 import { Icon } from './Icon';
