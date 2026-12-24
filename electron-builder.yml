@@ -131,6 +131,8 @@ dmg:
 # ---- Linux ----
 linux:
   category: Development
+  # A .deb has to have one, and anyone who installs it can read it.
+  maintainer: Ryan Ginstrom <ginstrom@users.noreply.github.com>
   icon: build/icon.png
   target:
     - target: AppImage
