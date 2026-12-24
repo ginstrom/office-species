@@ -57,7 +57,7 @@ On an Apple silicon Mac, the typecheck and build pass. So does the test suite: 1
 | There are no sound effects or music. The only audio is the optional voice chat | Sound is all new work |
 | Portraits are built from human parts: skin, hair, glasses | Animals need a different source of sprites |
 | Settings content, the model list and update checks come from upstream's GitHub | These must be removed or repointed |
-| CI runs only on macOS | Linux needs its own job |
+| Upstream's CI runs only on macOS | Ours runs only on Linux, and macOS is checked by hand |
 
 Upstream also moves fast: at least 36 commits touched `src` in the past week. `main/index.ts` (8,573 lines) and `main/hive.ts` (5,742) are among the busiest files, so that's where our edits would hurt most.
 
