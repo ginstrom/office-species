@@ -78,7 +78,7 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 - [ ] Record the English chatter, with voices that suit the English lines. This comes after #6 and #7, so their lines are recorded too
 - [x] Check every English `app` string against the new theme
 - [x] Mark English `supported`, so a release offers it
-- [ ] Write a short guide to adding a language
+- [x] Write a short [guide to adding a language](languages.md)
 
 The text was brought forward, so that a release offers English and Japanese. The recorded voices wait for M3's.
 

@@ -53,6 +53,7 @@ It runs agents under your own logins. Claude Code and Codex agents can read file
 
 - [Design](docs/designs/office-species.md): the cast, the jokes, localization, and how this relates to upstream
 - [Roadmap](docs/roadmap.md): what gets built, in what order, and how we know each step is done
+- [Adding a language](docs/languages.md): a folder, some jokes, and voices if you like
 - [Making a release](docs/releasing.md): the packages, and the tests that need a person
 - [What comes from upstream](UPSTREAM.md): what we import, what we leave out, and how to sync
 

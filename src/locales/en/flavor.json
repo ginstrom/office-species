@@ -66,309 +66,672 @@
     },
     "bear": {
       "any": [
-        "no rush. if I could have it by five, that would be great."
+        {
+          "id": "bear.any.1",
+          "text": "no rush. if I could have it by five, that would be great."
+        }
       ],
       "jam": [
-        "yeah, if somebody could go ahead and fix that, that would be great.",
-        "it says check the tray. so, did we check the tray?"
+        {
+          "id": "bear.jam.1",
+          "text": "yeah, if somebody could go ahead and fix that, that would be great."
+        },
+        {
+          "id": "bear.jam.2",
+          "text": "it says check the tray. so, did we check the tray?"
+        }
       ],
       "desk": [
-        "got a second? it’s about four hours.",
-        "so, Saturday. you’re not doing anything Saturday.",
-        "busy, busy. I should get more coffee.",
-        "we’re like a family here. families don’t get overtime."
+        {
+          "id": "bear.desk.1",
+          "text": "got a second? it’s about four hours."
+        },
+        {
+          "id": "bear.desk.2",
+          "text": "so, Saturday. you’re not doing anything Saturday."
+        },
+        {
+          "id": "bear.desk.3",
+          "text": "busy, busy. I should get more coffee."
+        },
+        {
+          "id": "bear.desk.4",
+          "text": "we’re like a family here. families don’t get overtime."
+        }
       ],
       "coffee": [
-        "don’t wash my mug. that’s where the flavor is."
+        {
+          "id": "bear.coffee.1",
+          "text": "don’t wash my mug. that’s where the flavor is."
+        }
       ],
       "table": [
-        "a break? sure, sure. so, how long would you say?"
+        {
+          "id": "bear.table.1",
+          "text": "a break? sure, sure. so, how long would you say?"
+        }
       ],
       "shelf": [
-        "bit empty, isn’t it. finish a job and somebody tends to leave something."
+        {
+          "id": "bear.shelf.1",
+          "text": "bit empty, isn’t it. finish a job and somebody tends to leave something."
+        }
       ],
       "souvenir": [
-        "that’s not me, by the way. though I did keep the salmon."
+        {
+          "id": "bear.souvenir.1",
+          "text": "that’s not me, by the way. though I did keep the salmon."
+        }
       ]
     },
     "gibbon": {
       "any": [
-        "is there a version of Monday that’s optional?"
+        {
+          "id": "gibbon.any.1",
+          "text": "is there a version of Monday that’s optional?"
+        }
       ],
       "desk": [
-        "I lent someone my motivation. haven’t seen it since.",
-        "I’m looking at the screen. that’s the whole activity.",
-        "I started my vacation request three years ago. it’s coming along.",
-        "there’s a pillow in my drawer. it’s a business pillow."
+        {
+          "id": "gibbon.desk.1",
+          "text": "I lent someone my motivation. haven’t seen it since."
+        },
+        {
+          "id": "gibbon.desk.2",
+          "text": "I’m looking at the screen. that’s the whole activity."
+        },
+        {
+          "id": "gibbon.desk.3",
+          "text": "I started my vacation request three years ago. it’s coming along."
+        },
+        {
+          "id": "gibbon.desk.4",
+          "text": "there’s a pillow in my drawer. it’s a business pillow."
+        }
       ],
       "jam": [
-        "it says error. honestly, same."
+        {
+          "id": "gibbon.jam.1",
+          "text": "it says error. honestly, same."
+        }
       ],
       "coffee": [
-        "I come for the coffee. the job is a side effect."
+        {
+          "id": "gibbon.coffee.1",
+          "text": "I come for the coffee. the job is a side effect."
+        }
       ],
       "table": [
-        "I’m on my break. it’s going on nine hours."
+        {
+          "id": "gibbon.table.1",
+          "text": "I’m on my break. it’s going on nine hours."
+        }
       ],
       "basement": [
-        "quiet down here. I could stay. I might."
+        {
+          "id": "gibbon.basement.1",
+          "text": "quiet down here. I could stay. I might."
+        }
       ]
     },
     "pig": {
       "any": [
-        "they moved my desk again. there’s a boiler in it."
+        {
+          "id": "pig.any.1",
+          "text": "they moved my desk again. there’s a boiler in it."
+        }
       ],
       "jam": [
-        "it wasn’t me. not today.",
-        "one of the pages landed on my desk. I’m keeping it."
+        {
+          "id": "pig.jam.1",
+          "text": "it wasn’t me. not today."
+        },
+        {
+          "id": "pig.jam.2",
+          "text": "one of the pages landed on my desk. I’m keeping it."
+        }
       ],
       "desk": [
-        "has anyone seen my stapler? it’s the red one.",
-        "these aren’t my boxes. I’m just where the boxes go.",
-        "the cake ran out right before me. again.",
-        "they said by end of day. they didn’t say whose."
+        {
+          "id": "pig.desk.1",
+          "text": "has anyone seen my stapler? it’s the red one."
+        },
+        {
+          "id": "pig.desk.2",
+          "text": "these aren’t my boxes. I’m just where the boxes go."
+        },
+        {
+          "id": "pig.desk.3",
+          "text": "the cake ran out right before me. again."
+        },
+        {
+          "id": "pig.desk.4",
+          "text": "they said by end of day. they didn’t say whose."
+        }
       ],
       "coffee": [
-        "it ran out at me. it always runs out at me."
+        {
+          "id": "pig.coffee.1",
+          "text": "it ran out at me. it always runs out at me."
+        }
       ],
       "table": [
-        "can I sit here? ...I’ll stand."
+        {
+          "id": "pig.table.1",
+          "text": "can I sit here? ...I’ll stand."
+        }
       ],
       "basement": [
-        "welcome. please don’t talk to the boiler. it’s shy."
+        {
+          "id": "pig.basement.1",
+          "text": "welcome. please don’t talk to the boiler. it’s shy."
+        }
       ],
       "souvenir": [
-        "it’s a daruma. the second eye wasn’t in the budget."
+        {
+          "id": "pig.souvenir.1",
+          "text": "it’s a daruma. the second eye wasn’t in the budget."
+        }
       ]
     },
     "shark": {
       "any": [
-        "the printer and I are not on speaking terms."
+        {
+          "id": "shark.any.1",
+          "text": "the printer and I are not on speaking terms."
+        }
       ],
       "desk": [
-        "I’m not angry. this is the face.",
-        "another dentist cancelled on me.",
-        "I said good morning to the intern. they’re on leave now.",
-        "I took a sip of water and the room went quiet."
+        {
+          "id": "shark.desk.1",
+          "text": "I’m not angry. this is the face."
+        },
+        {
+          "id": "shark.desk.2",
+          "text": "another dentist cancelled on me."
+        },
+        {
+          "id": "shark.desk.3",
+          "text": "I said good morning to the intern. they’re on leave now."
+        },
+        {
+          "id": "shark.desk.4",
+          "text": "I took a sip of water and the room went quiet."
+        }
       ],
       "jam": [
-        "I didn’t touch it. I wasn’t even near it.",
-        "the red light is on. it’s looking at me."
+        {
+          "id": "shark.jam.1",
+          "text": "I didn’t touch it. I wasn’t even near it."
+        },
+        {
+          "id": "shark.jam.2",
+          "text": "the red light is on. it’s looking at me."
+        }
       ],
       "coffee": [
-        "three sugars. why, is that funny?"
+        {
+          "id": "shark.coffee.1",
+          "text": "three sugars. why, is that funny?"
+        }
       ],
       "table": [
-        "I sat down and everyone remembered a meeting."
+        {
+          "id": "shark.table.1",
+          "text": "I sat down and everyone remembered a meeting."
+        }
       ],
       "basement": [
-        "my desk is in the basement now. I see well in the dark."
+        {
+          "id": "shark.basement.1",
+          "text": "my desk is in the basement now. I see well in the dark."
+        }
       ]
     },
     "colt": {
       "any": [
-        "no relation. please stop asking."
+        {
+          "id": "colt.any.1",
+          "text": "no relation. please stop asking."
+        }
       ],
       "desk": [
-        "no, I don’t sing. no, not even at parties.",
-        "they asked if I was him. I said I was me. they were sad.",
-        "I handed over my card. they hummed at it.",
-        "I’m already down for karaoke. I didn’t sign up."
+        {
+          "id": "colt.desk.1",
+          "text": "no, I don’t sing. no, not even at parties."
+        },
+        {
+          "id": "colt.desk.2",
+          "text": "they asked if I was him. I said I was me. they were sad."
+        },
+        {
+          "id": "colt.desk.3",
+          "text": "I handed over my card. they hummed at it."
+        },
+        {
+          "id": "colt.desk.4",
+          "text": "I’m already down for karaoke. I didn’t sign up."
+        }
       ],
       "jam": [
-        "at least the printer’s never asked about my name."
+        {
+          "id": "colt.jam.1",
+          "text": "at least the printer’s never asked about my name."
+        }
       ],
       "coffee": [
-        "I wrote my name on my cup. somebody framed it."
+        {
+          "id": "colt.coffee.1",
+          "text": "I wrote my name on my cup. somebody framed it."
+        }
       ],
       "table": [
-        "if this is about karaoke, I’m moving."
+        {
+          "id": "colt.table.1",
+          "text": "if this is about karaoke, I’m moving."
+        }
       ],
       "basement": [
-        "even the boiler guy asked about my name."
+        {
+          "id": "colt.basement.1",
+          "text": "even the boiler guy asked about my name."
+        }
       ]
     },
     "kangaroo": {
       "any": [
-        "I’ve run out of pouch for these badges."
+        {
+          "id": "kangaroo.any.1",
+          "text": "I’ve run out of pouch for these badges."
+        }
       ],
       "desk": [
-        "we’re out of smiles. try again Thursday.",
-        "these badges are so heavy I hop to the left now.",
-        "people see a pouch, they hand you umbrellas.",
-        "they told me to be myself. they gave me a badge for it."
+        {
+          "id": "kangaroo.desk.1",
+          "text": "we’re out of smiles. try again Thursday."
+        },
+        {
+          "id": "kangaroo.desk.2",
+          "text": "these badges are so heavy I hop to the left now."
+        },
+        {
+          "id": "kangaroo.desk.3",
+          "text": "people see a pouch, they hand you umbrellas."
+        },
+        {
+          "id": "kangaroo.desk.4",
+          "text": "they told me to be myself. they gave me a badge for it."
+        }
       ],
       "jam": [
-        "the printer has stepped away from its desk."
+        {
+          "id": "kangaroo.jam.1",
+          "text": "the printer has stepped away from its desk."
+        }
       ],
       "coffee": [
-        "I’m on break. this isn’t a smile, it’s just my face."
+        {
+          "id": "kangaroo.coffee.1",
+          "text": "I’m on break. this isn’t a smile, it’s just my face."
+        }
       ],
       "table": [
-        "without the badges I’m six pounds lighter."
+        {
+          "id": "kangaroo.table.1",
+          "text": "without the badges I’m six pounds lighter."
+        }
       ],
       "basement": [
-        "front desk’s in the basement. so who’s the front for?"
+        {
+          "id": "kangaroo.basement.1",
+          "text": "front desk’s in the basement. so who’s the front for?"
+        }
       ],
       "souvenir": [
-        "it’s for taking part! taking part was mandatory."
+        {
+          "id": "kangaroo.souvenir.1",
+          "text": "it’s for taking part! taking part was mandatory."
+        }
       ]
     },
     "frog": {
       "any": [
-        "haven’t read it. I know exactly what’s wrong."
+        {
+          "id": "frog.any.1",
+          "text": "haven’t read it. I know exactly what’s wrong."
+        }
       ],
       "desk": [
-        "to jump to the point: I jumped.",
-        "I know who did it. what did they do?",
-        "I know just how the customer feels. I’m calling them next.",
-        "so it’s rain. ...what were we talking about?"
+        {
+          "id": "frog.desk.1",
+          "text": "to jump to the point: I jumped."
+        },
+        {
+          "id": "frog.desk.2",
+          "text": "I know who did it. what did they do?"
+        },
+        {
+          "id": "frog.desk.3",
+          "text": "I know just how the customer feels. I’m calling them next."
+        },
+        {
+          "id": "frog.desk.4",
+          "text": "so it’s rain. ...what were we talking about?"
+        }
       ],
       "jam": [
-        "humidity. haven’t looked. it’s humidity."
+        {
+          "id": "frog.jam.1",
+          "text": "humidity. haven’t looked. it’s humidity."
+        }
       ],
       "coffee": [
-        "new beans! ...it’s hot water?"
+        {
+          "id": "frog.coffee.1",
+          "text": "new beans! ...it’s hot water?"
+        }
       ],
       "table": [
-        "those two are dating. ...they’re brothers?"
+        {
+          "id": "frog.table.1",
+          "text": "those two are dating. ...they’re brothers?"
+        }
       ],
       "basement": [
-        "they moved me downstairs. clearly a promotion."
+        {
+          "id": "frog.basement.1",
+          "text": "they moved me downstairs. clearly a promotion."
+        }
       ],
       "souvenir": [
-        "from my trip. I didn’t go. that’s what we call a saving."
+        {
+          "id": "frog.souvenir.1",
+          "text": "from my trip. I didn’t go. that’s what we call a saving."
+        }
       ]
     },
     "donkey": {
       "any": [
-        "thin walls. I’ve been to all your meetings."
+        {
+          "id": "donkey.any.1",
+          "text": "thin walls. I’ve been to all your meetings."
+        }
       ],
       "desk": [
-        "I keep my TV low so I can hear you guys.",
-        "they gave me a desk. I only live next door.",
-        "same meeting every week, huh? I don’t even work here.",
-        "long phone call earlier. ...what? it’s the wall."
+        {
+          "id": "donkey.desk.1",
+          "text": "I keep my TV low so I can hear you guys."
+        },
+        {
+          "id": "donkey.desk.2",
+          "text": "they gave me a desk. I only live next door."
+        },
+        {
+          "id": "donkey.desk.3",
+          "text": "same meeting every week, huh? I don’t even work here."
+        },
+        {
+          "id": "donkey.desk.4",
+          "text": "long phone call earlier. ...what? it’s the wall."
+        }
       ],
       "jam": [
-        "heard that one from my couch."
+        {
+          "id": "donkey.jam.1",
+          "text": "heard that one from my couch."
+        }
       ],
       "coffee": [
-        "your coffee’s better than mine. so I’m told. by me."
+        {
+          "id": "donkey.coffee.1",
+          "text": "your coffee’s better than mine. so I’m told. by me."
+        }
       ],
       "table": [
-        "put a door in that wall and I’d save eleven steps."
+        {
+          "id": "donkey.table.1",
+          "text": "put a door in that wall and I’d save eleven steps."
+        }
       ],
       "basement": [
-        "huh. I can hear my own TV from here."
+        {
+          "id": "donkey.basement.1",
+          "text": "huh. I can hear my own TV from here."
+        }
       ]
     },
     "bobcat-a": {
       "audit": [
-        "these tokens. who signed off on them?",
-        "don’t mind us. we’re only counting.",
-        "in one word, what would you say it is you’re doing?"
+        {
+          "id": "bobcata.audit.1",
+          "text": "these tokens. who signed off on them?"
+        },
+        {
+          "id": "bobcata.audit.2",
+          "text": "don’t mind us. we’re only counting."
+        },
+        {
+          "id": "bobcata.audit.3",
+          "text": "in one word, what would you say it is you’re doing?"
+        }
       ],
       "stop": [
-        "we’re going to ask you to put that down."
+        {
+          "id": "bobcata.stop.1",
+          "text": "we’re going to ask you to put that down."
+        }
       ]
     },
     "bobcat-b": {
       "audit": [
-        "yes, who did sign off on them?",
-        "only counting. ...gosh.",
-        "two words is fine."
+        {
+          "id": "bobcatb.audit.1",
+          "text": "yes, who did sign off on them?"
+        },
+        {
+          "id": "bobcatb.audit.2",
+          "text": "only counting. ...gosh."
+        },
+        {
+          "id": "bobcatb.audit.3",
+          "text": "two words is fine."
+        }
       ],
       "stop": [
-        "we’ve already put it down for you."
+        {
+          "id": "bobcatb.stop.1",
+          "text": "we’ve already put it down for you."
+        }
       ]
     }
   },
   "work": {
     "bear": {
       "handout": [
-        "yeah, if you could just take this one, that’d be great",
-        "no rush. today is fine."
+        {
+          "id": "bear.handout.1",
+          "text": "yeah, if you could just take this one, that’d be great"
+        },
+        {
+          "id": "bear.handout.2",
+          "text": "no rush. today is fine."
+        }
       ],
       "pickup": [
-        "fine. I’ll do this one myself."
+        {
+          "id": "bear.pickup.1",
+          "text": "fine. I’ll do this one myself."
+        }
       ],
       "finish": [
-        "yeah, I went ahead and did that."
+        {
+          "id": "bear.finish.1",
+          "text": "yeah, I went ahead and did that."
+        }
       ],
       "deliver": [
-        "so, here it is. mm-hm. great.",
-        "it’s done. and it has the cover sheet."
+        {
+          "id": "bear.deliver.1",
+          "text": "so, here it is. mm-hm. great."
+        },
+        {
+          "id": "bear.deliver.2",
+          "text": "it’s done. and it has the cover sheet."
+        }
       ]
     },
     "pig": {
       "pickup": [
-        "stamped it. so I suppose it’s mine now.",
-        "okay. do I get to keep my desk?"
+        {
+          "id": "pig.pickup.1",
+          "text": "stamped it. so I suppose it’s mine now."
+        },
+        {
+          "id": "pig.pickup.2",
+          "text": "okay. do I get to keep my desk?"
+        }
       ],
       "finish": [
-        "it’s done. can I have my stapler back?",
-        "finished. is anybody looking?"
+        {
+          "id": "pig.finish.1",
+          "text": "it’s done. can I have my stapler back?"
+        },
+        {
+          "id": "pig.finish.2",
+          "text": "finished. is anybody looking?"
+        }
       ]
     },
     "gibbon": {
       "pickup": [
-        "sure. I’ll do it. don’t read anything into it.",
-        "me? ...yeah, me."
+        {
+          "id": "gibbon.pickup.1",
+          "text": "sure. I’ll do it. don’t read anything into it."
+        },
+        {
+          "id": "gibbon.pickup.2",
+          "text": "me? ...yeah, me."
+        }
       ],
       "finish": [
-        "it’s done. I’m as surprised as you are.",
-        "done. can I go home? ...worth asking."
+        {
+          "id": "gibbon.finish.1",
+          "text": "it’s done. I’m as surprised as you are."
+        },
+        {
+          "id": "gibbon.finish.2",
+          "text": "done. can I go home? ...worth asking."
+        }
       ]
     },
     "shark": {
       "pickup": [
-        "understood. I’ll get my teeth into it.",
-        "leave it to me. there’s no printing, is there?"
+        {
+          "id": "shark.pickup.1",
+          "text": "understood. I’ll get my teeth into it."
+        },
+        {
+          "id": "shark.pickup.2",
+          "text": "leave it to me. there’s no printing, is there?"
+        }
       ],
       "finish": [
-        "finished. at no point did I go near the printer.",
-        "done. I’m smiling. this is me smiling."
+        {
+          "id": "shark.finish.1",
+          "text": "finished. at no point did I go near the printer."
+        },
+        {
+          "id": "shark.finish.2",
+          "text": "done. I’m smiling. this is me smiling."
+        }
       ]
     },
     "colt": {
       "pickup": [
-        "fine, as long as it isn’t about my name.",
-        "you want my autograph? ...oh. the form."
+        {
+          "id": "colt.pickup.1",
+          "text": "fine, as long as it isn’t about my name."
+        },
+        {
+          "id": "colt.pickup.2",
+          "text": "you want my autograph? ...oh. the form."
+        }
       ],
       "finish": [
-        "that’s it. there’s no encore.",
-        "done. hold the applause. I mean it."
+        {
+          "id": "colt.finish.1",
+          "text": "that’s it. there’s no encore."
+        },
+        {
+          "id": "colt.finish.2",
+          "text": "done. hold the applause. I mean it."
+        }
       ]
     },
     "kangaroo": {
       "pickup": [
-        "I’ll take that. there’s room in the pouch.",
-        "certainly. does it come with smiling, or is that extra?"
+        {
+          "id": "kangaroo.pickup.1",
+          "text": "I’ll take that. there’s room in the pouch."
+        },
+        {
+          "id": "kangaroo.pickup.2",
+          "text": "certainly. does it come with smiling, or is that extra?"
+        }
       ],
       "finish": [
-        "here you go. please, no more badges.",
-        "all done. so is the smile."
+        {
+          "id": "kangaroo.finish.1",
+          "text": "here you go. please, no more badges."
+        },
+        {
+          "id": "kangaroo.finish.2",
+          "text": "all done. so is the smile."
+        }
       ]
     },
     "frog": {
       "pickup": [
-        "got it! got all of it! ...what is it?",
-        "ah, the usual. ...it’s new?"
+        {
+          "id": "frog.pickup.1",
+          "text": "got it! got all of it! ...what is it?"
+        },
+        {
+          "id": "frog.pickup.2",
+          "text": "ah, the usual. ...it’s new?"
+        }
       ],
       "finish": [
-        "done, just as I predicted. I predicted it just now.",
-        "see? done. ...I didn’t say? I meant to say."
+        {
+          "id": "frog.finish.1",
+          "text": "done, just as I predicted. I predicted it just now."
+        },
+        {
+          "id": "frog.finish.2",
+          "text": "see? done. ...I didn’t say? I meant to say."
+        }
       ]
     },
     "donkey": {
       "pickup": [
-        "yep, heard. I’m on it.",
-        "I’ve been wondering about that one since you said it."
+        {
+          "id": "donkey.pickup.1",
+          "text": "yep, heard. I’m on it."
+        },
+        {
+          "id": "donkey.pickup.2",
+          "text": "I’ve been wondering about that one since you said it."
+        }
       ],
       "finish": [
-        "done! almost knocked on the wall to tell you.",
-        "all yours. hey, do I get paid for this?"
+        {
+          "id": "donkey.finish.1",
+          "text": "done! almost knocked on the wall to tell you."
+        },
+        {
+          "id": "donkey.finish.2",
+          "text": "all yours. hey, do I get paid for this?"
+        }
       ]
     }
   },
