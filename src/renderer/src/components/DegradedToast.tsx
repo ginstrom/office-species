@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { degradedText } from '@/components/degradedText';
 import { followDegraded } from '@/components/degradedFeed';
 import { playCue } from '@/sound/cues';
+import { setJammed } from '@/store/jam';
 import { Icon } from '@/components/Icon';
 import { mainText } from '@/i18n';
 
@@ -31,6 +32,10 @@ export function DegradedToast(): JSX.Element | null {
       setNotices((prev) => (prev.some((n) => n.key === key) ? prev : [...prev, { key, name: evt.name, message: degradedText(t, evt.reason, evt.message) }].slice(-MAX_VISIBLE)));
     });
   }, [t]);
+
+  // The copier is jammed for as long as something needs fixing.
+  const jammed = notices.length > 0;
+  useEffect(() => { setJammed(jammed); return () => setJammed(false); }, [jammed]);
 
   if (notices.length === 0) return null;
   const dismiss = (key: string): void => setNotices((prev) => prev.filter((n) => n.key !== key));

@@ -7,7 +7,7 @@ import { actFor, type JobAct } from '@shared/jobShow';
 import { jobsAreQuiet, onJobEvents } from '@/store/jobs';
 import { useStore, type Agent } from '@/store/store';
 import { playCue } from '@/sound/cues';
-import { SpritePortrait } from './SpritePortrait';
+import { ActPortrait } from './ActPortrait';
 import './jobCutIns.css';
 
 interface Shown extends JobAct { name: string; character: Agent['character'] }
@@ -63,7 +63,7 @@ export function JobCutIns({ hidden, covered }: { hidden: boolean; covered: boole
         const species = speciesOf(act.character);
         return (
           <CutIn key={act.seq} kind={act.kind} seconds={SECONDS[act.kind]} onDone={() => done(act.seq)}>
-            <span className="cth-cutin-face"><SpritePortrait character={act.character} scale={3} /></span>
+            <span className="cth-cutin-face"><ActPortrait character={act.character} kind={act.kind} /></span>
             <span className="cth-cutin-words">
               <span className="cth-cutin-who">{act.name}</span>
               <span className="cth-cutin-task">{act.title}</span>

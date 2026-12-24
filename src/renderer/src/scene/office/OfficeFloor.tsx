@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { floorPowerPreference, recordFloorRenderer } from '../graphicsProbe';
-import { Application, Container, Graphics, Ticker, Texture } from 'pixi.js';
+import { Application, Container, Graphics, Sprite, Ticker, Texture } from 'pixi.js';
 // PixiJS uses new Function() internally, blocked by Electron CSP — this patches it.
 import 'pixi.js/unsafe-eval';
 import { useStore, type Agent } from '@/store/store';
@@ -9,6 +9,9 @@ import { TiledMapRenderer } from './TiledMapRenderer';
 import { Camera } from './Camera';
 import { Character, paintCup } from './Character';
 import { DeskScreen } from './DeskScreen';
+import { Copier } from './Copier';
+import { FLOOR_COPIER, FLOOR_DESK_SIDE, FLOOR_DESK_THINGS } from '@/theme/floor';
+import { followJam } from '@/store/jam';
 import { MessageEnvelope, type MessageAct } from './MessageEnvelope';
 import { hexToNumber, DEFAULT_CHARACTER, castMemberFor } from './cast';
 import { waitsOnHuman } from '@shared/humanAsk';
@@ -29,7 +32,7 @@ import { floorActionWord } from '@shared/floorActionWord';
 import type { TFunction } from 'i18next';
 import { floorPaused, applyFloorPause, drawOnceWhilePaused, drawSettledWhilePaused, FLOOR_MAX_FPS } from './floorPause';
 import { actFor } from '@shared/jobShow';
-import { workLine } from '@shared/language';
+import { workLine, ownLine } from '@shared/language';
 import { DEFAULT_SPECIES, speciesOf } from '@shared/species';
 import { jobsAreQuiet, onJobEvents, stillMotion } from '@/store/jobs';
 import { JobCutIns } from '@/components/JobCutIns';
@@ -84,6 +87,8 @@ interface Runtime {
   brk?: CafeBreak;
   /** This desk's monitor overlay — lit while its agent is seated. */
   screen?: DeskScreen;
+  /** What this animal keeps on its desk. */
+  things?: Sprite;
   /** Walking a fresh coffee from the break room home to the desk. */
   cupCarryHome?: boolean;
   err?: ErrandRun;
@@ -1484,6 +1489,14 @@ export function OfficeFloor() {
           const top = { x: seatTile.x, y: seatTile.y - 2 };
           rt.screen = new DeskScreen(mapRenderer, top, theme.monitor);
           charLayer.addChild(rt.screen.container);
+          const things = mapRenderer.textureForGid(FLOOR_DESK_THINGS[speciesOf(agent.character ?? '') ?? DEFAULT_SPECIES] ?? 0);
+          if (things && mapRenderer.gidAt('furniture-above', seatTile.x - 1, seatTile.y - 1) === FLOOR_DESK_SIDE) {
+            rt.things = new Sprite(things);
+            rt.things.position.set((seatTile.x - 1) * mapRenderer.tileSize, (seatTile.y - 1) * mapRenderer.tileSize);
+            rt.things.zIndex = seatTile.y * mapRenderer.tileSize - 1;
+            rt.things.eventMode = 'none';
+            charLayer.addChild(rt.things);
+          }
           const ts2 = mapRenderer.tileSize;
           character.setCupSpot({ x: top.x * ts2 + 18, y: top.y * ts2 + 23 });
         }
@@ -1509,6 +1522,7 @@ export function OfficeFloor() {
         }
         if (rt.seatIndex != null) seatClaims.delete(rt.seatIndex);
         rt.screen?.destroy();
+        rt.things?.destroy();
         runtimes.delete(id);
         // A temp is let go the moment it reports done. It finishes its bow first.
         const bow = rt.character.actLeft() * 1000;
@@ -1715,6 +1729,21 @@ export function OfficeFloor() {
       };
       window.addEventListener('cth:demo-handoff', onDemoHandoff);
       // Work taken, finished and delivered, from the job history and nothing else.
+      const copier = new Copier(mapRenderer, FLOOR_COPIER.tile, FLOOR_COPIER.frames);
+      charLayer.addChild(copier.container);
+      const runCopier = (): void => copier.update(app.ticker.deltaMS / 1000, stillMotion());
+      app.ticker.add(runCopier);
+      let jams = 0;
+      const offJam = followJam((jammed) => {
+        const quiet = jobsAreQuiet();
+        copier.jam(jammed && !quiet);
+        if (!jammed || quiet || pausedRef.current) return;
+        jams++;
+        for (const [id, rt] of runtimes) {
+          const line = ownLine(speciesOf(agentById(id)?.character ?? '') ?? DEFAULT_SPECIES, 'jam', jams);
+          if (line) rt.character.showThought(line);
+        }
+      });
       const offJobs = onJobEvents((events, find) => {
         if (pausedRef.current) return;
         const boss = useStore.getState().agents.find((a) => a.isGod)?.id;
@@ -1728,6 +1757,7 @@ export function OfficeFloor() {
           }
           const species = speciesOf(agentById(act.agent)?.character ?? '') ?? DEFAULT_SPECIES;
           rt.character.act(species, act.kind, stillMotion());
+          if (act.kind === 'finish') copier.print();
           const line = workLine(species, act.kind, act.seq);
           if (line) rt.character.showThought(line);
           else if (act.kind === 'finish') say(rt.character, CHEER_KEYS[act.seq % CHEER_KEYS.length]);
@@ -1735,6 +1765,8 @@ export function OfficeFloor() {
       });
       (app as any).__offMessage = () => {
         offJobs();
+        offJam();
+        app.ticker.remove(runCopier);
         offMessage();
         window.removeEventListener('cth:demo-handoff', onDemoHandoff);
       };

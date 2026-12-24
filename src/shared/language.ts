@@ -66,6 +66,11 @@ export function workLine(id: SpeciesId, kind: ActKind, seed: number): string | u
   return pick(flavor.work?.[id]?.[kind] ?? [], seed);
 }
 
+/** What one animal says about one thing. Undefined when it has nothing of its own to say. */
+export function ownLine(id: SpeciesId, place: string, seed: number): string | undefined {
+  return pick(flavor.chatter?.[id]?.[place] ?? [], seed);
+}
+
 export function chatterExchange(seed: number): readonly string[] | undefined {
   return pick(flavor.exchanges ?? [], seed);
 }
