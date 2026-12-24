@@ -40,6 +40,8 @@ extraResources:
   # Our licence, and the notices of the projects we borrow from (R10).
   - from: LICENSE
     to: LICENSE
+  - from: LICENSE-ASSETS
+    to: LICENSE-ASSETS
   - from: LICENSE-UPSTREAM
     to: LICENSE-UPSTREAM
   - from: src/renderer/src/assets/fonts/LICENSE.txt

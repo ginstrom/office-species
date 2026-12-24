@@ -1,0 +1,38 @@
+# A hanko on a form.
+variants = 3
+seed = 14
+group = "desk"
+max_ms = 380
+
+[[layer]]
+synth = { kind = "sine", hz = [125, 205], hz_end = [50, 78], length = 110 }
+offset = 0
+gain = 0
+envelope = [[0, 0], [6, 0], [80, -50], [110, -80]]
+
+[[layer]]
+synth = { kind = "noise", color = "pink", length = 45 }
+offset = 0
+gain = [-14, -5]
+envelope = [[0, 0], [45, -45]]
+filter = [{ type = "lowpass", hz = 1400 }]
+
+[[layer]]
+synth = { kind = "impulse", length = 30 }
+offset = 0
+gain = [-13, -4]
+envelope = [[0, 0], [30, -40]]
+filter = [{ type = "bandpass", hz = [700, 1500], q = 3 }]
+
+[[layer]]  # wood, so a laptop's speakers have something to play
+synth = { kind = "triangle", hz = [330, 430], hz_end = 190, length = 70 }
+offset = 0
+gain = [-7, -3]
+envelope = [[0, 0], [70, -50]]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -20, predelay_ms = 5 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 60 },
+  { type = "fade_out", ms = 30 },
+]

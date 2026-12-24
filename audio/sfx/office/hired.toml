@@ -1,0 +1,127 @@
+# Somebody joined the party: two bars, a hop, and everyone at once.
+variants = 1
+seed = 12
+group = "jingle"
+max_ms = 2400
+
+[[layer]]  # C5
+synth = { kind = "square", hz = 523.3, length = 120 }
+offset = 0
+gain = -7
+envelope = [[0, -40], [4, 0], [90, -34], [120, -80]]
+filter = [{ type = "lowpass", hz = 3200 }]
+
+[[layer]]  # C5
+synth = { kind = "triangle", hz = 523.3, length = 120 }
+offset = 0
+gain = 0
+envelope = [[0, -40], [4, 0], [90, -40], [120, -80]]
+
+[[layer]]  # C5
+synth = { kind = "square", hz = 523.3, length = 70 }
+offset = 130
+gain = -7
+envelope = [[0, -40], [4, 0], [70, -34]]
+filter = [{ type = "lowpass", hz = 3200 }]
+
+[[layer]]  # C5
+synth = { kind = "triangle", hz = 523.3, length = 70 }
+offset = 130
+gain = 0
+envelope = [[0, -40], [4, 0], [70, -40]]
+
+[[layer]]  # C5
+synth = { kind = "square", hz = 523.3, length = 120 }
+offset = 210
+gain = -7
+envelope = [[0, -40], [4, 0], [90, -34], [120, -80]]
+filter = [{ type = "lowpass", hz = 3200 }]
+
+[[layer]]  # C5
+synth = { kind = "triangle", hz = 523.3, length = 120 }
+offset = 210
+gain = 0
+envelope = [[0, -40], [4, 0], [90, -40], [120, -80]]
+
+[[layer]]  # F5
+synth = { kind = "square", hz = 698.5, length = 240 }
+offset = 340
+gain = -7
+envelope = [[0, -40], [4, 0], [210, -34], [240, -80]]
+filter = [{ type = "lowpass", hz = 3200 }]
+
+[[layer]]  # F5
+synth = { kind = "triangle", hz = 698.5, length = 240 }
+offset = 340
+gain = 0
+envelope = [[0, -40], [4, 0], [210, -40], [240, -80]]
+
+[[layer]]  # E5
+synth = { kind = "square", hz = 659.3, length = 110 }
+offset = 590
+gain = -7
+envelope = [[0, -40], [4, 0], [80, -34], [110, -80]]
+filter = [{ type = "lowpass", hz = 3200 }]
+
+[[layer]]  # E5
+synth = { kind = "triangle", hz = 659.3, length = 110 }
+offset = 590
+gain = 0
+envelope = [[0, -40], [4, 0], [80, -40], [110, -80]]
+
+[[layer]]  # F5
+synth = { kind = "square", hz = 698.5, length = 110 }
+offset = 710
+gain = -7
+envelope = [[0, -40], [4, 0], [80, -34], [110, -80]]
+filter = [{ type = "lowpass", hz = 3200 }]
+
+[[layer]]  # F5
+synth = { kind = "triangle", hz = 698.5, length = 110 }
+offset = 710
+gain = 0
+envelope = [[0, -40], [4, 0], [80, -40], [110, -80]]
+
+[[layer]]  # A5
+synth = { kind = "square", hz = 880.0, length = 820 }
+offset = 830
+gain = -7
+envelope = [[0, -40], [4, 0], [790, -34], [820, -80]]
+filter = [{ type = "lowpass", hz = 3200 }]
+
+[[layer]]  # A5
+synth = { kind = "triangle", hz = 880.0, length = 820 }
+offset = 830
+gain = 0
+envelope = [[0, -40], [4, 0], [790, -40], [820, -80]]
+
+[[layer]]  # F4
+synth = { kind = "triangle", hz = 349.2, length = 240 }
+offset = 340
+gain = -5
+envelope = [[0, -40], [4, 0], [210, -40], [240, -80]]
+
+[[layer]]  # C4
+synth = { kind = "triangle", hz = 261.6, length = 230 }
+offset = 590
+gain = -5
+envelope = [[0, -40], [4, 0], [200, -40], [230, -80]]
+
+[[layer]]  # F4
+synth = { kind = "triangle", hz = 349.2, length = 820 }
+offset = 830
+gain = -5
+envelope = [[0, -40], [4, 0], [790, -40], [820, -80]]
+
+[[layer]]  # C5
+synth = { kind = "triangle", hz = 523.3, length = 820 }
+offset = 830
+gain = -7
+envelope = [[0, -40], [4, 0], [790, -40], [820, -80]]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -15, predelay_ms = 5 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 150 },
+  { type = "fade_out", ms = 30 },
+]

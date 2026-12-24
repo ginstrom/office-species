@@ -1,0 +1,15 @@
+The music in Office Species
+
+The files in assets/music/ are not covered by the MIT license in LICENSE.
+
+They were made for this app with Suno (https://suno.com), on a paid plan. You
+may copy and share them as part of Office Species, changed or unchanged. For
+any other use, make or license your own. We can't give you rights to them
+beyond that, and Suno doesn't promise that copyright exists in them at all.
+
+The app runs without these files. If you fork it for something else, delete
+assets/music/ and their entries in assets/LICENSES.json, or put your own music
+there under the same names.
+
+assets/LICENSES.json says where each track came from, and gives the terms of
+every other asset. The sound effects are ours, and MIT.

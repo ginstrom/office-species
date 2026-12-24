@@ -1,0 +1,97 @@
+{
+  "resources": [
+    "office.opus"
+  ],
+  "spritemap": {
+    "office.approval.asked#0": {
+      "start": 0.05,
+      "end": 1.534,
+      "loop": false
+    },
+    "office.approval.given#0": {
+      "start": 1.584,
+      "end": 1.822,
+      "loop": false
+    },
+    "office.approval.given#1": {
+      "start": 1.872,
+      "end": 2.106,
+      "loop": false
+    },
+    "office.approval.given#2": {
+      "start": 2.156,
+      "end": 2.392,
+      "loop": false
+    },
+    "office.budget#0": {
+      "start": 2.442,
+      "end": 4.368,
+      "loop": false
+    },
+    "office.click#0": {
+      "start": 4.418,
+      "end": 4.54,
+      "loop": false
+    },
+    "office.click#1": {
+      "start": 4.59,
+      "end": 4.715,
+      "loop": false
+    },
+    "office.click#2": {
+      "start": 4.765,
+      "end": 4.89,
+      "loop": false
+    },
+    "office.click#3": {
+      "start": 4.94,
+      "end": 5.072,
+      "loop": false
+    },
+    "office.failure#0": {
+      "start": 5.122,
+      "end": 6.754,
+      "loop": false
+    },
+    "office.finish#0": {
+      "start": 6.804,
+      "end": 8.097,
+      "loop": false
+    },
+    "office.hired#0": {
+      "start": 8.147,
+      "end": 9.947,
+      "loop": false
+    },
+    "office.pickup#0": {
+      "start": 9.997,
+      "end": 10.338,
+      "loop": false
+    },
+    "office.pickup#1": {
+      "start": 10.388,
+      "end": 10.728,
+      "loop": false
+    },
+    "office.pickup#2": {
+      "start": 10.778,
+      "end": 11.13,
+      "loop": false
+    },
+    "office.report#0": {
+      "start": 11.18,
+      "end": 11.816,
+      "loop": false
+    },
+    "office.report#1": {
+      "start": 11.866,
+      "end": 12.5,
+      "loop": false
+    },
+    "office.report#2": {
+      "start": 12.55,
+      "end": 13.186,
+      "loop": false
+    }
+  }
+}

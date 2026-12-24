@@ -52,7 +52,7 @@ Our code is [MIT](LICENSE). What we borrow keeps its own copyright, and [LICENSE
 - **Munder Difflin** (MIT, copyright Chaitanya Giri): the harness and most of the app.
 - **[the-office](https://github.com/shahar061/the-office)** (ISC, copyright shahar061): parts of the office floor, which Munder Difflin ported from it.
 
-The music, once there is some, won't be covered by MIT. It will have its own notice.
+The music, once there is some, isn't covered by MIT. [LICENSE-ASSETS](LICENSE-ASSETS) says what you can do with it. The sound effects are ours, and they are.
 
 The art is ours. Munder Difflin's tilesets are by LimeZu, under a licence that doesn't let us pass them on, so they aren't here or in the history. [assets/LICENSES.json](assets/LICENSES.json) says where every asset came from.
 

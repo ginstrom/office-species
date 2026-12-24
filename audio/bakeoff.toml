@@ -1,0 +1,99 @@
+# Which engine should speak Japanese? The bear and the pig, five lines each, on
+# two engines. Someone fluent scores the clips without knowing which is which.
+#
+# The voices are ours, designed from these descriptions. They aren't modelled
+# on the film's actors or on anyone else.
+
+label_seed = 20261224
+candidates = 4
+
+[voices.bear]
+language = "ja"
+seed = 7
+description = "A Japanese man in his fifties, a department manager. Deep, soft, very slow and unhurried, with drawn-out sentence endings. Pleasant and smiling on the surface, faintly condescending, never raises his voice. Close and dry, no room."
+reference_text = "ああ、おはよう。ええとね、先週お願いした書類なんだけど、もう一回だけ見てもらえるかな。うん、ゆっくりでいいからね。"
+
+[voices.pig]
+language = "ja"
+seed = 7
+description = "A timid Japanese office worker in his forties. A slightly high, nasal, muffled voice, mumbling quietly to himself with small hesitations. Resigned and a little aggrieved, never loud. Close and dry, no room."
+reference_text = "あの、すみません。ぼくの机なんですけど、朝来たら、また廊下に出てまして。いえ、いいんです。慣れてますから。"
+
+[[configuration]]
+id = "q"
+engine = "qwen3_clone"
+clip = "neutral"
+
+[[configuration]]
+id = "c"
+engine = "chatterbox_multilingual"
+clip = "neutral"
+
+[[run]]
+configuration = "q"
+voice = "bear"
+
+[[run]]
+configuration = "c"
+voice = "bear"
+
+[[run]]
+configuration = "q"
+voice = "pig"
+
+[[run]]
+configuration = "c"
+voice = "pig"
+
+# Chatterbox turns kanji into kana before it speaks, and guesses at the reading.
+# It gets the right kana, so the test is of the voice and not of the guess.
+
+[[line]]
+voice = "bear"
+text = "……助かるんだよねえ"
+only = { c = "……たすかるんだよねえ。" }
+
+[[line]]
+voice = "bear"
+text = "あ、これ急ぎじゃないんだけどね。今日中で"
+only = { c = "あ、これいそぎじゃないんだけどね。きょうじゅうで。" }
+
+[[line]]
+voice = "bear"
+text = "しょうがないね。わたしがやっておくよ"
+only = { c = "しょうがないね。わたしがやっておくよ。" }
+
+[[line]]
+voice = "bear"
+text = "できてるよ。表紙もちゃんと付けたからね"
+only = { c = "できてるよ。ひょうしもちゃんとつけたからね。" }
+
+[[line]]
+voice = "bear"
+text = "はい、これ。うん、そういうことで"
+only = { c = "はい、これ。うん、そういうことで。" }
+
+[[line]]
+voice = "pig"
+text = "席替え、ぼくだけ聞いてないです……"
+only = { c = "せきがえ、ぼくだけきいてないです……" }
+
+[[line]]
+voice = "pig"
+text = "ハンコ、押しました。……ぼくがやります"
+only = { c = "ハンコ、おしました。……ぼくがやります。" }
+
+[[line]]
+voice = "pig"
+text = "終わりました。……ホチキス、返してください"
+only = { c = "おわりました。……ホチキス、かえしてください。" }
+
+[[line]]
+voice = "pig"
+text = "できました。……だれか、見てます？"
+only = { c = "できました。……だれか、みてます？" }
+
+[[line]]
+voice = "pig"
+text = "今日中って、何時までですか……"
+only = { c = "きょうじゅうって、なんじまでですか……" }

@@ -2824,6 +2824,19 @@
       "header": "# Office board\n\n_Shared plans live here. The orchestrator keeps it up to date._\n"
     }
   },
+  "sound": {
+    "title": "SOUND",
+    "play": "Music and effects",
+    "playDesc": "The button in the title bar mutes everything too.",
+    "music": "Music volume",
+    "effects": "Effects and voices volume",
+    "mute": "Mute",
+    "unmute": "Turn the sound on",
+    "ask": "SHOULD THE OFFICE MAKE A SOUND?",
+    "yes": "Play sound",
+    "no": "Keep quiet",
+    "askNote": "That's music and sound effects. You can change your mind any time, in the settings or the title bar."
+  },
   "shell": {
     "clockingIn": "CLOCKING IN",
     "autoOn": "auto mode on",

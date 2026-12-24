@@ -1,0 +1,13 @@
+# The files a recipe may name. Only our own, or CC0. Managed by `sound source add`
+# and `sound impulse build`, never by hand.
+
+[[source]]
+id = "impulse_small_room"
+file = "impulses/small_room.flac"
+licence = "own"
+author = "generated: sound impulse build"
+url = "local"
+original = "impulses/small_room.toml"
+sha256 = "7a18d8465b4a5b820c618a8f5b1993f39dbf5799be6cd5a449a2a2a8c1d48290"
+retrieved = "2026-12-24"
+notes = "decaying filtered noise, rendered from its recipe"

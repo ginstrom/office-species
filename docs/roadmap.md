@@ -53,10 +53,10 @@ This comes before the jokes, so they're written once, in the right place.
 
 Start with one finished corner: the bear, the pig, two desks and the printer. If that isn't funny, the other eight characters won't save it.
 
-- [ ] Confirm the Suno Pro plan, reread its terms, and add `LICENSE-ASSETS` for the music
-- [ ] Move Yomi's sound and narration tool to its own repo, and have both projects use it (R12)
+- [x] Confirm the Suno Pro plan, reread its terms, and add `LICENSE-ASSETS` for the music
+- [x] Move Yomi's sound and narration tool to its own repo, [sound-tool](https://github.com/ginstrom/sound-tool), and have both projects use it (R12)
 - [ ] Give it a language setting, and hold a Japanese listening test: the bear and the pig, two engines, five lines each. One of the bear's is 「……助かるんだよねえ」, and the engine that can't make it sound like an order loses
-- [ ] Sound player: volumes, mute, pause rules, and music that follows the office
+- [x] Sound player: volumes, mute, pause rules, and music that follows the office
 - [x] Give each job a history ([#4](https://github.com/ginstrom/office-species/issues/4))
 - [ ] Act out real work ([#5](https://github.com/ginstrom/office-species/issues/5)). The bear and the pig take and finish it, without sound so far
 - [ ] One corner, complete with art, lines, animation, spoken lines, one music track and its sound effects
@@ -66,6 +66,8 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 - [ ] Desk and break-room chatter, recorded in Japanese
 - [ ] 稟議 and ハンコ, TPS報告書, the Bobs, the printer, and the basement (R2)
 - [ ] The rest of the music and sound effects (R12)
+- [ ] The big finish when the bear delivers a job ([#6](https://github.com/ginstrom/office-species/issues/6)): a victory sequence you can skip, a results card, and endings just as clear for failed, canceled and blocked jobs
+- [ ] Stamps in the ledger and a souvenir shelf ([#7](https://github.com/ginstrom/office-species/issues/7)). If the release drags, this moves out first, because nothing else depends on it
 - [ ] Settle the Japanese title
 
 **Done when:** no placeholder art is left and every joke in the design has a screenshot, and you can work beside it for a day with the sound on.
@@ -73,7 +75,7 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 ## M4: Prove the machinery with English
 
 - [x] Write the English `flavor` file for the cast we have
-- [ ] Record the English chatter, with voices that suit the English lines
+- [ ] Record the English chatter, with voices that suit the English lines. This comes after #6 and #7, so their lines are recorded too
 - [x] Check every English `app` string against the new theme
 - [x] Mark English `supported`, so a release offers it
 - [ ] Write a short guide to adding a language
@@ -82,7 +84,7 @@ The text was brought forward, so that a release offers English and Japanese. The
 
 **Done when:** English has its voices, and adding them touched no code. If it did, fix the machinery first.
 
-## M5: First release, 0.1
+## M5: First release, 0.0.1
 
 - [ ] Universal `.dmg`, AppImage and `.deb`
 - [ ] Decide on Mac signing
@@ -102,7 +104,7 @@ The text was brought forward, so that a release offers English and Japanese. The
 
 ## Upkeep
 
-CI has only Linux, and it isn't getting a Mac. Run the same checks on a Mac before merging a milestone and before a release: `npm run typecheck`, `npm run check:locales`, `npm run build`, `npm run test:focused`, `node tools/smoke.cjs`, `node tools/walk-locale.cjs` alone and with `ja` and `en`, and `node tools/demo-jobs.cjs`.
+CI has only Linux, and it isn't getting a Mac. Run the same checks on a Mac before merging a milestone and before a release: `npm run typecheck`, `npm run check:locales`, `npm run build`, `npm run test:focused`, `node tools/smoke.cjs`, `node tools/walk-locale.cjs` alone and with `ja` and `en`, `node tools/demo-jobs.cjs`, and `node tools/demo-sound.cjs`.
 
 Fix sprite-tool's rough edges in sprite-tool, not here. Each fix is a tagged release, and this repo moves its pin.
 

@@ -1,0 +1,31 @@
+# A soft key on an office keyboard.
+variants = 4
+seed = 23
+group = "soft"
+max_ms = 150
+
+[[layer]]
+synth = { kind = "impulse", length = 35 }
+offset = 0
+gain = 0
+envelope = [[0, 0], [30, -46]]
+filter = [{ type = "bandpass", hz = [900, 3000], q = 4 }]
+
+[[layer]]
+synth = { kind = "sine", hz = [140, 300], hz_end = [90, 150], length = 30 }
+offset = 0
+gain = [-20, -12]
+envelope = [[0, -3], [30, -50]]
+
+[[layer]]
+synth = { kind = "noise", color = "white", length = 22 }
+filter = [{ type = "bandpass", hz = [1500, 4500], q = 1.2 }]
+gain = [-6, 0]
+envelope = [[0, 0], [22, -45]]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -30, predelay_ms = 5 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 20 },
+  { type = "fade_out", ms = 30 },
+]

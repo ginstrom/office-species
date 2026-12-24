@@ -1,0 +1,59 @@
+# Settings for the sounds and voices, read by sound-tool
+# (https://github.com/ginstrom/sound-tool). The rules are in section 5 of the
+# design, docs/designs/office-species.md.
+
+sample_rate = 48000
+gap_ms = 50
+banks = ["office"]
+formats = ["opus"]            # Electron plays it on both systems
+
+[paths]
+sfx = "../assets/sfx"
+voice = "../src/locales/{language}/voice"
+voice_manifest = "../src/locales/{language}/voice/manifest.json"
+voice_jobs = "voice.{language}.jobs.json"
+
+[budgets]
+sfx_bytes_per_format = 1_000_000
+sources_bytes = 15_000_000
+voice_bytes_per_format = 9_000_000      # one language
+
+# How loud each kind of sound is. `momentary_max` is the loudest 400 ms.
+# Only the sounds that call for someone, and the jingles, stand out.
+[groups.soft]
+measure = "momentary_max"
+target = -30
+tolerance = 1.5
+peak = -8.0
+
+[groups.desk]
+measure = "momentary_max"
+target = -25
+tolerance = 1.5
+peak = -4.0
+
+[groups.jingle]
+measure = "momentary_max"
+target = -21
+tolerance = 1.0
+peak = -2.0
+
+[groups.call]
+measure = "momentary_max"
+target = -20
+tolerance = 1.0
+peak = -2.0
+
+[encode.sfx]
+opus_kbps = 64
+
+[encode.voice]
+opus_kbps = 32
+
+[voice]
+highpass_hz = 70
+trim_db = -50
+keep_before_ms = 60
+keep_after_ms = 200
+target_lufs_i = -20
+peak_dbtp = -2

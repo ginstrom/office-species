@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { degradedText } from '@/components/degradedText';
 import { followDegraded } from '@/components/degradedFeed';
+import { playCue } from '@/sound/cues';
 import { Icon } from '@/components/Icon';
 import { mainText } from '@/i18n';
 
@@ -25,6 +26,7 @@ export function DegradedToast(): JSX.Element | null {
   useEffect(() => {
     // What waited for the floor shows on mount, once; later ones as they come (degradedFeed.ts).
     return followDegraded((evt) => {
+      playCue('failure');
       const key = `${evt.agentId}:${evt.reason}:${evt.message}`;
       setNotices((prev) => (prev.some((n) => n.key === key) ? prev : [...prev, { key, name: evt.name, message: degradedText(t, evt.reason, evt.message) }].slice(-MAX_VISIBLE)));
     });
