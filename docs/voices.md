@@ -15,7 +15,7 @@ Then, on an Apple silicon Mac:
 
 ```sh
 npm run voice ja       # records whatever has changed
-npm run check:sounds   # fails if a line changed and its recording didn't
+npm run check:voices   # fails if a line changed and its recording didn't
 ```
 
 Voices are in `audio/voices.toml`, named for the language and the animal: `ja_pig`. If a language has no voice for an animal, it makes a few noises of its own instead (`audio/sfx/office/say.pig.toml`), so a new language isn't silent.

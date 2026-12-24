@@ -44,6 +44,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run check:locales
+      - run: npm run check:voices
       - run: npm run build
       - run: npm run test:focused
       - name: Launch it and look for the office
