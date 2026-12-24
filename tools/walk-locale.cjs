@@ -67,7 +67,8 @@ function foreign(line) {
 
 /** Lines that aren't ours to translate: product names, and this run's folder. */
 const NAMES = new Set([...loadTs('src/shared/integrations.ts').INTEGRATION_TEMPLATES, ...loadTs('src/shared/mcpCatalog.ts').MCP_CATALOG,
-  ...loadTs('src/shared/toolCatalog.ts').toolCatalog()].flatMap(({ label }) => [label, label.toUpperCase()]).concat('office-species' /* the app menu's name before it's packaged */, fs.readdirSync(path.join(ROOT, 'resources/skills')).map((name) => name.toUpperCase()), 'hive', 'roster-backups', 'OFF' /* the ticket prefix for a project called office */, os.cpus()[0]?.model));
+  ...loadTs('src/shared/toolCatalog.ts').toolCatalog()].flatMap(({ label }) => [label, label.toUpperCase()]).concat('office-species' /* the app menu's name before it's packaged */, fs.readdirSync(path.join(ROOT, 'resources/skills')).map((name) => name.toUpperCase()), 'hive', 'roster-backups', 'OFF' /* the ticket prefix for a project called office */,
+  'Munder Difflin', 'the-office', 'Ryan Ginstrom', 'MIT', 'ISC' /* in the credits */, os.cpus()[0]?.model));
 
 const plain = new Map();
 const outside = [];
@@ -171,7 +172,7 @@ async function office() {
       }
     }
     await press(ui, 'shell.settings');
-    for (const [section, key] of [['general', 'settings.nav.general'], ['prerequisites', 'settings.nav.prerequisites'], ['agents', 'settings.nav.agentsModels'], ['autonomy', 'settings.nav.autonomyBudgets'], ['integrations', 'integrations.screen.title'], ['mcp', 'settings.nav.mcpServers'], ['voice', 'settings.nav.voice'], ['memory', 'settings.nav.memoryKnowledge']]) {
+    for (const [section, key] of [['general', 'settings.nav.general'], ['prerequisites', 'settings.nav.prerequisites'], ['agents', 'settings.nav.agentsModels'], ['autonomy', 'settings.nav.autonomyBudgets'], ['integrations', 'integrations.screen.title'], ['mcp', 'settings.nav.mcpServers'], ['voice', 'settings.nav.voice'], ['memory', 'settings.nav.memoryKnowledge'], ['credits', 'settings.nav.credits']]) {
       await press(ui, key);
       await look(ui, `settings-${section}`);
     }

@@ -2,11 +2,10 @@ appId: io.github.ginstrom.officespecies
 productName: Office Species
 copyright: Copyright © 2026 Ryan Ginstrom. Based on Munder Difflin, copyright © 2026 Chaitanya Giri
 
-# Notarize + staple after signing, but only when APPLE_* creds are in the env.
-# Public releases are source only and unsigned, so the hook does nothing in a
-# normal build; it is kept so a person who signs their own build can notarize
-# it too. Root-level hook.
-afterSign: build/notarize.cjs
+# Give an unsigned Mac app an ad-hoc signature, or it won't open on Apple
+# silicon. A signed one is notarized and stapled instead, if APPLE_* creds are in
+# the env. Root-level hook.
+afterSign: build/after-sign.cjs
 
 # The privacy prompts below, in the computer's language: macOS draws them, so
 # they can't follow the app's own setting. Before signing, which seals them.
@@ -99,6 +98,9 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   gatekeeperAssess: false
+  # Not signed with anyone's certificate. Without this the builder would use
+  # whatever it found in the keychain. To sign, delete the line.
+  identity: null
   # Disable electron-builder's BUILT-IN notarization. It auto-triggers whenever the
   # APPLE_* env vars are present and runs inside signApp — a path our afterSign hook's
   # try/catch can't guard, so a bad-credential failure there hard-fails the whole
@@ -129,6 +131,8 @@ dmg:
 # ---- Linux ----
 linux:
   category: Development
+  # A .deb has to have one, and anyone who installs it can read it.
+  maintainer: Ryan Ginstrom <ginstrom@users.noreply.github.com>
   icon: build/icon.png
   target:
     - target: AppImage

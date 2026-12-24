@@ -1,0 +1,9 @@
+.cth-credits { display: flex; flex-direction: column; gap: 14px; font: 13px/20px var(--cth-font-ui); color: var(--cth-ink-900); }
+.cth-credits p { margin: 0; }
+.cth-credits ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.cth-credits li { padding: 12px 14px; background: var(--cth-paper-100); border: 1px solid var(--cth-ink-300); }
+.cth-credits h3 { margin: 0; font-size: 15px; line-height: 22px; }
+.cth-credits small { color: var(--cth-ink-500); }
+.cth-credits a { color: inherit; overflow-wrap: anywhere; }
+.cth-credits summary { cursor: pointer; }
+.cth-credits pre { max-height: 260px; margin: 8px 0 0; padding: 10px; overflow: auto; white-space: pre-wrap; font: 11px/16px var(--cth-font-mono, monospace); border: 1px solid var(--cth-ink-300); }

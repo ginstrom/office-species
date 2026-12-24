@@ -221,7 +221,8 @@
       "autonomyBudgets": "Autonomy & Budgets",
       "voice": "Orchestrator's voice",
       "memoryKnowledge": "Memory & Knowledge",
-      "mcpServers": "MCP servers"
+      "mcpServers": "MCP servers",
+      "credits": "Credits"
     },
     "changeHome": {
       "newHome": "New home folder",
@@ -3224,5 +3225,29 @@
     "look": "Take a look",
     "shelf": "The break room shelf",
     "hide": "hide souvenirs"
+  },
+  "credits": {
+    "intro": "This app is built on other people’s work.",
+    "harness": {
+      "by": "Chaitanya Giri and contributors",
+      "what": "The idea of running AI agents as an office you can watch, and most of the app: the terminals, the mailboxes, the task board and the safety checks."
+    },
+    "floor": {
+      "by": "shahar061",
+      "what": "Parts of the office floor, by way of {{harness}}."
+    },
+    "ours": {
+      "by": "Ryan Ginstrom",
+      "what": "The animals, with their art, their lines and the sound effects."
+    },
+    "voices": "The voices were made with AI, from written descriptions. None is a real person’s voice.",
+    "fonts": "The fonts’ authors and licenses are under “Fonts” below.",
+    "parody": "Office Species is an unofficial parody. It isn’t affiliated with or endorsed by the makers of Office Space, The Office, or {{harness}}.",
+    "notices": {
+      "upstream": "Licenses of {{harness}} and {{floor}}",
+      "ours": "License of Office Species",
+      "assets": "Terms for the music",
+      "fonts": "Fonts"
+    }
   }
 }
