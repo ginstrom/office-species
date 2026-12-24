@@ -1,0 +1,154 @@
+# The English voices, designed from these descriptions. They suit the English
+# lines, and aren't the Japanese voices speaking English. Three candidates each,
+# and a listener picks. None is modelled on the film's actors, or on anyone else.
+# sound-tool reads this as a bakeoff.toml.
+
+label_seed = 20261226
+candidates = 3
+
+# The first three bears were too quick. The listener asked for something slower,
+# almost a drawl, and picked one of these.
+[voices.bear]
+language = "en"
+seed = 21
+description = "A Welsh man in his fifties, a department manager. Big, warm, deep, storybook voice. Speaks slowly, almost a drawl, stretching his vowels and leaving easy pauses, soothing, as if every bad idea were a treat. Close and dry, no room."
+reference_text = "Morning, all. Now then... I've brought biscuits... and I've brought a small amount of paperwork. Shall we start... with the biscuits?"
+
+[voices.pig]
+language = "en"
+seed = 11
+description = "An English man in his forties, a clerk. Small, high, careful and breathy voice, apologetic but precise, with hurt dignity. Clear words, never mumbled. Close and dry, no room."
+reference_text = "Excuse me. I don't want to make a fuss. But that is my chair, and this is my lamp, and I would like to know who has been sitting in both."
+
+[voices.gibbon]
+language = "en"
+seed = 11
+description = "An Australian man around thirty, an office worker. Loose, easygoing, slow mid-range voice, half yawning, completely untroubled. Close and dry, no room."
+reference_text = "Yeah, morning. I did have a plan for today, but it looked like a lot of work, so I've put it down for a bit."
+
+[voices.shark]
+language = "en"
+seed = 11
+description = "A man in his thirties, an engineer. Very deep, low-pitched, gravelly voice that sounds frightening, speaking gently and shyly. Precise. Close and dry, no room."
+reference_text = "Hello. Sorry. I didn't mean to stand behind you. I was only waiting for the kettle. Please don't get up."
+
+[voices.colt]
+language = "en"
+seed = 11
+description = "A New Yorker in his late twenties, a programmer. Quick, light, dry tenor voice, clipped and exasperated, always answering the same question. Close and dry, no room."
+reference_text = "Yes, that's my name. No, it's a coincidence. Look, there are a lot of people in the phone book, and some of them are me."
+
+[voices.kangaroo]
+language = "en"
+seed = 11
+description = "An Irish woman in her late twenties at a reception desk. Bright, musical, professional voice with a sharp edge of sarcasm just underneath. Close and dry, no room."
+reference_text = "Good morning, and welcome. Do take a seat. Someone will be with you shortly, or, failing that, eventually."
+
+[voices.frog]
+language = "en"
+seed = 11
+description = "An American man in his fifties, a salesman. Croaky, bouncy, very fast voice, loud with confidence, leaping from one thought to the next. Close and dry, no room."
+reference_text = "Say no more! I've got it, I've got it. It's the cable. It isn't the cable? Then it's the other cable. You're welcome."
+
+[voices.donkey]
+language = "en"
+seed = 11
+description = "A Scottish man around forty, a builder who lives next door. Low, husky, friendly voice, slow, amused by everything. Close and dry, no room."
+reference_text = "Evening. I wasn't listening, mind you. But if I had been, I'd say the second fella had a point about the parking."
+
+[voices.bobcat-a]
+language = "en"
+seed = 11
+description = "An English woman around fifty, a management consultant. Smooth, polished alto voice, warm and smiling, extremely polite, quietly menacing. Close and dry, no room."
+reference_text = "Do sit down. There's really nothing to worry about. We only have a few questions, and we already know most of the answers."
+
+[voices.bobcat-b]
+language = "en"
+seed = 11
+description = "An English man in his thirties, a junior management consultant. Crisp, bright, eager voice, always agreeing, very polite. Close and dry, no room."
+reference_text = "Most of the answers, yes. It's all in the folder. It's a very nice folder. We'll be keeping the folder."
+
+[[configuration]]
+id = "c"
+engine = "chatterbox_multilingual"
+clip = "neutral"
+
+[[run]]
+configuration = "c"
+voice = "bear"
+
+[[run]]
+configuration = "c"
+voice = "pig"
+
+[[run]]
+configuration = "c"
+voice = "gibbon"
+
+[[run]]
+configuration = "c"
+voice = "shark"
+
+[[run]]
+configuration = "c"
+voice = "colt"
+
+[[run]]
+configuration = "c"
+voice = "kangaroo"
+
+[[run]]
+configuration = "c"
+voice = "frog"
+
+[[run]]
+configuration = "c"
+voice = "donkey"
+
+[[run]]
+configuration = "c"
+voice = "bobcat-a"
+
+[[run]]
+configuration = "c"
+voice = "bobcat-b"
+
+[[line]]
+voice = "bear"
+text = "no rush. if I could have it by five, that would be great."
+
+[[line]]
+voice = "pig"
+text = "has anyone seen my stapler? it’s the red one."
+
+[[line]]
+voice = "gibbon"
+text = "is there a version of Monday that’s optional?"
+
+[[line]]
+voice = "shark"
+text = "the printer and I are not on speaking terms."
+
+[[line]]
+voice = "colt"
+text = "no relation. please stop asking."
+
+[[line]]
+voice = "kangaroo"
+text = "I’ve run out of pouch for these badges."
+
+[[line]]
+voice = "frog"
+text = "haven’t read it. I know exactly what’s wrong."
+
+[[line]]
+voice = "donkey"
+text = "thin walls. I’ve been to all your meetings."
+
+[[line]]
+voice = "bobcat-a"
+text = "these tokens. who signed off on them?"
+
+[[line]]
+voice = "bobcat-b"
+text = "yes, who did sign off on them?"

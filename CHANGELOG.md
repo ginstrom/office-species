@@ -31,7 +31,7 @@
 - With the window hidden, only an approval or a failure makes a sound. Nothing does while your microphone is on
 - The bear and the pig have pictures of their own for handing out, taking and finishing work
 - There's a copier. It prints when work is finished, and jams for as long as something needs fixing
-- The bear and the pig talk out loud in Japanese, one at a time and not often. The settings have off, sometimes and often. In English they make noises for now
+- Everyone talks out loud, in Japanese and in English, one at a time and not often. The settings have off, sometimes and often. The voices are computer-made, and each language has its own
 - The bear walks to each desk to hand out work
 - Finished work goes in as a TPS report, questions for you are 稟議, and your answer is stamped
 - The Bobs turn up when the circuit breaker is watching somebody

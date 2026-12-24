@@ -1,0 +1,731 @@
+{
+  "lines": {
+    "bear.any.1-1": {
+      "durationMs": 3954,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "28f0e02e1df76612",
+      "voice": "en_bear"
+    },
+    "bear.coffee.1-1": {
+      "durationMs": 3150,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "88b704a856c2c4d0",
+      "voice": "en_bear"
+    },
+    "bear.deliver.1-1": {
+      "durationMs": 2494,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "671f216974f2132e",
+      "voice": "en_bear"
+    },
+    "bear.deliver.2-1": {
+      "durationMs": 3273,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "b7774e0df8630865",
+      "voice": "en_bear"
+    },
+    "bear.desk.1-1": {
+      "durationMs": 3115,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "7c28bb4b20dc4166",
+      "voice": "en_bear"
+    },
+    "bear.desk.2-1": {
+      "durationMs": 5369,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "15f13d8640b5bbd3",
+      "voice": "en_bear"
+    },
+    "bear.desk.3-1": {
+      "durationMs": 3158,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "6563d340968147bd",
+      "voice": "en_bear"
+    },
+    "bear.desk.4-1": {
+      "durationMs": 3644,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "285289bc7ed13e6f",
+      "voice": "en_bear"
+    },
+    "bear.finish.1-1": {
+      "durationMs": 3420,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "709189e87bde7b0c",
+      "voice": "en_bear"
+    },
+    "bear.handout.1-1": {
+      "durationMs": 4399,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "df86d31a39afc2c3",
+      "voice": "en_bear"
+    },
+    "bear.handout.2-1": {
+      "durationMs": 2634,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "ef04a3b72e8fba57",
+      "voice": "en_bear"
+    },
+    "bear.jam.1-1": {
+      "durationMs": 4221,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "7870549e836f7694",
+      "voice": "en_bear"
+    },
+    "bear.jam.2-1": {
+      "durationMs": 4966,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "efc7d0a9540f090e",
+      "voice": "en_bear"
+    },
+    "bear.pickup.1-1": {
+      "durationMs": 3402,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "a6a4b4c5d7242b8c",
+      "voice": "en_bear"
+    },
+    "bear.shelf.1-1": {
+      "durationMs": 5338,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "ff92155d4e718377",
+      "voice": "en_bear"
+    },
+    "bear.souvenir.1-1": {
+      "durationMs": 4737,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "7cdee139c14d3570",
+      "voice": "en_bear"
+    },
+    "bear.table.1-1": {
+      "durationMs": 5340,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "a16e6fcad56fdca5",
+      "voice": "en_bear"
+    },
+    "bobcata.audit.1-1": {
+      "durationMs": 2871,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "bb08ba570d84b5f1",
+      "voice": "en_bobcat-a"
+    },
+    "bobcata.audit.2-1": {
+      "durationMs": 2606,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "4495b5adef253d9c",
+      "voice": "en_bobcat-a"
+    },
+    "bobcata.audit.3-1": {
+      "durationMs": 3901,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "7d42bd9e1269504c",
+      "voice": "en_bobcat-a"
+    },
+    "bobcata.stop.1-1": {
+      "durationMs": 2075,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "a67eac6feb0003d4",
+      "voice": "en_bobcat-a"
+    },
+    "bobcatb.audit.1-1": {
+      "durationMs": 2026,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "def1073bcf4ec67b",
+      "voice": "en_bobcat-b"
+    },
+    "bobcatb.audit.2-1": {
+      "durationMs": 1956,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "3eade905ec1b099d",
+      "voice": "en_bobcat-b"
+    },
+    "bobcatb.audit.3-1": {
+      "durationMs": 1349,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "6c9db4be9ca0bf53",
+      "voice": "en_bobcat-b"
+    },
+    "bobcatb.stop.1-1": {
+      "durationMs": 1750,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "f25cb6413ef62b1d",
+      "voice": "en_bobcat-b"
+    },
+    "colt.any.1-1": {
+      "durationMs": 4250,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "d45736496634dd3a",
+      "voice": "en_colt"
+    },
+    "colt.basement.1-1": {
+      "durationMs": 2714,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "935da629ee352cef",
+      "voice": "en_colt"
+    },
+    "colt.coffee.1-1": {
+      "durationMs": 3505,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "957f1c9ecd2df821",
+      "voice": "en_colt"
+    },
+    "colt.desk.1-1": {
+      "durationMs": 3724,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "4ef8eded52555ea3",
+      "voice": "en_colt"
+    },
+    "colt.desk.2-1": {
+      "durationMs": 5273,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "16824639bb6c2c5f",
+      "voice": "en_colt"
+    },
+    "colt.desk.3-1": {
+      "durationMs": 2723,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "571ece7edb70dc69",
+      "voice": "en_colt"
+    },
+    "colt.desk.4-1": {
+      "durationMs": 3116,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "f3f97637f5980ba1",
+      "voice": "en_colt"
+    },
+    "colt.finish.1-1": {
+      "durationMs": 2720,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "45fad3dce3735068",
+      "voice": "en_colt"
+    },
+    "colt.finish.2-1": {
+      "durationMs": 3296,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "92b7ab7803ae6901",
+      "voice": "en_colt"
+    },
+    "colt.jam.1-1": {
+      "durationMs": 2996,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "24b1b3ca9c0dc3ba",
+      "voice": "en_colt"
+    },
+    "colt.pickup.1-1": {
+      "durationMs": 3275,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "06626217711f7f4c",
+      "voice": "en_colt"
+    },
+    "colt.pickup.2-1": {
+      "durationMs": 3110,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "8e6f68098363e38e",
+      "voice": "en_colt"
+    },
+    "colt.table.1-1": {
+      "durationMs": 2628,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "cfa119f280a29b71",
+      "voice": "en_colt"
+    },
+    "donkey.any.1-1": {
+      "durationMs": 3339,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "fe661a7b9095184e",
+      "voice": "en_donkey"
+    },
+    "donkey.basement.1-1": {
+      "durationMs": 2839,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "345bf3028b7ca73e",
+      "voice": "en_donkey"
+    },
+    "donkey.coffee.1-1": {
+      "durationMs": 4140,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "0091bc9a1b835822",
+      "voice": "en_donkey"
+    },
+    "donkey.desk.1-1": {
+      "durationMs": 2408,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "694962924b6608e5",
+      "voice": "en_donkey"
+    },
+    "donkey.desk.2-1": {
+      "durationMs": 3546,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "43b9206af8b11d60",
+      "voice": "en_donkey"
+    },
+    "donkey.desk.3-1": {
+      "durationMs": 4110,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "71fb2ddde3dc123e",
+      "voice": "en_donkey"
+    },
+    "donkey.desk.4-1": {
+      "durationMs": 3956,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "8aa8e657f05901b8",
+      "voice": "en_donkey"
+    },
+    "donkey.finish.1-1": {
+      "durationMs": 3739,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "4545c737c349c236",
+      "voice": "en_donkey"
+    },
+    "donkey.finish.2-1": {
+      "durationMs": 3064,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "8ed7fecf16e8cbe9",
+      "voice": "en_donkey"
+    },
+    "donkey.jam.1-1": {
+      "durationMs": 2926,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "d36bc8182c0a8d0a",
+      "voice": "en_donkey"
+    },
+    "donkey.pickup.1-1": {
+      "durationMs": 2642,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "99944e65e99c05f6",
+      "voice": "en_donkey"
+    },
+    "donkey.pickup.2-1": {
+      "durationMs": 2775,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "022937ae77363db3",
+      "voice": "en_donkey"
+    },
+    "donkey.table.1-1": {
+      "durationMs": 3683,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "004f66d60fb94054",
+      "voice": "en_donkey"
+    },
+    "frog.any.1-1": {
+      "durationMs": 3305,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "633a89f8bcea1428",
+      "voice": "en_frog"
+    },
+    "frog.basement.1-1": {
+      "durationMs": 3271,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "0a84f006c52ddba1",
+      "voice": "en_frog"
+    },
+    "frog.coffee.1-1": {
+      "durationMs": 2179,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "c4d63f194ddf4c16",
+      "voice": "en_frog"
+    },
+    "frog.desk.1-1": {
+      "durationMs": 1905,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "7641607091f9455d",
+      "voice": "en_frog"
+    },
+    "frog.desk.2-1": {
+      "durationMs": 1957,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "e500a7bfa7522714",
+      "voice": "en_frog"
+    },
+    "frog.desk.3-1": {
+      "durationMs": 3751,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "79f4828e3faaceb0",
+      "voice": "en_frog"
+    },
+    "frog.desk.4-1": {
+      "durationMs": 2286,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "68a03734b41f2750",
+      "voice": "en_frog"
+    },
+    "frog.finish.1-1": {
+      "durationMs": 3916,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "fe9fa96a6755a9be",
+      "voice": "en_frog"
+    },
+    "frog.finish.2-1": {
+      "durationMs": 3697,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "913f28c867442a9d",
+      "voice": "en_frog"
+    },
+    "frog.jam.1-1": {
+      "durationMs": 2748,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "5ed5182e5edbc3ce",
+      "voice": "en_frog"
+    },
+    "frog.pickup.1-1": {
+      "durationMs": 2324,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "ec8e02168588a3a5",
+      "voice": "en_frog"
+    },
+    "frog.pickup.2-1": {
+      "durationMs": 2396,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "e4516c24c2856b96",
+      "voice": "en_frog"
+    },
+    "frog.souvenir.1-1": {
+      "durationMs": 3507,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "48a22d9af37b859f",
+      "voice": "en_frog"
+    },
+    "frog.table.1-1": {
+      "durationMs": 2349,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "70fcd68fbd013353",
+      "voice": "en_frog"
+    },
+    "gibbon.any.1-1": {
+      "durationMs": 2789,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "9498b46a21d49604",
+      "voice": "en_gibbon"
+    },
+    "gibbon.basement.1-1": {
+      "durationMs": 3480,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "ad866773cae31949",
+      "voice": "en_gibbon"
+    },
+    "gibbon.coffee.1-1": {
+      "durationMs": 2821,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "8e6f71cca2daba80",
+      "voice": "en_gibbon"
+    },
+    "gibbon.desk.1-1": {
+      "durationMs": 3618,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "2a1fc8d30cee23b5",
+      "voice": "en_gibbon"
+    },
+    "gibbon.desk.2-1": {
+      "durationMs": 2952,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "e819e4d5ef9af695",
+      "voice": "en_gibbon"
+    },
+    "gibbon.desk.3-1": {
+      "durationMs": 3754,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "15cd2720bdbafa73",
+      "voice": "en_gibbon"
+    },
+    "gibbon.desk.4-1": {
+      "durationMs": 2946,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "ec490acefa5ccf7f",
+      "voice": "en_gibbon"
+    },
+    "gibbon.finish.1-1": {
+      "durationMs": 2888,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "7c73315706767929",
+      "voice": "en_gibbon"
+    },
+    "gibbon.finish.2-1": {
+      "durationMs": 2458,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "f0c48ba571867b0c",
+      "voice": "en_gibbon"
+    },
+    "gibbon.jam.1-1": {
+      "durationMs": 2860,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "04a663a71feb6506",
+      "voice": "en_gibbon"
+    },
+    "gibbon.pickup.1-1": {
+      "durationMs": 2923,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "6264c0ee5b8cd56a",
+      "voice": "en_gibbon"
+    },
+    "gibbon.pickup.2-1": {
+      "durationMs": 2237,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "8894fb5d3777ecf5",
+      "voice": "en_gibbon"
+    },
+    "gibbon.table.1-1": {
+      "durationMs": 3074,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "180a822577f42631",
+      "voice": "en_gibbon"
+    },
+    "kangaroo.any.1-1": {
+      "durationMs": 2093,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "e6d2771fce960fcf",
+      "voice": "en_kangaroo"
+    },
+    "kangaroo.basement.1-1": {
+      "durationMs": 3794,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "f7d6800d8714d538",
+      "voice": "en_kangaroo"
+    },
+    "kangaroo.coffee.1-1": {
+      "durationMs": 3837,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "de4629a6fa815538",
+      "voice": "en_kangaroo"
+    },
+    "kangaroo.desk.1-1": {
+      "durationMs": 2962,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "2d1bae07952f5e85",
+      "voice": "en_kangaroo"
+    },
+    "kangaroo.desk.2-1": {
+      "durationMs": 4055,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "481ae2f3fe238a66",
+      "voice": "en_kangaroo"
+    },
+    "kangaroo.desk.3-1": {
+      "durationMs": 3122,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "ed1021496847a25e",
+      "voice": "en_kangaroo"
+    },
+    "kangaroo.desk.4-1": {
+      "durationMs": 3654,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "5be5d141ba10b14f",
+      "voice": "en_kangaroo"
+    },
+    "kangaroo.finish.1-1": {
+      "durationMs": 2892,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "05bdb4d846dc03f1",
+      "voice": "en_kangaroo"
+    },
+    "kangaroo.finish.2-1": {
+      "durationMs": 2551,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "2da2f4abafb4c8c7",
+      "voice": "en_kangaroo"
+    },
+    "kangaroo.jam.1-1": {
+      "durationMs": 2462,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "be3ae5ffc7ad475b",
+      "voice": "en_kangaroo"
+    },
+    "kangaroo.pickup.1-1": {
+      "durationMs": 2740,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "e8bc50294e26edd1",
+      "voice": "en_kangaroo"
+    },
+    "kangaroo.pickup.2-1": {
+      "durationMs": 3620,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "884b34dcd50a8d93",
+      "voice": "en_kangaroo"
+    },
+    "kangaroo.souvenir.1-1": {
+      "durationMs": 4834,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "b416194c64601e9a",
+      "voice": "en_kangaroo"
+    },
+    "kangaroo.table.1-1": {
+      "durationMs": 3210,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "277d81ddbe078f4d",
+      "voice": "en_kangaroo"
+    },
+    "pig.any.1-1": {
+      "durationMs": 2840,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "74de380c3be290a8",
+      "voice": "en_pig"
+    },
+    "pig.basement.1-1": {
+      "durationMs": 3816,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "419bb7f6a3ef1851",
+      "voice": "en_pig"
+    },
+    "pig.coffee.1-1": {
+      "durationMs": 2801,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "d1bec228a6d2f207",
+      "voice": "en_pig"
+    },
+    "pig.desk.1-1": {
+      "durationMs": 3766,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "ce617e45116e9f66",
+      "voice": "en_pig"
+    },
+    "pig.desk.2-1": {
+      "durationMs": 3145,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "a008af62d39deb25",
+      "voice": "en_pig"
+    },
+    "pig.desk.3-1": {
+      "durationMs": 3179,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "369c5a7bb7e376f1",
+      "voice": "en_pig"
+    },
+    "pig.desk.4-1": {
+      "durationMs": 3093,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "2429ce56f082c6e1",
+      "voice": "en_pig"
+    },
+    "pig.finish.1-1": {
+      "durationMs": 2535,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "7c1746be16b3c1dc",
+      "voice": "en_pig"
+    },
+    "pig.finish.2-1": {
+      "durationMs": 2551,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "53f375f0b8e685e5",
+      "voice": "en_pig"
+    },
+    "pig.jam.1-1": {
+      "durationMs": 2112,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "a36dc74044f7011c",
+      "voice": "en_pig"
+    },
+    "pig.jam.2-1": {
+      "durationMs": 3568,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "1e0ddc00b1c8eac4",
+      "voice": "en_pig"
+    },
+    "pig.pickup.1-1": {
+      "durationMs": 2581,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "c9cd60827fabd8e6",
+      "voice": "en_pig"
+    },
+    "pig.pickup.2-1": {
+      "durationMs": 2736,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "54e433b8c8ff4e3e",
+      "voice": "en_pig"
+    },
+    "pig.souvenir.1-1": {
+      "durationMs": 3431,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "d21f7b31d171bc97",
+      "voice": "en_pig"
+    },
+    "pig.table.1-1": {
+      "durationMs": 2482,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "c3400c04afe81490",
+      "voice": "en_pig"
+    },
+    "shark.any.1-1": {
+      "durationMs": 2559,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "2351501835aacfe1",
+      "voice": "en_shark"
+    },
+    "shark.basement.1-1": {
+      "durationMs": 3656,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "d3c48b28a4c12752",
+      "voice": "en_shark"
+    },
+    "shark.coffee.1-1": {
+      "durationMs": 2778,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "6339651ea5ed7892",
+      "voice": "en_shark"
+    },
+    "shark.desk.1-1": {
+      "durationMs": 2796,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "3d88fb23627b4ed5",
+      "voice": "en_shark"
+    },
+    "shark.desk.2-1": {
+      "durationMs": 2202,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "fee825c6e8404aec",
+      "voice": "en_shark"
+    },
+    "shark.desk.3-1": {
+      "durationMs": 2910,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "5afe00707e493f86",
+      "voice": "en_shark"
+    },
+    "shark.desk.4-1": {
+      "durationMs": 3216,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "1b521ec3b2807cc9",
+      "voice": "en_shark"
+    },
+    "shark.finish.1-1": {
+      "durationMs": 3297,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "1d4c94762988f738",
+      "voice": "en_shark"
+    },
+    "shark.finish.2-1": {
+      "durationMs": 3988,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "55e70aa82fbc5cc6",
+      "voice": "en_shark"
+    },
+    "shark.jam.1-1": {
+      "durationMs": 2758,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "51c4401cda50e602",
+      "voice": "en_shark"
+    },
+    "shark.jam.2-1": {
+      "durationMs": 2791,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "335e046793b9d8f0",
+      "voice": "en_shark"
+    },
+    "shark.pickup.1-1": {
+      "durationMs": 2583,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "96e734009ada10f9",
+      "voice": "en_shark"
+    },
+    "shark.pickup.2-1": {
+      "durationMs": 2711,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "f4dfdacbb37fceb2",
+      "voice": "en_shark"
+    },
+    "shark.table.1-1": {
+      "durationMs": 2497,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "ea7c86fbb4ac61a2",
+      "voice": "en_shark"
+    }
+  },
+  "version": 1
+}

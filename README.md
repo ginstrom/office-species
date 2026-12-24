@@ -28,7 +28,7 @@ Finished jobs also fill the bear's ledger and a shelf of souvenirs in the break 
 
 ![A page of ten stamps, a full shelf, and a kangaroo explaining that the trophy is for taking part, and that taking part was mandatory](docs/media/souvenirs.png)
 
-**Some of the sound is missing.** There's no music yet, and only the bear and the pig have voices, in Japanese. The rest make noises.
+**There's no music yet.** Everyone has a voice, in Japanese and in English.
 
 **It's in Japanese or English,** from the first window to the quit dialog. It starts in Japanese. You can switch on the first setup screen, or at any time in the settings (設定 → 一般).
 
@@ -53,6 +53,7 @@ It runs agents under your own logins. Claude Code and Codex agents can read file
 
 - [Design](docs/designs/office-species.md): the cast, the jokes, localization, and how this relates to upstream
 - [Roadmap](docs/roadmap.md): what gets built, in what order, and how we know each step is done
+- [Adding a language](docs/languages.md): a folder, some jokes, and voices if you like
 - [Making a release](docs/releasing.md): the packages, and the tests that need a person
 - [What comes from upstream](UPSTREAM.md): what we import, what we leave out, and how to sync
 

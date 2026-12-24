@@ -15,7 +15,7 @@ voice_jobs = "voice.{language}.jobs.json"
 
 [budgets]
 sfx_bytes_per_format = 1_000_000
-sources_bytes = 15_000_000
+sources_bytes = 20_000_000     # ten voices in each of two languages
 voice_bytes_per_format = 9_000_000      # one language
 
 # How loud each kind of sound is. `momentary_max` is the loudest 400 ms.
