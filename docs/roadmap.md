@@ -60,7 +60,7 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 - [x] Give each job a history ([#4](https://github.com/ginstrom/office-species/issues/4))
 - [ ] Act out real work ([#5](https://github.com/ginstrom/office-species/issues/5)). The bear and the pig take and finish it, with their own pictures, sound and voices. The others still share a simpler version
 - [ ] One corner, complete with art, lines, animation, spoken lines, one music track and its sound effects
-- [ ] Show it to a Japanese reader who hasn't seen the film
+- [x] Show it to a Japanese reader who hasn't seen the film. They gave it 5 out of 5, laughed at 15 of the 24 lines, and understood all of them. The stapler and cake jokes had been explained to them first, so those three laughs prove nothing
 - [ ] Tiles for the whole floor, drawn in sprite-tool, and the map, drawn in Tiled
 - [ ] The remaining eight characters (R3), each with a designed voice
 - [ ] Desk and break-room chatter, recorded in Japanese
