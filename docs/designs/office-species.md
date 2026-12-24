@@ -364,8 +364,8 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 | | macOS | Linux |
 |---|---|---|
 | Package | Universal `.dmg` | x64 AppImage and `.deb` |
-| CI | Typecheck, tests, build | The same, plus a launch under a virtual display |
-| Check by hand | Japanese input, permission prompts, sleep and wake | Japanese input with fcitx5 and ibus, on X11 and Wayland, and saved keys with no keyring |
+| CI | None. We don't have a Mac there | Typecheck, tests, build, and a launch under a virtual display |
+| Check by hand | Everything CI does on Linux, Japanese input, permission prompts, sleep and wake | Japanese input with fcitx5 and ibus, on X11 and Wayland, and saved keys with no keyring |
 
 **Windows, to do:** keep upstream's `win32` branches and tests as imported, remove the Windows packaging targets, and open an issue listing what's needed to turn them back on.
 
@@ -387,7 +387,7 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 | R4 | Pseudo-locale walk through every screen, dialog, menu and notification |
 | R5 | A CI test adds a throwaway locale folder and expects it to be found and validated |
 | R6 | Install the packaged app on a clean Mac and a clean Linux machine |
-| R7 | Upstream's Windows logic tests keep passing on macOS and Linux |
+| R7 | Upstream's Windows logic tests keep passing on Linux in CI, and on a Mac by hand |
 | R8 | `sprite build --check` confirms the exported art matches its sources. CI also compares asset folders with `LICENSES.json`, and rejects the known LimeZu files by hash |
 | R9 | Search the build for upstream hosts, then record the packaged app's network requests from launch through one task |
 | R10 | Read the credits screen, and check that both notices are in the packaged app |
