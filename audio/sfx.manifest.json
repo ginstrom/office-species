@@ -1,0 +1,123 @@
+{
+  "banks": {
+    "office": {
+      "durationMs": 13236,
+      "opus": {
+        "bytes": 145859,
+        "sha256": "a2674418a2e49dcab866f4d50ba937c7554bc08401d279da6ded2f6a56a544f1"
+      }
+    }
+  },
+  "cues": {
+    "office.approval.asked": {
+      "bank": "office",
+      "durationsMs": [
+        1484
+      ],
+      "inputs": "33adebed516dea916e3c4b7826db12a83c5bb8f28f1ee40ea650d09ed8abf69a",
+      "markers": [
+        "office.approval.asked#0"
+      ]
+    },
+    "office.approval.given": {
+      "bank": "office",
+      "durationsMs": [
+        238,
+        234,
+        236
+      ],
+      "inputs": "d8c0938205102836b47032a86c175644d78c8605b5b436963f0e58d5ac5526ea",
+      "markers": [
+        "office.approval.given#0",
+        "office.approval.given#1",
+        "office.approval.given#2"
+      ]
+    },
+    "office.budget": {
+      "bank": "office",
+      "durationsMs": [
+        1926
+      ],
+      "inputs": "6c33757e44b78c55d03418db127645e278081dab81b11555bed77f4927962176",
+      "markers": [
+        "office.budget#0"
+      ]
+    },
+    "office.click": {
+      "bank": "office",
+      "durationsMs": [
+        122,
+        125,
+        125,
+        132
+      ],
+      "inputs": "6f6430d92d65ea0678fe6ec016ff2d845b76b9f25a0c5a6b77730fafc55988db",
+      "markers": [
+        "office.click#0",
+        "office.click#1",
+        "office.click#2",
+        "office.click#3"
+      ]
+    },
+    "office.failure": {
+      "bank": "office",
+      "durationsMs": [
+        1632
+      ],
+      "inputs": "19f6a0de64fa7314ada84036792a872771c3ccd64d7dae89e258c2e2f29717b1",
+      "markers": [
+        "office.failure#0"
+      ]
+    },
+    "office.finish": {
+      "bank": "office",
+      "durationsMs": [
+        1293
+      ],
+      "inputs": "e76e7c1893a8a0fb3f41ccacb63f06f38754cf71bc0b689daa22a2c5f5060843",
+      "markers": [
+        "office.finish#0"
+      ]
+    },
+    "office.hired": {
+      "bank": "office",
+      "durationsMs": [
+        1800
+      ],
+      "inputs": "1441f81fa393172cd4d418cb02ad17f2d60c58911284cd57ca2d67e7b1e0841f",
+      "markers": [
+        "office.hired#0"
+      ]
+    },
+    "office.pickup": {
+      "bank": "office",
+      "durationsMs": [
+        341,
+        340,
+        352
+      ],
+      "inputs": "e81f5f0790c7d6507fcd443cbe3e4af9445cb3d614232cc3f15107ed068e19ba",
+      "markers": [
+        "office.pickup#0",
+        "office.pickup#1",
+        "office.pickup#2"
+      ]
+    },
+    "office.report": {
+      "bank": "office",
+      "durationsMs": [
+        636,
+        634,
+        636
+      ],
+      "inputs": "c8075c2e28c9a839f9c5bd4b09cd9287fd2694e01ff57879bd998e9545018701",
+      "markers": [
+        "office.report#0",
+        "office.report#1",
+        "office.report#2"
+      ]
+    }
+  },
+  "tool": "sound 0.2.0",
+  "version": 1
+}

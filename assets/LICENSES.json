@@ -9,6 +9,13 @@
       "text": "LICENSE"
     },
     {
+      "files": ["assets/sfx/office.opus", "assets/sfx/office.json", "audio/impulses/*.flac"],
+      "what": "Office Species sound effects, written as recipes in audio/ and rendered by sound-tool. All of them are synthesized, with no samples.",
+      "author": "Ryan Ginstrom",
+      "license": "MIT",
+      "text": "LICENSE"
+    },
+    {
       "files": ["src/renderer/src/assets/glyphs.svg"],
       "what": "Icon glyphs from Munder Difflin",
       "author": "Chaitanya Giri",

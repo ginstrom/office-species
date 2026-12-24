@@ -1,0 +1,52 @@
+# A report filed: paper, then the stamp.
+variants = 3
+seed = 15
+group = "desk"
+max_ms = 800
+
+[[layer]]
+synth = { kind = "noise", color = "white", length = 210 }
+offset = 0
+gain = 1
+envelope = [[0, -30], [52, 0], [105, -8], [136, -2], [180, -45], [210, -80]]
+filter = [{ type = "bandpass", hz = 2600, hz_end = 5200, q = 0.8 }]
+
+[[layer]]
+synth = { kind = "noise", color = "white", length = 120 }
+offset = 150
+gain = -2
+envelope = [[0, -30], [30, 0], [60, -8], [78, -2], [90, -45], [120, -80]]
+filter = [{ type = "bandpass", hz = 2600, hz_end = 5200, q = 0.8 }]
+
+[[layer]]
+synth = { kind = "sine", hz = [125, 205], hz_end = [50, 78], length = 110 }
+offset = 400
+gain = 2
+envelope = [[0, 0], [6, 0], [80, -50], [110, -80]]
+
+[[layer]]
+synth = { kind = "noise", color = "pink", length = 45 }
+offset = 400
+gain = [-13, -4]
+envelope = [[0, 0], [45, -45]]
+filter = [{ type = "lowpass", hz = 1400 }]
+
+[[layer]]
+synth = { kind = "impulse", length = 30 }
+offset = 400
+gain = -4
+envelope = [[0, 0], [30, -40]]
+filter = [{ type = "bandpass", hz = [700, 1500], q = 3 }]
+
+[[layer]]  # wood, so a laptop's speakers have something to play
+synth = { kind = "triangle", hz = [330, 430], hz_end = 190, length = 70 }
+offset = 400
+gain = [-7, -3]
+envelope = [[0, 0], [70, -50]]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -20, predelay_ms = 5 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 60 },
+  { type = "fade_out", ms = 30 },
+]

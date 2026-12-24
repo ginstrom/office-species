@@ -1,0 +1,26 @@
+# Taking a sheet of paper off the pile.
+variants = 3
+seed = 16
+group = "soft"
+max_ms = 420
+
+[[layer]]
+synth = { kind = "noise", color = "white", length = 190 }
+offset = 0
+gain = 0
+envelope = [[0, -30], [47, 0], [95, -8], [123, -2], [160, -45], [190, -80]]
+filter = [{ type = "bandpass", hz = 2600, hz_end = 5200, q = 0.8 }]
+
+[[layer]]
+synth = { kind = "impulse", length = 25 }
+offset = 185
+gain = -12
+envelope = [[0, 0], [25, -40]]
+filter = [{ type = "bandpass", hz = 1500, q = 2 }]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -20, predelay_ms = 5 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 60 },
+  { type = "fade_out", ms = 30 },
+]

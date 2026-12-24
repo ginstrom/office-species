@@ -13,3 +13,8 @@ dist/
 *.p12
 *.cer
 *.mobileprovision
+
+# What sound-tool writes while you work
+audio/bakeoff/
+audio/.audition/
+audio/voice.*.jobs.json

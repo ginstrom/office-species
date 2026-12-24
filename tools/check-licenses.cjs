@@ -6,7 +6,9 @@
 // 1. Every asset has exactly one entry in assets/LICENSES.json, and every entry
 //    still matches a file. An asset is any file in an asset folder, and any
 //    picture, sound, font or other binary anywhere else.
-// 2. No art we may not redistribute is in the git history, on any branch or tag.
+// 2. Every music track says which Suno song it is, on which paid plan, and when it
+//    was made and downloaded. The rights depend on all of that.
+// 3. No art we may not redistribute is in the git history, on any branch or tag.
 
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -23,6 +25,21 @@ const git = (repo, ...args) => execFileSync('git', args, { cwd: repo, maxBuffer:
 /** `*` matches anything, folders included. */
 const matcher = (pattern) => new RegExp(`^${pattern.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
 
+const MUSIC = /^assets\/music\//;
+const day = (d) => (/^\d{4}-\d\d-\d\d$/.test(d ?? '') && !Number.isNaN(Date.parse(d)) ? d : null);
+
+/** What's wrong with one track's entry (design, section 5). */
+function trackProblems({ suno: s, license }) {
+  if (!s) return ['no "suno" with its url, plan, made and downloaded'];
+  const problems = [];
+  if (!/^https:\/\/suno\.com\/(song|s)\/[\w-]+$/.test(s.url ?? '')) problems.push('"suno.url" isn\'t the link to a song');
+  if (!['Pro', 'Premier'].includes(s.plan)) problems.push(`"suno.plan" has to be a paid plan, Pro or Premier, and not ${JSON.stringify(s.plan)}`);
+  for (const key of ['made', 'downloaded']) if (!day(s[key])) problems.push(`"suno.${key}" isn't a date like 2026-12-24`);
+  if (day(s.made) && day(s.downloaded) && s.downloaded < s.made) problems.push('it was downloaded before it was made');
+  if (license === 'MIT') problems.push('the music isn\'t MIT. See LICENSE-ASSETS');
+  return problems;
+}
+
 function checkAssets(repo) {
   const files = git(repo, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0')
     .filter((file) => file && !NOT_ASSETS.has(file) && fs.existsSync(path.join(repo, file)))
@@ -38,6 +55,11 @@ function checkAssets(repo) {
   for (const file of files) {
     const owners = new Set(patterns.filter(({ re }) => re.test(file)).map(({ entry }) => entry));
     if (owners.size !== 1) problems.push(`${file}: ${owners.size ? 'more than one entry' : 'no entry'}`);
+    else if (MUSIC.test(file)) {
+      const [entry] = owners;
+      if (entry.files.length > 1 || entry.files[0].includes('*')) problems.push(`${file}: each track needs an entry of its own`);
+      problems.push(...trackProblems(entry).map((p) => `${file}: ${p}`));
+    }
   }
   return { count: files.length, problems };
 }

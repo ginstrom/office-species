@@ -1,0 +1,36 @@
+# The bear has a form for you: a two-note chime, falling, soft enough to hear all day and clear enough to notice.
+variants = 1
+seed = 13
+group = "call"
+max_ms = 1700
+
+[[layer]]
+synth = { kind = "fm", carrier_hz = 1318.5, ratio = 3.5, index = 1.1, index_end = 0.05, length = 800 }
+offset = 0
+gain = 0
+envelope = [[0, -30], [3, 0], [770, -48], [800, -80]]
+
+[[layer]]
+synth = { kind = "fm", carrier_hz = 1046.5, ratio = 3.5, index = 1.1, index_end = 0.05, length = 1100 }
+offset = 260
+gain = 0
+envelope = [[0, -30], [3, 0], [1070, -48], [1100, -80]]
+
+[[layer]]  # E5
+synth = { kind = "sine", hz = 659.3, length = 700 }
+offset = 0
+gain = -8
+envelope = [[0, -40], [4, 0], [670, -40], [700, -80]]
+
+[[layer]]  # C5
+synth = { kind = "sine", hz = 523.3, length = 900 }
+offset = 260
+gain = -8
+envelope = [[0, -40], [4, 0], [870, -40], [900, -80]]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -16, predelay_ms = 5 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 150 },
+  { type = "fade_out", ms = 30 },
+]

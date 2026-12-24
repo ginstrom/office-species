@@ -1,0 +1,61 @@
+# The printer jams: three goes at the feed, a crunch, and a beep that has given up.
+variants = 1
+seed = 17
+group = "call"
+max_ms = 1800
+
+[[layer]]
+synth = { kind = "saw", hz = 96, hz_end = 104, length = 150 }
+offset = 0
+gain = -4
+envelope = [[0, -20], [12, 0], [120, -3], [120, -40], [150, -80]]
+filter = [{ type = "lowpass", hz = 1500 }, { type = "highpass", hz = 90 }]
+
+[[layer]]
+synth = { kind = "saw", hz = 98, hz_end = 108, length = 150 }
+offset = 180
+gain = -4
+envelope = [[0, -20], [12, 0], [120, -3], [120, -40], [150, -80]]
+filter = [{ type = "lowpass", hz = 1500 }, { type = "highpass", hz = 90 }]
+
+[[layer]]
+synth = { kind = "saw", hz = 102, hz_end = 118, length = 150 }
+offset = 360
+gain = -4
+envelope = [[0, -20], [12, 0], [120, -3], [120, -40], [150, -80]]
+filter = [{ type = "lowpass", hz = 1500 }, { type = "highpass", hz = 90 }]
+
+[[layer]]
+synth = { kind = "saw", hz = 150, hz_end = 48, length = 300 }
+offset = 540
+gain = -3
+envelope = [[0, 0], [270, -36], [300, -80]]
+filter = [{ type = "lowpass", hz = 1300 }]
+
+[[layer]]
+synth = { kind = "crackle", density = 90, click_ms = 3, length = 320 }
+offset = 520
+gain = -2
+envelope = [[0, 0], [290, -40], [320, -80]]
+filter = [{ type = "bandpass", hz = 1900, q = 0.8 }]
+
+[[layer]]  # A4
+synth = { kind = "square", hz = 440.0, length = 150 }
+offset = 980
+gain = -9
+envelope = [[0, -40], [3, 0], [120, -10], [150, -80]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # F4
+synth = { kind = "square", hz = 349.2, length = 330 }
+offset = 1170
+gain = -9
+envelope = [[0, -40], [3, 0], [300, -20], [330, -80]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -20, predelay_ms = 5 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 100 },
+  { type = "fade_out", ms = 30 },
+]

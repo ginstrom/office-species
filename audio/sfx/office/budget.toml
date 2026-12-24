@@ -1,0 +1,84 @@
+# The Bobs are here: a walking bass that stops to look at you.
+variants = 1
+seed = 18
+group = "jingle"
+max_ms = 2100
+
+[[layer]]  # A2
+synth = { kind = "triangle", hz = 110.0, length = 240 }
+offset = 0
+gain = 0
+envelope = [[0, -40], [5, 0], [210, -26], [240, -80]]
+
+[[layer]]  # A2
+synth = { kind = "saw", hz = 110.0, length = 240 }
+offset = 0
+gain = -13
+envelope = [[0, -40], [5, 0], [210, -34], [240, -80]]
+filter = [{ type = "lowpass", hz = 700 }]
+
+[[layer]]  # C3
+synth = { kind = "triangle", hz = 130.8, length = 240 }
+offset = 260
+gain = 0
+envelope = [[0, -40], [5, 0], [210, -26], [240, -80]]
+
+[[layer]]  # C3
+synth = { kind = "saw", hz = 130.8, length = 240 }
+offset = 260
+gain = -13
+envelope = [[0, -40], [5, 0], [210, -34], [240, -80]]
+filter = [{ type = "lowpass", hz = 700 }]
+
+[[layer]]  # Eb3
+synth = { kind = "triangle", hz = 155.6, length = 240 }
+offset = 520
+gain = 0
+envelope = [[0, -40], [5, 0], [210, -26], [240, -80]]
+
+[[layer]]  # Eb3
+synth = { kind = "saw", hz = 155.6, length = 240 }
+offset = 520
+gain = -13
+envelope = [[0, -40], [5, 0], [210, -34], [240, -80]]
+filter = [{ type = "lowpass", hz = 700 }]
+
+[[layer]]  # D3
+synth = { kind = "triangle", hz = 146.8, length = 200 }
+offset = 780
+gain = 0
+envelope = [[0, -40], [5, 0], [170, -26], [200, -80]]
+
+[[layer]]  # D3
+synth = { kind = "saw", hz = 146.8, length = 200 }
+offset = 780
+gain = -13
+envelope = [[0, -40], [5, 0], [170, -34], [200, -80]]
+filter = [{ type = "lowpass", hz = 700 }]
+
+[[layer]]  # A2
+synth = { kind = "triangle", hz = 110.0, length = 700 }
+offset = 1080
+gain = 0
+envelope = [[0, -40], [5, 0], [670, -26], [700, -80]]
+
+[[layer]]  # A2
+synth = { kind = "saw", hz = 110.0, length = 700 }
+offset = 1080
+gain = -13
+envelope = [[0, -40], [5, 0], [670, -34], [700, -80]]
+filter = [{ type = "lowpass", hz = 700 }]
+
+[[layer]]
+synth = { kind = "noise", color = "white", length = 60 }
+offset = 1080
+gain = -20
+envelope = [[0, 0], [60, -40]]
+filter = [{ type = "highpass", hz = 5000 }]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -17, predelay_ms = 5 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 120 },
+  { type = "fade_out", ms = 30 },
+]

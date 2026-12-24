@@ -36,6 +36,23 @@ test('an entry that is doubled or left behind fails', (t) => {
   assert.deepEqual(checkAssets(dir).problems.sort(), ['assets/a.svg: more than one entry', 'assets/gone.svg: matches no file']);
 });
 
+test('a track has to say which song it is, on which paid plan, and when', (t) => {
+  const suno = { url: 'https://suno.com/song/abc-123', plan: 'Pro', made: '2026-12-24', downloaded: '2026-12-25' };
+  const { dir, write } = repo(t, { 'assets/music/work-1.opus': 'x' });
+  const check = (entry) => {
+    write('assets/LICENSES.json', JSON.stringify({ entries: [{ files: ['assets/music/work-1.opus'], what: 'x', author: 'x', license: 'LICENSE-ASSETS', ...entry }] }));
+    return checkAssets(dir).problems.map((p) => p.replace('assets/music/work-1.opus: ', ''));
+  };
+  assert.deepEqual(check({ suno }), []);
+  assert.match(check({})[0], /no "suno"/);
+  assert.match(check({ suno: { ...suno, plan: 'Free' } })[0], /paid plan/);
+  assert.match(check({ suno: { ...suno, url: 'https://suno.com' } })[0], /link to a song/);
+  assert.match(check({ suno: { ...suno, made: undefined } })[0], /suno\.made/);
+  assert.match(check({ suno: { ...suno, downloaded: '2026-12-01' } })[0], /before it was made/);
+  assert.match(check({ suno, license: 'MIT' })[0], /isn't MIT/);
+  assert.match(check({ suno, files: ['assets/music/*'] })[0], /entry of its own/);
+});
+
 test('banned art is found on another branch, after it was deleted', (t) => {
   const { dir, git, write } = repo(t, { 'a.txt': 'a' });
   git('checkout', '-q', '-b', 'side');

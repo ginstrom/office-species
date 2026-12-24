@@ -25,7 +25,11 @@
     "dist:linux": "npm run build && electron-builder --linux",
     "check:locales": "node tools/check-locales.cjs",
     "check:licenses": "node tools/check-licenses.cjs",
-    "check:art": "cd art && uvx --from git+https://github.com/ginstrom/sprite-tool@v0.9.1 sprite build --check"
+    "check:art": "cd art && uvx --from git+https://github.com/ginstrom/sprite-tool@v0.9.1 sprite build --check",
+    "check:sounds": "npm run sound -- sfx check",
+    "sound": "uvx --from 'sound-tool[spectrogram] @ git+https://github.com/ginstrom/sound-tool@v0.2.0' sound",
+    "sound:tts": "uvx --from 'sound-tool[tts] @ git+https://github.com/ginstrom/sound-tool@v0.2.0' sound",
+    "sounds": "npm run sound -- sfx build"
   },
   "dependencies": {
     "@codemirror/lang-css": "^6.3.1",
