@@ -377,6 +377,8 @@ export interface HarnessConfig {
   seasonalTheme?: 'halloween' | 'none';
   /** Keep the office from acting out work taken and finished. The Jobs tab still shows it. */
   quietJobs?: boolean;
+  /** No stamps, and nothing on the break room's shelf. The count goes on. */
+  hideSouvenirs?: boolean;
   /** Music and effects. Unset until someone has said whether to play any. */
   sound?: import('../shared/sound').SoundSettings;
   /** Unused: Office Species has no analytics. Kept so upstream's config shape

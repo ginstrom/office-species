@@ -67,6 +67,8 @@ jobs:
         run: xvfb-run -a node tools/demo-jokes.cjs
       - name: Every way a job can end, and a restart
         run: xvfb-run -a node tools/demo-endings.cjs
+      - name: From an empty shelf to a full one, and hiding it
+        run: xvfb-run -a node tools/demo-souvenirs.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -78,6 +80,7 @@ jobs:
             out/sound
             out/corner
             out/cast
+            out/souvenirs
             out/jokes
             out/endings
           if-no-files-found: ignore

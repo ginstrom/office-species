@@ -13,6 +13,7 @@ let seq = 0;
 let loaded = false;
 let early: JobChange[] = [];
 let quiet = false;
+let stamps = 0;
 const views = new Set<() => void>();
 const listeners = new Set<Listener>();
 
@@ -23,6 +24,7 @@ function take(change: JobChange): void {
   const events = change.events.filter((e) => e.seq > seq);
   if (!events.length) return;
   seq = change.seq;
+  stamps = change.stamps;
   const changed = new Map(change.jobs.map((j) => [j.id, j]));
   jobs = [...jobs.map((j) => changed.get(j.id) ?? j), ...change.jobs.filter((j) => !find(j.id))];
   redraw();
@@ -38,6 +40,7 @@ function start(): void {
     void window.cth.jobsSince().then((now) => {
       jobs = now.jobs;
       seq = now.seq;
+      stamps = now.stamps;
       loaded = true;
       early.forEach(take);
       early = [];
@@ -54,6 +57,10 @@ function subscribe(f: () => void): () => void {
 }
 const read = (): Job[] => jobs;
 export const useJobs = (): Job[] => useSyncExternalStore(subscribe, read, read);
+
+/** Jobs ever delivered in this office, or null until we know. */
+export const stampsNow = (): number | null => (loaded ? stamps : null);
+export const useStamps = (): number | null => useSyncExternalStore(subscribe, stampsNow, () => null);
 
 /** Events as they happen, never old ones. */
 export function onJobEvents(f: Listener): () => void {

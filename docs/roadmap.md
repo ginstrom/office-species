@@ -68,7 +68,7 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 - [ ] Download the last three music tracks after Suno renews on 10 January 2027. All six are made: see [music](music.md)
 - [ ] The rest of the music and sound effects (R12)
 - [x] The big finish when the bear delivers a job ([#6](https://github.com/ginstrom/office-species/issues/6)): a victory sequence you can skip, a results card, and endings just as clear for failed, canceled and blocked jobs
-- [ ] Stamps in the ledger and a souvenir shelf ([#7](https://github.com/ginstrom/office-species/issues/7)). If the release drags, this moves out first, because nothing else depends on it
+- [x] Stamps in the ledger and a souvenir shelf ([#7](https://github.com/ginstrom/office-species/issues/7)). The try-out with a new user is still to do
 - [ ] Settle the Japanese title
 
 **Done when:** no placeholder art is left and every joke in the design has a screenshot, and you can work beside it for a day with the sound on.
@@ -105,7 +105,7 @@ The text was brought forward, so that a release offers English and Japanese. The
 
 ## Upkeep
 
-CI has only Linux, and it isn't getting a Mac. Run the same checks on a Mac before merging a milestone and before a release: `npm run typecheck`, `npm run check:locales`, `npm run check:voices`, `npm run build`, `npm run test:focused`, `node tools/smoke.cjs`, `node tools/walk-locale.cjs` alone and with `ja` and `en`, `node tools/demo-jobs.cjs`, `node tools/demo-sound.cjs`, `node tools/demo-corner.cjs`, `node tools/demo-cast.cjs`, `node tools/demo-jokes.cjs`, and `node tools/demo-endings.cjs`.
+CI has only Linux, and it isn't getting a Mac. Run the same checks on a Mac before merging a milestone and before a release: `npm run typecheck`, `npm run check:locales`, `npm run check:voices`, `npm run build`, `npm run test:focused`, `node tools/smoke.cjs`, `node tools/walk-locale.cjs` alone and with `ja` and `en`, `node tools/demo-jobs.cjs`, `node tools/demo-sound.cjs`, `node tools/demo-corner.cjs`, `node tools/demo-cast.cjs`, `node tools/demo-jokes.cjs`, `node tools/demo-endings.cjs`, and `node tools/demo-souvenirs.cjs`.
 
 Fix sprite-tool's rough edges in sprite-tool, not here. Each fix is a tagged release, and this repo moves its pin.
 

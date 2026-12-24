@@ -98,10 +98,14 @@ export interface Job {
   names?: Record<string, string>;
 }
 
-export interface JobData { version: 1; seq: number; next: number; jobs: Job[] }
+export interface JobData {
+  version: 1; seq: number; next: number; jobs: Job[];
+  /** Jobs ever delivered here: one each, however much work they took. It outlives the jobs themselves. */
+  stamps?: number;
+}
 
 /** What changed, and the jobs it changed. */
-export interface JobChange { seq: number; events: JobEvent[]; jobs: Job[] }
+export interface JobChange { seq: number; events: JobEvent[]; jobs: Job[]; stamps: number }
 
 /** The parts of a hive message this reads. */
 export interface JobMail {
@@ -179,6 +183,9 @@ const pushCapped = (list: string[], id: string): void => {
 
 export const emptyJobs = (next = 1): JobData => ({ version: 1, seq: 0, next, jobs: [] });
 
+const stampsIn = ({ stamps, jobs }: JobData): number =>
+  (Number.isInteger(stamps) && stamps! >= 0 ? stamps! : jobs.filter((j) => j.state === 'delivered').length);
+
 export function isJobData(v: unknown): v is JobData {
   const d = v as JobData | null;
   return !!d && typeof d === 'object' && d.version === 1 && Number.isInteger(d.seq) && Number.isInteger(d.next) && Array.isArray(d.jobs)
@@ -191,7 +198,12 @@ export class JobBook {
   private known: Set<string> | null = null;
   private fresh: JobEvent[] = [];
 
-  constructor(readonly data: JobData = emptyJobs(), private now: () => number = Date.now) {}
+  constructor(readonly data: JobData = emptyJobs(), private now: () => number = Date.now) {
+    // An office from before there were stamps gets them for the jobs it still remembers.
+    data.stamps = stampsIn(data);
+  }
+
+  get stamps(): number { return stampsIn(this.data); }
 
   /** The events since the last call, for whoever saves and announces them. */
   take(): JobEvent[] {
@@ -565,6 +577,7 @@ export class JobBook {
   private close(job: Job, state: Exclude<JobState, 'open'>, agent?: string): void {
     job.state = state;
     job.closedAt = this.stamp();
+    if (state === 'delivered') this.data.stamps = this.stamps + 1;
     this.add(job, state, undefined, undefined, agent);
   }
 

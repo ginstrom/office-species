@@ -249,6 +249,8 @@
       "desktopNotificationsDesc": "Native toasts when an agent finishes or needs your input.",
       "jobActs": "Act out the work",
       "jobActsDesc": "A portrait crosses the floor when someone takes or finishes work. Off, the Jobs tab still shows it all.",
+      "souvenirs": "Stamps and souvenirs",
+      "souvenirsDesc": "Each job delivered gets a stamp in the ledger, and now and then something turns up on the break room shelf. Turning this off changes nothing about the work.",
       "maintenance": "Maintenance",
       "autoCompact": "Scheduled auto-compact",
       "autoCompactDesc": "Compacts an agent when its context passes the bar, as its turn ends. An engine that reports no token count is compacted on a timer instead. On by default. Set the bar and the timer in the triggers tab of the Command Center.",
@@ -3209,5 +3211,18 @@
     "webhookTitle": "Short label for the kanban card.",
     "webhookKind": "directive = asks the office to act; communication = informational.",
     "webhookFrom": "Who is sending, for the trigger history."
+  },
+  "souvenirs": {
+    "next_one": "{{count}} more job until something turns up on the shelf",
+    "next_other": "{{count}} more jobs until something turns up on the shelf",
+    "full_one": "The shelf is full. {{count}} job delivered",
+    "full_other": "The shelf is full. {{count}} jobs delivered",
+    "ledger_one": "The ledger: {{count}} stamp",
+    "ledger_other": "The ledger: {{count}} stamps",
+    "stamp": "OK",
+    "arrived": "The break room shelf has something on it: {{what}}.",
+    "look": "Take a look",
+    "shelf": "The break room shelf",
+    "hide": "hide souvenirs"
   }
 }

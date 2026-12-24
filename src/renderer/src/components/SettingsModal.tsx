@@ -126,6 +126,12 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   // Shown as "act it out", so on is the usual state.
   const quietSaved = config.quietJobs === true;
   const jobActs = !draft.value<boolean>('quietJobs', quietSaved);
+  const souvenirsSaved = config.hideSouvenirs !== true;
+  const souvenirs = !draft.value<boolean>('hideSouvenirs', !souvenirsSaved);
+  const toggleSouvenirs = (): void => {
+    if (souvenirs !== souvenirsSaved) draft.unstage(['hideSouvenirs']);
+    else draft.stage({ hideSouvenirs: souvenirs });
+  };
   const toggleJobActs = (): void => {
     if (jobActs === quietSaved) draft.unstage(['quietJobs']);
     else draft.stage({ quietJobs: jobActs });
@@ -767,6 +773,19 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           </div>
                           <PixelButton variant={jobActs ? 'primary' : 'secondary'} size="sm" onClick={toggleJobActs}>
                             {jobActs ? t('common.on') : t('common.off')}
+                          </PixelButton>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 10 }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
+                              {t('settings.general.souvenirs')}
+                            </span>
+                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                              {t('settings.general.souvenirsDesc')}
+                            </span>
+                          </div>
+                          <PixelButton variant={souvenirs ? 'primary' : 'secondary'} size="sm" onClick={toggleSouvenirs}>
+                            {souvenirs ? t('common.on') : t('common.off')}
                           </PixelButton>
                         </div>
                       </div>

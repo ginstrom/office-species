@@ -40,6 +40,13 @@ export const FLOOR_COPIER = {
     .map(([name, rows]) => [name, rows.map((row) => row.map((tile) => FIRST_GID + tile))]))
 };
 
+/** The break room's shelf, and what can turn up on it. */
+export const FLOOR_SHELF = {
+  tile: { x: 25, y: 11 },
+  things: Object.fromEntries(Object.entries(tiles.sprites).filter(([name]) => name.startsWith('souvenir_') && name !== 'souvenir_shelf')
+    .map(([name, sprite]) => [name.slice('souvenir_'.length), FIRST_GID + (sprite.frames as { main: number[][] }).main[0][0]])) as Record<string, number>
+};
+
 /** What an animal keeps on the left of its desk, in place of the usual notepad. */
 export const FLOOR_DESK_THINGS = Object.fromEntries(Object.entries(tiles.sprites)
   .filter(([name]) => name.startsWith('desk_side_'))

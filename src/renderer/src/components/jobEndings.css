@@ -12,7 +12,7 @@
 @keyframes finale-stamp { from { transform: scale(3); opacity: 0; } }
 @keyframes finale-hop { from { transform: translateY(0); } to { transform: translateY(-9px); } }
 
-.cth-results { position: absolute; right: 12px; bottom: 12px; z-index: 6; width: min(340px, calc(100% - 24px)); max-height: calc(100% - 24px); display: flex; flex-direction: column; font: 13px/19px var(--cth-font-ui); color: var(--cth-ink-900); background: var(--cth-paper-100); box-shadow: 0 0 0 2px var(--cth-ink-900), 5px 5px 0 2px rgb(43 33 48 / .35); }
+.cth-results { position: absolute; left: 12px; bottom: 44px; /* the break room stays in view, and the memory button */ z-index: 6; width: min(340px, calc(100% - 24px)); max-height: calc(100% - 56px); display: flex; flex-direction: column; font: 13px/19px var(--cth-font-ui); color: var(--cth-ink-900); background: var(--cth-paper-100); box-shadow: 0 0 0 2px var(--cth-ink-900), 5px 5px 0 2px rgb(43 33 48 / .35); }
 .cth-results header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 5px 6px 5px 12px; background: var(--cth-mint); border-bottom: 2px solid var(--cth-ink-900); }
 .cth-results[data-kind=failed] header, .cth-results[data-kind=blocked] header { background: var(--cth-coral); }
 .cth-results[data-kind=question] header { background: var(--cth-lemon); }
@@ -35,3 +35,21 @@
 .cth-results footer:empty { display: none; }
 
 @media (prefers-reduced-motion: reduce) { .cth-finale, .cth-finale * { animation: none !important; } }
+
+.cth-ledger { display: flex; flex-direction: column; gap: 5px; padding-top: 9px; border-top: 1px dashed var(--cth-ink-300); }
+.cth-ledger-row { display: flex; gap: 3px; }
+.cth-ledger-row > span { flex: 1; display: grid; place-items: center; height: 27px; border: 1px solid var(--cth-ink-300); background: #fff8ea; }
+.cth-ledger-row > span[data-gift] { border: 2px solid #c4874f; background: #ffe9b0; }
+.cth-ledger-row i { width: 21px; height: 21px; display: grid; place-items: center; border: 2px solid #c93a3a; border-radius: 50%; color: #c93a3a; font: 700 11px/1 var(--cth-font-ui); transform: rotate(-10deg); }
+.cth-ledger-row > span[data-new] i { animation: ledger-stamp .28s .5s steps(5) both; }
+.cth-ledger button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+@keyframes ledger-stamp { from { transform: rotate(-10deg) scale(3); opacity: 0; } }
+
+.cth-souvenir { position: absolute; right: 12px; bottom: 12px; z-index: 7; width: min(300px, calc(100% - 24px)); box-sizing: border-box; display: flex; gap: 10px; padding: 11px 12px; font: 13px/19px var(--cth-font-ui); color: var(--cth-ink-900); background: var(--cth-paper-100); box-shadow: 0 0 0 2px var(--cth-ink-900), 5px 5px 0 2px rgb(43 33 48 / .35); }
+.cth-souvenir > div { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.cth-souvenir p { margin: 0; }
+.cth-souvenir small { display: block; font-size: 11px; line-height: 15px; color: var(--cth-ink-500); }
+.cth-souvenir-next { font-weight: 700; }
+.cth-souvenir-close { position: absolute; top: 4px; right: 5px; width: 24px; height: 22px; font-size: 17px; line-height: 1; color: inherit; background: none; border: 0; cursor: pointer; }
+
+@media (prefers-reduced-motion: reduce) { .cth-ledger * { animation: none !important; } }

@@ -12,6 +12,7 @@ import englishFlavor from '../locales/en/flavor.json';
 import { SOURCE_LANGUAGE, type Flavor, type LocaleInfo, type Sign, type TextTree } from './locales';
 import { CONSULTANTS, type SpeakerId, type SpeciesId } from './species';
 import type { ActKind } from './jobShow';
+import type { SouvenirId } from './souvenirs';
 import { Rotation, takesOf, textOf, type Line, type Utterance } from './speech';
 
 let flavor: Flavor = englishFlavor as Flavor;
@@ -89,6 +90,8 @@ export function consultantLines(place: 'audit' | 'stop', roll = Math.random()): 
 export function sign(id: Sign, vars: Record<string, string | number> = {}): string | undefined {
   return flavor.signs?.[id]?.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(vars[name] ?? ''));
 }
+
+export const souvenirName = (id: SouvenirId): string => flavor.souvenirs?.[id] ?? id;
 
 /** The recordings of something an animal is saying. None, if it isn't one of its recorded lines. */
 export function utterance(species: SpeakerId, words: string): Utterance {
