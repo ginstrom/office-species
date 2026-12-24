@@ -25,6 +25,7 @@ export function SidebarTabs({ current, accent, onChange }: SidebarTabsProps) {
   return (
     <div style={{
       display: 'flex',
+      flexWrap: 'wrap', // a narrow panel cut the last tab off
       gap: 0,
       background: 'var(--cth-cream-200)',
       boxShadow: 'inset 0 -2px 0 var(--cth-ink-900)',
@@ -40,6 +41,7 @@ export function SidebarTabs({ current, accent, onChange }: SidebarTabsProps) {
               flex: 1,
               height: 36,
               padding: '0 10px',
+              whiteSpace: 'nowrap',
               border: 'none',
               cursor: 'pointer',
               background: active ? 'var(--cth-cream-100)' : 'transparent',
