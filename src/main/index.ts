@@ -151,6 +151,8 @@ import { sampleProvesConversation } from '../shared/resumeKey';
 import { inboxNudgeText, wakesReceiver } from '../shared/hiveNudge';
 import { compactionCommandForProvider, isCompactionCommand, switchClearCommand, wakeOptionsFor } from '../shared/providerAutomation';
 import { WakeFiling } from './wakeFiling';
+import { JobHistory } from './jobHistory';
+import type { JobCard } from '../shared/jobs';
 import { FounderTurns, PERSON_SENDERS, wakeCarriesPersonMail } from './founderTurn';
 import { DEFAULT_SWITCH_CLEAR, SwitchClear, askedHandoffRequestText, handoffReason, handoffRequestText, oldestWakingWork, sanitizeSwitchClear, sizeHandoffRequestText, typedKind, withClearedLead, type WakeFacts } from '../shared/switchClear';
 import { CodexSizeClear } from '../shared/codexSizeClear';
@@ -1435,6 +1437,26 @@ hive.setQuietDone((from) => inboundTemps.has(from));
 const founderTurns = new FounderTurns();
 hive.setTerminalUp((agentId) => !!ptyForAgent(agentId));
 hive.setFounderTurn((agentId) => founderTurns.isFounderTurn(agentId, hookServer.proof.lastPrompt(agentId)));
+/** The history of each request (shared/jobs.ts). */
+const jobs = new JobHistory({
+  root: () => hive.root(),
+  godId: () => hive.registry().godId ?? 'god',
+  cards: () => {
+    const { stamp, tasks } = hive.tasksSince('') as { stamp: string; tasks?: { tasks?: JobCard[] } };
+    return stamp === 'empty' || !Array.isArray(tasks?.tasks) ? null : tasks.tasks;
+  },
+  personTyped: () => {
+    const god = hive.registry().godId ?? 'god';
+    return founderTurns.isFounderTurn(god, hookServer.proof.lastPrompt(god));
+  },
+  people: () => new Set([...PERSON_SENDERS, 'michael-voice', ...Object.values(hive.registry().agents).filter((a) => a.isAssistant).map((a) => a.id)]),
+  seesPickup: (agent) => hookServer.proof.activitySeen(agent, 0),
+  notify: (subject, body, job) => { hive.send({ to: 'god', act: 'inform', subject, body, ...(job ? { job } : {}) }, 'system'); },
+  announce: (change) => { for (const w of allLiveWebContents()) { try { w.send('jobs:changed', change); } catch { /* window gone */ } } },
+  log: (event) => { hive.appendLog(event); }
+});
+hive.setJobObservers((msg, delivered) => jobs.onMail(msg, delivered), () => jobs.tick());
+hookServer.setJobs((agentId, event, prompt, source) => jobs.onHook(agentId, event, prompt, source));
 /** 0.5.8: this computer's inbound webhooks as an agent's list reads them
  *  (shared/integrationList.ts), field by field: never the secret. Who takes
  *  an endpoint's messages is its own choice, else the webhook default. */
@@ -5747,6 +5769,8 @@ ipcMain.handle('hive:wake', async (_evt, id: unknown) => {
 ipcMain.handle('hive:board', () => hive.board());
 ipcMain.handle('hive:tasks', () => hive.tasks());
 ipcMain.handle('hive:tasksSince', (_evt, since: unknown) => hive.tasksSince(typeof since === 'string' ? since : ''));
+ipcMain.handle('jobs:since', (_evt, seq: unknown) => jobs.since(typeof seq === 'number' ? seq : 0));
+ipcMain.handle('jobs:dismiss', (_evt, id: unknown) => typeof id === 'string' && jobs.dismiss(id));
 ipcMain.handle('hive:ticketPrefix', () => hive.ticketMeta(hive.tasks()).prefix);
 ipcMain.handle('hive:tasksArchive', () => hive.tasksArchive());
 ipcMain.handle('hive:log', (_evt, n: unknown) => hive.logTail(typeof n === 'number' ? n : 200));
@@ -7049,6 +7073,8 @@ interface SpawnRequest {
    *  orchestrator with the fallback (0.5.6). */
   taskId?: string;
   objective?: string;
+  /** The request it's for (shared/jobs.ts). */
+  job?: string;
   command?: string;                                   // engine CLI; default = config.defaultCommand
   provider?: AgentProvider;                           // optional explicit provider
   model?: string;                                     // optional --model override (Claude)
@@ -7569,7 +7595,7 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
     const skillFile = join(hive.root() ?? '', 'agents', workerId, '.claude', 'skills', 'capabilities', 'SKILL.md');
     // The done goes to whoever asked (0.5.6), and that one merges the branch.
     const suffix = `\n\n[CAPABILITIES] Read ${skillFile} once (or run /capabilities) before you start: it lists your date skills (/today, /last30Days, /lastQuarter and more) and the integrations you reach through the loopback broker (MD_BROKER_URL is set for you), with how to call each. Resolve any time window with the date skills, never by hand.\n\n[DONE] When finished, send ${from} ONE outbox message with "act":"done" and a short result summary; that releases you (terminal closed, your branch handed to ${from}). Do not push to any remote; ${from} is the only integrator.`;
-    hive.send({ to: workerId, conversation: `worker-${reqId}`, act: 'request', subject: meta.name, body: `${prefix}${context}${objective}${suffix}` }, from);
+    hive.send({ to: workerId, conversation: `worker-${reqId}`, act: 'request', subject: meta.name, body: `${prefix}${context}${objective}${suffix}`, ...(typeof raw.job === 'string' ? { job: raw.job } : {}) }, from);
   } catch (e) {
     console.error('[worker] dispatch send failed:', e);
     // A launched but unbriefed worker is not a successful request. Keep its

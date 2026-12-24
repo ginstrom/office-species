@@ -135,6 +135,10 @@ export interface HiveMessage {
    *  short name. Optional; read through workIdOf (shared/workId.ts), which
    *  falls back to `conversation`. */
   work?: string;
+  /** Which request it's for, and what the bear says about it (shared/jobs.ts). */
+  job?: string;
+  joins?: string;
+  final?: boolean;
 }
 
 /** One hive message reshaped for the voice read-layer (`hive:messages`): the
@@ -2723,7 +2727,8 @@ export class HiveManager {
       `6. MONITOR with ${inRoot('fleet.json')} (per agent tokens, cost, status, last tool, breaker level, inbox backlog) and ${inRoot('registry.json')}. \`claude agents\` does not list this office. The command reference is ${inRoot('COMMANDS.md')}: slash commands act on your own session only; CLI commands run in your shell. On every Heartbeat standup, review each agent, re engage anyone stalled, over budget or breaker armed, and keep board.md and tasks.json accurate.`,
       '7. TASKS.JSON: set "assignee" to the agent id the moment you dispatch and never clear it; a done card must say who did the work. Leave "id" out of a new card; the harness assigns the ticket key (e.g. V53-299). Refer to cards by that key.',
       '8. ASKING THE HUMAN: when a card can move only with the human (a question, or an action only they can do: create an account, approve a spend, hand over credentials, test on their device), set the card "blocked" and push {"q":"...","askedAt":"<iso>","from":"<agent id>"} onto its "humanQA" array, where "from" is the agent whose question it is (leave it out for your own, floor wide question); keep every past entry. Write the ask short, in markdown, under about 700 characters: one **bold** sentence saying what you need, `backticks` for paths and values, one "-" bullet or "1." line per option, a blank line between paragraphs. When the ask is a choice, put the choices in "options": [{"label":"...","detail":"..."}] (at most 8; "detail" optional) instead of bullets in "q", add "recommended": <the index, counting from 0, of the one you advise> and "multi": true only if several may be picked; the answer still arrives as text in "a", and "chosen" lists the indexes picked, counting from 0. Rewrite an agent\'s report into that shape; never paste it. The ask shows on the ASK ME board; the answer lands in the same entry as "a" and goes to the agent the ask belongs to ("from", else the card\'s assignee), which acts on it and unblocks the card; it reaches your inbox for your own floor wide question, or when that agent is no longer on the floor: then act on it and unblock the card. Never park questions in files and never sit waiting for a reply.',
-      '9. STEWARD THE TOKEN BUDGET.'
+      '9. STEWARD THE TOKEN BUDGET.',
+      `10. JOBS. The app follows each of the human\'s requests until you deliver it, and names it in a [JOB] line with their prompt (or read ${inRoot('jobs.json')}, which only the app writes). Put its id in "job" on every card, outbox request and spawn request you make for it. When all of its work is finished and you have told the human the result, send ONE outbox message with "to":"human", "act":"done", "job":"<its id>" and the result in one line as "subject". That is what marks it delivered: a finished agent or an empty board does not. Never send it for progress. If the human was only adding to an open job, send "to":"human", "act":"note", "job":"<the new id>", "joins":"<the open one>" instead.`
     ] : [];
     // Item 11, redone for 0.4.11: the spawn mechanism is ALWAYS stated to god,
     // switch or not, because the switch is read at his spawn and a later flip
@@ -2852,7 +2857,10 @@ export class HiveManager {
       // created_at blanked the orchestrator screen (PR 856).
       created_at: isoTimeOrNull(partial.created_at) ?? new Date().toISOString(),
       // The optional work id (0.5.6), kept as one short line or not at all.
-      ...(cleanWorkId(partial.work) ? { work: cleanWorkId(partial.work) } : {})
+      ...(cleanWorkId(partial.work) ? { work: cleanWorkId(partial.work) } : {}),
+      ...(cleanWorkId(partial.job) ? { job: cleanWorkId(partial.job) } : {}),
+      ...(cleanWorkId(partial.joins) ? { joins: cleanWorkId(partial.joins) } : {}),
+      ...(partial.final === true ? { final: true } : {})
     };
   }
 
@@ -3011,6 +3019,16 @@ export class HiveManager {
     }
     this.appendLog({ kind: 'message', from: msg.from, to: msg.to, act: msg.act, subject: msg.subject, id: msg.id, delivered });
     this.emitMessage(msg, targets);
+    try { this.routed?.(msg, delivered); } catch (e) { console.error('[jobs] routed mail', e); }
+  }
+
+  /** Told of each message once it's been delivered, bounced or dropped (jobHistory.ts). */
+  private routed: ((msg: HiveMessage, delivered: readonly string[]) => void) | null = null;
+  /** Told on each beat of the router, after new cards have their keys. */
+  private beat: (() => void) | null = null;
+  setJobObservers(routed: (msg: HiveMessage, delivered: readonly string[]) => void, beat: () => void): void {
+    this.routed = routed;
+    this.beat = beat;
   }
 
   /** 0.5.6 (founder, 16 Oct 2026: "a note would have been fine"). A temp the
@@ -3128,6 +3146,7 @@ export class HiveManager {
     const root = this.root();
     if (!root) return 0;
     try { this.keyAgentTasks(); } catch { /* keying is best effort; routing must go on */ }
+    try { this.beat?.(); } catch (e) { console.error('[jobs] board', e); }
     const agentsDir = join(root, 'agents');
     if (!existsSync(agentsDir)) return 0;
     // Archived agents have no live terminal, so their outboxes are almost
@@ -4809,6 +4828,7 @@ Write one JSON file into \`outbox/\` (any filename ending in \`.json\`):
   "subject": "one-line summary",
   "body": "the details",
   "work": "the work id: a card, a pull request or a name (optional)",
+  "job": "the request it's for, such as job-12 (optional)",
   "conversation": "carry this across a thread (optional)",
   "in_reply_to": "<message id you're replying to> (optional)"
 }
@@ -4841,6 +4861,7 @@ There are two shared surfaces, both in the hive root:
 - \`tasks.json\` — the structured task ledger (a kanban: \`todo / doing / blocked / done\`, with title,
   assignee, priority, deps). Keep the task you're working reflected in its status.
   Leave \`id\` out; the harness assigns the ticket key (e.g. V53-299). Refer to cards by that key.
+  Put the request it belongs to in \`job\` (e.g. job-12). \`jobs.json\` has each request's history. Only the app writes it.
 
 ## Compacting an agent
 \`fleet.json\` carries each agent's context fill as \`contextPct\`. To have the app compact an agent,
@@ -4926,6 +4947,7 @@ You can start a temp yourself. Write ONE JSON file into \`spawn-requests/<id>.js
   "model": "model override (optional)",
   "isolate": true,
   "tokenCap": 0,
+  "job": "job-12",
   "slack": { "channel": "C…", "thread_ts": "…" },
   "character": "frog",
   "accent": "coral"
