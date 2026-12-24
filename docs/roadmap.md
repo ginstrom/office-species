@@ -65,6 +65,7 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 - [x] The remaining eight characters (R3), each with a designed voice
 - [x] Desk and break-room chatter, recorded in Japanese
 - [x] 稟議 and ハンコ, TPS報告書, the Bobs, the printer, and the basement (R2)
+- [ ] Download the last three music tracks after Suno renews on 10 January 2027. All six are made: see [music](music.md)
 - [ ] The rest of the music and sound effects (R12)
 - [x] The big finish when the bear delivers a job ([#6](https://github.com/ginstrom/office-species/issues/6)): a victory sequence you can skip, a results card, and endings just as clear for failed, canceled and blocked jobs
 - [x] Stamps in the ledger and a souvenir shelf ([#7](https://github.com/ginstrom/office-species/issues/7)). The try-out with a new user is still to do
