@@ -120,11 +120,12 @@ export class JobHistory {
   /** Every job, and the events after `seq`. Ask with the last number seen. */
   since(seq = 0): JobChange {
     const book = this.load();
-    if (!book) return { seq: 0, events: [], jobs: [] };
+    if (!book) return { seq: 0, events: [], jobs: [], stamps: 0 };
     return {
       seq: book.data.seq,
       events: book.data.jobs.flatMap((j) => j.events).filter((e) => e.seq > seq).sort((a, b) => a.seq - b.seq),
-      jobs: structuredClone(book.data.jobs)
+      jobs: structuredClone(book.data.jobs),
+      stamps: book.stamps
     };
   }
 
@@ -164,6 +165,8 @@ export class JobHistory {
         // Keep the damaged file, and never hand out a number it used.
         try { copyFileSync(file, `${file}.damaged-${this.deps.now?.() ?? Date.now()}`); } catch { return null; }
         data = emptyJobs(Math.max(0, ...[...raw.matchAll(/job-(\d+)/g)].map((m) => Number(m[1]))) + 1);
+        const stamps = Number(raw.match(/"stamps":(\d+)/)?.[1]);
+        if (stamps) data.stamps = stamps;
         this.deps.log?.({ kind: 'jobs-damaged' });
       }
     }
@@ -200,7 +203,7 @@ export class JobHistory {
     const events = book.take();
     if (!events.length) return;
     const touched = new Set(events.map((e) => e.job));
-    this.deps.announce({ seq: book.data.seq, events, jobs: structuredClone(book.data.jobs.filter((j) => touched.has(j.id) || (j.joined && touched.has(j.joined)))) });
+    this.deps.announce({ seq: book.data.seq, stamps: book.stamps, events, jobs: structuredClone(book.data.jobs.filter((j) => touched.has(j.id) || (j.joined && touched.has(j.joined)))) });
   }
   private saved = '';
 }

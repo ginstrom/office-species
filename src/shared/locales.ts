@@ -8,6 +8,7 @@
  *
  * Pure, so the checks in tools/check-locales.cjs run on the same rules.
  */
+import { SOUVENIRS, type SouvenirId } from './souvenirs';
 import type { Line } from './speech';
 import type { ActKind } from './jobShow';
 import { CONSULTANTS, type SpeakerId, type SpeciesId } from './species';
@@ -54,6 +55,8 @@ export interface Flavor {
   work?: Partial<Record<SpeciesId, Partial<Record<ActKind, Line[]>>>>;
   /** The office's own paperwork, each beside plain words that say the same (components/Signs.tsx). */
   signs?: Partial<Record<Sign, string>>;
+  /** What's on the break room's shelf. Its owner explains it, under `chatter`. */
+  souvenirs?: Partial<Record<SouvenirId, string>>;
   /** Conversations for two, taking turns. */
   exchanges?: string[][];
 }
@@ -168,6 +171,7 @@ export function checkLocale(code: string, files: LocaleFiles, source: TextTree, 
     if (!Object.values(flavor?.chatter?.[id as SpeciesId] ?? {}).some((lines) => lines?.length)) missing.push(`flavor: ${id} has no lines`);
   }
   for (const id of SIGNS) if (!flavor?.signs?.[id]) missing.push(`flavor: no ${id} sign`);
+  for (const { id, who } of SOUVENIRS) if (!flavor?.souvenirs?.[id] || !flavor.chatter?.[who]?.souvenir?.length) missing.push(`flavor: the ${id} needs a name, and somebody to explain it`);
   // The Bobs share a name. That's the joke, and nobody types it to pick one.
   for (const id of CONSULTANTS) {
     if (!flavor?.cast?.[id]?.name) missing.push(`flavor: ${id} needs a name`);

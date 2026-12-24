@@ -141,6 +141,8 @@ export interface HarnessConfig {
   seasonalTheme?: 'halloween' | 'none';
   /** Keep the office from acting out work taken and finished. The Jobs tab still shows it. */
   quietJobs?: boolean;
+  /** No stamps, and nothing on the break room's shelf. The count goes on. */
+  hideSouvenirs?: boolean;
   /** Music and effects. Unset until someone has said whether to play any. */
   sound?: import('@shared/sound').SoundSettings;
   /** Realtime voice idle auto-disconnect (ms); default 180000 (3 min), 0 = never.

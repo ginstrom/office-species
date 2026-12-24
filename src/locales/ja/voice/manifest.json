@@ -114,6 +114,18 @@
       "hash": "823075b8cad8b022",
       "voice": "ja_bear"
     },
+    "bear.shelf.1-1": {
+      "durationMs": 5028,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "5b5d822f59ea42af",
+      "voice": "ja_bear"
+    },
+    "bear.souvenir.1-1": {
+      "durationMs": 5427,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "84942c0df8c6f7bc",
+      "voice": "ja_bear"
+    },
     "bear.table.1-1": {
       "durationMs": 5663,
       "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
@@ -196,6 +208,12 @@
       "durationMs": 4727,
       "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
       "hash": "fbc6ecd11ee82902",
+      "voice": "ja_pig"
+    },
+    "pig.souvenir.1-1": {
+      "durationMs": 4535,
+      "engine": "chatterbox_multilingual@03565773edd72e949572557597af8063bb49a18a",
+      "hash": "29ce491643eadab5",
       "voice": "ja_pig"
     },
     "pig.table.1-1": {

@@ -379,6 +379,76 @@
         1
       ]
     },
+    "souvenir_carving": {
+      "frames": {
+        "main": [
+          [
+            74
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "souvenir_daruma": {
+      "frames": {
+        "main": [
+          [
+            75
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "souvenir_pennant": {
+      "frames": {
+        "main": [
+          [
+            76
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "souvenir_shelf": {
+      "frames": {
+        "main": [
+          [
+            77,
+            78
+          ],
+          [
+            79,
+            80
+          ]
+        ]
+      },
+      "size": [
+        2,
+        2
+      ]
+    },
+    "souvenir_trophy": {
+      "frames": {
+        "main": [
+          [
+            81
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
     "table": {
       "frames": {
         "main": [

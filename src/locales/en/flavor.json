@@ -83,6 +83,12 @@
       ],
       "table": [
         "a break? sure, sure. so, how long would you say?"
+      ],
+      "shelf": [
+        "bit empty, isn’t it. finish a job and somebody tends to leave something."
+      ],
+      "souvenir": [
+        "that’s not me, by the way. though I did keep the salmon."
       ]
     },
     "gibbon": {
@@ -130,6 +136,9 @@
       ],
       "basement": [
         "welcome. please don’t talk to the boiler. it’s shy."
+      ],
+      "souvenir": [
+        "it’s a daruma. the second eye wasn’t in the budget."
       ]
     },
     "shark": {
@@ -200,6 +209,9 @@
       ],
       "basement": [
         "front desk’s in the basement. so who’s the front for?"
+      ],
+      "souvenir": [
+        "it’s for taking part! taking part was mandatory."
       ]
     },
     "frog": {
@@ -223,6 +235,9 @@
       ],
       "basement": [
         "they moved me downstairs. clearly a promotion."
+      ],
+      "souvenir": [
+        "from my trip. I didn’t go. that’s what we call a saving."
       ]
     },
     "donkey": {
@@ -391,5 +406,11 @@
     "monday": "MONDAY",
     "basement": "BASEMENT",
     "clear": "MISSION CLEAR"
+  },
+  "souvenirs": {
+    "carving": "a carved bear",
+    "pennant": "a travel pennant",
+    "daruma": "a daruma",
+    "trophy": "a participation trophy"
   }
 }

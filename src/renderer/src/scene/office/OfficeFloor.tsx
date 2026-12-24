@@ -14,8 +14,11 @@ import { Copier } from './Copier';
 import { Idleness, LIVES_DOWNSTAIRS, moveDesk } from './jokePlans';
 import { MondayNotice } from './MondayNotice';
 import { Rounds } from './Rounds';
+import { SouvenirShelf } from './SouvenirShelf';
+import { onArrival, onSouvenirs, openSouvenir, souvenirView } from '@/store/souvenirs';
+import { SouvenirNote } from '@/components/Souvenirs';
 import { floorStack } from '@/i18n/localeFonts';
-import { BASEMENT_SEATS, FLOOR_BASEMENT_SIGN, FLOOR_COPIER, FLOOR_DESK_SIDE, FLOOR_DESK_THINGS, FLOOR_NOTICE } from '@/theme/floor';
+import { BASEMENT_SEATS, FLOOR_BASEMENT_SIGN, FLOOR_COPIER, FLOOR_DESK_SIDE, FLOOR_DESK_THINGS, FLOOR_NOTICE, FLOOR_SHELF } from '@/theme/floor';
 import { followJam } from '@/store/jam';
 import { chatterNow, speak } from '@/sound/speak';
 import { nextMutter } from '@shared/speech';
@@ -1780,7 +1783,23 @@ export function OfficeFloor() {
       // Work taken, finished and delivered, from the job history and nothing else.
       const copier = new Copier(mapRenderer, FLOOR_COPIER.tile, FLOOR_COPIER.frames);
       charLayer.addChild(copier.container);
-      const runCopier = (): void => copier.update(app.ticker.deltaMS / 1000, stillMotion());
+      const shelf = new SouvenirShelf(mapRenderer, FLOOR_SHELF.tile, FLOOR_SHELF.things, openSouvenir);
+      charLayer.addChild(shelf.container);
+      const lookAtShelf = (): void => shelf.show(souvenirView());
+      lookAtShelf();
+      const offShelf = onSouvenirs(lookAtShelf);
+      const offArrival = onArrival(({ id, who }) => {
+        if (jobsAreQuiet()) return;
+        shelf.arrive(id);
+        // Whoever left it owns up, if they work here. Otherwise it's on the card.
+        const line = ownLine(who, 'souvenir');
+        const owner = [...runtimes].find(([agent]) => speciesFor(agent) === who)?.[1];
+        if (line && owner) { owner.character.mutter(line, 6); speak(who, line, 'work'); }
+      });
+      const runCopier = (): void => {
+        copier.update(app.ticker.deltaMS / 1000, stillMotion());
+        shelf.update(app.ticker.deltaMS / 1000, stillMotion());
+      };
       app.ticker.add(runCopier);
       const bobs = new Bobs({
         map: mapRenderer, layer: charLayer, door: entrance, area: theme.art, quiet: jobsAreQuiet, still: stillMotion,
@@ -1898,6 +1917,8 @@ export function OfficeFloor() {
         app.ticker.remove(runCopier);
         app.ticker.remove(runBobs);
         offBobs?.();
+        offShelf();
+        offArrival();
         offMissions?.();
         clearInterval(idlers);
         bobs.destroy();
@@ -2121,7 +2142,7 @@ export function OfficeFloor() {
     <FloorEdge fill={hex(colors.ink[900])}>
       {(inner) => {
         const r = fitRect(inner.w, inner.h, OFFICE_FLOOR.w, OFFICE_FLOOR.h);
-        return <><div ref={hostRef} style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, overflow: 'hidden', imageRendering: 'pixelated' }} /><JobCutIns hidden={docHidden || windowHidden} covered={!!fullscreenAgentId || ideOpen} /></>;
+        return <><div ref={hostRef} style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, overflow: 'hidden', imageRendering: 'pixelated' }} /><JobCutIns hidden={docHidden || windowHidden} covered={!!fullscreenAgentId || ideOpen} /><SouvenirNote /></>;
       }}
     </FloorEdge>
   );

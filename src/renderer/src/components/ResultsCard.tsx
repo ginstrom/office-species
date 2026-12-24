@@ -5,6 +5,7 @@ import { useStore } from '@/store/store';
 import { showToast } from './toast';
 import { PixelButton } from './PixelButton';
 import { CoverSheet } from './Signs';
+import { StampLedger } from './Souvenirs';
 import { SpritePortrait } from './SpritePortrait';
 
 /** Opens where the result is. A file is shown in its folder, never opened: an agent wrote the path. */
@@ -74,6 +75,7 @@ export function ResultsCard({ job, kind, more, onNext, onClose }: { job: Job; ki
         )}
         {!pieces.length && last && kind === 'delivered' && <p><b>{people.name(job, last)}</b></p>}
         {next && <p className="cth-results-next">{next}</p>}
+        {kind === 'delivered' && <StampLedger />}
       </div>
       <footer>
         {kind === 'delivered' && <JobLink job={job} />}

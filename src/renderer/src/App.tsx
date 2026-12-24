@@ -1,3 +1,4 @@
+import { hideSouvenirs } from '@/store/souvenirs';
 import { setQuietJobs } from '@/store/jobs';
 import { useEffect, useLayoutEffect, useState, lazy, Suspense, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -274,6 +275,7 @@ export function App() {
     setSeason(normalizeSeason(config.seasonalTheme));
   }, [config?.seasonalTheme]);
   useEffect(() => { setQuietJobs(config?.quietJobs === true); }, [config?.quietJobs]);
+  useEffect(() => { hideSouvenirs(config?.hideSouvenirs === true); }, [config?.hideSouvenirs]);
   useOfficeSound(hiveOpened ? config : null);
 
   // Quit warning subscription

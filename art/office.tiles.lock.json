@@ -77,7 +77,15 @@
     "boxes/main/0,0",
     "boxes/main/0,1",
     "floor_concrete/main/0,0",
-    "wall_pipe/main/0,0"
+    "wall_pipe/main/0,0",
+    "souvenir_carving/main/0,0",
+    "souvenir_daruma/main/0,0",
+    "souvenir_pennant/main/0,0",
+    "souvenir_shelf/main/0,0",
+    "souvenir_shelf/main/1,0",
+    "souvenir_shelf/main/0,1",
+    "souvenir_shelf/main/1,1",
+    "souvenir_trophy/main/0,0"
   ],
   "version": 1
 }

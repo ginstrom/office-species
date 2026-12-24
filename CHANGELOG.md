@@ -40,3 +40,4 @@
 - A delivered job gets a finale: everyone poses under a banner with streamers, confetti and a fanfare. You can skip it, and two jobs that finish together share one
 - A results card says what you asked for, who did what, how it turned out and where to find it. One that failed, stopped, or needs your answer says what to do next. The Jobs tab keeps finished jobs
 - The bear can say a job couldn't be done, and why
+- Each delivered job gets a stamp in the ledger, and now and then a souvenir turns up on the break room's shelf. Click it and somebody explains. It counts jobs and nothing else, stays on your computer, and can be hidden in the settings
