@@ -492,6 +492,8 @@ export interface HarnessConfig {
   tempsOnMigratedV053?: boolean;
   /** One-time guard for `migrateOpus55Default`. */
   opus55DefaultMigrated?: boolean;
+  /** One-time guard for `migrateGodModel`. */
+  godModelMigrated?: boolean;
   /** One-time guard for `migrateCompactBarV056`. */
   compactBarMigratedV056?: boolean;
 
@@ -711,6 +713,7 @@ function withResponseStyleDefault(cfg: HarnessConfig): HarnessConfig {
 let triggersMigrationRan = false;
 let tempsMigrationRan = false;
 let opus55MigrationRan = false;
+let godModelMigrationRan = false;
 let compactBarMigrationRan = false;
 
 /** The defaults this app shipped before 0.5.3 made Opus 5.5 the Claude default. */
@@ -733,6 +736,27 @@ function migrateOpus55Default(cfg: HarnessConfig): HarnessConfig {
   opus55MigrationRan = true;
   try {
     const next = withOpus55Default(cfg);
+    persistConfig(next);
+    return next;
+  } catch {
+    return cfg;
+  }
+}
+
+/** `godModel` used to default to a Claude model, which was saved into every
+ *  config.json, so choosing "CLI default" on another engine started it with
+ *  that. Once per install, drop it there. No other engine offers this id, so
+ *  nobody chose it. */
+export function withoutClaudeGodModel(cfg: HarnessConfig): HarnessConfig {
+  const next: HarnessConfig = { ...cfg, godModelMigrated: true };
+  if ((cfg.godProvider ?? 'claude') !== 'claude' && cfg.godModel === 'claude-opus-5-5') delete next.godModel;
+  return next;
+}
+function migrateGodModel(cfg: HarnessConfig): HarnessConfig {
+  if (cfg.godModelMigrated || godModelMigrationRan) return cfg;
+  godModelMigrationRan = true;
+  try {
+    const next = withoutClaudeGodModel(cfg);
     persistConfig(next);
     return next;
   } catch {
@@ -906,7 +930,7 @@ function readWhole(): HarnessConfig {
   try {
     const parsed = read.value as Partial<HarnessConfig>;
     const cfg = withResponseStyleDefault(
-      normalizeStoredHomes(migrateOpus55Default(migrateTempsOnV053(migrateTriggersV1(migrateCompactBarV056(withTriggerDefaults({ ...DEFAULTS, ...parsed }))))))
+      normalizeStoredHomes(migrateGodModel(migrateOpus55Default(migrateTempsOnV053(migrateTriggersV1(migrateCompactBarV056(withTriggerDefaults({ ...DEFAULTS, ...parsed })))))))
     );
     // A migration above may have saved the file, which changes its identity:
     // keep the result against the identity AFTER, or the next read misses once.

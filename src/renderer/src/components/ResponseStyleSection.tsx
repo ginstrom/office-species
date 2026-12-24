@@ -109,7 +109,7 @@ export function ResponseStyleSection({ config }: ResponseStyleSectionProps) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <PixelButton variant="secondary"
           size="sm"
-          disabled={isDefaultStyle(normalizeResponseStyle(draft))}
+          disabled={isDefaultStyle(stored(draft, t))}
           onClick={() => edit(shown(DEFAULT_RESPONSE_STYLE, t))}
         >
           {t('responseStyle.reset')}

@@ -63,7 +63,8 @@ async function launch({ config = null, seconds = 45, watch, args: more = () => [
     const send = await attach(page.webSocketDebuggerUrl, ({ method, params }) => {
       if (method === 'Runtime.exceptionThrown') errors.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
     });
-    await send('Runtime.enable');
+    // The window may still be loading, which drops the call.
+    await until('its window to answer', () => send('Runtime.enable'));
     const run = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
     /** Click the button that says exactly this. */
     const press = (text) => run(`(() => { const b = [...document.querySelectorAll('button, [role=button], [role=tab]')].find((e) => e.textContent.trim() === ${JSON.stringify(text)}); b?.click(); return !!b; })()`);
