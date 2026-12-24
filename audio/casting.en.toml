@@ -6,11 +6,13 @@
 label_seed = 20261226
 candidates = 3
 
+# The first three bears were too quick. The listener asked for something slower,
+# almost a drawl, and picked one of these.
 [voices.bear]
 language = "en"
-seed = 11
-description = "A Welsh man in his fifties, a department manager. Big, warm, deep, storybook voice, unhurried and soothing, as if every bad idea were a treat. Close and dry, no room."
-reference_text = "Morning, all. Now then, I've brought biscuits, and I've brought a small amount of paperwork. Shall we start with the biscuits?"
+seed = 21
+description = "A Welsh man in his fifties, a department manager. Big, warm, deep, storybook voice. Speaks slowly, almost a drawl, stretching his vowels and leaving easy pauses, soothing, as if every bad idea were a treat. Close and dry, no room."
+reference_text = "Morning, all. Now then... I've brought biscuits... and I've brought a small amount of paperwork. Shall we start... with the biscuits?"
 
 [voices.pig]
 language = "en"

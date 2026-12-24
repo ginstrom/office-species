@@ -58,12 +58,12 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 - [x] Give it a language setting, and hold a Japanese listening test: the bear and the pig, two engines, five lines each. One of the bear's is 「……助かるんだよねえ」, and the engine that can't make it sound like an order loses
 - [x] Sound player: volumes, mute, pause rules, and music that follows the office
 - [x] Give each job a history ([#4](https://github.com/ginstrom/office-species/issues/4))
-- [ ] Act out real work ([#5](https://github.com/ginstrom/office-species/issues/5)). Everyone has their own pictures and lines for it. The other six still need their voices
+- [x] Act out real work ([#5](https://github.com/ginstrom/office-species/issues/5)). Everyone has their own pictures, lines and voice for it
 - [ ] One corner, complete with art, lines, animation, spoken lines, one music track and its sound effects
 - [x] Show it to a Japanese reader who hasn't seen the film. They gave it 5 out of 5, laughed at 15 of the 24 lines, and understood all of them. The stapler and cake jokes had been explained to them first, so those three laughs prove nothing
 - [x] Tiles for the whole floor, drawn in sprite-tool, and the map, drawn in Tiled
-- [ ] The remaining eight characters (R3), each with a designed voice
-- [ ] Desk and break-room chatter, recorded in Japanese
+- [x] The remaining eight characters (R3), each with a designed voice
+- [x] Desk and break-room chatter, recorded in Japanese
 - [x] 稟議 and ハンコ, TPS報告書, the Bobs, the printer, and the basement (R2)
 - [ ] The rest of the music and sound effects (R12)
 - [x] The big finish when the bear delivers a job ([#6](https://github.com/ginstrom/office-species/issues/6)): a victory sequence you can skip, a results card, and endings just as clear for failed, canceled and blocked jobs
@@ -75,12 +75,12 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 ## M4: Prove the machinery with English
 
 - [x] Write the English `flavor` file for the cast we have
-- [ ] Record the English chatter, with voices that suit the English lines. This comes after #6 and #7, so their lines are recorded too
+- [x] Record the English chatter, with voices that suit the English lines
 - [x] Check every English `app` string against the new theme
 - [x] Mark English `supported`, so a release offers it
 - [x] Write a short [guide to adding a language](languages.md)
 
-The text was brought forward, so that a release offers English and Japanese. The recorded voices wait for M3's.
+The text was brought forward, so that a release offers English and Japanese. The voices touched no code.
 
 **Done when:** English has its voices, and adding them touched no code. If it did, fix the machinery first.
 

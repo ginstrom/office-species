@@ -28,7 +28,7 @@ Finished jobs also fill the bear's ledger and a shelf of souvenirs in the break 
 
 ![A page of ten stamps, a full shelf, and a kangaroo explaining that the trophy is for taking part, and that taking part was mandatory](docs/media/souvenirs.png)
 
-**Some of the sound is missing.** There's no music yet, and only the bear and the pig have voices, in Japanese. The rest make noises.
+**There's no music yet.** Everyone has a voice, in Japanese and in English.
 
 **It's in Japanese or English,** from the first window to the quit dialog. It starts in Japanese. You can switch on the first setup screen, or at any time in the settings (設定 → 一般).
 

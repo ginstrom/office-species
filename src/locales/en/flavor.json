@@ -78,7 +78,8 @@
         },
         {
           "id": "bear.jam.2",
-          "text": "it says check the tray. so, did we check the tray?"
+          "text": "it says check the tray. so, did we check the tray?",
+          "seed": 2
         }
       ],
       "desk": [
@@ -577,7 +578,8 @@
       "deliver": [
         {
           "id": "bear.deliver.1",
-          "text": "so, here it is. mm-hm. great."
+          "text": "so, here it is. mm-hm. great.",
+          "spoken": "so, here it is... great."
         },
         {
           "id": "bear.deliver.2",
