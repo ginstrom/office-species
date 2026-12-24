@@ -247,6 +247,8 @@
       "notifications": "Notifications",
       "desktopNotifications": "Desktop notifications",
       "desktopNotificationsDesc": "Native toasts when an agent finishes or needs your input.",
+      "jobActs": "Act out the work",
+      "jobActsDesc": "A portrait crosses the floor when someone takes or finishes work. Off, the Jobs tab still shows it all.",
       "maintenance": "Maintenance",
       "autoCompact": "Scheduled auto-compact",
       "autoCompactDesc": "Compacts an agent when its context passes the bar, as its turn ends. An engine that reports no token count is compacted on a timer instead. On by default. Set the bar and the timer in the triggers tab of the Command Center.",
@@ -759,6 +761,7 @@
     "tabs": {
       "terminal": "terminal",
       "floor": "monitor",
+      "jobs": "jobs",
       "tasks": "tasks",
       "human": "ask me",
       "triggers": "triggers",
@@ -1853,6 +1856,66 @@
     "git": {
       "hostTaken": "There is already a Git repositories connection for {{host}}. Change that one, or remove it first.",
       "tokenHelp": "Make a token on this host that can read and write repositories, and limit it to the repositories your agents need. A new token reaches an agent when it is next started."
+    }
+  },
+  "jobs": {
+    "open_one": "{{count}} open job",
+    "open_other": "{{count}} open jobs",
+    "none": "Nothing is open. Ask {{godName}} for something, and you can follow it here.",
+    "closed": "Finished",
+    "showAll_one": "Show {{count}} more",
+    "showAll_other": "Show {{count}} more",
+    "showLess": "Show fewer",
+    "history": "History",
+    "hideHistory": "Hide history",
+    "dismiss": "Close",
+    "dismissHint": "Stop following this job. The agents aren't told to stop.",
+    "nobody": "nobody yet",
+    "joinedTo": "Now part of {{job}}",
+    "attempt_one": "try {{count}}",
+    "attempt_other": "try {{count}}",
+    "stamp": {
+      "handout": "ASSIGNED",
+      "pickup": "STARTED",
+      "finish": "DONE",
+      "deliver": "DELIVERED"
+    },
+    "stage": {
+      "asked": "With {{godName}}",
+      "waiting": "Not started",
+      "working": "In progress",
+      "blocked": "Blocked",
+      "question": "Needs your answer",
+      "finishing": "{{godName}} is wrapping up",
+      "delivered": "Delivered",
+      "dismissed": "Closed",
+      "joined": "Joined another job",
+      "lapsed": "No work recorded"
+    },
+    "piece": {
+      "planned": "Unassigned",
+      "assigned": "Assigned",
+      "working": "Working",
+      "blocked": "Blocked",
+      "finished": "Finished",
+      "returned": "Turned down",
+      "dropped": "Dropped"
+    },
+    "event": {
+      "requested": "You asked",
+      "assigned": "{{who}} was given “{{what}}”",
+      "taken": "{{who}} started “{{what}}”",
+      "blocked": "{{who}} is blocked on “{{what}}”",
+      "question": "“{{what}}” needs your answer",
+      "unblocked": "“{{what}}” can go on",
+      "finished": "{{who}} finished “{{what}}”",
+      "returned": "{{who}} turned down “{{what}}”",
+      "retried": "“{{what}}” went back to {{who}}",
+      "dropped": "“{{what}}” was dropped",
+      "delivered": "{{who}} delivered the result",
+      "dismissed": "You closed the job",
+      "joined": "It became part of another job",
+      "lapsed": "The next request came with no work recorded for this one"
     }
   },
   "kanban": {

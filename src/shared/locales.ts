@@ -8,6 +8,7 @@
  *
  * Pure, so the checks in tools/check-locales.cjs run on the same rules.
  */
+import type { ActKind } from './jobShow';
 import type { SpeciesId } from './species';
 
 /** What a new install shows. */
@@ -45,6 +46,8 @@ export interface Flavor {
   cast?: Partial<Record<SpeciesId, { name: string; blurb: string }>>;
   /** By species, then by place. `any` fits every place, and `all` every animal. */
   chatter?: Partial<Record<SpeciesId | 'all', Partial<Record<string, string[]>>>>;
+  /** Said when handing work out, taking it, finishing it and delivering it. */
+  work?: Partial<Record<SpeciesId, Partial<Record<ActKind, string[]>>>>;
   /** Conversations for two, taking turns. */
   exchanges?: string[][];
 }
@@ -158,7 +161,7 @@ export function checkLocale(code: string, files: LocaleFiles, source: TextTree, 
     else names.add(who.name.toLowerCase());
     if (!Object.values(flavor?.chatter?.[id as SpeciesId] ?? {}).some((lines) => lines?.length)) missing.push(`flavor: ${id} has no lines`);
   }
-  for (const id of [...Object.keys(flavor?.cast ?? {}), ...Object.keys(flavor?.chatter ?? {})]) {
+  for (const id of [...Object.keys(flavor?.cast ?? {}), ...Object.keys(flavor?.chatter ?? {}), ...Object.keys(flavor?.work ?? {})]) {
     if (id !== 'all' && !species.includes(id)) errors.push(`flavor: there's no ${id} in the cast`);
   }
   return { errors, missing };

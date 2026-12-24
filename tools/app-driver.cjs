@@ -19,12 +19,13 @@ const words = (code) => JSON.parse(fs.readFileSync(path.join(ROOT, 'src/locales'
  * `config` is what is saved before the app starts: null for a fresh install.
  * `watch` is a script loaded before the app, given `at` for its files.
  * `env` is added to its environment.
+ * `home` is a folder from an earlier launch, closed with `close(true)`, to start again in.
  */
-async function launch({ config = null, seconds = 45, watch, args: more = () => [], env = {} } = {}) {
+async function launch({ config = null, seconds = 45, watch, args: more = () => [], env = {}, home: again } = {}) {
   const deadline = Date.now() + seconds * 1000;
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'office-smoke-'));
+  const home = again ?? fs.mkdtempSync(path.join(os.tmpdir(), 'office-smoke-'));
   const at = (...parts) => path.join(home, ...parts);
-  for (const dir of ['bin', 'data', 'office']) fs.mkdirSync(at(dir));
+  for (const dir of ['bin', 'data', 'office']) fs.mkdirSync(at(dir), { recursive: true });
   for (const name of ['claude', 'codex']) {
     fs.writeFileSync(at('bin', name), '#!/bin/sh\ncase "$1" in --version) echo "99.0.0"; exit 0;; esac\necho "stand-in agent"\nexec sleep 600\n', { mode: 0o755 });
   }
@@ -52,9 +53,9 @@ async function launch({ config = null, seconds = 45, watch, args: more = () => [
     throw new Error(`timed out waiting for ${what}`);
   }
 
-  const close = () => new Promise((resolve) => {
+  const close = (keep = false) => new Promise((resolve) => {
     try { process.kill(-app.pid, 'SIGKILL'); } catch { /* already gone */ }
-    setTimeout(() => { fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); resolve(); }, 500);
+    setTimeout(() => { if (!keep) fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); resolve(); }, 500);
   });
   try {
     const port = await until('its debug port', async () => log.match(/DevTools listening on ws:\/\/[^:]+:(\d+)/)?.[1]);

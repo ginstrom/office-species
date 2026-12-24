@@ -1,3 +1,5 @@
+import type { ActKind } from '@shared/jobShow';
+import { ACT_SECONDS, drawAct, poseAt } from './jobActs';
 import { HEAD_DROP, SEAT_CROP } from '@/theme/cast';
 import { Container, Graphics, Text, Texture } from 'pixi.js';
 import { CharacterSprite, type Direction, type AnimState } from './CharacterSprite';
@@ -79,6 +81,8 @@ const NAME_TAG_PLATE_ALPHA = 0.82;
  *  interleaved glyphs — legible as neither name. Lifted and plated, the front
  *  one wins cleanly instead. */
 const NAME_TAG_Z = 50000;
+/** In front of the animals, behind their names and bubbles. */
+const JOB_FX_Z = 40000;
 
 interface CharacterOptions {
   agentId: string;
@@ -146,12 +150,13 @@ export class Character {
   private glyphElapsed = 0;
   private onClick?: (agentId: string) => void;
 
-  // ── Office-life effects (cheer / coffee / watering) ────────────────────────
-  /** Effect layer riding on the sprite: confetti, the carried cup, droplets. */
+  // ── Office-life effects (work / coffee / watering) ────────────────────────
+  /** Effect layer riding on the sprite: the carried cup, droplets. */
   private fx: Graphics;
   private fxDirty = false;            // fx drew last frame → needs a clear when idle
-  private cheerT = -1;                // -1 = not cheering
-  private confetti: Array<{ x: number; y: number; vx: number; vy: number; c: number }> = [];
+  private acting: { species: string; kind: ActKind; still: boolean; t: number } | null = null;
+  /** Hanko, certificates and confetti, in front of the desks. */
+  private jobFx: Graphics;
   private carryingCup = false;
   /** The cup parked on this agent's desk (world-positioned, lives in the char
    *  layer so it survives the agent walking away). */
@@ -227,6 +232,10 @@ export class Character {
 
     this.fx = new Graphics();
     this.fx.eventMode = 'none';
+
+    this.jobFx = new Graphics();
+    this.jobFx.eventMode = 'none';
+    this.jobFx.zIndex = JOB_FX_Z;
 
     this.deskCup = new Graphics();
     this.deskCup.eventMode = 'none';
@@ -467,36 +476,32 @@ export class Character {
     if (glyph === 'none') this.overlay.clear();
   }
 
-  // ── Cheer ──────────────────────────────────────────────────────────────────
+  // ── Taking and finishing work ──────────────────────────────────────────────
 
-  /** Celebrate finished work: a couple of happy hops under a confetti burst.
-   *  Movement (wander / idle loop) is held for the duration so the jump reads
-   *  on the spot; whatever the avatar was told to do resumes right after. */
-  cheer(): void {
-    if (this.sitting) return; // seated cheer would fight the sit offset/crop
-    // Stop in place so the hops read on the spot; roaming resumes right after.
-    this.path = [];
-    if (this.state === 'walk') {
-      this.state = 'idle';
-      this.sprite.setAnimation('idle', this.direction);
-    }
-    this.cheerT = 0;
-    this.confetti = [];
-    const colors = [0xffd93d, 0xff6b6b, 0x6bcb77, 0x4d96ff, 0xf6a6ff];
-    for (let i = 0; i < 14; i++) {
-      this.confetti.push({
-        x: (Math.random() - 0.5) * 8,
-        y: -22 + HEAD_DROP - Math.random() * 6,
-        vx: (Math.random() - 0.5) * 46,
-        vy: -30 - Math.random() * 40,
-        c: colors[i % colors.length]
-      });
-    }
+  /** Act out a piece of work taken or finished (jobActs.ts), wherever the
+   *  animal is. It turns to face us and stays put until it's over. */
+  act(species: string, kind: ActKind, still: boolean): void {
+    this.acting = { species, kind, still, t: 0 };
   }
 
-  /** True while the cheer animation holds the avatar in place. */
-  isCheering(): boolean {
-    return this.cheerT >= 0;
+  /** Seconds until the act in progress is over. */
+  actLeft(): number {
+    return this.acting ? Math.max(0, ACT_SECONDS[this.acting.kind] - this.acting.t) : 0;
+  }
+
+  private updateAct(dt: number): void {
+    const a = this.acting;
+    // What it's holding up goes where its words would be. They come after.
+    this.thoughtBubble.container.renderable = !a;
+    if (!a) return;
+    a.t += dt;
+    const over = a.t >= ACT_SECONDS[a.kind];
+    drawAct(this.jobFx, a.species, a.kind, a.t, a.still);
+    this.jobFx.position.set(Math.round(this.sprite.container.x), Math.round(this.sprite.container.y));
+    const pose = a.still ? poseAt(a.species, a.kind, -1) : poseAt(a.species, a.kind, a.t);
+    this.sprite.setPose(pose.up, pose.wide, pose.tall, pose.lean);
+    this.sprite.setAnimation('idle', over ? this.direction : 'down');
+    if (over) this.acting = null;
   }
 
   // ── Coffee cup ─────────────────────────────────────────────────────────────
@@ -598,6 +603,7 @@ export class Character {
     this.sprite.container.addChild(this.fx);
     parent.addChild(this.nameTag);
     parent.addChild(this.deskCup);
+    parent.addChild(this.jobFx);
     parent.addChild(this.thoughtBubble.container);
     this.enableClick();
     this.fadeDirection = 'in';
@@ -654,9 +660,9 @@ export class Character {
     this.sprite.advance(dt);
 
     // Working agents stay seated; between tasks they wander the office.
-    // A cheer, a watering or a cigar holds roaming so the effect plays in place.
-    const heldByFx = this.cheerT >= 0 || this.waterT >= 0 || this.smokeT >= 0;
-    if (this.state === 'walk') this.updateWalk(dt);
+    // Work taken or finished, a watering or a cigar holds roaming so it plays in place.
+    const heldByFx = !!this.acting || this.waterT >= 0 || this.smokeT >= 0;
+    if (this.state === 'walk') { if (!this.acting) this.updateWalk(dt); }
     else if (this.wandering && !heldByFx) this.updateWander(dt);
     if (this.idleLoop && !heldByFx) this.updateIdleLoop(dt);
 
@@ -687,6 +693,7 @@ export class Character {
 
     this.updateStatusGlyph(dt);
     this.updateFx(dt);
+    this.updateAct(dt);
   }
 
   /** True while parked in the seated pose at the HOME desk (not a café seat). */
@@ -696,7 +703,7 @@ export class Character {
     return t.x === this.deskTile.x && t.y === this.deskTile.y;
   }
 
-  // ── Effect rendering (cheer confetti, carried cup, watering, cup steam) ────
+  // ── Effect rendering (carried cup, watering, cup steam) ────
 
   /** Carried-cup offset from the feet anchor, per facing direction. */
   private carryOffset(): { x: number; y: number } {
@@ -740,35 +747,13 @@ export class Character {
     }
 
     // ── Sprite-riding effects ────────────────────────────────────────────────
-    const active = this.cheerT >= 0 || this.waterT >= 0 || this.smokeT >= 0 || this.carryingCup;
+    const active = this.waterT >= 0 || this.smokeT >= 0 || this.carryingCup;
     if (!active) {
       if (this.fxDirty) { this.fx.clear(); this.fxDirty = false; }
       return;
     }
     this.fx.clear();
     this.fxDirty = true;
-
-    // Cheer: happy hops + a confetti burst, ~1.6s, then back to whatever the
-    // avatar was doing (movement is held meanwhile — see update()).
-    if (this.cheerT >= 0) {
-      this.cheerT += dt;
-      const t = this.cheerT;
-      if (t >= 1.6) {
-        this.cheerT = -1;
-        this.sprite.setPosition(this.px, this.py); // land the final hop
-      } else {
-        const decay = 1 - t / 1.6;
-        const hop = Math.abs(Math.sin(t * Math.PI * 2.2)) * 5 * decay;
-        this.sprite.setPosition(this.px, this.py - hop);
-        for (const p of this.confetti) {
-          p.x += p.vx * dt;
-          p.y += p.vy * dt;
-          p.vy += 110 * dt;
-          const alpha = Math.max(0, Math.min(1, (1.45 - t) / 0.5));
-          this.fx.rect(Math.round(p.x), Math.round(p.y), 2, 2).fill({ color: p.c, alpha });
-        }
-      }
-    }
 
     // Carried cup, riding in the hand on the facing side (+ steam).
     if (this.carryingCup) {
@@ -992,5 +977,7 @@ export class Character {
     this.nameTag.destroy({ children: true });
     this.deskCup.parent?.removeChild(this.deskCup);
     this.deskCup.destroy();
+    this.jobFx.parent?.removeChild(this.jobFx);
+    this.jobFx.destroy();
   }
 }

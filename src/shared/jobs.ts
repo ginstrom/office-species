@@ -1,0 +1,594 @@
+/**
+ * What happened to each request, from the moment the bear gets it to the one
+ * final result he hands back.
+ *
+ * A job is one request. Its pieces are the work given out for it. A piece can
+ * be on the task board, in the mail, or both, so a card marked done and a
+ * "done" message about the same work count once. Everything that changes adds an
+ * event with a number that only goes up: a window that knows the last number it
+ * saw can catch up without showing anything twice.
+ *
+ * Only the bear's own "done" to the human delivers a job. A quiet terminal and
+ * an empty board say nothing about it.
+ *
+ * Plain data in, plain data out. src/main/jobHistory.ts saves it and feeds it.
+ */
+import { openQuestion } from './humanAsk';
+import { redactSecrets } from './redactSecrets';
+
+export type JobState =
+  | 'open' | 'delivered'
+  /** The person closed it. */
+  | 'dismissed'
+  /** It turned out to be more of another job (`joined`). */
+  | 'joined'
+  /** The bear was asked something else and never recorded any work for it. */
+  | 'lapsed';
+
+export type PieceState =
+  | 'planned' | 'assigned' | 'working' | 'blocked' | 'finished'
+  /** The agent said no. */
+  | 'returned'
+  /** Its card was deleted, or the bear delivered without it. */
+  | 'dropped';
+
+export type JobEventKind =
+  | 'requested' | 'assigned' | 'taken' | 'blocked' | 'question' | 'unblocked'
+  | 'finished' | 'returned' | 'retried' | 'dropped'
+  | 'delivered' | 'dismissed' | 'joined' | 'lapsed';
+
+export interface JobEvent {
+  seq: number;
+  at: string;
+  job: string;
+  kind: JobEventKind;
+  piece?: string;
+  /** Who did it. */
+  agent?: string;
+  /** Who gave the work out. */
+  from?: string;
+  /** Which try this is, from 1. */
+  attempt?: number;
+}
+
+export interface JobPiece {
+  id: string;
+  title: string;
+  owner?: string;
+  state: PieceState;
+  attempt: number;
+  /** It waits on the person's answer. */
+  question?: boolean;
+  card?: string;
+  /** What the bear called the card before the harness gave it a key. */
+  alias?: string;
+  /** The card's status when last seen, so only a change counts. */
+  cardStatus?: string;
+  /** What the message called it, until a card by that name turns up. */
+  work?: string;
+  /** The messages that gave out this try, and the ones before it. */
+  mail: string[];
+  oldMail: string[];
+  conversation?: string;
+}
+
+export interface Job {
+  id: string;
+  title: string;
+  state: JobState;
+  openedAt: string;
+  closedAt?: string;
+  /** The bear's one line result. */
+  result?: string;
+  joined?: string;
+  /** The message that asked, when it came by mail. */
+  mail?: string;
+  /** Messages about this job that the bear received. */
+  replies: string[];
+  pieces: JobPiece[];
+  events: JobEvent[];
+  /** Asked of this agent directly, not of the bear. */
+  by?: string;
+  /** What everyone in it was called, for after a temp has left. */
+  names?: Record<string, string>;
+}
+
+export interface JobData { version: 1; seq: number; next: number; jobs: Job[] }
+
+/** What changed, and the jobs it changed. */
+export interface JobChange { seq: number; events: JobEvent[]; jobs: Job[] }
+
+/** The parts of a hive message this reads. */
+export interface JobMail {
+  id: string;
+  from: string;
+  to: string;
+  act: string;
+  subject?: string;
+  body?: string;
+  conversation?: string;
+  in_reply_to?: string | null;
+  work?: string;
+  job?: string;
+  joins?: string;
+  final?: boolean;
+}
+
+export interface JobCard {
+  id?: unknown;
+  alias?: unknown;
+  title?: unknown;
+  status?: unknown;
+  assignee?: unknown;
+  job?: unknown;
+  humanQA?: unknown;
+}
+
+export interface MailContext {
+  godId: string;
+  /** Who took delivery. Mail that bounced gave nobody any work. */
+  delivered: readonly string[];
+  /** The job the bear's current turn is about, if that's known. */
+  current: string | null;
+  /** Senders who speak for the person. */
+  people: ReadonlySet<string>;
+  /** Can we tell when this agent reads its mail? */
+  seesPickup?: (agent: string) => boolean;
+}
+
+/** Something the bear has to be told. */
+export interface JobNotice { job: string | null; subject: string; body: string; to?: string }
+
+export const JOBS_KEPT = 100;
+const MAIL_KEPT = 50;
+const TITLE_MAX = 120;
+const SYSTEM = new Set(['', 'system', 'scheduler', 'breaker', 'heartbeat']);
+const JOB_ID = /^job-\d+$/;
+
+/** The first line that says something, short and with no secrets in it. */
+export function jobTitle(text: unknown): string {
+  const line = redactSecrets(typeof text === 'string' ? text : '')
+    .split(/[\r\n]+/)
+    // eslint-disable-next-line no-control-regex
+    .map((l) => l.replace(/<\/?pasted_content[^>]*>/g, '').replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').replace(/\s+/g, ' ').trim())
+    .find(Boolean) ?? '';
+  const letters = [...line];
+  return letters.length > TITLE_MAX ? `${letters.slice(0, TITLE_MAX - 1).join('')}…` : line;
+}
+
+const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+const over = (p: JobPiece): boolean => p.state === 'finished' || p.state === 'dropped';
+const pushCapped = (list: string[], id: string): void => {
+  if (!list.includes(id)) list.push(id);
+  if (list.length > MAIL_KEPT) list.splice(0, list.length - MAIL_KEPT);
+};
+
+export const emptyJobs = (next = 1): JobData => ({ version: 1, seq: 0, next, jobs: [] });
+
+export function isJobData(v: unknown): v is JobData {
+  const d = v as JobData | null;
+  return !!d && typeof d === 'object' && d.version === 1 && Number.isInteger(d.seq) && Number.isInteger(d.next) && Array.isArray(d.jobs)
+    && d.jobs.every((j) => !!j && JOB_ID.test(j.id) && Array.isArray(j.pieces) && Array.isArray(j.events) && Array.isArray(j.replies));
+}
+
+export class JobBook {
+  /** Cards on the board at the last look. A card that was already there isn't
+   *  the current turn's work. */
+  private known: Set<string> | null = null;
+  private fresh: JobEvent[] = [];
+
+  constructor(readonly data: JobData = emptyJobs(), private now: () => number = Date.now) {}
+
+  /** The events since the last call, for whoever saves and announces them. */
+  take(): JobEvent[] {
+    const out = this.fresh;
+    this.fresh = [];
+    return out;
+  }
+
+  /** A job by its ID, or the one it was joined to. */
+  find(id: unknown): Job | undefined {
+    let job = this.data.jobs.find((j) => j.id === id);
+    for (let hops = 0; job?.state === 'joined' && hops < 20; hops++) job = this.data.jobs.find((j) => j.id === job!.joined);
+    return job;
+  }
+
+  open(): Job[] {
+    return this.data.jobs.filter((j) => j.state === 'open');
+  }
+
+  // ── What the person asks for ──────────────────────────────────────────────
+
+  /** A request. `mail` is the message it came in, or nothing when it was typed.
+   *  `busy` when the bear was still on his last turn. */
+  request(words: string, mail?: string, busy = false, by?: string): Job {
+    const had = mail ? this.data.jobs.find((j) => j.mail === mail) : undefined;
+    if (had) return had;
+    const title = jobTitle(words);
+    if (!mail) {
+      // The CLI can report one prompt twice.
+      const last = this.data.jobs.at(-1);
+      if (last && !last.mail && last.by === by && last.title === title && last.events.length === 1 && this.now() - Date.parse(last.openedAt) < 3000) return last;
+      if (!busy) for (const j of this.open()) if (!j.mail && !j.pieces.length && j.by === by) this.close(j, 'lapsed');
+    }
+    const job: Job = {
+      id: `job-${this.data.next++}`, title, state: 'open', openedAt: this.stamp(),
+      ...(mail ? { mail } : {}), ...(by ? { by } : {}), replies: [], pieces: [], events: []
+    };
+    this.data.jobs.push(job);
+    this.add(job, 'requested');
+    this.prune();
+    return job;
+  }
+
+  /** Someone typed to a worker. More of what it's still doing is the same job,
+   *  and so is anything said about work the bear gave it (null). */
+  direct(agent: string, words: string, busy: boolean): Job | null {
+    const mine = this.open().filter((j) => j.by === agent && (busy || j.pieces.length)).at(-1);
+    if (mine) return mine;
+    if (this.all().some(({ job, piece }) => job.state === 'open' && piece.owner === agent && !over(piece))) return null;
+    return this.request(words, undefined, busy, agent);
+  }
+
+  /** An agent asked directly has used a tool, so it isn't only chatting. */
+  begin(agent: string, id: string): void {
+    const job = this.find(id);
+    if (job?.by === agent && job.state === 'open' && !job.pieces.length) this.start(job, this.addPiece(job, job.title, agent));
+  }
+
+  dismiss(id: string): boolean {
+    const job = this.find(id);
+    if (!job || (job.state !== 'open' && job.state !== 'lapsed')) return false;
+    this.close(job, 'dismissed');
+    return true;
+  }
+
+  // ── Mail ──────────────────────────────────────────────────────────────────
+
+  /** An agent was shown these messages. The bear's own answer: which job they
+   *  were about, when it was only one. */
+  read(agent: string, ids: readonly string[], godId: string): string | null {
+    const about = new Set<string>();
+    for (const job of this.data.jobs) {
+      for (const p of job.pieces) {
+        if (p.owner === agent && p.state === 'assigned' && ids.some((id) => p.mail.includes(id))) this.start(job, p);
+      }
+      if (agent === godId && job.state === 'open' && ids.some((id) => id === job.mail || job.replies.includes(id))) about.add(job.id);
+    }
+    return about.size === 1 ? [...about][0] : null;
+  }
+
+  /** One routed message. */
+  mail(msg: JobMail, ctx: MailContext): JobNotice | null {
+    if (SYSTEM.has(msg.from)) return null;
+    const toGod = msg.to === 'god' || msg.to === 'human' || msg.to === ctx.godId;
+    if (ctx.people.has(msg.from)) {
+      if (toGod && msg.act === 'request' && !msg.in_reply_to) this.request(msg.body || msg.subject || '', msg.id);
+      return null;
+    }
+    if (msg.from === ctx.godId && msg.to === 'human') return this.toHuman(msg, ctx);
+    const own = msg.to === 'human' ? (msg.job ? this.find(msg.job) : this.open().find((j) => j.by === msg.from)) : undefined;
+    if (own?.by === msg.from) {
+      const piece = own.pieces.find((p) => p.owner === msg.from && p.title === own.title);
+      if (msg.act === 'done' && piece) this.finish(own, piece);
+      const notice = this.toHuman({ ...msg, job: own.id }, ctx);
+      return notice && { ...notice, to: msg.from };
+    }
+    if (msg.act === 'request' && !toGod) { this.assign(msg, ctx); return null; }
+
+    const hit = this.replyTo(msg, ctx);
+    const job = hit?.job ?? this.find(msg.job);
+    if (job && ctx.delivered.includes(ctx.godId)) pushCapped(job.replies, msg.id);
+    if (!hit || hit.stale) return null;
+    if (msg.act === 'done') this.finish(hit.job, hit.piece);
+    else if (msg.act === 'agree') { if (hit.piece.state === 'assigned') this.start(hit.job, hit.piece); }
+    else if (msg.act === 'refuse' && !over(hit.piece) && hit.piece.state !== 'returned') {
+      hit.piece.state = 'returned';
+      this.add(hit.job, 'returned', hit.piece);
+    }
+    return null;
+  }
+
+  private toHuman(msg: JobMail, ctx: MailContext): JobNotice | null {
+    if (msg.joins) {
+      const from = this.find(msg.job), into = this.find(msg.joins);
+      if (from && into && from !== into && (from.state === 'open' || from.state === 'lapsed') && (into.state === 'open' || into.state === 'lapsed')) {
+        this.revive(into);
+        this.join(from, into);
+      }
+      return null;
+    }
+    if (msg.act !== 'done') return null;
+    const open = this.open().filter((j) => !j.by);
+    const job = msg.job ? this.find(msg.job) : this.find(ctx.current) ?? (open.length === 1 ? open[0] : undefined);
+    if (!job) {
+      return open.length || msg.job
+        ? { job: null, subject: 'Which job is finished?', body: `Your "done" to the human named ${msg.job ? `"${msg.job}", which isn't a job` : 'no job'}. Send it again with "job" set to one of: ${open.map((j) => `${j.id} (${j.title})`).join('; ') || 'none are open'}.` }
+        : null;
+    }
+    // Said twice, or after the person closed it: there's one result.
+    if (job.state !== 'open' && job.state !== 'lapsed') return null;
+    const left = job.pieces.filter((p) => !over(p));
+    if (left.length && msg.final !== true) {
+      return {
+        job: job.id,
+        subject: `${job.id} still has work open`,
+        body: `You reported ${job.id} finished, but this is still open: ${left.map((p) => `${p.card ?? p.title} (${p.owner ?? 'nobody'}, ${p.state})`).join('; ')}. `
+          + 'It has not been marked delivered. When that work is done, or its cards are, send your "done" again. If it is no longer needed, send it now with "final": true.'
+      };
+    }
+    for (const p of left) { p.state = 'dropped'; delete p.question; this.add(job, 'dropped', p); }
+    job.result = jobTitle(msg.subject || msg.body);
+    this.close(job, 'delivered', msg.from);
+    return null;
+  }
+
+  private assign(msg: JobMail, ctx: MailContext): void {
+    if (msg.to === 'broadcast' || !ctx.delivered.includes(msg.to)) return;
+    const known = this.pieceFor(msg, msg.to);
+    // Work passed along stays with the job it came from.
+    const thread = known?.job ?? this.all().find(({ piece }) =>
+      piece.owner === msg.from && ((msg.in_reply_to && piece.mail.includes(msg.in_reply_to)) || (msg.conversation && piece.conversation === msg.conversation)))?.job;
+    const theirs = new Set(this.all().filter(({ job: j, piece }) => j.state === 'open' && piece.owner === msg.from && !over(piece)).map(({ job: j }) => j));
+    const job = this.find(msg.job) ?? (thread?.state === 'open' ? thread : undefined)
+      ?? (msg.from === ctx.godId ? this.find(ctx.current) : theirs.size === 1 ? [...theirs][0] : undefined);
+    if (!job || (job.state !== 'open' && job.state !== 'lapsed')) return;
+    this.revive(job);
+
+    let piece = known && known.job === job ? known.piece : undefined;
+    if (!piece && !msg.work) {
+      // A card made for this agent just before the message is the same work.
+      const waiting = job.pieces.filter((p) => p.owner === msg.to && p.card && !p.mail.length && !over(p));
+      if (waiting.length === 1) piece = waiting[0];
+    }
+    if (!piece) {
+      piece = this.addPiece(job, jobTitle(msg.subject || msg.body), msg.to);
+      this.add(job, 'assigned', piece, msg.from);
+    } else if (piece.owner !== msg.to || over(piece) || piece.state === 'returned') {
+      this.again(job, piece, msg.to, msg.from);
+    }
+    pushCapped(piece.mail, msg.id);
+    if (msg.conversation) piece.conversation = msg.conversation;
+    if (msg.work && !piece.card) piece.work = msg.work;
+  }
+
+  /** The piece a request to `owner` is about, if it was given out before. */
+  private pieceFor(msg: JobMail, owner: string): { job: Job; piece: JobPiece } | undefined {
+    const all = this.all().sort((a, b) => Number(b.job.state === 'open') - Number(a.job.state === 'open'));
+    return all.find(({ piece }) => !!msg.work && this.called(piece, msg.work))
+      ?? all.find(({ job, piece }) => job.state === 'open' && piece.owner === owner && !msg.work && !!msg.conversation && piece.conversation === msg.conversation);
+  }
+
+  /** The piece an agent's message is about. `stale` when it answers an earlier try. */
+  private replyTo(msg: JobMail, ctx: MailContext): { job: Job; piece: JobPiece; stale?: boolean } | undefined {
+    const mine = this.all().filter(({ job, piece }) => job.state === 'open' && piece.owner === msg.from);
+    if (msg.in_reply_to) {
+      const now = mine.find(({ piece }) => piece.mail.includes(msg.in_reply_to!));
+      if (now) return now;
+      const before = mine.find(({ piece }) => piece.oldMail.includes(msg.in_reply_to!));
+      if (before) return { ...before, stale: true };
+    }
+    const named = (msg.work ? mine.find(({ piece }) => this.called(piece, msg.work!)) : undefined)
+      ?? (msg.conversation ? mine.find(({ piece }) => piece.conversation === msg.conversation) : undefined);
+    const live = mine.filter(({ job, piece }) => !over(piece) && (!msg.job || job === this.find(msg.job)));
+    const hit = named ?? (live.length === 1 ? live[0] : undefined);
+    // A new try nobody has started: this is the last one's message, come late.
+    if (hit && hit.piece.attempt > 1 && hit.piece.state === 'assigned' && ctx.seesPickup?.(msg.from)) return { ...hit, stale: true };
+    return hit;
+  }
+
+  private called(piece: JobPiece, name: string): boolean {
+    return piece.card === name || piece.alias === name || piece.id === name || (!piece.card && piece.work === name);
+  }
+
+  // ── The board ─────────────────────────────────────────────────────────────
+
+  /** The whole board. Only pass one that was read: an unreadable board isn't an empty one. */
+  board(cards: readonly JobCard[], current: string | null): void {
+    const seen = new Set<string>();
+    for (const card of cards) {
+      const id = text(card?.id);
+      if (!id) continue;
+      seen.add(id);
+      this.card(id, card, this.known && !this.known.has(id) && !this.known.has(text(card.alias) ?? id) ? current : null);
+    }
+    this.known = seen;
+    for (const { job, piece } of this.all()) {
+      if (job.state !== 'open' || !piece.card || over(piece) || seen.has(piece.card)) continue;
+      piece.state = 'dropped';
+      delete piece.question;
+      this.add(job, 'dropped', piece);
+    }
+  }
+
+  private card(id: string, card: JobCard, current: string | null): void {
+    const status = text(card.status) ?? 'todo';
+    const owner = text(card.assignee);
+    const alias = text(card.alias);
+    const named = this.find(card.job);
+    const mine = ({ piece }: { piece: JobPiece }): boolean => this.called(piece, id) || (!!alias && this.called(piece, alias));
+    const held = this.all().filter(mine);
+    let hit = held.find(({ job }) => job.state === 'open') ?? held.at(-1);
+
+    if (hit && named && named !== hit.job && named.state === 'open' && hit.job.state === 'open') {
+      // The bear has said which job it's for since we guessed.
+      hit.job.pieces.splice(hit.job.pieces.indexOf(hit.piece), 1);
+      hit.piece.id = this.pieceId(named);
+      named.pieces.push(hit.piece);
+      hit = { job: named, piece: hit.piece };
+      this.add(named, 'assigned', hit.piece);
+    }
+    if (hit && hit.job.state !== 'open') {
+      // Reopened after its job ended, it belongs to what the bear is on now.
+      const moved = hit.piece.cardStatus !== status;
+      hit.piece.cardStatus = status;
+      if (!moved || status === 'done') return;
+      const next = named?.state === 'open' ? named : this.find(current);
+      if (next?.state !== 'open') return;
+      hit = undefined;
+      current = next.id;
+    }
+
+    let piece = hit?.piece;
+    const job = hit?.job ?? (named?.state === 'open' || named?.state === 'lapsed' ? named : status === 'done' ? undefined : this.find(current));
+    if (!job || (job.state !== 'open' && job.state !== 'lapsed')) return;
+    this.revive(job);
+    if (!piece) {
+      const waiting = job.pieces.filter((p) => !p.card && !over(p) && !!owner && p.owner === owner);
+      if (waiting.length === 1) piece = waiting[0];
+    }
+    if (!piece) {
+      piece = this.addPiece(job, jobTitle(card.title) || id, owner);
+      if (owner) this.add(job, 'assigned', piece);
+    }
+    piece.card = id;
+    if (alias) piece.alias = alias;
+    delete piece.work;
+    piece.title = jobTitle(card.title) || piece.title;
+
+    const before = piece.cardStatus;
+    piece.cardStatus = status;
+    if (owner && owner !== piece.owner) {
+      if (piece.owner && piece.state !== 'finished') this.again(job, piece, owner);
+      else if (!piece.owner) { piece.owner = owner; if (piece.state === 'planned') piece.state = 'assigned'; this.add(job, 'assigned', piece); }
+    }
+    if (status === 'done') { this.finish(job, piece); return; }
+    if (before === 'done' || piece.state === 'dropped') this.again(job, piece, piece.owner);
+
+    const asks = !!openQuestion(card as { humanQA?: unknown; status?: unknown });
+    const asked = piece.question === true;
+    if (asks) piece.question = true; else delete piece.question;
+    if (asks && !asked) {
+      piece.state = 'blocked';
+      this.add(job, 'question', piece);
+    } else if (status === 'blocked') {
+      if (before !== 'blocked') { piece.state = 'blocked'; this.add(job, 'blocked', piece); }
+    } else if (piece.state === 'blocked' && !asks) {
+      piece.state = status === 'doing' ? 'working' : piece.owner ? 'assigned' : 'planned';
+      this.add(job, 'unblocked', piece);
+    } else if (status === 'doing' && before !== 'doing' && (piece.state === 'assigned' || piece.state === 'planned')) {
+      this.start(job, piece);
+    }
+  }
+
+  // ── Changes ───────────────────────────────────────────────────────────────
+
+  private all(): Array<{ job: Job; piece: JobPiece }> {
+    return this.data.jobs.flatMap((job) => job.pieces.map((piece) => ({ job, piece })));
+  }
+
+  private pieceId(job: Job): string {
+    const used = job.pieces.map((p) => Number(p.id.split('.').at(-1)) || 0);
+    const old = job.events.map((e) => Number(e.piece?.split('.').at(-1)) || 0);
+    return `${job.id}.${Math.max(0, ...used, ...old) + 1}`;
+  }
+
+  private addPiece(job: Job, title: string, owner?: string): JobPiece {
+    const piece: JobPiece = { id: this.pieceId(job), title, ...(owner ? { owner } : {}), state: owner ? 'assigned' : 'planned', attempt: 1, mail: [], oldMail: [] };
+    job.pieces.push(piece);
+    return piece;
+  }
+
+  private start(job: Job, piece: JobPiece): void {
+    if (job.state !== 'open') return;
+    piece.state = 'working';
+    this.add(job, 'taken', piece);
+  }
+
+  private finish(job: Job, piece: JobPiece): void {
+    if (job.state !== 'open' || over(piece)) return;
+    piece.state = 'finished';
+    this.add(job, 'finished', piece);
+  }
+
+  /** Another try, by the same agent or a different one. */
+  private again(job: Job, piece: JobPiece, owner?: string, from?: string): void {
+    piece.attempt++;
+    piece.state = owner ? 'assigned' : 'planned';
+    if (owner) piece.owner = owner;
+    delete piece.question;
+    for (const id of piece.mail) pushCapped(piece.oldMail, id);
+    piece.mail = [];
+    this.add(job, 'retried', piece, from);
+  }
+
+  /** Work was recorded for a job we'd given up on. */
+  private revive(job: Job): void {
+    if (job.state !== 'lapsed') return;
+    job.state = 'open';
+    delete job.closedAt;
+  }
+
+  private join(from: Job, into: Job): void {
+    for (const piece of from.pieces) {
+      piece.id = this.pieceId(into);
+      into.pieces.push(piece);
+    }
+    from.pieces = [];
+    for (const id of [...from.replies, ...(from.mail ? [from.mail] : [])]) pushCapped(into.replies, id);
+    from.joined = into.id;
+    this.close(from, 'joined');
+  }
+
+  private close(job: Job, state: Exclude<JobState, 'open'>, agent?: string): void {
+    job.state = state;
+    job.closedAt = this.stamp();
+    this.add(job, state, undefined, undefined, agent);
+  }
+
+  private stamp(): string {
+    return new Date(this.now()).toISOString();
+  }
+
+  private add(job: Job, kind: JobEventKind, piece?: JobPiece, from?: string, agent = piece?.owner): void {
+    const event: JobEvent = {
+      seq: ++this.data.seq, at: this.stamp(), job: job.id, kind,
+      ...(piece ? { piece: piece.id, attempt: piece.attempt } : {}),
+      ...(agent ? { agent } : {}), ...(from ? { from } : {})
+    };
+    job.events.push(event);
+    this.fresh.push(event);
+  }
+
+  /** Forget the oldest finished jobs, never an open one. */
+  private prune(): void {
+    let extra = this.data.jobs.length - JOBS_KEPT;
+    if (extra <= 0) return;
+    this.data.jobs = this.data.jobs.filter((j) => j.state === 'open' || extra-- <= 0);
+  }
+}
+
+// ── What the bear is told ───────────────────────────────────────────────────
+
+const brief = (job: Job): string => {
+  const live = job.pieces.filter((p) => p.state !== 'dropped').map((p) => `${p.card ?? p.title}: ${p.owner ?? 'nobody'} ${p.question && p.state === 'blocked' ? 'needs the human' : p.state}`);
+  return `${job.id} "${job.title}"${live.length ? ` (${live.slice(0, 6).join('; ')})` : ''}`;
+};
+
+/** The last thing asked, if it was dropped for the current job: "yes, do that" is often about it. */
+function before(book: JobBook, job: Job): string {
+  const last = book.data.jobs.filter((j) => j !== job && j.by === job.by && !j.mail).at(-1);
+  return last?.state === 'lapsed'
+    ? ` If the human is only answering you about ${last.id} "${last.title}", first send {"to":"human","act":"note","job":"${job.id}","joins":"${last.id}"}.` : '';
+}
+
+/** Added to a worker's prompt when a person typed it. */
+export function directContext(book: JobBook, job: Job): string {
+  return `[JOB] The human asked you this directly, and the app follows it as ${job.id} "${job.title}".`
+    + ` When all of it is finished and you have told the human the result, write ONE outbox message: {"to":"human","act":"done","job":"${job.id}","subject":"<the result in one line>"}.${before(book, job)}`
+    + ' For small talk, or a question you can answer at once, send nothing.';
+}
+
+/** Added to the bear's prompt. `current` is the job his prompt just opened. */
+export function jobContext(book: JobBook, current: string | null): string | null {
+  const job = book.find(current);
+  const others = book.open().filter((j) => j !== job && !j.by).slice(-8);
+  const lines: string[] = [];
+  if (job) lines.push(`[JOB] This turn is about ${job.id}. Put "job":"${job.id}" on the cards, requests and temps you make for it.`
+    + ` When all of it is finished and you have told the human the result, send {"to":"human","act":"done","job":"${job.id}","subject":"<the result in one line>"}.`
+    + (others.length ? ` If the human was only adding to a job that is still open, send {"to":"human","act":"note","job":"${job.id}","joins":"<that job>"} instead.` : '')
+    + before(book, job)
+    + ' For small talk, or a question you can answer at once, send nothing.');
+  if (others.length) lines.push(`[OPEN JOBS] ${others.map(brief).join(' | ')}`);
+  return lines.length ? lines.join('\n') : null;
+}

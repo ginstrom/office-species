@@ -1,5 +1,6 @@
 import type { IntegrationActivityItem, IntegrationActivityKey } from '../shared/integrationActivity';
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
+import type { JobChange } from '../shared/jobs';
 import type { AttachWant } from '../shared/attachDialog';
 import type { AgentProvider } from '../shared/agentProvider';
 import type { SubmitResult } from '../shared/providerAutomation';
@@ -390,6 +391,8 @@ export interface HarnessConfig {
   terminalTheme?: 'light' | 'dark';
   /** The season the office is dressed for (0.5.5); unset means 'halloween'. */
   seasonalTheme?: 'halloween' | 'none';
+  /** Keep the office from acting out work taken and finished. The Jobs tab still shows it. */
+  quietJobs?: boolean;
   /** Settings, Graphics: 'auto' (absent), 'gpu' or 'cpu'; applies on the next start. */
   graphicsMode?: GraphicsMode;
   /** The project `.codex` folders a person allowed for hive Codex agents. */
@@ -1093,6 +1096,14 @@ const api = {
   hiveTasks: (): Promise<unknown> => ipcRenderer.invoke('hive:tasks'),
   /** The board only when it changed: the same stamp back, and no `tasks`, while it has not. */
   hiveTasksSince: (since: string): Promise<{ stamp: string; tasks?: unknown }> => ipcRenderer.invoke('hive:tasksSince', since),
+  /** Each request and what happened to it (shared/jobs.ts), with the events after `seq`. */
+  jobsSince: (seq = 0): Promise<JobChange> => ipcRenderer.invoke('jobs:since', seq),
+  jobsDismiss: (id: string): Promise<boolean> => ipcRenderer.invoke('jobs:dismiss', id),
+  onJobsChanged: (cb: (change: JobChange) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, change: JobChange) => cb(change);
+    ipcRenderer.on('jobs:changed', listener);
+    return () => ipcRenderer.removeListener('jobs:changed', listener);
+  },
   hiveTicketPrefix: (): Promise<string> => ipcRenderer.invoke('hive:ticketPrefix'),
   /** The archive ledger (hive/tasks-archive.json): cards the hourly hygiene
    *  sweep moved off the live ledger, newest first, each with archivedAt and

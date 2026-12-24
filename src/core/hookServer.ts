@@ -227,6 +227,11 @@ export class HookServer {
   setFactsObserver(cb: ((facts: HookFacts) => void) | undefined): void {
     this.onFacts = cb;
   }
+  /** What to add to an agent's prompt about its jobs (main/jobHistory.ts). */
+  private jobs?: (agentId: string, event: string, prompt?: string, source?: string) => string | null;
+  setJobs(cb: ((agentId: string, event: string, prompt?: string, source?: string) => string | null) | undefined): void {
+    this.jobs = cb;
+  }
   /** Usage limits (DATA.md, limits-bar): a Claude agent's status line `rate_limits`, as sent, for
    *  main/usageLimits.ts to parse and keep. Fire and forget; it never changes the hook reply. */
   private onRateLimits?: (agentId: string | undefined, rateLimits: unknown) => void;
@@ -722,6 +727,12 @@ export class HookServer {
       this.breaker?.recordCompactEnd(agentId);
     }
 
+    let jobs: string | null = null;
+    // A sub agent's hooks can carry its parent's ID, and its turns aren't the parent's.
+    if (agentId && !p.agent_type) {
+      try { jobs = this.jobs?.(agentId, event, p.prompt, p.source) ?? null; } catch (e) { console.error('[jobs] hook', e); }
+    }
+
     if ((event === 'Stop' || event === 'SubagentStop') && agentId) {
       // Respect any upstream Stop hook that already re-entered this boundary.
       if (p.stop_hook_active) { this.emit(agentId, event, p); return {}; }
@@ -839,7 +850,7 @@ export class HookServer {
       }
     }
 
-    if (steer || roster || goal || style || identity) {
+    if (steer || roster || goal || style || identity || jobs) {
       this.emit(agentId, event, p);
       return {
         hookSpecificOutput: {
@@ -855,7 +866,7 @@ export class HookServer {
           //  - The steer stays last, where it already was. It is the operator
           //    speaking about THIS turn, and the most immediate instruction is
           //    the one that should be read last.
-          additionalContext: [style, identity, roster, goal, steer].filter(Boolean).join('\n\n')
+          additionalContext: [style, identity, roster, goal, jobs, steer].filter(Boolean).join('\n\n')
         }
       };
     }

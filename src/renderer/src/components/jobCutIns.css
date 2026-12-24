@@ -1,0 +1,54 @@
+.cth-cutins {
+  /* Over the wall, so the desks and whoever is acting stay in view. */
+  position: absolute; inset: 8px 0 auto 0; z-index: 5;
+  display: flex; flex-direction: column; gap: 6px;
+  pointer-events: none; overflow: hidden;
+}
+.cth-cutins[data-covered] { position: fixed; top: 44px; z-index: 300; }
+.cth-cutin {
+  position: relative; display: flex; align-items: center; gap: 14px;
+  height: 84px; padding: 0 28px; overflow: hidden;
+  color: #fff8e6; background: #2b2130;
+  border-block: 3px solid #fff8e6;
+  animation: cutin-left .28s steps(7) both, cutin-out .25s var(--cutin-out) steps(5) forwards;
+}
+/* Taking work leans left and is dark. Finishing is bright and comes from the other side. */
+.cth-cutin::before {
+  content: ''; position: absolute; inset: 0;
+  background: repeating-linear-gradient(174deg, transparent 0 9px, rgba(140, 200, 234, .35) 9px 11px, transparent 11px 23px);
+  background-size: 400px 100%;
+  animation: cutin-speed .4s linear infinite;
+}
+.cth-cutin > * { position: relative; }
+.cth-cutin[data-kind=finish], .cth-cutin[data-kind=deliver] {
+  flex-direction: row-reverse; color: #2b2130; background: #ffd166; border-color: #2b2130;
+  animation-name: cutin-right, cutin-out;
+}
+.cth-cutin[data-kind=finish]::before, .cth-cutin[data-kind=deliver]::before {
+  background: repeating-conic-gradient(from 0deg at 82% 50%, rgba(255, 248, 230, .75) 0 8deg, transparent 8deg 20deg);
+  animation: none;
+}
+.cth-cutin[data-kind=deliver] { height: 104px; background: #f8bcb8; }
+.cth-cutin-face { flex: none; align-self: flex-end; height: 78px; }
+.cth-cutin-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cth-cutin-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cth-cutin-who { font: 13px/18px var(--cth-font-display); }
+.cth-cutin-task { font: 700 16px/22px var(--cth-font-ui); }
+.cth-cutin-line { font: 13px/18px var(--cth-font-ui); opacity: .85; }
+.cth-cutin-stamp {
+  flex: none; padding: 5px 10px; color: #8cc8ea; border: 3px solid;
+  font: 700 18px/24px var(--cth-font-ui);
+}
+.cth-cutin[data-kind=finish] .cth-cutin-stamp, .cth-cutin[data-kind=deliver] .cth-cutin-stamp {
+  color: #c02a2a; border-radius: 50%; padding: 14px 12px; background: #fff8e6; transform: rotate(-12deg);
+  animation: cutin-stamp .22s .35s steps(4) both;
+}
+@keyframes cutin-left { from { transform: translateX(-100%); } }
+@keyframes cutin-right { from { transform: translateX(100%); } }
+@keyframes cutin-out { to { opacity: 0; } }
+@keyframes cutin-speed { to { background-position-x: 400px; } }
+@keyframes cutin-stamp { from { transform: rotate(-12deg) scale(3); opacity: 0; } }
+/* Nothing moves. The bar appears, stays as long, and goes. */
+@media (prefers-reduced-motion: reduce) {
+  .cth-cutin, .cth-cutin::before, .cth-cutin .cth-cutin-stamp { animation: none !important; }
+}

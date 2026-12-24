@@ -375,6 +375,8 @@ export interface HarnessConfig {
    *  shown as "General" in Settings, General. The stored strings match
    *  renderer design/season.ts, which the renderer mirrors this into. */
   seasonalTheme?: 'halloween' | 'none';
+  /** Keep the office from acting out work taken and finished. The Jobs tab still shows it. */
+  quietJobs?: boolean;
   /** Unused: Office Species has no analytics. Kept so upstream's config shape
    *  still matches. (Mirrored in preload + renderer config.) */
   telemetryEnabled?: boolean;

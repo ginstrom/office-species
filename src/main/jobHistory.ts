@@ -1,0 +1,206 @@
+/**
+ * Keeps the history of each job (shared/jobs.ts) in the office folder, and
+ * feeds it from what the harness already sees: the bear's prompts, the mail it
+ * routes and the task board. No electron import, so tests can run it.
+ *
+ * `jobs.json` is ours alone. The bear learns job IDs from his prompt.
+ */
+import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { wakeIds } from '../shared/hiveNudge';
+import { emptyJobs, isJobData, JobBook, directContext, jobContext, type JobCard, type JobChange, type JobMail } from '../shared/jobs';
+
+export interface JobHistoryDeps {
+  root: () => string | null;
+  godId: () => string;
+  /** The board, or null when it couldn't be read. */
+  cards: () => readonly JobCard[] | null;
+  /** Did a person type this agent's latest prompt? */
+  personTyped: (agent: string) => boolean;
+  /** Senders who speak for the person. */
+  people: () => ReadonlySet<string>;
+  seesPickup: (agent: string) => boolean;
+  nameOf?: (agent: string) => string | undefined;
+  /** Tell the bear something. */
+  notify: (subject: string, body: string, job: string | null, to?: string) => void;
+  /** Tell the windows. */
+  announce: (change: JobChange) => void;
+  log?: (event: Record<string, unknown>) => void;
+  now?: () => number;
+}
+
+/** Prompts the CLI makes for itself, and commands. */
+const NOT_A_REQUEST = /^\s*(?:\/[a-z][\w:-]*(?:\s|$)|<(?:task-notification|command-name|local-command|system-reminder)\b)/i;
+/** The brief an engine with no system prompt gets as its first message (hive.ts injectedPrompt). */
+export const BRIEF_MARK = 'WORDS: an "agent" is a member of this office with a lasting session.';
+
+export class JobHistory {
+  private book: JobBook | null = null;
+  private loadedFrom: string | null = null;
+  /** The job the bear's turn is about. Not saved: after a restart he has no turn. */
+  private current: string | null = null;
+  private turnOpen = false;
+  /** The job of each worker's turn, while it lasts. */
+  private turns = new Map<string, string>();
+
+  constructor(private deps: JobHistoryDeps) {}
+
+  /** A hook from any agent's CLI. Returns what to add to the bear's prompt. */
+  onHook(agent: string, event: string, prompt?: string, source?: string): string | null {
+    const book = this.load();
+    if (!book) return null;
+    const god = agent === this.deps.godId();
+    if (event === 'SessionStart' && god) {
+      // A compaction starts one in the middle of a turn.
+      if (source !== 'compact') { this.turnOpen = false; this.current = null; }
+      return jobContext(book, this.current);
+    }
+    if (god && (event === 'Stop' || event === 'StopFailure' || event === 'SessionEnd')) { this.turnOpen = false; return null; }
+    if (!god && event === 'PreToolUse') {
+      const job = this.turns.get(agent);
+      if (job) { book.begin(agent, job); this.save(); }
+      return null;
+    }
+    if (!god && (event === 'Stop' || event === 'StopFailure' || event === 'SessionEnd')) { this.turns.delete(agent); return null; }
+    if (event !== 'UserPromptSubmit' || typeof prompt !== 'string') return null;
+
+    // Cards the last turn made belong to the last turn.
+    this.look();
+    const { filed, yours } = wakeIds(prompt);
+    const about = book.read(agent, [...filed, ...yours], this.deps.godId());
+    const asked = !filed.length && !yours.length && !NOT_A_REQUEST.test(prompt) && !prompt.includes(BRIEF_MARK)
+      // The app starts Claude's remote control under the agent's name, and that comes back as a prompt.
+      && prompt.trim() !== this.deps.nameOf?.(agent) && this.deps.personTyped(agent);
+    if (!god) {
+      const job = asked && !this.deps.people().has(agent) ? book.direct(agent, prompt, this.turns.has(agent)) : null;
+      if (job) this.turns.set(agent, job.id);
+      this.save();
+      return job && directContext(book, job);
+    }
+
+    const busy = this.turnOpen;
+    this.turnOpen = true;
+    let told = about;
+    if (asked) {
+      told = book.request(prompt, undefined, busy).id;
+    }
+    // Asked in the middle of a turn, the bear may still be on the last job. Then only his own words count.
+    this.current = busy ? null : told;
+    this.save();
+    return jobContext(book, told);
+  }
+
+  /** What a worker says to the human about a job asked of it directly. */
+  isDirect(msg: JobMail): boolean {
+    return (msg.act === 'done' || !!msg.joins) && this.load()?.find(msg.job)?.by === msg.from;
+  }
+
+  /** A message the router has just handled. */
+  onMail(msg: JobMail, delivered: readonly string[]): void {
+    const book = this.load();
+    if (!book) return;
+    // A card and the message about it are often written together.
+    this.look();
+    const notice = book.mail(msg, {
+      godId: this.deps.godId(), delivered, current: this.current, people: this.deps.people(), seesPickup: this.deps.seesPickup
+    });
+    this.save();
+    if (notice) this.deps.notify(notice.subject, notice.body, notice.job, notice.to);
+  }
+
+  /** Look at the board. Called on the router's beat. */
+  tick(): void {
+    if (!this.load()) return;
+    if (!this.stale && this.deps.cards() === this.looked) return;
+    this.look();
+    this.stale = false;
+    this.save();
+  }
+
+  /** Every job, and the events after `seq`. Ask with the last number seen. */
+  since(seq = 0): JobChange {
+    const book = this.load();
+    if (!book) return { seq: 0, events: [], jobs: [] };
+    return {
+      seq: book.data.seq,
+      events: book.data.jobs.flatMap((j) => j.events).filter((e) => e.seq > seq).sort((a, b) => a.seq - b.seq),
+      jobs: structuredClone(book.data.jobs)
+    };
+  }
+
+  dismiss(id: string): boolean {
+    const done = this.load()?.dismiss(id) ?? false;
+    if (done) this.save();
+    return done;
+  }
+
+  private look(): void {
+    const cards = this.deps.cards();
+    this.looked = cards;
+    this.stale = true;
+    if (cards) this.book?.board(cards, this.current);
+  }
+
+  /** The board last looked at. hive.ts hands out the same one until the file changes. */
+  private looked: readonly JobCard[] | null = null;
+  private stale = true;
+
+  private load(): JobBook | null {
+    const root = this.deps.root();
+    if (!root || !existsSync(root)) return null;
+    if (this.book && this.loadedFrom === root) return this.book;
+    const file = join(root, 'jobs.json');
+    let data = emptyJobs();
+    let raw: string | null = null;
+    try { raw = readFileSync(file, 'utf8'); } catch (e) {
+      // Not there yet is a new office. Anything else may pass, so leave the file be and ask again.
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return null;
+    }
+    if (raw !== null) {
+      let read: unknown;
+      try { read = JSON.parse(raw); } catch { read = null; }
+      if (isJobData(read)) data = read;
+      else {
+        // Keep the damaged file, and never hand out a number it used.
+        try { copyFileSync(file, `${file}.damaged-${this.deps.now?.() ?? Date.now()}`); } catch { return null; }
+        data = emptyJobs(Math.max(0, ...[...raw.matchAll(/job-(\d+)/g)].map((m) => Number(m[1]))) + 1);
+        this.deps.log?.({ kind: 'jobs-damaged' });
+      }
+    }
+    this.book = new JobBook(data, this.deps.now);
+    this.loadedFrom = root;
+    this.current = null;
+    return this.book;
+  }
+
+  /** Saved before anyone is told, so nothing is announced twice after a crash. */
+  private save(): void {
+    const book = this.book;
+    if (!book || !this.loadedFrom) return;
+    for (const job of book.data.jobs) {
+      for (const { agent } of job.events) {
+        if (!agent || job.names?.[agent]) continue;
+        const name = this.deps.nameOf?.(agent);
+        if (name) (job.names ??= {})[agent] = name;
+      }
+    }
+    const text = JSON.stringify(book.data);
+    if (text !== this.saved) {
+      const file = join(this.loadedFrom, 'jobs.json');
+      try {
+        writeFileSync(`${file}.tmp`, text, 'utf8');
+        renameSync(`${file}.tmp`, file);
+        this.saved = text;
+      } catch (e) {
+        // The events wait for a save that works.
+        this.deps.log?.({ kind: 'jobs-not-saved', error: e instanceof Error ? e.message : String(e) });
+        return;
+      }
+    }
+    const events = book.take();
+    if (!events.length) return;
+    const touched = new Set(events.map((e) => e.job));
+    this.deps.announce({ seq: book.data.seq, events, jobs: structuredClone(book.data.jobs.filter((j) => touched.has(j.id) || (j.joined && touched.has(j.joined)))) });
+  }
+  private saved = '';
+}
