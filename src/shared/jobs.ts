@@ -8,7 +8,8 @@
  * event with a number that only goes up: a window that knows the last number it
  * saw can catch up without showing anything twice.
  *
- * Only the bear's own "done" to the human delivers a job. A quiet terminal and
+ * Only the bear's own "done" to the human delivers a job, and only his "refuse"
+ * gives one up. A quiet terminal and
  * an empty board say nothing about it.
  *
  * Plain data in, plain data out. src/main/jobHistory.ts saves it and feeds it.
@@ -18,6 +19,8 @@ import { redactSecrets } from './redactSecrets';
 
 export type JobState =
   | 'open' | 'delivered'
+  /** The bear says it can't be done. `result` is why. */
+  | 'failed'
   /** The person closed it. */
   | 'dismissed'
   /** It turned out to be more of another job (`joined`). */
@@ -35,7 +38,7 @@ export type PieceState =
 export type JobEventKind =
   | 'requested' | 'assigned' | 'taken' | 'blocked' | 'question' | 'unblocked'
   | 'finished' | 'returned' | 'retried' | 'dropped'
-  | 'delivered' | 'dismissed' | 'joined' | 'lapsed';
+  | 'delivered' | 'failed' | 'dismissed' | 'joined' | 'lapsed';
 
 export interface JobEvent {
   seq: number;
@@ -78,8 +81,10 @@ export interface Job {
   state: JobState;
   openedAt: string;
   closedAt?: string;
-  /** The bear's one line result. */
+  /** The bear's one line result, or why there isn't one. */
   result?: string;
+  /** Where the result is: an https address, or a file's full path. */
+  link?: string;
   joined?: string;
   /** The message that asked, when it came by mail. */
   mail?: string;
@@ -112,6 +117,7 @@ export interface JobMail {
   job?: string;
   joins?: string;
   final?: boolean;
+  link?: string;
 }
 
 export interface JobCard {
@@ -154,6 +160,14 @@ export function jobTitle(text: unknown): string {
     .find(Boolean) ?? '';
   const letters = [...line];
   return letters.length > TITLE_MAX ? `${letters.slice(0, TITLE_MAX - 1).join('')}…` : line;
+}
+
+/** Where a result is, if it's somewhere we'd take a person: never a scheme that runs something, or a secret. */
+export function jobLink(link: unknown): string | undefined {
+  const at = typeof link === 'string' ? link.trim() : '';
+  // eslint-disable-next-line no-control-regex
+  if (!at || at.length > 2048 || /[\x00-\x1f\x7f]/.test(at) || redactSecrets(at) !== at) return undefined;
+  return /^https:\/\/[^\s/]\S*$/i.test(at) || /^(?:\/(?!\/)|~\/|[a-z]:[\\/])/i.test(at) ? at : undefined;
 }
 
 const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
@@ -298,6 +312,7 @@ export class JobBook {
       }
       return null;
     }
+    if (msg.act === 'refuse') return this.giveUp(msg);
     if (msg.act !== 'done') return null;
     const open = this.open().filter((j) => !j.by);
     const job = msg.job ? this.find(msg.job) : this.find(ctx.current) ?? (open.length === 1 ? open[0] : undefined);
@@ -319,7 +334,19 @@ export class JobBook {
     }
     for (const p of left) { p.state = 'dropped'; delete p.question; this.add(job, 'dropped', p); }
     job.result = jobTitle(msg.subject || msg.body);
+    const link = jobLink(msg.link);
+    if (link) job.link = link;
     this.close(job, 'delivered', msg.from);
+    return null;
+  }
+
+  /** It can't be done. He has to say which, because there's no taking it back. */
+  private giveUp(msg: JobMail): null {
+    const job = this.find(msg.job);
+    if (job?.state !== 'open') return null;
+    for (const p of job.pieces.filter((p) => !over(p))) { p.state = 'dropped'; delete p.question; this.add(job, 'dropped', p); }
+    job.result = jobTitle(msg.subject || msg.body);
+    this.close(job, 'failed', msg.from);
     return null;
   }
 
@@ -560,6 +587,9 @@ export class JobBook {
 
 // ── What the bear is told ───────────────────────────────────────────────────
 
+const ENDINGS = ' If the result is a file or a page, add "link" with its full path or https address.'
+  + ' If it cannot be done, tell the human why, and send the same message with "act":"refuse" and the reason as "subject".';
+
 const brief = (job: Job): string => {
   const live = job.pieces.filter((p) => p.state !== 'dropped').map((p) => `${p.card ?? p.title}: ${p.owner ?? 'nobody'} ${p.question && p.state === 'blocked' ? 'needs the human' : p.state}`);
   return `${job.id} "${job.title}"${live.length ? ` (${live.slice(0, 6).join('; ')})` : ''}`;
@@ -575,7 +605,7 @@ function before(book: JobBook, job: Job): string {
 /** Added to a worker's prompt when a person typed it. */
 export function directContext(book: JobBook, job: Job): string {
   return `[JOB] The human asked you this directly, and the app follows it as ${job.id} "${job.title}".`
-    + ` When all of it is finished and you have told the human the result, write ONE outbox message: {"to":"human","act":"done","job":"${job.id}","subject":"<the result in one line>"}.${before(book, job)}`
+    + ` When all of it is finished and you have told the human the result, write ONE outbox message: {"to":"human","act":"done","job":"${job.id}","subject":"<the result in one line>"}.${ENDINGS}${before(book, job)}`
     + ' For small talk, or a question you can answer at once, send nothing.';
 }
 
@@ -585,7 +615,7 @@ export function jobContext(book: JobBook, current: string | null): string | null
   const others = book.open().filter((j) => j !== job && !j.by).slice(-8);
   const lines: string[] = [];
   if (job) lines.push(`[JOB] This turn is about ${job.id}. Put "job":"${job.id}" on the cards, requests and temps you make for it.`
-    + ` When all of it is finished and you have told the human the result, send {"to":"human","act":"done","job":"${job.id}","subject":"<the result in one line>"}.`
+    + ` When all of it is finished and you have told the human the result, send {"to":"human","act":"done","job":"${job.id}","subject":"<the result in one line>"}.${ENDINGS}`
     + (others.length ? ` If the human was only adding to a job that is still open, send {"to":"human","act":"note","job":"${job.id}","joins":"<that job>"} instead.` : '')
     + before(book, job)
     + ' For small talk, or a question you can answer at once, send nothing.');
