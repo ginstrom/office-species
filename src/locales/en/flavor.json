@@ -372,7 +372,8 @@
       "coffee": [
         {
           "id": "kangaroo.coffee.1",
-          "text": "I’m on break. this isn’t a smile, it’s just my face."
+          "text": "I’m on break. this isn’t a smile, it’s just my face.",
+          "seed": 4
         }
       ],
       "table": [
@@ -422,13 +423,15 @@
       "jam": [
         {
           "id": "frog.jam.1",
-          "text": "humidity. haven’t looked. it’s humidity."
+          "text": "humidity. haven’t looked. it’s humidity.",
+          "seed": 1
         }
       ],
       "coffee": [
         {
           "id": "frog.coffee.1",
-          "text": "new beans! ...it’s hot water?"
+          "text": "new beans! ...it’s hot water?",
+          "seed": 1
         }
       ],
       "table": [
@@ -454,7 +457,8 @@
       "any": [
         {
           "id": "donkey.any.1",
-          "text": "thin walls. I’ve been to all your meetings."
+          "text": "thin walls. I’ve been to all your meetings.",
+          "seed": 3
         }
       ],
       "desk": [
@@ -472,7 +476,8 @@
         },
         {
           "id": "donkey.desk.4",
-          "text": "long phone call earlier. ...what? it’s the wall."
+          "text": "long phone call earlier. ...what? it’s the wall.",
+          "seed": 2
         }
       ],
       "jam": [
@@ -588,7 +593,8 @@
         },
         {
           "id": "pig.pickup.2",
-          "text": "okay. do I get to keep my desk?"
+          "text": "okay. do I get to keep my desk?",
+          "seed": 1
         }
       ],
       "finish": [
@@ -610,7 +616,8 @@
         },
         {
           "id": "gibbon.pickup.2",
-          "text": "me? ...yeah, me."
+          "text": "me? ...yeah, me.",
+          "seed": 5
         }
       ],
       "finish": [
@@ -730,7 +737,8 @@
         },
         {
           "id": "donkey.finish.2",
-          "text": "all yours. hey, do I get paid for this?"
+          "text": "all yours. hey, do I get paid for this?",
+          "seed": 1
         }
       ]
     }

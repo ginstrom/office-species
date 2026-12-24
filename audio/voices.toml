@@ -29,3 +29,95 @@ upstream = "ResembleAI/chatterbox@5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"   # 
 
 [ja_pig.clips]
 neutral = "sources/voices/voice_pig_neutral.flac"
+
+# The English voices, chosen by ear on 24 December 2026 from casting.en.toml.
+
+[en_pig]
+language = "en"
+engine = "chatterbox_multilingual"
+model = "mlx-community/chatterbox-multilingual-v3"
+revision = "03565773edd72e949572557597af8063bb49a18a"
+upstream = "ResembleAI/chatterbox@5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"   # MIT
+
+[en_pig.clips]
+neutral = "sources/voices/voice_en_pig_neutral.flac"
+
+[en_gibbon]
+language = "en"
+engine = "chatterbox_multilingual"
+model = "mlx-community/chatterbox-multilingual-v3"
+revision = "03565773edd72e949572557597af8063bb49a18a"
+upstream = "ResembleAI/chatterbox@5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"   # MIT
+
+[en_gibbon.clips]
+neutral = "sources/voices/voice_en_gibbon_neutral.flac"
+
+[en_shark]
+language = "en"
+engine = "chatterbox_multilingual"
+model = "mlx-community/chatterbox-multilingual-v3"
+revision = "03565773edd72e949572557597af8063bb49a18a"
+upstream = "ResembleAI/chatterbox@5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"   # MIT
+
+[en_shark.clips]
+neutral = "sources/voices/voice_en_shark_neutral.flac"
+
+[en_colt]
+language = "en"
+engine = "chatterbox_multilingual"
+model = "mlx-community/chatterbox-multilingual-v3"
+revision = "03565773edd72e949572557597af8063bb49a18a"
+upstream = "ResembleAI/chatterbox@5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"   # MIT
+
+[en_colt.clips]
+neutral = "sources/voices/voice_en_colt_neutral.flac"
+
+[en_kangaroo]
+language = "en"
+engine = "chatterbox_multilingual"
+model = "mlx-community/chatterbox-multilingual-v3"
+revision = "03565773edd72e949572557597af8063bb49a18a"
+upstream = "ResembleAI/chatterbox@5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"   # MIT
+
+[en_kangaroo.clips]
+neutral = "sources/voices/voice_en_kangaroo_neutral.flac"
+
+[en_frog]
+language = "en"
+engine = "chatterbox_multilingual"
+model = "mlx-community/chatterbox-multilingual-v3"
+revision = "03565773edd72e949572557597af8063bb49a18a"
+upstream = "ResembleAI/chatterbox@5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"   # MIT
+
+[en_frog.clips]
+neutral = "sources/voices/voice_en_frog_neutral.flac"
+
+[en_donkey]
+language = "en"
+engine = "chatterbox_multilingual"
+model = "mlx-community/chatterbox-multilingual-v3"
+revision = "03565773edd72e949572557597af8063bb49a18a"
+upstream = "ResembleAI/chatterbox@5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"   # MIT
+
+[en_donkey.clips]
+neutral = "sources/voices/voice_en_donkey_neutral.flac"
+
+[en_bobcat-a]
+language = "en"
+engine = "chatterbox_multilingual"
+model = "mlx-community/chatterbox-multilingual-v3"
+revision = "03565773edd72e949572557597af8063bb49a18a"
+upstream = "ResembleAI/chatterbox@5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"   # MIT
+
+[en_bobcat-a.clips]
+neutral = "sources/voices/voice_en_bobcat_a_neutral.flac"
+
+[en_bobcat-b]
+language = "en"
+engine = "chatterbox_multilingual"
+model = "mlx-community/chatterbox-multilingual-v3"
+revision = "03565773edd72e949572557597af8063bb49a18a"
+upstream = "ResembleAI/chatterbox@5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"   # MIT
+
+[en_bobcat-b.clips]
+neutral = "sources/voices/voice_en_bobcat_b_neutral.flac"
