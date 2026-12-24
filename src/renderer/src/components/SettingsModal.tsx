@@ -122,6 +122,13 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     if (next === notificationsSaved) draft.unstage(['notifications']);
     else draft.stage({ notifications: next });
   };
+  // Shown as "act it out", so on is the usual state.
+  const quietSaved = config.quietJobs === true;
+  const jobActs = !draft.value<boolean>('quietJobs', quietSaved);
+  const toggleJobActs = (): void => {
+    if (jobActs === quietSaved) draft.unstage(['quietJobs']);
+    else draft.stage({ quietJobs: jobActs });
+  };
 
   // ─── v0.3.4 redesign: settings that were onboarding-trapped or UI-less ────
   const cfgX = config as HarnessConfig & {
@@ -746,6 +753,19 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           </div>
                           <PixelButton variant={notifications ? 'primary' : 'secondary'} size="sm" onClick={toggleNotifications}>
                             {notifications ? t('common.on') : t('common.off')}
+                          </PixelButton>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 10 }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
+                              {t('settings.general.jobActs')}
+                            </span>
+                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                              {t('settings.general.jobActsDesc')}
+                            </span>
+                          </div>
+                          <PixelButton variant={jobActs ? 'primary' : 'secondary'} size="sm" onClick={toggleJobActs}>
+                            {jobActs ? t('common.on') : t('common.off')}
                           </PixelButton>
                         </div>
                       </div>

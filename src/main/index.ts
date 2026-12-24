@@ -1451,11 +1451,16 @@ const jobs = new JobHistory({
   },
   people: () => new Set([...PERSON_SENDERS, 'michael-voice', ...Object.values(hive.registry().agents).filter((a) => a.isAssistant).map((a) => a.id)]),
   seesPickup: (agent) => hookServer.proof.activitySeen(agent, 0),
+  nameOf: (agent) => hive.registry().agents[agent]?.name,
   notify: (subject, body, job) => { hive.send({ to: 'god', act: 'inform', subject, body, ...(job ? { job } : {}) }, 'system'); },
   announce: (change) => { for (const w of allLiveWebContents()) { try { w.send('jobs:changed', change); } catch { /* window gone */ } } },
   log: (event) => { hive.appendLog(event); }
 });
-hive.setJobObservers((msg, delivered) => jobs.onMail(msg, delivered), () => jobs.tick());
+hive.setJobObservers((msg, delivered) => {
+  // A temp's dispatch has his name for a subject. The work is called what he was asked to do.
+  const temp = liveWorkers.get(msg.to);
+  jobs.onMail(temp && msg.subject === temp.name ? { ...msg, subject: temp.job } : msg, delivered);
+}, () => jobs.tick());
 hookServer.setJobs((agentId, event, prompt, source) => jobs.onHook(agentId, event, prompt, source));
 /** 0.5.8: this computer's inbound webhooks as an agent's list reads them
  *  (shared/integrationList.ts), field by field: never the secret. Who takes

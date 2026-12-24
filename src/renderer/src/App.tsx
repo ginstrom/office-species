@@ -1,3 +1,4 @@
+import { setQuietJobs } from '@/store/jobs';
 import { useEffect, useLayoutEffect, useState, lazy, Suspense, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore, selectedAgent } from '@/store/store';
@@ -270,6 +271,7 @@ export function App() {
     if (!config) return;
     setSeason(normalizeSeason(config.seasonalTheme));
   }, [config?.seasonalTheme]);
+  useEffect(() => { setQuietJobs(config?.quietJobs === true); }, [config?.quietJobs]);
 
   // Quit warning subscription
   useEffect(() => window.cth.onCloseRequested((info) => setQuitWarn(info)), []);

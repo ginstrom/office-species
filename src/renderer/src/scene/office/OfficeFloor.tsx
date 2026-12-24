@@ -28,6 +28,11 @@ import { SeasonDecor } from './SeasonDecor';
 import { floorActionWord } from '@shared/floorActionWord';
 import type { TFunction } from 'i18next';
 import { floorPaused, applyFloorPause, drawOnceWhilePaused, drawSettledWhilePaused, FLOOR_MAX_FPS } from './floorPause';
+import { actFor } from '@shared/jobShow';
+import { workLine } from '@shared/language';
+import { DEFAULT_SPECIES, speciesOf } from '@shared/species';
+import { jobsAreQuiet, onJobEvents, stillMotion } from '@/store/jobs';
+import { JobCutIns } from '@/components/JobCutIns';
 import i18n from '@/i18n';
 
 // The map, tileset atlases, desk-claim order, errand spots, coffee-economy
@@ -83,15 +88,7 @@ interface Runtime {
   cupCarryHome?: boolean;
   err?: ErrandRun;
   run?: CoffeeRun;
-  /** When the current busy stretch (working/thinking/compacting) began. */
-  busySince?: number;
 }
-
-/** Only a busy stretch at least this long earns a cheer on finishing. Short
- *  turns (an inbox nudge, a heartbeat reply) end quietly — otherwise idle
- *  agents "celebrate" every few minutes over nothing, and the "done!" bubble
- *  reads like real work completed when none did. */
-const CHEER_MIN_BUSY_MS = 60_000;
 
 // FLOOR_MAX_FPS, the frame rate ceiling, lives in floorPause.ts.
 
@@ -130,7 +127,7 @@ const GOSSIP_KEYS = [
   'office.gossip.6'
 ] as const;
 
-/** Lines an avatar throws over its shoulder right after finishing a task. */
+/** What an animal says when it finishes work, if it has no line of its own. */
 const CHEER_KEYS = [
   'office.cheer.0',
   'office.cheer.1',
@@ -212,12 +209,9 @@ export function OfficeFloor() {
   //
   // A paused floor resumes where it left off. Two things make that true, and it is
   // worth being precise because the obvious claim — "nothing here reads wall-clock
-  // time" — is FALSE: Date.now() is read for the aura/coffee timers and for the
-  // busy/cheer thresholds. The first sits inside onTick, so a stopped ticker freezes
-  // it along with everything else. The second runs in applyState, a store
-  // subscription that keeps firing while paused — but it only mutates sprite state
-  // that is redrawn on resume, so the worst case is a cosmetic cheer reflecting
-  // genuinely-elapsed busy time, invisible while hidden anyway.
+  // time" — is FALSE: Date.now() is read for the aura/coffee timers. They sit
+  // inside onTick, so a stopped ticker freezes them along with everything else.
+  // Work taken or finished meanwhile isn't acted out later (onJobEvents below).
   //
   // The frame delta is safe by construction: Pixi clamps elapsedMS to minFPS on
   // start(), so a floor paused for an hour advances a few frames on resume rather
@@ -284,6 +278,8 @@ export function OfficeFloor() {
     appRef.current = app;
 
     const runtimes = new Map<string, Runtime>();
+    /** On their way out, and still drawn. */
+    const leaving = new Set<Character>();
     const seatClaims = new Set<number>();
     // Agent ids mid addCharacter (seat claimed, sprite frames still loading,
     // not yet in runtimes). syncAgents runs on every store update, including
@@ -1513,10 +1509,13 @@ export function OfficeFloor() {
         }
         if (rt.seatIndex != null) seatClaims.delete(rt.seatIndex);
         rt.screen?.destroy();
-        rt.character.hide(0);
-        // give the fade-out a moment, then destroy
-        setTimeout(() => rt.character.destroy(), 700);
         runtimes.delete(id);
+        // A temp is let go the moment it reports done. It finishes its bow first.
+        const bow = rt.character.actLeft() * 1000;
+        leaving.add(rt.character);
+        rt.character.hide(bow);
+        // give the fade-out a moment, then destroy
+        setTimeout(() => { leaving.delete(rt.character); rt.character.destroy(); }, bow + 700);
       };
 
       // Map an agent's store state onto its on-floor character.
@@ -1527,18 +1526,6 @@ export function OfficeFloor() {
           || rt.prevCarrying !== agent.carrying
           || rt.prevPrompt !== agent.lastPrompt;
         if (!changed) return;
-        // Finishing real work (working/thinking/compacting → done) earns a
-        // little celebration before the avatar goes back to roaming — but only
-        // after a SUBSTANTIAL busy stretch (see CHEER_MIN_BUSY_MS): an inbox
-        // nudge or heartbeat reply that flips busy for a few seconds ends
-        // quietly instead of "celebrating" every few minutes over nothing.
-        const wasBusy = rt.prevStatus === 'working' || rt.prevStatus === 'thinking' || rt.prevStatus === 'compacting';
-        const isBusy = agent.status === 'working' || agent.status === 'thinking' || agent.status === 'compacting';
-        if (isBusy && !wasBusy) rt.busySince = Date.now();
-        const finishedWork = !force && !agent.isGod
-          && wasBusy && (agent.status === 'idle' || agent.status === 'success')
-          && rt.busySince !== undefined && Date.now() - rt.busySince >= CHEER_MIN_BUSY_MS;
-        if (!isBusy) rt.busySince = undefined;
         rt.prevStatus = agent.status;
         rt.prevAction = agent.action;
         rt.prevCarrying = agent.carrying;
@@ -1628,12 +1615,7 @@ export function OfficeFloor() {
             c.setStatusGlyph('success');
             if (agent.isGod) { c.hideThought(); c.sitAtDesk(true); break; }
             c.startWandering();
-            if (finishedWork) {
-              c.cheer();
-              say(c, CHEER_KEYS[Math.floor(Math.random() * CHEER_KEYS.length)]);
-            } else {
-              c.hideThought();
-            }
+            c.hideThought();
             break;
           case 'ghost':
             c.setStatusGlyph('none');
@@ -1645,12 +1627,6 @@ export function OfficeFloor() {
             c.setStatusGlyph('none');
             // The god runs the floor from its desk; everyone else wanders when idle.
             if (agent.isGod) { c.sitAtDesk(true); c.showThought(activity(agent, t('office.activity.runningFloor'))); }
-            else if (finishedWork) {
-              // Task done → a quick cheer on the spot, then back to roaming.
-              c.startWandering();
-              c.cheer();
-              say(c, CHEER_KEYS[Math.floor(Math.random() * CHEER_KEYS.length)]);
-            }
             else { c.startWandering(); c.showThought(activity(agent, t('office.activity.idle'))); }
             break;
         }
@@ -1738,7 +1714,27 @@ export function OfficeFloor() {
         if (d) spawnHandoff(d.from, d.to, d.act, false);
       };
       window.addEventListener('cth:demo-handoff', onDemoHandoff);
+      // Work taken, finished and delivered, from the job history and nothing else.
+      const offJobs = onJobEvents((events, find) => {
+        if (pausedRef.current) return;
+        const boss = useStore.getState().agents.find((a) => a.isGod)?.id;
+        for (const event of events) {
+          const act = actFor(event, find(event.job), boss);
+          const rt = act && runtimes.get(act.agent);
+          if (!act || !rt) continue;
+          if (jobsAreQuiet()) {
+            if (act.kind === 'finish' || act.kind === 'deliver') rt.character.setStatusGlyph('success');
+            continue;
+          }
+          const species = speciesOf(agentById(act.agent)?.character ?? '') ?? DEFAULT_SPECIES;
+          rt.character.act(species, act.kind, stillMotion());
+          const line = workLine(species, act.kind, act.seq);
+          if (line) rt.character.showThought(line);
+          else if (act.kind === 'finish') say(rt.character, CHEER_KEYS[act.seq % CHEER_KEYS.length]);
+        }
+      });
       (app as any).__offMessage = () => {
+        offJobs();
         offMessage();
         window.removeEventListener('cth:demo-handoff', onDemoHandoff);
       };
@@ -1847,6 +1843,7 @@ export function OfficeFloor() {
           rt.character.setBubbleZoom(zoom);
           rt.character.update(dt);
         }
+        for (const c of leaving) c.update(dt);
         updateCafeteria(dt);
         updateCoffeeRuns(dt);
         updateErrands(dt);
@@ -1958,7 +1955,7 @@ export function OfficeFloor() {
     <FloorEdge fill={hex(colors.ink[900])}>
       {(inner) => {
         const r = fitRect(inner.w, inner.h, OFFICE_FLOOR.w, OFFICE_FLOOR.h);
-        return <div ref={hostRef} style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, overflow: 'hidden', imageRendering: 'pixelated' }} />;
+        return <><div ref={hostRef} style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, overflow: 'hidden', imageRendering: 'pixelated' }} /><JobCutIns paused={paused} /></>;
       }}
     </FloorEdge>
   );

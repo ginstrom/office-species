@@ -87,6 +87,8 @@ export interface Job {
   replies: string[];
   pieces: JobPiece[];
   events: JobEvent[];
+  /** What everyone in it was called, for after a temp has left. */
+  names?: Record<string, string>;
 }
 
 export interface JobData { version: 1; seq: number; next: number; jobs: Job[] }

@@ -247,6 +247,8 @@
       "notifications": "通知",
       "desktopNotifications": "デスクトップ通知",
       "desktopNotificationsDesc": "エージェントが作業を終えたときや入力が必要なときに、システムの通知を表示します。",
+      "jobActs": "仕事の様子を演出する",
+      "jobActsDesc": "だれかが仕事を引き受けたときや終えたときに、フロアに顔が大きく出ます。オフでも、状況は「案件」タブで確認できます。",
       "maintenance": "メンテナンス",
       "autoCompact": "定期的な自動圧縮",
       "autoCompactDesc": "コンテキストがしきい値を超えたエージェントを、ターンの終わりに圧縮します。トークン数を報告しないエンジンは、代わりにタイマーで圧縮されます。デフォルトでオンです。しきい値とタイマーは、コマンドセンターの「トリガー」タブで設定します。",
@@ -759,6 +761,7 @@
     "tabs": {
       "terminal": "ターミナル",
       "floor": "モニター",
+      "jobs": "案件",
       "tasks": "タスク",
       "human": "質問",
       "triggers": "トリガー",
@@ -1852,6 +1855,66 @@
     "git": {
       "hostTaken": "{{host}} のGitリポジトリ接続はすでにあります。その接続を変更するか、先に削除してください。",
       "tokenHelp": "このホストで、リポジトリの読み書きができるトークンを作成してください。対象は、エージェントに必要なリポジトリだけに絞ってください。新しいトークンは、エージェントの次回起動時に反映されます。"
+    }
+  },
+  "jobs": {
+    "open_one": "進行中の案件：{{count}}件",
+    "open_other": "進行中の案件：{{count}}件",
+    "none": "進行中の案件はありません。{{godName}}に何か頼むと、ここで進み具合を確認できます。",
+    "closed": "終わった案件",
+    "showAll_one": "ほか{{count}}件を表示",
+    "showAll_other": "ほか{{count}}件を表示",
+    "showLess": "一部だけ表示",
+    "history": "経過",
+    "hideHistory": "経過を隠す",
+    "dismiss": "閉じる",
+    "dismissHint": "この案件の追跡をやめます。エージェントの作業は止まりません。",
+    "nobody": "担当者なし",
+    "joinedTo": "{{job}}にまとめました",
+    "attempt_one": "{{count}}回目",
+    "attempt_other": "{{count}}回目",
+    "stamp": {
+      "handout": "割当",
+      "pickup": "着手",
+      "finish": "完了",
+      "deliver": "納品"
+    },
+    "stage": {
+      "asked": "{{godName}}が確認中",
+      "waiting": "着手前",
+      "working": "作業中",
+      "blocked": "停止中",
+      "question": "回答待ち",
+      "finishing": "{{godName}}がまとめ中",
+      "delivered": "納品済み",
+      "dismissed": "終了",
+      "joined": "ほかの案件に統合",
+      "lapsed": "作業の記録なし"
+    },
+    "piece": {
+      "planned": "担当者なし",
+      "assigned": "割り当て済み",
+      "working": "作業中",
+      "blocked": "停止中",
+      "finished": "完了",
+      "returned": "辞退",
+      "dropped": "取りやめ"
+    },
+    "event": {
+      "requested": "依頼を受け付けました",
+      "assigned": "{{who}}に「{{what}}」を割り当てました",
+      "taken": "{{who}}が「{{what}}」に着手しました",
+      "blocked": "{{who}}の「{{what}}」が止まっています",
+      "question": "「{{what}}」はあなたの回答待ちです",
+      "unblocked": "「{{what}}」を再開できるようになりました",
+      "finished": "{{who}}が「{{what}}」を終えました",
+      "returned": "{{who}}が「{{what}}」を辞退しました",
+      "retried": "「{{what}}」を{{who}}がやり直します",
+      "dropped": "「{{what}}」は取りやめになりました",
+      "delivered": "{{who}}が結果を納品しました",
+      "dismissed": "案件を閉じました",
+      "joined": "ほかの案件にまとめました",
+      "lapsed": "作業の記録がないまま、次の依頼に移りました"
     }
   },
   "kanban": {

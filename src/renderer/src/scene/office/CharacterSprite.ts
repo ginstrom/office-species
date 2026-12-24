@@ -134,6 +134,13 @@ export class CharacterSprite {
     this.container.y = y;
   }
 
+  /** Lift, stretch and tilt around the feet. The position isn't touched. */
+  setPose(up: number, wide: number, tall: number, lean: number): void {
+    this.container.pivot.y = up;
+    this.container.scale.set(CHAR_SCALE * wide, CHAR_SCALE * tall);
+    this.container.rotation = lean;
+  }
+
   setAlpha(alpha: number): void {
     this.container.alpha = alpha;
   }

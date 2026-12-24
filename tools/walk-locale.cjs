@@ -160,7 +160,7 @@ async function office() {
     await ui.until('the office floor', () => ui.run("[...document.querySelectorAll('canvas')].some((c) => c.width > 200 && c.height > 100)"));
     await sleep(4000);
     await look(ui, 'floor');
-    for (const tab of ['floor', 'tasks', 'human', 'triggers', 'memory', 'graph', 'activity', 'skills', 'workers', 'terminal']) {
+    for (const tab of ['floor', 'jobs', 'tasks', 'human', 'triggers', 'memory', 'graph', 'activity', 'skills', 'workers', 'terminal']) {
       await press(ui, `commandCenter.tabs.${tab}`);
       await look(ui, `tab-${tab}`);
       // Closed, these don't show the prompts the app comes with.

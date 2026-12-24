@@ -53,6 +53,8 @@ jobs:
         run: xvfb-run -a node tools/walk-locale.cjs ja
       - name: And in English, looking for Japanese
         run: xvfb-run -a node tools/walk-locale.cjs en
+      - name: Two jobs from start to finish, with a retry and a restart
+        run: xvfb-run -a node tools/demo-jobs.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -60,4 +62,5 @@ jobs:
           path: |
             out/smoke.png
             out/walk
+            out/demo
           if-no-files-found: ignore

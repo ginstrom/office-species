@@ -20,6 +20,7 @@ export interface JobHistoryDeps {
   /** Senders who speak for the person. */
   people: () => ReadonlySet<string>;
   seesPickup: (agent: string) => boolean;
+  nameOf?: (agent: string) => string | undefined;
   /** Tell the bear something. */
   notify: (subject: string, body: string, job: string | null) => void;
   /** Tell the windows. */
@@ -155,6 +156,13 @@ export class JobHistory {
   private save(): void {
     const book = this.book;
     if (!book || !this.loadedFrom) return;
+    for (const job of book.data.jobs) {
+      for (const { agent } of job.events) {
+        if (!agent || job.names?.[agent]) continue;
+        const name = this.deps.nameOf?.(agent);
+        if (name) (job.names ??= {})[agent] = name;
+      }
+    }
     const text = JSON.stringify(book.data);
     if (text !== this.saved) {
       const file = join(this.loadedFrom, 'jobs.json');

@@ -11,6 +11,7 @@ import { native as english } from '../locales/en/app.json';
 import englishFlavor from '../locales/en/flavor.json';
 import { SOURCE_LANGUAGE, type Flavor, type LocaleInfo, type TextTree } from './locales';
 import type { SpeciesId } from './species';
+import type { ActKind } from './jobShow';
 
 let flavor: Flavor = englishFlavor;
 let writeIn = 'English';
@@ -57,6 +58,12 @@ export function chatterLine(id: SpeciesId, place: string, seed: number): string 
   const own = flavor.chatter?.[id];
   const all = flavor.chatter?.all;
   return pick([...(own?.[place] ?? []), ...(own?.any ?? []), ...(all?.[place] ?? []), ...(all?.any ?? [])], seed);
+}
+
+/** What one animal says as it takes or finishes work. Undefined for an animal
+ *  that has no line for it yet. */
+export function workLine(id: SpeciesId, kind: ActKind, seed: number): string | undefined {
+  return pick(flavor.work?.[id]?.[kind] ?? [], seed);
 }
 
 export function chatterExchange(seed: number): readonly string[] | undefined {

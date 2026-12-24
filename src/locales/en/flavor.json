@@ -25,6 +25,18 @@
     "frog": { "any": ["haven’t read it. I know exactly what’s wrong."] },
     "donkey": { "any": ["thin walls. I’ve been to all your meetings."] }
   },
+  "work": {
+    "bear": {
+      "handout": ["yeah, if you could just take this one, that’d be great", "no rush. today is fine."],
+      "pickup": ["fine. I’ll do this one myself."],
+      "finish": ["yeah, I went ahead and did that."],
+      "deliver": ["so, here it is. mm-hm. great.", "it’s done. and it has the cover sheet."]
+    },
+    "pig": {
+      "pickup": ["stamped it. so I suppose it’s mine now.", "okay. do I get to keep my desk?"],
+      "finish": ["it’s done. can I have my stapler back?", "finished. is anybody looking?"]
+    }
+  },
   "exchanges": [
     ["standup ran 40 minutes.", "could’ve been an email."],
     ["is the build green yet?", "...don’t look."],

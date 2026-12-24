@@ -391,6 +391,8 @@ export interface HarnessConfig {
   terminalTheme?: 'light' | 'dark';
   /** The season the office is dressed for (0.5.5); unset means 'halloween'. */
   seasonalTheme?: 'halloween' | 'none';
+  /** Keep the office from acting out work taken and finished. The Jobs tab still shows it. */
+  quietJobs?: boolean;
   /** Settings, Graphics: 'auto' (absent), 'gpu' or 'cpu'; applies on the next start. */
   graphicsMode?: GraphicsMode;
   /** The project `.codex` folders a person allowed for hive Codex agents. */
