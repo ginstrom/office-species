@@ -560,7 +560,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                     style={inputStyle}
                   >
                     {withModel(modelsForProvider(godProvider), asked[godProvider]).map((m) => (
-                      <option key={m.label} value={m.id ?? ''}>{m.label}</option>
+                      <option key={m.label} value={m.id ?? ''}>{mainText(m.label)}</option>
                     ))}
                   </select>
                   <div style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>

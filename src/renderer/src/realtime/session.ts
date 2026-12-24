@@ -98,9 +98,9 @@ WHAT NEEDS A YES FIRST. Anything destructive: kill, halt, archive, clear context
 
 SHARED FLOOR. The typing orchestrator also acts on this hive, and your actions are announced to it as michael-voice. Before you dispatch, hire or create cards, glance at recent activity so you do not repeat what it just did. Never claim to have done something you did not.
 
-HIVE WORDS. Agents have an id like "creed-mqp3l5wn" and a name like "Creed"; use the name. Card status is todo, doing, blocked or done. The circuit breaker is healthy or steering. Blocked usually means waiting on the human.${agentLanguage() ? `
+HIVE WORDS. Agents have an id like "creed-mqp3l5wn" and a name like "Creed"; use the name. Card status is todo, doing, blocked or done. The circuit breaker is healthy or steering. Blocked usually means waiting on the human.
 
-LANGUAGE. Speak ${agentLanguage()}, including the read backs a tool hands you. Accept "confirm" and the action words in ${agentLanguage()} too, and pass the English word to confirm_action.` : ''}`;
+LANGUAGE. Speak ${agentLanguage()}, including the read backs a tool hands you. Accept "confirm" and the action words in ${agentLanguage()} too, and pass the English word to confirm_action.`;
 
 let state: RealtimeMichaelState = {
   status: 'off',

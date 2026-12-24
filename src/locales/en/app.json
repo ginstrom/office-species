@@ -226,19 +226,19 @@
     "changeHome": {
       "newHome": "New home folder",
       "moveTitle": "Move existing data (recommended)",
-      "moveDesc": "Copy this harness's hive (every agent, memory, task) and the semantic-memory palace into the new folder. The old folder is left untouched as a backup you can delete later.",
+      "moveDesc": "Copy this office (every agent, memory and task) and its search index into the new folder. The old folder is left untouched as a backup you can delete later.",
       "freshTitle": "Start fresh",
-      "freshDesc": "Point the harness at the new (empty) folder. Your existing data stays in the old folder, simply unused."
+      "freshDesc": "Point the app at the new (empty) folder. Your existing data stays in the old folder, simply unused."
     },
     "resetConfirm": {
-      "body": "This permanently erases all of {{godName}}'s memories and the entire hive, and cannot be undone. Any running sessions will be terminated and the app will relaunch into onboarding. Are you sure?"
+      "body": "This permanently erases all of {{godName}}'s memories and the entire office, and cannot be undone. Any running sessions will be terminated and the app will restart into setup. Are you sure?"
     },
     "general": {
       "homeFolder": "Home folder",
-      "openLastHive": "Skip the config picker on launch",
-      "openLastHiveDesc": "Reopen this folder straight away instead of asking which config to open. Turn on for a machine nobody sits at, where the picker would hold the floor until someone clicks.",
+      "openLastHive": "Skip the office picker on launch",
+      "openLastHiveDesc": "Reopen this folder straight away instead of asking which office to open. Turn on for a machine nobody sits at, where the picker would hold the floor until someone clicks.",
       "environment": "Environment",
-      "keepAwake": "Keep Mac awake while agents run",
+      "keepAwake": "Keep this computer awake while agents run",
       "keepAwakeDesc": "Blocks display sleep so schedules and terminals keep firing on time. Costs battery — best on AC.",
       "simpleMode": "Explain things simply",
       "simpleModeDesc": "Agents brief you in plain language instead of engineering shorthand.",
@@ -249,12 +249,12 @@
       "desktopNotificationsDesc": "Native toasts when an agent finishes or needs your input.",
       "maintenance": "Maintenance",
       "autoCompact": "Scheduled auto-compact",
-      "autoCompactDesc": "Compacts an agent when its context passes the bar, as its turn ends. An engine that reports no token count is compacted on a timer instead. On by default. Set the bar and the timer in Automations (Triggers in Classic).",
+      "autoCompactDesc": "Compacts an agent when its context passes the bar, as its turn ends. An engine that reports no token count is compacted on a timer instead. On by default. Set the bar and the timer in the triggers tab of the Command Center.",
       "telemetry": "Usage data",
       "language": "Language",
-      "languageDesc": "Choose the language for the app. You can switch at any time.",
+      "languageDesc": "Choose the language for the app. You can switch at any time. Your agents write to you in the new language from their next message. Agents keep the names they were hired with, and what's already written stays as it is.",
       "dangerZone": "DANGER ZONE",
-      "dangerDesc": "Reset wipes {{godName}}'s memories, the entire hive (every agent, message, task, and the board), the semantic-memory palace, and all settings - then takes you back to onboarding.",
+      "dangerDesc": "Reset wipes {{godName}}'s memories, the entire office (every agent, message, task, and the board), the search index, and all settings, then takes you back to setup.",
       "resetStartOver": "reset & start over",
       "arabicTerminal": "Arabic / RTL text in terminals",
       "arabicTerminalDesc": "Renders terminals with the browser's text engine so Arabic joins and reads right-to-left (xterm has no bidi of its own). Off is the GPU renderer: faster, but RTL-blind. Applies to open terminals and new ones alike.",
@@ -570,7 +570,7 @@
         "botTokenInfo": "Starts with xoxb. Slack app › OAuth & Permissions › Bot User OAuth Token.",
         "appTokenInfo": "Starts with xapp. Slack app › Basic Information › App Level Tokens, scope connections:write. With it, messages arrive the moment they are sent.",
         "channelInfo": "The channels to answer in. All channels is the default: every channel the bot is in, so add the bot to a channel in Slack and it answers there. To answer in only some, untick All channels and tick them; Test connection lists them. A direct message to the bot is always answered.",
-        "signingSecretInfo": "Slack app › Basic Information › Signing Secret. Slack signs every call to this Mac with it.",
+        "signingSecretInfo": "Slack app › Basic Information › Signing Secret. Slack signs every call to this computer with it.",
         "anyChannel": "Every channel the bot is in",
         "allChannels": "All channels",
         "pickChannels": "Pick one or more channels",
@@ -581,7 +581,7 @@
         "way": {
           "socket": "Live: messages arrive the moment they are sent.",
           "polling": "Checks the channel every minute. Add an app token to make it live.",
-          "webhook": "Slack calls a public address on this Mac."
+          "webhook": "Slack calls a public address on this computer."
         },
         "howTo": "How to get these",
         "steps": "Quickest: make the app from the manifest.\n1. Press Copy manifest above.\n2. api.slack.com/apps › Create New App › From a manifest. Pick your workspace, paste the manifest, then Next and Create.\n3. Install App › Install to Workspace › Allow. Copy the Bot User OAuth Token (xoxb) into Bot token.\n4. Basic Information › App Level Tokens › Generate Token and Scopes: add connections:write, then Generate. Copy the token (xapp) into App token. Check every so often does not need it.\n5. In Slack, type /invite @{{handle}} in each channel it should answer in. People can also message it directly. Press Test connection, then Save.\n\nSlack walks you through steps instead? At \"What it can respond to in Slack?\" add the bot events {{events}}.\n\nMade the app by hand? It needs the bot scopes {{scopes}}. Automatic and Live also need Socket Mode on, the bot events {{events}} under Event Subscriptions › Subscribe to bot events, and App Home › Messages Tab on with messages allowed. Reinstall the app after any change. Check every so often needs no events.",
@@ -591,7 +591,7 @@
           "auto": "Automatic",
           "socket": "Live (socket mode)",
           "polling": "Check every so often",
-          "webhook": "Slack calls this Mac (webhook)"
+          "webhook": "Slack calls this computer (webhook)"
         },
         "copyManifest": "Copy manifest",
         "manifestCopied": "Copied",
@@ -716,7 +716,7 @@
       },
       "list": {
         "open": "Open Automations",
-        "same": "These are the same as the webhook automations in Automations. A change here shows there too.",
+        "same": "These are the same webhooks as in the triggers tab of the Command Center. A change here shows there too.",
         "none": "No webhooks yet.",
         "to": "to {{name}}",
         "edit": "Edit"
@@ -782,7 +782,7 @@
     "dispatchSuggestion": "(The human suggests {{name}} ({{id}}) for this — your call as orchestrator.)",
     "taskFromHuman": "Task from the human",
     "agents": "AGENTS",
-    "godTag": " (god)",
+    "godTag": " (orchestrator)",
     "toolCalls": "{{count}} tool calls",
     "ctx": "ctx",
     "contextTitle": "Context window: {{used}} of {{limit}} tokens ({{pct}}%)",
@@ -806,18 +806,18 @@
     "forgetTitle": "forget for good: removes this agent from the list",
     "directories": "DIRECTORIES",
     "noRepos": "No registered repos.",
-    "openInTerminal": "Open in Terminal.app",
+    "openInTerminal": "Open in your terminal app",
     "issues": "ISSUES",
     "fetching": "fetching…",
     "fetchIssues": "Fetch issues",
     "noIssues": "No issues fetched yet.",
     "assign": "Assign",
     "textSearch": "TEXT SEARCH (board, tasks, memory)",
-    "textSearchPlaceholder": "Find exact text across hive files…",
+    "textSearchPlaceholder": "Find exact text across the office's files…",
     "nothingMatched": "Nothing matched.",
     "searchNoMatch": "Nothing matched yet.",
     "semanticSearch": "SEMANTIC SEARCH (MemPalace)",
-    "semanticPlaceholder": "What does the hive know about…",
+    "semanticPlaceholder": "What does the office know about…",
     "memoryFile": "MEMORY FILE",
     "noMemory": "No memory recorded yet.",
     "activity": "ACTIVITY",
@@ -852,7 +852,7 @@
     "hireSkills": "skills this hire activates:",
     "mcpSafe": "MCP servers (safe, pre-enabled):",
     "mcpConsent": "⚠️ MCP (needs your consent — NOT auto-enabled):",
-    "mcpEnableInSettings": "— enable in Settings → MCP after reviewing",
+    "mcpEnableInSettings": "— enable in Settings → MCP servers after reviewing",
     "sections": {
       "identity": {
         "label": "Identity",
@@ -872,7 +872,7 @@
       }
     },
     "name": "Name",
-    "namePlaceholder": "Ada",
+    "namePlaceholder": "Peter Gibbon",
     "character": "Character",
     "color": "Color",
     "project": "Project",
@@ -900,8 +900,8 @@
     "ossLocal": "Local · no key (Ollama / LM Studio)",
     "ossByok": "Via OSS provider · BYOK",
     "ossLocalTitle": "{{slug}} · needs ~{{ram}} RAM — pull with: ollama pull {{tag}}",
-    "ossByokTitle": "{{slug}} · set {{keyEnv}} in Settings → AI Engines",
-    "byokNote": "BYOK keys & local endpoints for this engine live in Settings → AI Engines. New to local models? Read run on open models or set up on a Mac Mini. Live end-to-end is pending real model calls (verify on-device).",
+    "ossByokTitle": "{{slug}} · set {{keyEnv}} in Settings → Integrations → Keys and secrets",
+    "byokNote": "The keys for this engine are in Settings → Integrations → Keys and secrets, and its local endpoint is in Settings → Agents & Models. We have not tested it end to end with a real model yet.",
     "runOnOpenModels": "run on open models",
     "setUpMacMini": "set up on a Mac Mini",
     "command": "Command",
@@ -909,19 +909,24 @@
     "templates": "Templates",
     "templatesHint": {
       "repoJanitor": {
-        "label": "Repo janitor"
+        "label": "Repo janitor",
+        "goal": "Continuously hunt for dead code, lint errors, flaky tests, and small safe refactors. Fix the safe ones and leave a note for anything risky. Never change behavior without flagging it."
       },
       "docsWriter": {
-        "label": "Docs writer"
+        "label": "Docs writer",
+        "goal": "Watch for code changes that outdate the README and docs, then update them. Write for newcomers and prefer concrete examples over prose."
       },
       "bugTriager": {
-        "label": "Bug triager"
+        "label": "Bug triager",
+        "goal": "For each reported issue: reproduce it, find the root cause, then propose a minimal fix with evidence. No fixes without a confirmed root cause."
       },
       "researchAssistant": {
-        "label": "Research assistant"
+        "label": "Research assistant",
+        "goal": "Research the questions you are given across multiple sources, verify the key claims, and return a concise, cited summary."
       },
       "releaseManager": {
-        "label": "Release manager"
+        "label": "Release manager",
+        "goal": "Track what has shipped since the last release, update the changelog and version, and draft clear release notes."
       }
     },
     "description": "Description",
@@ -955,7 +960,8 @@
     "freshHarness": "no description yet",
     "spawnFailed": "The agent could not be started.",
     "removeProjectTip": "Remove {{name}} from this list. The folder itself is left alone.",
-    "removeProject": "Remove {{name}} from the project list"
+    "removeProject": "Remove {{name}} from the project list",
+    "hirePromptDetails": "--- ADD YOUR DETAILS BELOW (the AI should use these) ---\nRole / what I want this agent to do:\nPreferred engine (claude / codex / antigravity), if any:\nRepos, tools, style, or constraints to respect:\n"
   },
   "onboarding": {
     "homeHoldsWorkspace": "{{path}} already holds a workspace. Go on to open it as it is, or choose another folder.",
@@ -963,7 +969,7 @@
     "titles": {
       "persona": "WELCOME TO OFFICE SPECIES",
       "welcome": "MEET YOUR OFFICE",
-      "home": "STEP 1 OF 4 · HARNESS HOME",
+      "home": "STEP 1 OF 4 · THE OFFICE FOLDER",
       "homePlain": "STEP 1 OF 4 · A HOME FOR THE APP",
       "orchestrator": "STEP 2 OF 4 · YOUR CLONE'S ENGINE",
       "orchestratorPlain": "STEP 2 OF 4 · YOUR CLONE",
@@ -985,7 +991,7 @@
     "welcome": {
       "headline": "YOUR CLONE AND THE FLOOR IT RUNS",
       "descPlain": "Your clone runs a small office of AI agents, and you watch it all from one screen. Here's what's inside:",
-      "desc": "Your clone coordinates a hive of AI coding agents — persistent, watchable, all local. Here's what's inside:",
+      "desc": "Your clone coordinates an office of AI coding agents — persistent, watchable, all local. Here's what's inside:",
       "features": {
         "engines": {
           "label": "ELEVEN ENGINES, ONE OFFICE",
@@ -1014,8 +1020,8 @@
         },
         "hires": {
           "label": "READY-MADE HIRES",
-          "desc": "Grab a pre-configured agent from the Agent Gallery and spawn it in one click.",
-          "descPlain": "Hire a ready-made agent from the gallery in one click — no setup needed."
+          "desc": "Start from a template, or import an agent from a file and check it before it starts.",
+          "descPlain": "Start from a ready-made role, or bring in an agent someone else has shared as a file."
         }
       }
     },
@@ -1029,21 +1035,21 @@
     },
     "home": {
       "descPlain": "Create a new, empty folder for the app to call home. Everything the app remembers — its own settings and your agents' memory — is stored here. Something like ~/OfficeSpecies works well. We'll create it for you if it doesn't exist.",
-      "desc": "Pick a folder where the harness will keep its own files — agent metadata, logs, and any new repos you create from here. Something like ~/OfficeSpecies is a fine default. We'll create it if it doesn't exist.",
+      "desc": "Pick a folder where the app will keep its own files — agent metadata, logs, and any new repos you create from here. Something like ~/OfficeSpecies is a fine default. We'll create it if it doesn't exist.",
       "placeholder": "/path/to/OfficeSpecies",
       "createPick": "create / pick",
       "pick": "pick",
       "notePlain": "You won't need to open this folder day-to-day — it's just where the app keeps its notes so nothing is lost when you restart.",
-      "note": "Think of this as the \"town hall.\" The harness pins agent state there so sessions can be picked back up after a restart."
+      "note": "This is where the office lives. The app keeps the state of each agent there, so sessions can be picked back up after a restart."
     },
     "orchestrator": {
       "descPlain": "{{godName}} is your clone — he reads your requests, breaks them into tasks, and hands them to the right agent. He's the boss of the floor; you're still the boss of him. Choose which AI engine powers him.",
       "desc": "{{godName}} is your clone — the boss of the floor you just met. He triages your requests, assigns tasks, and manages the team, while escalating anything that genuinely needs you. Pick the engine and model that power him; give him a longer-context, higher-capability model.",
       "cliAgentPlain": "A <strong>CLI agent</strong> is an AI coding assistant that runs on your computer — popular ones are Claude Code (Anthropic), Codex (OpenAI) and Antigravity (Google Gemini). <strong>Your clone</strong> is the always-on one that runs your whole office. We recommend {{engine}}. You can add or switch the others later.",
-      "cliAgent": "Each option is a <strong>CLI engine</strong> (Claude Code, Codex, Antigravity/Gemini, or a local proxy like Qwen). Engines marked INSTALLED are already on this machine; INSTALLS ON FIRST RUN means the app sets it up when {{godName}} first starts. <strong>Your clone</strong> ({{godName}}) is the engine that orchestrates the whole hive. Recommended: {{engine}}. Other providers can be wired per agent later.",
+      "cliAgent": "Each option is a <strong>CLI engine</strong> (Claude Code, Codex, Antigravity/Gemini, or a local proxy like Qwen). Engines marked INSTALLED are already on this machine; INSTALLS ON FIRST RUN means the app sets it up when {{godName}} first starts. <strong>Your clone</strong> ({{godName}}) is the engine that runs the whole office. Recommended: {{engine}}. Other providers can be wired per agent later.",
       "recommended": "RECOMMENDED",
       "workersOnly": "TEMPS ONLY",
-      "workersOnlyHint": "Cannot drain hive mail yet, so it cannot run your clone. Still available when hiring temps.",
+      "workersOnlyHint": "Cannot read office mail yet, so it cannot run your clone. Still available when hiring temps.",
       "model": "Model",
       "modelNote": "This only sets {{godName}}'s engine. You can run other providers per agent later."
     },
@@ -1073,7 +1079,7 @@
       "notifications": "DESKTOP NOTIFICATIONS",
       "notificationsDesc": "Get pinged when an agent needs you or a terminal needs reviving — even while you're away. Your system may ask permission the first time one fires.",
       "openAtLogin": "OPEN AT LOGIN",
-      "openAtLoginDesc": "Relaunch the harness after a reboot so scheduled missions resume on their own. No prompt — applies immediately.",
+      "openAtLoginDesc": "Open the app again after a reboot so your schedules resume on their own. No prompt — applies immediately.",
       "stayAwake": "STAY AWAKE ON POWER (MANUAL)",
       "stayAwakeDescMac": "macOS only lets you set this one yourself. In Battery → Options, turn on \"Prevent automatic sleeping when the display is off\" (on power adapter) so timers keep firing with the display asleep. Without a sleep-preventing setting the Mac still truly sleeps — work survives and catches up on wake.",
       "stayAwakeDescWindows": "Windows only lets you set this one yourself. In Settings → System → Power & battery → Screen, blank & sleep, set \"On battery power, put my device to sleep\" and \"When plugged in\" to Never (or increase them) so timers keep firing. Without a sleep-preventing setting Windows still truly sleeps — work survives and catches up on wake.",
@@ -1082,8 +1088,8 @@
       "openBatteryWindows": "open Power settings",
       "setItUp": "set it up"
     },
-    "errPickHome": "Pick a harness home folder first.",
-    "errCreateHome": "could not create harness home",
+    "errPickHome": "Pick a folder for the office first.",
+    "errCreateHome": "could not create the office folder",
     "errEngineNotInstalled": "{{label}} is not installed. Install it and press \"check again\", or pick another engine."
   },
   "office": {
@@ -1283,7 +1289,7 @@
     "helpListening": "Listening — {{godName}} is hearing you (click to stop)",
     "helpSpeaking": "{{godName}} is speaking (click to stop)",
     "helpWorking": "{{godName}} is running a tool — mic muted (click to stop)",
-    "noKeyTitle": "Talk needs your OpenAI API key (used for the Realtime voice API). Add it in Settings → Voice.",
+    "noKeyTitle": "Talk needs your OpenAI API key (used for the Realtime voice API). Add it in Settings → Orchestrator's voice.",
     "whyDisabled": "Why is Talk disabled?",
     "popoverBody": "Talk needs an OpenAI API key. It stays on this computer, and OpenAI bills it per minute of voice.",
     "setItUpNow": "set it up now",
@@ -1433,7 +1439,7 @@
     "emptyMessage": "(empty message)",
     "showLess": "show less",
     "showAll": "show all {{count}} characters",
-    "tailRejected": "You turned this down. Nothing was sent to the hive.",
+    "tailRejected": "You turned this down. Nothing was sent to the office.",
     "tailNoReply": "No reply yet. {{godName}} has this one.",
     "waitingForYou": "WAITING FOR YOU",
     "unnamedSource": "unnamed source",
@@ -1443,7 +1449,7 @@
     "theySent": "THEY SENT",
     "weReplied": "WE REPLIED",
     "weSent": "WE SENT",
-    "pendingDirectiveDesc": "Approve and this goes to {{godName}}, who will put the hive to work on it. Reject and it is dropped — nothing runs.",
+    "pendingDirectiveDesc": "Approve and this goes to {{godName}}, who will put the office to work on it. Reject and it is dropped — nothing runs.",
     "pendingDesc": "Approve and {{godName}} reads this. Reject and it is dropped — nothing runs.",
     "approveTitle": "Send this message through to {{godName}}",
     "oneSec": "one sec…",
@@ -1516,7 +1522,7 @@
     "pill": "🧠 memory",
     "pillActive": "🧠 memory",
     "openTitle": "Search the shared memory your agents build up",
-    "title": "HIVE MEMORY",
+    "title": "OFFICE MEMORY",
     "intro": "What your agents remember across sessions, shared between them. Search it by meaning, not just exact words.",
     "notSetUp": "Not set up",
     "onReady": "On · ready",
@@ -2323,7 +2329,7 @@
   },
   "responseStyle": {
     "title": "Response style",
-    "desc": "The brief every agent works under when it answers. It reaches all six engines.",
+    "desc": "The brief every agent works under when it answers.",
     "label": "Style brief",
     "counter": "{{used}} of {{max}} characters",
     "atCap": "At the limit. Trim the brief to add more.",
@@ -2338,7 +2344,7 @@
   },
   "newFloor": {
     "title": "NEW FLOOR: WHERE TO START?",
-    "blurb": "A floor is one hive in its own window and its own process. Pick a folder that holds a hive, or a new folder and the app lays a fresh hive inside it. The hive this window is on stays here; a hive that is open in another floor cannot be opened twice.",
+    "blurb": "A floor is one office in its own window and its own process. Pick a folder that holds an office, or a new folder and the app sets up a fresh office inside it. The office in this window stays here; an office that is open on another floor cannot be opened twice.",
     "remembered": "REMEMBERED",
     "free": "open as a floor",
     "openHere": "open in this floor",
@@ -2347,12 +2353,12 @@
     "opening": "opening…",
     "openExisting": "open an existing folder…",
     "createNew": "create a new folder…",
-    "errCurrent": "That folder is the hive this floor is already on.",
+    "errCurrent": "That folder is the office this floor already has open.",
     "errHeld": "That folder is open in another floor (pid {{pid}}). Close that floor first, or pick another folder.",
     "errSameData": "A floor cannot use this floor's own data folder.",
     "errInvalid": "That is not a folder this app can open.",
     "errMkdir": "Could not make that folder: {{detail}}",
-    "errNoSpawner": "Opening a hive in its own floor is not in this build yet. The picker and the lock are; the process per floor lands next.",
+    "errNoSpawner": "This build cannot open an office on its own floor yet.",
     "errSpawn": "The new floor did not start: {{detail}}"
   },
   "integrationActivity": {
@@ -2519,16 +2525,16 @@
       "refusedBody": "{{why}}\n\nOpen the floor from the app instead: File, New Floor, and choose its folder.",
       "otherInstall": "This floor was started on another install's data folder ({{folder}}). This app's own is {{own}}.",
       "notOurs": "This floor's data folder ({{folder}}) is not one the app made. A floor's data is kept in {{own}}.",
-      "lockedTitle": "This hive is open in another floor",
+      "lockedTitle": "This office is open on another floor",
       "lockedMessage": "The folder {{folder}} is already open in another floor of Office Species ({{holder}}).",
-      "lockedDetail": "A hive can be open in one floor at a time, or the two floors would take each other's agents. Close that floor and start again, or choose a different folder for this one.",
+      "lockedDetail": "An office can be open on one floor at a time, or the two floors would take each other's agents. Close that floor and start again, or choose a different folder for this one.",
       "chooseAnother": "Choose another folder…",
       "choose": "Choose a folder for this floor",
       "chooseAgain": "Choose again",
       "openToo": "That folder is open too",
       "unusable": "Could not use that folder",
       "unknown": "Unknown error",
-      "current": "That folder is the hive this floor is already on.",
+      "current": "That folder is the office this floor already has open.",
       "held": "That folder is open in another floor.",
       "heldBy": "That folder is open in another floor ({{holder}}).",
       "sameData": "A floor cannot use this floor's own data folder.",
@@ -2617,7 +2623,7 @@
       "restartTitle": "Agents need a restart",
       "restart_one": "{{count}} agent terminal didn't survive sleep. Open it again to resume.",
       "restart_other": "{{count}} agent terminals didn't survive sleep. Open them again to resume.",
-      "hooksDown": "Hive hooks are down",
+      "hooksDown": "Office hooks are down",
       "hooksDownBody": "Nothing is listening at {{socket}} ({{code}}). Every agent hook is being allowed and no cost is recorded until this recovers.",
       "noticeFailedSteer": "The agent may not have been told to change its approach. Check it before you do anything else.",
       "noticeFailedConstrain": "The agent may not have been told to stop its work. Check it before you do anything else."
@@ -2740,7 +2746,19 @@
       "proxyDown": "{{name}} is running without hive events: its proxy bridge did not bind after {{count}} attempts. Live status, cost and inbox wake will not work for this session. Respawn the agent to try again.",
       "noSavedCommand": "no saved command",
       "keyRefused": "{{engine}} key was refused",
-      "codexWaitsMany": "Codex would load this project's own settings (hooks, MCP servers or command rules) from {{folders}}. They wait for the person's OK in Settings, Codex folders; start the agent again after that."
+      "codexWaitsMany": "Codex would load this project's own settings (hooks, MCP servers or command rules) from {{folders}}. They wait for the person's OK in Settings, Codex folders; start the agent again after that.",
+      "cliDefault": "CLI default",
+      "cliDefaultAuto": "CLI default (auto)",
+      "crushDefault": "Crush default (config)",
+      "copilotDefault": "Copilot default",
+      "copilotAuto": "Auto (Copilot picks)",
+      "localModel": "Local · OpenAI-compatible (set base-URL)",
+      "cheapModel": "{{model}} (cheap)",
+      "noZdrModel": "{{model}} (no ZDR)",
+      "customEngine": "Custom"
+    },
+    "board": {
+      "header": "# Office board\n\n_Shared plans live here. The orchestrator keeps it up to date._\n"
     }
   },
   "shell": {
@@ -2784,7 +2802,7 @@
     "model": "Model",
     "currentModel": "{{model}} (current)",
     "cliDefault": "The CLI's default model",
-    "engineNote": "Engine changes apply from the next restart. To move a running session to a new provider or model now, use Command Center → Floor.",
+    "engineNote": "Engine changes apply from the next restart. To move a running session to a new provider or model now, use Command Center → monitor.",
     "briefing": "Briefing",
     "briefingHint": "description · goal",
     "description": "Description",
@@ -3007,7 +3025,7 @@
   },
   "triggerMode": {
     "strict": "strict",
-    "strictBlurb": "Ask me before anything reaches the hive.",
+    "strictBlurb": "Ask me before anything reaches the office.",
     "allow-all": "allow all",
     "allow-allBlurb": "Messages, directives and communication all flow.",
     "communication-only": "communication only",
@@ -3074,5 +3092,14 @@
       "note": "The app installs this when an engine needs it, so there is nothing to do."
     },
     "engine": "Agent engine. Command: {{command}}"
+  },
+  "defaults": {
+    "responseStyle": "Answer in the house style, on every message:\nStay on the subject you were asked about, and answer the question that was actually asked.\nBe factual. Say what you checked and what you found. If you do not know, say that you do not know.\nBe short and crisp. Lead with the answer, then add only the detail that changes it.\nUse plain language anyone on the team can read. Spell a term out the first time you use it.\nCut filler. No preamble, no flattery, no repeating the question back.\nWhen something is genuinely long, break it into short labelled parts instead of one block.",
+    "compactionFocus": "Keep the current task, recent decisions, open questions, and file paths in play. Drop resolved tangents.",
+    "heartbeat": "Floor heartbeat: the team has gone quiet. Review the digest in your inbox, re-engage anyone stalled or blocked, and keep the board accurate — or rest if the work is genuinely done.",
+    "webhookMessage": "What you want the orchestrator to know or do.",
+    "webhookTitle": "Short label for the kanban card.",
+    "webhookKind": "directive = asks the office to act; communication = informational.",
+    "webhookFrom": "Who is sending, for the trigger history."
   }
 }

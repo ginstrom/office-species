@@ -34,6 +34,7 @@ import {
   type ContextTriggerConfig,
   type WebhookTrigger
 } from '../shared/triggers';
+import { HEARTBEAT_BODY, HEARTBEAT_LABEL } from '../shared/heartbeat';
 import { sanitizeSwitchClear } from '../shared/switchClear';
 
 /** A recurring auto-dispatched mission fired on an interval by the scheduler. */
@@ -95,13 +96,10 @@ export interface ScheduledMission {
  *  when an agent looks stuck and a slower one right after a re-engage. */
 export const HEARTBEAT_MISSION: ScheduledMission = {
   id: 'heartbeat',
-  label: 'Floor heartbeat',
+  label: HEARTBEAT_LABEL,
   intervalMs: 120_000,
   to: 'god',
-  body:
-    'Floor heartbeat: the team has gone quiet. Review the digest in your inbox, ' +
-    're-engage anyone stalled or blocked, and keep the board accurate — or rest ' +
-    'if the work is genuinely done.',
+  body: HEARTBEAT_BODY,
   enabled: false,
   kind: 'heartbeat',
   quietThresholdMs: 300_000

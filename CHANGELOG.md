@@ -18,3 +18,8 @@
 - Fixed: in several text boxes, the Enter that picks a kanji also sent or saved what you were typing
 - Setup suggests an engine you have installed, and the model it would pick itself. No model name is typed into the app's text any more
 - Fixed: choosing "CLI default" for the bear on Codex or another engine started it with a Claude model
+- English is finished, so releases offer it beside Japanese. The eight characters have their own lines in it
+- A missing sentence no longer appears in English while the app is in another language
+- Agents that are already running write to you in the new language when you switch back to English, too
+- The prompts the app comes with, such as the response style, are shown in your language
+- Fixed: setup and settings described an agent gallery and an Automations screen that the app doesn't have

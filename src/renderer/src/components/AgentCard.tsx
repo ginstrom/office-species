@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { mainText } from '@/i18n';
 import { PixelPanel } from './PixelPanel';
 import { PixelBadge, labelKeyByStatus, StatusKind } from './PixelBadge';
 import { useHasTerminalDraft } from './terminalPool';
@@ -112,7 +113,7 @@ export function AgentCard({
   const segments = pct !== null ? segmentsOf(pct) : Math.min(8, Math.max(0, progress));
   const gaugeTitle = pct !== null ? t('agentRow.contextTitle', { pct }) : t('agentCard.contextGaugeTitle');
   const engine = ENGINE_NAME[provider ?? 'claude'];
-  const word = modelWord(provider, model) ?? t('fullscreenTerminal.cliDefault');
+  const word = mainText(modelWord(provider, model) ?? t('fullscreenTerminal.cliDefault'));
   const crashed = exit?.verdict === 'crashed';
   // The live line: the ticket id, then what the agent is doing now, or the
   // ticket's title while it says nothing, or its status word (a waiting agent

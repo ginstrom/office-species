@@ -70,12 +70,15 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 
 ## M4: Prove the machinery with English
 
-- [ ] Write the English `flavor` file from scratch, including the two missing names
+- [x] Write the English `flavor` file for the cast we have
 - [ ] Record the English chatter, with voices that suit the English lines
-- [ ] Check every English `app` string against the new theme
+- [x] Check every English `app` string against the new theme
+- [x] Mark English `supported`, so a release offers it
 - [ ] Write a short guide to adding a language
 
-**Done when:** English is `supported` and adding it touched no code. If it did, fix the machinery first.
+The text was brought forward, so that a release offers English and Japanese. The recorded voices wait for M3's.
+
+**Done when:** English has its voices, and adding them touched no code. If it did, fix the machinery first.
 
 ## M5: First release, 0.1
 
@@ -97,7 +100,7 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 
 ## Upkeep
 
-CI has only Linux, and it isn't getting a Mac. Run the same checks on a Mac before merging a milestone and before a release: `npm run typecheck`, `npm run check:locales`, `npm run build`, `npm run test:focused`, `node tools/smoke.cjs` and `node tools/walk-locale.cjs`.
+CI has only Linux, and it isn't getting a Mac. Run the same checks on a Mac before merging a milestone and before a release: `npm run typecheck`, `npm run check:locales`, `npm run build`, `npm run test:focused`, `node tools/smoke.cjs`, and `node tools/walk-locale.cjs` alone and with `ja` and `en`.
 
 Fix sprite-tool's rough edges in sprite-tool, not here. Each fix is a tagged release, and this repo moves its pin.
 

@@ -18,6 +18,7 @@ import {
 } from '@/store/config';
 import { NO_DESCRIPTION } from '@shared/agentRole';
 import { useTranslation } from 'react-i18next';
+import { mainText } from '@/i18n';
 
 const ACCENTS: AccentColorName[] = ['coral', 'mint', 'sky', 'lemon', 'lilac', 'peach'];
 
@@ -180,7 +181,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                         key={p.id}
                         type="button"
                         onClick={() => pickProvider(p.id)}
-                        title={p.label}
+                        title={mainText(p.label)}
                         style={{
                           padding: '3px 8px 1px',
                           background: active ? `var(--cth-${accent}-light)` : 'var(--cth-cream-100)',
@@ -193,7 +194,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                         }}
                       >
                         <ProviderLogo provider={p.id} size={14} />
-                        {p.label}
+                        {mainText(p.label)}
                       </button>
                     );
                   })}
@@ -226,7 +227,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                             color: 'var(--cth-ink-900)', cursor: 'pointer', border: 'none'
                           }}
                         >
-                          {m.label}
+                          {mainText(m.label)}
                         </button>
                       );
                     })}

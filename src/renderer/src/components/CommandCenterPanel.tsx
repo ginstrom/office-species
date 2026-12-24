@@ -860,7 +860,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
               >
                 {(!agentPreset.supportsModel || !currentModelKnown) && (
                   <option value={encodeProviderModel(agentProvider, a.model)}>
-                    {agentPreset.label} · {modelWord(agentProvider, a.model) ?? t('issues.currentModel')}
+                    {mainText(agentPreset.label)} · {mainText(modelWord(agentProvider, a.model) ?? t('issues.currentModel'))}
                   </option>
                 )}
                 {modelProvidersForAgent(a.isGod).map((preset) => (
@@ -875,7 +875,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                           key={`${preset.id}:${model.id ?? 'cli-default'}`}
                           value={encodeProviderModel(preset.id, model.id)}
                         >
-                          {model.label}{isHarnessDefault ? ` · ${t('issues.defaultModel')}` : ''}
+                          {mainText(model.label)}{isHarnessDefault ? ` · ${t('issues.defaultModel')}` : ''}
                         </option>
                       );
                     })}
@@ -885,7 +885,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
               <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
                 {restarting === a.id
                   ? t('common.restarting')
-                  : t('commandCenter.modelRestarts', { provider: agentPreset.label })}
+                  : t('commandCenter.modelRestarts', { provider: mainText(agentPreset.label) })}
               </span>
               {/* Restart & Continue — kill + respawn keeping the SAME model and
                   resuming the prior conversation (--resume). Use this to redraw a
@@ -965,7 +965,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                       and say why (0.5.3 feature 17, shared/engineOptions.ts). */}
                   {orchestratorEngineOptions(t('onboarding.orchestrator.workersOnly')).map((o) => (
                     <option key={o.value} value={o.value} disabled={o.disabled} title={o.disabled ? t('onboarding.orchestrator.workersOnlyHint') : undefined}>
-                      {o.label}{o.value === 'claude' ? ' ★' : ''}
+                      {mainText(o.label)}{o.value === 'claude' ? ' ★' : ''}
                     </option>
                   ))}
                 </Select>
@@ -975,7 +975,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                   onChange={(v) => { if (!engineSuggestion) askedEngine.current = null; setEngineModel(v || undefined); }}
                 >
                   {withModel(withModel(modelsForProvider(engineProvider), engineSuggestion), engineModel ? { id: engineModel, label: modelWord(engineProvider, engineModel) ?? engineModel } : null).map((m) => (
-                    <option key={m.label} value={m.id ?? ''}>{m.label}</option>
+                    <option key={m.label} value={m.id ?? ''}>{mainText(m.label)}</option>
                   ))}
                 </Select>
                 <PixelButton

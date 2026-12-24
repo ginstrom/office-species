@@ -170,7 +170,7 @@ test('no unbundled webfont rides in with the Arabic locale', () => {
 
 test('an Arabic string that is missing falls back to English, and the computer is never asked', () => {
   const code = strip(read('src/renderer/src/i18n/index.ts'));
-  assert.match(code, /fallbackLng: SOURCE_LANGUAGE/);
+  assert.match(code, /fallbackLng: false/, 'no language fills its gaps with another');
   assert.ok(!code.includes('navigator'), 'adding a locale must not turn on OS auto-detect');
 });
 

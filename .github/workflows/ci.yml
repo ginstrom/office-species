@@ -49,6 +49,10 @@ jobs:
         run: xvfb-run -a node tools/smoke.cjs
       - name: Walk the screens and look for text that isn't translated
         run: xvfb-run -a node tools/walk-locale.cjs
+      - name: The same in Japanese, looking for English
+        run: xvfb-run -a node tools/walk-locale.cjs ja
+      - name: And in English, looking for Japanese
+        run: xvfb-run -a node tools/walk-locale.cjs en
       - uses: actions/upload-artifact@v4
         if: always()
         with:
