@@ -78,7 +78,7 @@ export class SoundPlayer {
   }
 
   private say(what: Utterance, occasion: Occasion): void {
-    if (this.floor.ask(occasion, this.sound, this.around, this.now())) this.speakers.say(what, (ms) => this.floor.until(this.now() + ms));
+    if (this.floor.ask(occasion, this.sound, this.around, this.now())) this.speakers.say(what, (ms) => this.floor.lasts(ms, this.now()));
   }
 
   private change(ended = false): void {

@@ -28,7 +28,7 @@ const LINES = code === 'ja'
   : { job: 'Fix the cover sheet on the TPS reports', piece: 'Redo the cover sheet', done: 'Redone', all: 'The reports have the new cover sheet' };
 
 /** Note which recordings are asked for, by name. */
-const EAR = `(() => { window.spoken = []; const real = window.fetch; window.fetch = (url, ...more) => { const m = String(url).match(/([^/]+-\\d+)-[^/-]+\\.opus$/); if (m) window.spoken.push(m[1]); return real(url, ...more); }; })()`;
+const EAR = `(() => { window.spoken = []; const real = window.fetch; window.fetch = (url, ...more) => { const m = String(url).match(/([^/]+-\\d+)-.{8}\\.opus$/); if (m) window.spoken.push(m[1]); return real(url, ...more); }; })()`;
 const flavor = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/locales', code, 'flavor.json'), 'utf8'));
 const lineOf = (take) => [flavor.chatter, flavor.work].flatMap((p) => Object.values(p).flatMap((s) => Object.values(s).flat())).find((l) => take.startsWith(`${l.id}-`));
 
@@ -52,6 +52,7 @@ async function play(o) {
     let t = 0;
     for (const [i, ms] of at.entries()) { await sleep(ms - t); t = ms; await o.shot(at.length > 1 ? `${name}-${i + 1}` : name); }
     await o.until(`${name} to end`, async () => !(await pictured()));
+    if (name === 'pig-finishes') { await sleep(1200); await o.shot('copier-prints'); }
     await sleep(5000); // nobody speaks right after somebody else
   };
   await sleep(3000);

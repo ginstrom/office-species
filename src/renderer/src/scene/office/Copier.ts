@@ -6,7 +6,9 @@ import { Container, Sprite, type Texture } from 'pixi.js';
 import type { TiledMapRenderer } from './TiledMapRenderer';
 
 const FRAME_SECONDS = { print: 0.35, jam: 0.4 } as const;
-const PRINT_SECONDS = 2.8;
+const PRINT_SECONDS = 3.5;
+/** It waits for the cut-in to go, which would cover it. */
+const WAIT_SECONDS = 3.2;
 
 /** Which picture to show, or null for the one the map paints. */
 export function copierFrame(jammed: boolean, printing: number, t: number, still: boolean): string | null {
@@ -20,6 +22,7 @@ export class Copier {
   private readonly textures = new Map<string, (Texture | undefined)[][]>();
   private jammed = false;
   private printing = 0;
+  private waiting = 0;
   private t = 0;
   private shown: string | null = null;
 
@@ -38,12 +41,13 @@ export class Copier {
     this.container.visible = false;
   }
 
-  print(): void { this.printing = PRINT_SECONDS; this.t = 0; }
+  print(): void { this.waiting = WAIT_SECONDS; }
   jam(on: boolean): void { this.jammed = on; this.t = 0; }
 
   update(dt: number, still: boolean): void {
     this.t += dt;
     this.printing = Math.max(0, this.printing - dt);
+    if (this.waiting > 0 && (this.waiting -= dt) <= 0) { this.printing = PRINT_SECONDS; this.t = 0; }
     const frame = copierFrame(this.jammed, this.printing, this.t, still);
     if (frame === this.shown) return;
     this.shown = frame;

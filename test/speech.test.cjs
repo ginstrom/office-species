@@ -21,9 +21,12 @@ test('one animal speaks at a time, with a gap after', () => {
   const often = sound({ chatter: 'often' });
   assert.equal(floor.ask('work', often, HERE, 0), true);
   assert.equal(floor.ask('work', often, HERE, 60 * MINUTE), false, 'someone is still talking');
-  floor.until(2000);
+  floor.lasts(2000, 0);
   assert.equal(floor.ask('work', often, HERE, 3000), false);
   assert.equal(floor.ask('work', often, HERE, 6000), true);
+  // One with no voice and no noises yet doesn't keep the others waiting.
+  floor.lasts(0, 6000);
+  assert.equal(floor.ask('work', often, HERE, 6001), true);
 });
 
 test('nobody speaks when it is muted, switched off, out of sight or the microphone is on', () => {
@@ -37,7 +40,7 @@ test('the bear does not say it every time, and "often" is oftener', () => {
   const said = (chatter) => {
     const floor = new Floor();
     let n = 0;
-    for (let now = 0; now < 60 * MINUTE; now += MINUTE) if (floor.ask('please', sound({ chatter }), HERE, now)) { n++; floor.until(now + 1500); }
+    for (let now = 0; now < 60 * MINUTE; now += MINUTE) if (floor.ask('please', sound({ chatter }), HERE, now)) { n++; floor.lasts(1500, now); }
     return n;
   };
   assert.equal(said('sometimes'), 8);

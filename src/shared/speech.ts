@@ -56,8 +56,8 @@ export class Floor {
     return true;
   }
 
-  /** Whoever has the floor stops at `end`. */
-  until(end: number): void { this.freeAt = end + GAP_MS; }
+  /** Whoever has the floor will talk for this long. With nothing to be heard, it's free again at once. */
+  lasts(ms: number, now: number): void { this.freeAt = ms > 0 ? now + ms + GAP_MS : now; }
 }
 
 /** How long until somebody mutters at their desk again, or null for never. `roll` is 0 to 1. */
