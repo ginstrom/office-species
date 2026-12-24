@@ -2,10 +2,11 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TRIGGER_MODES, type TriggerMode } from '@shared/triggers';
 import {
-  WEEKDAY_INITIALS, WEEKDAY_LABELS, formatMinute, normalizeWeekly,
+  formatMinute, normalizeWeekly,
   type WeeklySchedule
 } from '@shared/weeklySchedule';
 import i18n from '@/i18n';
+import { weekdayNames } from '@/i18n/time';
 
 /**
  * Shared chrome for the Triggers tab.
@@ -414,7 +415,7 @@ export function weeklyIsUsable(w: WeeklyDraft): boolean {
 export function WeeklyPicker({ value, onChange }: {
   value: WeeklyDraft; onChange: (w: WeeklyDraft) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const toggle = (d: number) => onChange({
     ...value,
     days: value.days.includes(d) ? value.days.filter((x) => x !== d) : [...value.days, d].sort((a, b) => a - b)
@@ -426,14 +427,14 @@ export function WeeklyPicker({ value, onChange }: {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
-        {WEEKDAY_INITIALS.map((initial, d) => {
+        {weekdayNames(i18n.language, 'narrow').map((initial, d) => {
           const on = value.days.includes(d);
           return (
             <button
               key={d}
               type="button"
               onClick={() => toggle(d)}
-              title={WEEKDAY_LABELS[d]}
+              title={weekdayNames(i18n.language, 'long')[d]}
               aria-pressed={on}
               style={{
                 width: 26, height: 24, border: 'none', cursor: 'pointer',

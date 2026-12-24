@@ -156,3 +156,23 @@ test('Enter and Escape reach nothing while a kanji conversion is open', (t) => {
   const main = read('src/renderer/src/main.tsx');
   assert.ok(main.indexOf("import './imeGuard'") === main.indexOf('import '), 'first, or a box could hear the key before it');
 });
+
+test('a weekly schedule is in the language in use', () => {
+  const { weekdayNames, weeklyWords } = loadTs('src/renderer/src/i18n/time.ts');
+  const words = (code, schedule) => weeklyWords(schedule, (key, vars) => key.split('.').reduce((node, part) => node[part], app(code)).replace(/\{\{(\w+)\}\}/g, (_, name) => vars[name]), code);
+  const mondayThursday = { days: [1, 4], minute: 870 };
+  assert.equal(words('en', mondayThursday), 'Mon, Thu at 14:30');
+  assert.equal(words('ja', mondayThursday), '月、木 14:30');
+  assert.equal(words('en', { days: [1, 2, 3, 4, 5], minute: 540, zone: 'Asia/Tokyo' }), 'weekdays at 09:00 (Asia/Tokyo)');
+  assert.equal(words('ja', { days: [0, 6], minute: 540 }), '土日 09:00');
+  assert.equal(weekdayNames('ja', 'narrow').join(''), '日月火水木金土');
+  assert.equal(weekdayNames('en', 'long')[0], 'Sunday');
+});
+
+test('a session is called after the agent, or its id when the name has no Latin letters', () => {
+  const { sessionLabel } = loadTs('src/shared/sessionLabel.ts');
+  assert.equal(sessionLabel('Peter Gibbon', 'gibbon-1a2b'), 'Peter-Gibbon');
+  assert.equal(sessionLabel('ランバーグマ', 'god'), 'god');
+  assert.equal(sessionLabel('クマ2', 'bear-1a2b'), 'bear-1a2b');
+  assert.equal(sessionLabel(undefined, 'god'), 'god');
+});

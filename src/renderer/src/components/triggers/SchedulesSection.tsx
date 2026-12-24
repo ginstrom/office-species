@@ -8,10 +8,10 @@ import {
   Toggle, fmtInterval, inputStyle, textareaStyle, weeklyDraft, weeklyIsUsable,
   type WeeklyDraft
 } from './ui';
-import { formatWeekly, nextWeeklyFireMs, withSavedZone } from '@shared/weeklySchedule';
+import { nextWeeklyFireMs, withSavedZone } from '@shared/weeklySchedule';
 import { receiverOptions, receiverShown, receiverWords, tempReceiverLabel, type ReceiverAgent, type ReceiverOption } from './receiverOptions';
 import { useRtl } from '@/i18n/useDirection';
-import { spanWords } from '@/i18n/time';
+import { spanWords, weeklyWords } from '@/i18n/time';
 
 /**
  * SCHEDULES — recurring auto-dispatched missions. The oldest trigger type, and
@@ -202,7 +202,7 @@ function MissionRow({ mission, targetName, agents, onPatch, onDelete }: {
   onPatch: (fields: Partial<ScheduledMission>) => void;
   onDelete: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const targets = missionTargets(agents, t);
   const rtl = useRtl();
   const [open, setOpen] = useState(false);
@@ -271,7 +271,7 @@ function MissionRow({ mission, targetName, agents, onPatch, onDelete }: {
         title={
           <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
             <Chip tone={mission.enabled ? 'on' : 'off'}>
-              {heartbeat ? t('schedulesSection.beat') : storedWeekly ? formatWeekly(storedWeekly) : fmtInterval(mission.intervalMs)}
+              {heartbeat ? t('schedulesSection.beat') : storedWeekly ? weeklyWords(storedWeekly, t, i18n.language) : fmtInterval(mission.intervalMs)}
             </Chip>
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {heartbeat && mission.label === 'Floor heartbeat' ? t('schedulesSection.heartbeatLabel') : mission.label}

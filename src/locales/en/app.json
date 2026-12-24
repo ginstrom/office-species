@@ -1371,7 +1371,11 @@
     "saved": "saved",
     "when": "WHEN",
     "beatCeiling": "The beat adapts to how quiet the floor is, so this is the ceiling, not the exact gap.",
-    "heartbeatLabel": "Floor heartbeat"
+    "heartbeatLabel": "Floor heartbeat",
+    "everyDayAt": "every day at {{time}}",
+    "weekdaysAt": "weekdays at {{time}}",
+    "weekendsAt": "weekends at {{time}}",
+    "daysAt": "{{days}} at {{time}}"
   },
   "webhooksSection": {
     "summaryNone": "none",
