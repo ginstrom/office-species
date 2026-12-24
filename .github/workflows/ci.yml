@@ -65,6 +65,8 @@ jobs:
         run: xvfb-run -a node tools/demo-cast.cjs
       - name: The office's jokes
         run: xvfb-run -a node tools/demo-jokes.cjs
+      - name: Every way a job can end, and a restart
+        run: xvfb-run -a node tools/demo-endings.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -77,4 +79,5 @@ jobs:
             out/corner
             out/cast
             out/jokes
+            out/endings
           if-no-files-found: ignore

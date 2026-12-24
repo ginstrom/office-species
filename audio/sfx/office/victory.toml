@@ -1,0 +1,341 @@
+# The whole job done: a roll on the drum, brass, timpani, a cymbal, and one small party horn after it is over.
+# Far more than anybody asked for.
+variants = 1
+seed = 73
+group = "jingle"
+max_ms = 5200
+
+[[layer]]  # roll
+synth = { kind = "noise", color = "pink", length = 70 }
+offset = 0
+gain = -16
+envelope = [[0, 0], [70, -45]]
+filter = [{ type = "bandpass", hz = 1500, q = 0.7 }]
+
+[[layer]]  # roll
+synth = { kind = "noise", color = "pink", length = 70 }
+offset = 55
+gain = -15
+envelope = [[0, 0], [70, -45]]
+filter = [{ type = "bandpass", hz = 1500, q = 0.7 }]
+
+[[layer]]  # roll
+synth = { kind = "noise", color = "pink", length = 70 }
+offset = 110
+gain = -14
+envelope = [[0, 0], [70, -45]]
+filter = [{ type = "bandpass", hz = 1500, q = 0.7 }]
+
+[[layer]]  # roll
+synth = { kind = "noise", color = "pink", length = 70 }
+offset = 165
+gain = -13
+envelope = [[0, 0], [70, -45]]
+filter = [{ type = "bandpass", hz = 1500, q = 0.7 }]
+
+[[layer]]  # roll
+synth = { kind = "noise", color = "pink", length = 70 }
+offset = 220
+gain = -12
+envelope = [[0, 0], [70, -45]]
+filter = [{ type = "bandpass", hz = 1500, q = 0.7 }]
+
+[[layer]]  # roll
+synth = { kind = "noise", color = "pink", length = 70 }
+offset = 275
+gain = -11
+envelope = [[0, 0], [70, -45]]
+filter = [{ type = "bandpass", hz = 1500, q = 0.7 }]
+
+[[layer]]  # roll
+synth = { kind = "noise", color = "pink", length = 70 }
+offset = 330
+gain = -10
+envelope = [[0, 0], [70, -45]]
+filter = [{ type = "bandpass", hz = 1500, q = 0.7 }]
+
+[[layer]]  # roll
+synth = { kind = "noise", color = "pink", length = 70 }
+offset = 385
+gain = -9
+envelope = [[0, 0], [70, -45]]
+filter = [{ type = "bandpass", hz = 1500, q = 0.7 }]
+
+[[layer]]  # roll
+synth = { kind = "noise", color = "pink", length = 70 }
+offset = 440
+gain = -8
+envelope = [[0, 0], [70, -45]]
+filter = [{ type = "bandpass", hz = 1500, q = 0.7 }]
+
+[[layer]]  # G4
+synth = { kind = "saw", hz = 392.0, length = 130 }
+offset = 500
+gain = -6
+envelope = [[0, -30], [18, 0], [97, -4], [130, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # E4
+synth = { kind = "saw", hz = 329.6, length = 130 }
+offset = 500
+gain = -8
+envelope = [[0, -30], [18, 0], [97, -4], [130, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # C4
+synth = { kind = "saw", hz = 261.6, length = 130 }
+offset = 500
+gain = -10
+envelope = [[0, -30], [18, 0], [97, -4], [130, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # G4
+synth = { kind = "saw", hz = 392.0, length = 130 }
+offset = 650
+gain = -6
+envelope = [[0, -30], [18, 0], [97, -4], [130, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # E4
+synth = { kind = "saw", hz = 329.6, length = 130 }
+offset = 650
+gain = -8
+envelope = [[0, -30], [18, 0], [97, -4], [130, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # C4
+synth = { kind = "saw", hz = 261.6, length = 130 }
+offset = 650
+gain = -10
+envelope = [[0, -30], [18, 0], [97, -4], [130, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # G4
+synth = { kind = "saw", hz = 392.0, length = 130 }
+offset = 800
+gain = -6
+envelope = [[0, -30], [18, 0], [97, -4], [130, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # E4
+synth = { kind = "saw", hz = 329.6, length = 130 }
+offset = 800
+gain = -8
+envelope = [[0, -30], [18, 0], [97, -4], [130, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # C4
+synth = { kind = "saw", hz = 261.6, length = 130 }
+offset = 800
+gain = -10
+envelope = [[0, -30], [18, 0], [97, -4], [130, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # C5
+synth = { kind = "saw", hz = 523.3, length = 420 }
+offset = 950
+gain = -6
+envelope = [[0, -30], [18, 0], [315, -4], [420, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # G4
+synth = { kind = "saw", hz = 392.0, length = 420 }
+offset = 950
+gain = -8
+envelope = [[0, -30], [18, 0], [315, -4], [420, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # E4
+synth = { kind = "saw", hz = 329.6, length = 420 }
+offset = 950
+gain = -10
+envelope = [[0, -30], [18, 0], [315, -4], [420, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # Ab4
+synth = { kind = "saw", hz = 415.3, length = 400 }
+offset = 1400
+gain = -6
+envelope = [[0, -30], [18, 0], [300, -4], [400, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # Eb4
+synth = { kind = "saw", hz = 311.1, length = 400 }
+offset = 1400
+gain = -8
+envelope = [[0, -30], [18, 0], [300, -4], [400, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # C4
+synth = { kind = "saw", hz = 261.6, length = 400 }
+offset = 1400
+gain = -10
+envelope = [[0, -30], [18, 0], [300, -4], [400, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # Bb4
+synth = { kind = "saw", hz = 466.2, length = 400 }
+offset = 1830
+gain = -6
+envelope = [[0, -30], [18, 0], [300, -4], [400, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # F4
+synth = { kind = "saw", hz = 349.2, length = 400 }
+offset = 1830
+gain = -8
+envelope = [[0, -30], [18, 0], [300, -4], [400, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # D4
+synth = { kind = "saw", hz = 293.7, length = 400 }
+offset = 1830
+gain = -10
+envelope = [[0, -30], [18, 0], [300, -4], [400, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # C5
+synth = { kind = "saw", hz = 523.3, length = 230 }
+offset = 2260
+gain = -6
+envelope = [[0, -30], [18, 0], [172, -4], [230, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # G4
+synth = { kind = "saw", hz = 392.0, length = 230 }
+offset = 2260
+gain = -8
+envelope = [[0, -30], [18, 0], [172, -4], [230, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # E4
+synth = { kind = "saw", hz = 329.6, length = 230 }
+offset = 2260
+gain = -10
+envelope = [[0, -30], [18, 0], [172, -4], [230, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # Bb4
+synth = { kind = "saw", hz = 466.2, length = 130 }
+offset = 2510
+gain = -6
+envelope = [[0, -30], [18, 0], [97, -4], [130, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # F4
+synth = { kind = "saw", hz = 349.2, length = 130 }
+offset = 2510
+gain = -8
+envelope = [[0, -30], [18, 0], [97, -4], [130, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # D4
+synth = { kind = "saw", hz = 293.7, length = 130 }
+offset = 2510
+gain = -10
+envelope = [[0, -30], [18, 0], [97, -4], [130, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # C5
+synth = { kind = "saw", hz = 523.3, length = 1500 }
+offset = 2670
+gain = -6
+envelope = [[0, -30], [18, 0], [1125, -4], [1500, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # G4
+synth = { kind = "saw", hz = 392.0, length = 1500 }
+offset = 2670
+gain = -8
+envelope = [[0, -30], [18, 0], [1125, -4], [1500, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # E4
+synth = { kind = "saw", hz = 329.6, length = 1500 }
+offset = 2670
+gain = -10
+envelope = [[0, -30], [18, 0], [1125, -4], [1500, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # E5
+synth = { kind = "saw", hz = 659.3, length = 1500 }
+offset = 2670
+gain = -12
+envelope = [[0, -30], [18, 0], [1125, -4], [1500, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]  # timpani C3
+synth = { kind = "sine", hz = 130.8, hz_end = 123.0, length = 420 }
+offset = 950
+gain = -3
+envelope = [[0, 0], [10, 0], [420, -45]]
+
+[[layer]]  # timpani Ab3
+synth = { kind = "sine", hz = 207.7, hz_end = 195.2, length = 420 }
+offset = 1400
+gain = -3
+envelope = [[0, 0], [10, 0], [420, -45]]
+
+[[layer]]  # timpani Bb3
+synth = { kind = "sine", hz = 233.1, hz_end = 219.1, length = 420 }
+offset = 1830
+gain = -3
+envelope = [[0, 0], [10, 0], [420, -45]]
+
+[[layer]]  # timpani C3
+synth = { kind = "sine", hz = 130.8, hz_end = 123.0, length = 420 }
+offset = 2260
+gain = -3
+envelope = [[0, 0], [10, 0], [420, -45]]
+
+[[layer]]  # timpani G3
+synth = { kind = "sine", hz = 196.0, hz_end = 184.2, length = 420 }
+offset = 2510
+gain = -3
+envelope = [[0, 0], [10, 0], [420, -45]]
+
+[[layer]]  # timpani C3
+synth = { kind = "sine", hz = 130.8, hz_end = 123.0, length = 420 }
+offset = 2670
+gain = -3
+envelope = [[0, 0], [10, 0], [420, -45]]
+
+[[layer]]  # timpani C3
+synth = { kind = "sine", hz = 130.8, hz_end = 123.0, length = 420 }
+offset = 2920
+gain = -3
+envelope = [[0, 0], [10, 0], [420, -45]]
+
+[[layer]]  # timpani C3
+synth = { kind = "sine", hz = 130.8, hz_end = 123.0, length = 420 }
+offset = 3170
+gain = -3
+envelope = [[0, 0], [10, 0], [420, -45]]
+
+[[layer]]  # cymbal
+synth = { kind = "noise", color = "white", length = 700 }
+offset = 950
+gain = -14
+envelope = [[0, 0], [30, -4], [700, -50]]
+filter = [{ type = "highpass", hz = 4200 }]
+
+[[layer]]  # cymbal
+synth = { kind = "noise", color = "white", length = 1600 }
+offset = 2670
+gain = -9
+envelope = [[0, 0], [30, -4], [1600, -50]]
+filter = [{ type = "highpass", hz = 4200 }]
+
+[[layer]]  # the party horn
+synth = { kind = "square", hz = 420, hz_end = 610, length = 260 }
+offset = 4350
+gain = -12
+envelope = [[0, -30], [30, 0], [190, -3], [260, -60]]
+filter = [{ type = "bandpass", hz = 1300, q = 1.2 }]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -13, predelay_ms = 8 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 160 },
+  { type = "fade_out", ms = 60 },
+]

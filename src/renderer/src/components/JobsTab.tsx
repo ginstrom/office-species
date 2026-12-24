@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { stageOf, type JobStage } from '@shared/jobShow';
 import type { Job, JobPiece } from '@shared/jobs';
 import { useJobs } from '@/store/jobs';
-import { useStore } from '@/store/store';
 import { PixelButton } from './PixelButton';
+import { JobLink, usePeople } from './ResultsCard';
 import { CoverSheet } from './Signs';
 import { SpritePortrait } from './SpritePortrait';
 
@@ -12,7 +12,7 @@ const COLOR: Record<JobStage | JobPiece['state'], string> = {
   asked: 'var(--cth-cream-200)', waiting: 'var(--cth-cream-200)', assigned: 'var(--cth-cream-200)', planned: 'var(--cth-cream-200)',
   working: 'var(--cth-sky)', finishing: 'var(--cth-lemon)', finished: 'var(--cth-mint)', delivered: 'var(--cth-mint)',
   blocked: 'var(--cth-coral)', question: 'var(--cth-coral)', returned: 'var(--cth-coral)',
-  dropped: 'var(--cth-ink-100)', dismissed: 'var(--cth-ink-100)', joined: 'var(--cth-ink-100)', lapsed: 'var(--cth-ink-100)'
+  failed: 'var(--cth-coral)', dropped: 'var(--cth-ink-100)', dismissed: 'var(--cth-ink-100)', joined: 'var(--cth-ink-100)', lapsed: 'var(--cth-ink-100)'
 };
 /** Finished jobs listed before "show all". */
 const RECENT = 10;
@@ -24,7 +24,7 @@ export function JobsTab() {
   const [all, setAll] = useState(false);
   const newest = [...jobs].reverse();
   const open = newest.filter((j) => j.state === 'open');
-  const closed = newest.filter((j) => j.state !== 'open' && (all || j.state === 'delivered'));
+  const closed = newest.filter((j) => j.state !== 'open' && (all || j.state === 'delivered' || j.state === 'failed'));
   const shown = all ? closed : closed.slice(0, RECENT);
   const hidden = jobs.length - open.length - shown.length;
   return (
@@ -53,11 +53,10 @@ const Badge = ({ state, children }: { state: JobStage | JobPiece['state']; child
 
 function JobCard({ job }: { job: Job }) {
   const { t, i18n } = useTranslation();
-  const agents = useStore((s) => s.agents);
-  const away = useStore((s) => s.restorableAgents);
+  const people = usePeople();
   const [history, setHistory] = useState(false);
-  const who = (id?: string) => agents.find((a) => a.id === id) ?? away.find((a) => a.id === id);
-  const name = (id?: string): string => who(id)?.name ?? (id && job.names?.[id]) ?? id ?? t('jobs.nobody');
+  const who = people.find;
+  const name = (id?: string): string => people.name(job, id);
   const stage = stageOf(job);
   const clock = new Intl.DateTimeFormat(i18n.language === 'qps' ? 'en' : i18n.language, { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   return (
@@ -66,7 +65,7 @@ function JobCard({ job }: { job: Job }) {
         <span style={{ flex: 1, minWidth: 0, fontSize: 14, lineHeight: '20px', fontWeight: 700, overflowWrap: 'anywhere' }}>{job.title || job.id}</span>
         <Badge state={stage}>{t(`jobs.stage.${stage}`)}</Badge>
       </header>
-      {job.result && <CoverSheet><p style={{ margin: 0, fontSize: 13, lineHeight: '20px', overflowWrap: 'anywhere' }}>{job.result}</p></CoverSheet>}
+      {job.result && (job.state === 'failed' ? <p style={{ margin: 0, fontSize: 13, lineHeight: '20px', overflowWrap: 'anywhere' }}>{job.result}</p> : <CoverSheet><p style={{ margin: 0, fontSize: 13, lineHeight: '20px', overflowWrap: 'anywhere' }}>{job.result}</p></CoverSheet>)}
       {job.joined && <p style={{ margin: 0, fontSize: 12 }}>{t('jobs.joinedTo', { job: job.joined })}</p>}
       {job.pieces.map((piece) => (
         <div key={piece.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
@@ -80,6 +79,7 @@ function JobCard({ job }: { job: Job }) {
       ))}
       <footer style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--cth-ink-500)' }}>
         <span style={{ flex: 1 }}>{job.id} · {job.by && `${name(job.by)} · `}{clock.format(new Date(job.openedAt))}</span>
+        <JobLink job={job} />
         <PixelButton variant="secondary" size="sm" onClick={() => setHistory(!history)}>{history ? t('jobs.hideHistory') : t('jobs.history')}</PixelButton>
         {job.state === 'open' && <PixelButton variant="secondary" size="sm" title={t('jobs.dismissHint')} onClick={() => { void window.cth.jobsDismiss(job.id); }}>{t('jobs.dismiss')}</PixelButton>}
       </footer>

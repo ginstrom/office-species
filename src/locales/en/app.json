@@ -1890,7 +1890,8 @@
       "delivered": "Delivered",
       "dismissed": "Closed",
       "joined": "Joined another job",
-      "lapsed": "No work recorded"
+      "lapsed": "No work recorded",
+      "failed": "Couldn’t be done"
     },
     "piece": {
       "planned": "Unassigned",
@@ -1915,7 +1916,33 @@
       "delivered": "{{who}} delivered the result",
       "dismissed": "You closed the job",
       "joined": "It became part of another job",
-      "lapsed": "The next request came with no work recorded for this one"
+      "lapsed": "The next request came with no work recorded for this one",
+      "failed": "{{who}} said it couldn’t be done"
+    },
+    "skip": "skip",
+    "card": {
+      "delivered": "Job done",
+      "failed": "This couldn’t be done",
+      "dismissed": "You closed this job",
+      "blocked": "Work has stopped",
+      "question": "Waiting for your answer",
+      "asked": "You asked for",
+      "close": "Close",
+      "openPage": "open the result",
+      "showFile": "show the file",
+      "linkMissing": "Couldn’t find the result: {{link}}",
+      "answer": "answer",
+      "askAgain": "ask again",
+      "talk": "talk to {{who}}",
+      "more_one": "{{count}} more",
+      "more_other": "{{count}} more",
+      "next": {
+        "failed": "Change something and ask again, or ask {{who}} for more about why.",
+        "dismissed": "Nobody has any of it left.",
+        "stillWorking": "{{who}} still has this work. To stop it, tell them.",
+        "blocked": "“{{what}}” has stopped. Ask {{who}} what’s wrong.",
+        "question": "“{{what}}” can go on once you answer."
+      }
     }
   },
   "kanban": {

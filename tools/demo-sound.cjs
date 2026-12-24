@@ -102,7 +102,7 @@ async function cues() {
       await o.reaches('job-1', 'finished');
     }, { wait: 2500 });
     await o.shot('finished');
-    await hears('the bear files the report', ['report'], async () => { o.mail('god', { to: 'human', act: 'done', job: 'job-1', subject: LINES.done }); await o.reaches('job-1', 'delivered'); });
+    await hears('the bear files the report, and it\'s a triumph', ['report', 'victory'], async () => { o.mail('god', { to: 'human', act: 'done', job: 'job-1', subject: LINES.done }); await o.reaches('job-1', 'delivered'); });
 
     // A question for the person, and the answer.
     await o.hook('god', 'UserPromptSubmit', { prompt: LINES.ask });

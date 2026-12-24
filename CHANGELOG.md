@@ -37,3 +37,6 @@
 - The Bobs turn up when the circuit breaker is watching somebody
 - There's a basement. The pig works there, and anyone with nothing to do for two hours finds their desk has moved
 - Fixed: in a narrow panel, the last of an agent's tabs was cut off
+- A delivered job gets a finale: everyone poses under a banner with streamers, confetti and a fanfare. You can skip it, and two jobs that finish together share one
+- A results card says what you asked for, who did what, how it turned out and where to find it. One that failed, stopped, or needs your answer says what to do next. The Jobs tab keeps finished jobs
+- The bear can say a job couldn't be done, and why

@@ -43,7 +43,7 @@ export interface LocaleInfo {
   bubble?: { columns: number };
 }
 
-export const SIGNS = ['ringi', 'approved', 'report', 'badges', 'fraction', 'monday', 'basement'] as const;
+export const SIGNS = ['ringi', 'approved', 'report', 'badges', 'fraction', 'monday', 'basement', 'clear'] as const;
 export type Sign = typeof SIGNS[number];
 
 export interface Flavor {

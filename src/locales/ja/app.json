@@ -1889,7 +1889,8 @@
       "delivered": "納品済み",
       "dismissed": "終了",
       "joined": "ほかの案件に統合",
-      "lapsed": "作業の記録なし"
+      "lapsed": "作業の記録なし",
+      "failed": "できず"
     },
     "piece": {
       "planned": "担当者なし",
@@ -1914,7 +1915,33 @@
       "delivered": "{{who}}が結果を納品しました",
       "dismissed": "案件を閉じました",
       "joined": "ほかの案件にまとめました",
-      "lapsed": "作業の記録がないまま、次の依頼に移りました"
+      "lapsed": "作業の記録がないまま、次の依頼に移りました",
+      "failed": "{{who}}が、できないと報告しました"
+    },
+    "skip": "スキップ",
+    "card": {
+      "delivered": "案件が完了しました",
+      "failed": "できませんでした",
+      "dismissed": "案件を取り消しました",
+      "blocked": "作業が止まっています",
+      "question": "あなたの回答待ちです",
+      "asked": "依頼",
+      "close": "閉じる",
+      "openPage": "結果のページを開く",
+      "showFile": "結果のファイルを表示",
+      "linkMissing": "結果が見つかりません：{{link}}",
+      "answer": "回答する",
+      "askAgain": "もう一度頼む",
+      "talk": "{{who}}と話す",
+      "more_one": "ほか{{count}}件",
+      "more_other": "ほか{{count}}件",
+      "next": {
+        "failed": "条件を変えてもう一度頼むか、{{who}}に理由を詳しく聞いてください。",
+        "dismissed": "この仕事を持っているエージェントは、もういません。",
+        "stillWorking": "{{who}}には、まだこの仕事が残っています。止めるには、本人に伝えてください。",
+        "blocked": "「{{what}}」が止まっています。{{who}}に状況を聞いてください。",
+        "question": "「{{what}}」は、あなたの回答があれば再開できます。"
+      }
     }
   },
   "kanban": {

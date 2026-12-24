@@ -886,6 +886,7 @@
     "badges": "着用バッジ {{count}}個。最低でも、だそうです",
     "fraction": "端数の{{amount}}は、どこかへ行きました",
     "monday": "月曜日",
-    "basement": "地下"
+    "basement": "地下",
+    "clear": "一件落着"
   }
 }
