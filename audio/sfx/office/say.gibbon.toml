@@ -1,0 +1,33 @@
+# The gibbon, already tired of the sentence. Each note sinks a little further. For a line with no recording.
+variants = 4
+seed = 41
+group = "desk"
+max_ms = 1300
+
+[[layer]]
+synth = { kind = "triangle", hz = [235, 265], hz_end = [215, 235], length = 150 }
+offset = 0
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [105, -5], [150, -60]]
+filter = [{ type = "lowpass", hz = 1500 }]
+
+[[layer]]
+synth = { kind = "triangle", hz = [220, 250], hz_end = [200, 220], length = 140 }
+offset = 190
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [98, -5], [140, -60]]
+filter = [{ type = "lowpass", hz = 1500 }]
+
+[[layer]]
+synth = { kind = "triangle", hz = [205, 230], hz_end = [140, 160], length = 330 }
+offset = 370
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [230, -5], [330, -60]]
+filter = [{ type = "lowpass", hz = 1500 }]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -20, predelay_ms = 5 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 60 },
+  { type = "fade_out", ms = 30 },
+]

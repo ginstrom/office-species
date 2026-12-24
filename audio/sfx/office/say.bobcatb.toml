@@ -1,0 +1,33 @@
+# The second Bob, agreeing. The first Bob's question, answered downwards. For a line with no recording.
+variants = 4
+seed = 71
+group = "desk"
+max_ms = 1000
+
+[[layer]]
+synth = { kind = "triangle", hz = [160, 175], hz_end = [155, 170], length = 90 }
+offset = 0
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [62, -5], [90, -60]]
+filter = [{ type = "lowpass", hz = 2000 }]
+
+[[layer]]
+synth = { kind = "triangle", hz = [170, 185], hz_end = [160, 175], length = 90 }
+offset = 120
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [62, -5], [90, -60]]
+filter = [{ type = "lowpass", hz = 2000 }]
+
+[[layer]]
+synth = { kind = "triangle", hz = [205, 225], hz_end = [125, 138], length = 240 }
+offset = 240
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [168, -5], [240, -60]]
+filter = [{ type = "lowpass", hz = 2000 }]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -20, predelay_ms = 5 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 60 },
+  { type = "fade_out", ms = 30 },
+]

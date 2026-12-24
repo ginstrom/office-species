@@ -1,0 +1,33 @@
+# The donkey, through a wall. Up, and then a long way down. For a line with no recording.
+variants = 4
+seed = 61
+group = "desk"
+max_ms = 1500
+
+[[layer]]
+synth = { kind = "saw", hz = [190, 215], hz_end = [300, 330], length = 190 }
+offset = 0
+gain = [-9, -6]
+envelope = [[0, -40], [14, 0], [133, -5], [190, -60]]
+filter = [{ type = "lowpass", hz = 620 }]
+
+[[layer]]
+synth = { kind = "saw", hz = [310, 340], hz_end = [130, 150], length = 420 }
+offset = 210
+gain = [-9, -6]
+envelope = [[0, -40], [14, 0], [294, -5], [420, -60]]
+filter = [{ type = "lowpass", hz = 620 }]
+
+[[layer]]
+synth = { kind = "saw", hz = [170, 190], hz_end = [150, 165], length = 150 }
+offset = 700
+gain = [-9, -6]
+envelope = [[0, -40], [14, 0], [105, -5], [150, -60]]
+filter = [{ type = "lowpass", hz = 620 }]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -14, predelay_ms = 5 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 60 },
+  { type = "fade_out", ms = 30 },
+]

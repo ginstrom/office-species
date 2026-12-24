@@ -5,11 +5,13 @@ import { PixelBadge } from './PixelBadge';
 import { useStore } from '@/store/store';
 import { type HiveTask, type HumanQA, openQuestion, waitsOnHuman } from './TasksKanban';
 import { playCue } from '@/sound/cues';
+import { Hanko, RingiTag } from './Signs';
 import { compareByNewestAsk } from './askMeOrder';
 import { saveAnswer, saveDismissal, sendAnswerNotice, withDismissal } from './askMeActions';
 import { picksKey, recordAnswer } from './humanQuestion';
 import { AskClosed, AskNotSentRow, AskOptions, AskTags, AskText, askAnswerState, askButtonLabel, draftFor, failedOn, nextPicks, openAsksKey, settleNotSents, takeClosedUnsents, takeStrandedAnswers, waitingById, withClosedAsks, type AskNotSent } from './AskChoices';
 import { isComposingKey } from '@shared/imeGuard';
+import { jobsAreQuiet } from '@/store/jobs';
 import { useRtl } from '@/i18n/useDirection';
 
 /**
@@ -62,6 +64,7 @@ export function AskMeTab() {
   const setAnswerPicks = useStore((s) => s.setAnswerPicks);
   const openTaskDetail = useStore((s) => s.openTaskDetail);
   const [sending, setSending] = useState<string | null>(null);
+  const [stamped, setStamped] = useState(0);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = useCallback(async () => {
@@ -134,7 +137,7 @@ export function AskMeTab() {
     try {
       // 1) Document the answer ON the card (main changes that one entry).
       const result = await saveAnswer(task, open, text, chosen);
-      if (result.ok) playCue('approval.given');
+      if (result.ok) { playCue('approval.given'); if (!jobsAreQuiet()) setStamped((n) => n + 1); }
       if (!result.ok) {
         // Gone: the question changed or closed meanwhile. The box empties for
         // the new one and what was written shows below it, to copy. Any other
@@ -184,7 +187,8 @@ export function AskMeTab() {
     // Body text is set in the mono face (VT323) — the same readable font the
     // memory viewer uses. Pixelify Sans (font-ui) is too chunky for prose like
     // questions and answers. Display/badge bits keep their explicit faces.
-    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', background: 'var(--cth-paper-200)', padding: 10, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--cth-font-mono)' }}>
+    <div style={{ position: 'relative', flex: 1, minHeight: 0, overflowY: 'auto', background: 'var(--cth-paper-200)', padding: 10, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--cth-font-mono)' }}>
+      <Hanko stamped={stamped} />
       {cards.length === 0 && (
         <div style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--cth-ink-500)', fontSize: 12 }}>
           {translate('askMe.emptyTitle')}<br />
@@ -212,6 +216,7 @@ export function AskMeTab() {
               display: 'flex', alignItems: 'center', gap: 8, padding: '6px 9px',
               background: 'var(--cth-lilac-light, #ece2f5)', boxShadow: 'inset 0 -1px 0 var(--cth-ink-700)'
             }}>
+              <RingiTag />
               <button
                 onClick={() => openTaskDetail(t.id)}
                 title={translate('askMe.openDetail')}

@@ -17,7 +17,7 @@ import {
 } from './cast';
 
 import {
-  FLOOR_ANCHORS, FLOOR_COFFEE, FLOOR_ERRANDS, FLOOR_MAP, FLOOR_MONITOR, FLOOR_TILESETS
+  BASEMENT_SEATS, FLOOR_ANCHORS, FLOOR_COFFEE, FLOOR_ERRANDS, FLOOR_MAP, FLOOR_MONITOR, FLOOR_TILESETS
 } from '@/theme/floor';
 import { OFFICE_FLOOR } from './framing';
 
@@ -133,6 +133,7 @@ export const OFFICE_THEME: ThemeConfig = {
     'desk-chief-architect', 'desk-product-manager', 'desk-team-lead',
     'desk-backend-engineer', 'desk-ui-ux-expert', 'desk-data-engineer',
     'desk-project-manager', 'desk-market-researcher', 'desk-agent-organizer',
+    ...BASEMENT_SEATS,
   ],
   cafeSeatNames: ['cafe-seat-1', 'cafe-seat-2', 'cafe-seat-3', 'cafe-seat-4'],
   cafeStands: [

@@ -16,7 +16,7 @@ const loadTs = require('../test/load-ts.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const { takesOf } = loadTs('src/shared/speech.ts');
-const { SPECIES } = loadTs('src/shared/species.ts');
+const { SPECIES, CONSULTANTS } = loadTs('src/shared/species.ts');
 
 const sha = (data) => createHash('sha256').update(data).digest('hex');
 /** The same for the same settings, whatever order they're in. */
@@ -48,7 +48,7 @@ function voiceJobs(code, flavor, { adapter_version, voices, settings, clips }) {
   const ids = new Set();
   for (const { species, line } of linesOf(flavor)) {
     const voice = `${code}_${species}`;
-    if (!SPECIES.includes(species)) { errors.push(`${line.id}: one animal has to say it, not "${species}"`); continue; }
+    if (![...SPECIES, ...CONSULTANTS].includes(species)) { errors.push(`${line.id}: one animal has to say it, not "${species}"`); continue; }
     if (!/^[a-z0-9]+(\.[a-z0-9]+)*$/.test(line.id)) errors.push(`${line.id}: an id is small letters and numbers, with dots between`);
     if (ids.has(line.id)) errors.push(`${line.id}: used twice`);
     ids.add(line.id);

@@ -1,7 +1,8 @@
 // The cast as the scene draws it: the roster, plus sprite frames as textures.
 
 import { Texture } from 'pixi.js';
-import { loadActs, loadPoses } from '@/theme/cast';
+import type { CONSULTANTS } from '@shared/species';
+import { loadActs, loadConsultant, loadPoses } from '@/theme/cast';
 import {
   OFFICE_CAST,
   CAST_BY_NAME,
@@ -42,10 +43,14 @@ function toTexture(image: HTMLImageElement): Texture {
  * frames [walk1, walk2, walk3, type1, type2, read1, read2]. Walking sideways
  * reuses the front view, so we always see a face.
  */
-export async function getCastFrames(name: OfficeCharacterName): Promise<Texture[][]> {
+export const getCastFrames = (name: OfficeCharacterName): Promise<Texture[][]> => framesOf(name, () => loadPoses(name));
+
+export const getConsultantFrames = (id: typeof CONSULTANTS[number]): Promise<Texture[][]> => framesOf(id, () => loadConsultant(id));
+
+async function framesOf(name: string, load: () => ReturnType<typeof loadPoses>): Promise<Texture[][]> {
   const cached = frameCache.get(name);
   if (cached) return cached;
-  const { front, back } = await loadPoses(name);
+  const { front, back } = await load();
   const toRow = (images: HTMLImageElement[]): Texture[] => {
     const [stand, stepL, stepR] = images.map(toTexture);
     return [stand, stepL, stepR, stand, stand, stand, stand];

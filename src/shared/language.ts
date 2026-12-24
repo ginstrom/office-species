@@ -9,8 +9,8 @@
 import { createInstance } from 'i18next';
 import { native as english } from '../locales/en/app.json';
 import englishFlavor from '../locales/en/flavor.json';
-import { SOURCE_LANGUAGE, type Flavor, type LocaleInfo, type TextTree } from './locales';
-import type { SpeciesId } from './species';
+import { SOURCE_LANGUAGE, type Flavor, type LocaleInfo, type Sign, type TextTree } from './locales';
+import { CONSULTANTS, type SpeakerId, type SpeciesId } from './species';
 import type { ActKind } from './jobShow';
 import { Rotation, takesOf, textOf, type Line, type Utterance } from './speech';
 
@@ -44,7 +44,7 @@ export function agentLanguage(): string {
 }
 
 /** Everyone needs something to be called, so without a name it's the species. */
-export function castName(id: SpeciesId): string {
+export function castName(id: SpeakerId): string {
   return flavor.cast?.[id]?.name || id;
 }
 
@@ -73,13 +73,26 @@ export function workLine(id: SpeciesId, kind: ActKind, seed: number): string | u
 
 /** What one animal says about one thing, each of its lines in turn. Undefined
  *  when it has nothing of its own to say. */
-export function ownLine(id: SpeciesId, place: string, roll = Math.random()): string | undefined {
+export function ownLine(id: SpeakerId, place: string, roll = Math.random()): string | undefined {
   return text(turns.next(`${id}.${place}`, flavor.chatter?.[id]?.[place] ?? [], roll));
 }
 
+/** What the Bobs say to somebody: one asks, and the other agrees. */
+export function consultantLines(place: 'audit' | 'stop', roll = Math.random()): [string, string] | undefined {
+  const [first, second] = CONSULTANTS.map((id) => flavor.chatter?.[id]?.[place] ?? []);
+  const asked = turns.next(`bobs.${place}`, first, roll);
+  const reply = asked && second[first.indexOf(asked)];
+  return asked && reply ? [textOf(asked), textOf(reply)] : undefined;
+}
+
+/** What's written on one of the office's own bits of paper. Undefined if this language has nothing for it. */
+export function sign(id: Sign, vars: Record<string, string | number> = {}): string | undefined {
+  return flavor.signs?.[id]?.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(vars[name] ?? ''));
+}
+
 /** The recordings of something an animal is saying. None, if it isn't one of its recorded lines. */
-export function utterance(species: SpeciesId, words: string): Utterance {
-  const lines = [flavor.chatter, flavor.work].flatMap((part) => Object.values(part?.[species] ?? {}).flat());
+export function utterance(species: SpeakerId, words: string): Utterance {
+  const lines = [flavor.chatter, flavor.work].flatMap((part) => Object.values((part as Flavor['chatter'])?.[species] ?? {}).flat());
   const line = lines.find((l) => l !== undefined && typeof l !== 'string' && l.text === words);
   return { species, text: words, takes: line ? takesOf(line) : [] };
 }

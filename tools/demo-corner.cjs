@@ -104,7 +104,7 @@ async function play(o) {
   fs.mkdirSync(OUT, { recursive: true });
   let o;
   try {
-    o = await office({ code, out: OUT, still, watch: notices, config: { sound: { on: true, chatter: 'often', effects: listen ? 0.7 : 0.01, music: 0.4 } },
+    o = await office({ code, out: OUT, still, watch: notices, workers: ['pig'], config: { sound: { on: true, chatter: 'often', effects: listen ? 0.7 : 0.01, music: 0.4 } },
       onPage: `${EAR}; window.lines = []; { const seen = new WeakSet(); new MutationObserver(() => { for (const e of document.querySelectorAll('.cth-cutin-line')) if (!seen.has(e)) { seen.add(e); window.lines.push(e.textContent); } }).observe(document.body, { childList: true, subtree: true }); }` });
     await (chatter ? mutter : play)(o);
     console.log(`The corner (${path.basename(OUT)}). Pictures: ${OUT}`);

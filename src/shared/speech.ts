@@ -3,7 +3,7 @@
  * are in the design, section 5 ("Chatter"). Pure: the player does the speaking.
  */
 import type { Chatter, Sound, Surroundings } from './sound';
-import type { SpeciesId } from './species';
+import type { SpeakerId } from './species';
 
 /** A line, and how to record it. One that's only text has no recording. */
 export type Line = string | {
@@ -29,7 +29,7 @@ export function takesOf(line: Line): string[] {
   return Array.from({ length: count }, (_, i) => `${line.id}-${i + 1}`);
 }
 
-export interface Utterance { species: SpeciesId; text: string; takes: readonly string[] }
+export interface Utterance { species: SpeakerId; text: string; takes: readonly string[]; /** Somebody's answer, straight after. */ then?: Utterance }
 
 /** `please` is the bear handing out work. `work` goes with a cut-in, and `aside` is small talk. */
 export type Occasion = 'please' | 'work' | 'aside';
@@ -42,13 +42,17 @@ const REST_MS: Record<Exclude<Chatter, 'off'>, Record<Occasion, number>> = {
   often: { please: 90_000, work: 0, aside: 40_000 }
 };
 
+/** Whether anything said now would be heard, and welcome. */
+export const mayTalk = (sound: Sound, { hidden, microphone }: Surroundings): boolean =>
+  sound.on && sound.effects > 0 && sound.chatter !== 'off' && !hidden && !microphone;
+
 /** Lets one animal speak at a time, and not too often. */
 export class Floor {
   private freeAt = 0;
   private last = new Map<Occasion, number>();
 
-  ask(occasion: Occasion, sound: Sound, { hidden, microphone }: Surroundings, now: number): boolean {
-    if (!sound.on || sound.effects === 0 || sound.chatter === 'off' || hidden || microphone || now < this.freeAt) return false;
+  ask(occasion: Occasion, sound: Sound, around: Surroundings, now: number): boolean {
+    if (sound.chatter === 'off' || !mayTalk(sound, around) || now < this.freeAt) return false;
     const last = this.last.get(occasion);
     if (last !== undefined && now - last < REST_MS[sound.chatter][occasion]) return false;
     this.last.set(occasion, now);

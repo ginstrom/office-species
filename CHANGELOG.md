@@ -24,7 +24,7 @@
 - The prompts the app comes with, such as the response style, are shown in your language
 - Fixed: setup and settings described an agent gallery and an Automations screen that the app doesn't have
 - The Jobs tab follows each request from the moment you ask until the bear delivers it: who has it, who's stuck, what needs your answer, and every step so far. What you type straight to a worker counts too. It's kept when the app restarts
-- The bear and the pig act out taking work and finishing it, and a portrait crosses the floor to say who and what. The other animals share a simpler version. If the window was hidden, you see what finished when you come back.
+- Everyone acts out taking work and finishing it in their own way, and a portrait crosses the floor to say who and what. If the window was hidden, you see what finished when you come back.
 - Agents no longer cheer because they were busy for a minute. Only recorded work counts
 - "Act out the work" in the settings turns all of that off, and it keeps still if your computer asks for less motion
 - The office has sound effects, and a place for music. Setup asks before anything plays, music and effects have their own volumes, and one button in the title bar mutes the lot
@@ -32,3 +32,8 @@
 - The bear and the pig have pictures of their own for handing out, taking and finishing work
 - There's a copier. It prints when work is finished, and jams for as long as something needs fixing
 - The bear and the pig talk out loud in Japanese, one at a time and not often. The settings have off, sometimes and often. In English they make noises for now
+- The bear walks to each desk to hand out work
+- Finished work goes in as a TPS report, questions for you are 稟議, and your answer is stamped
+- The Bobs turn up when the circuit breaker is watching somebody
+- There's a basement. The pig works there, and anyone with nothing to do for two hours finds their desk has moved
+- Fixed: in a narrow panel, the last of an agent's tabs was cut off

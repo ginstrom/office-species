@@ -1,0 +1,33 @@
+# The shark. Two low notes, close together, and a wait before the third. For a line with no recording.
+variants = 4
+seed = 43
+group = "desk"
+max_ms = 1500
+
+[[layer]]
+synth = { kind = "triangle", hz = [92, 104], hz_end = [86, 96], length = 170 }
+offset = 0
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [118, -5], [170, -60]]
+filter = [{ type = "lowpass", hz = 800 }]
+
+[[layer]]
+synth = { kind = "triangle", hz = [98, 110], hz_end = [90, 100], length = 170 }
+offset = 210
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [118, -5], [170, -60]]
+filter = [{ type = "lowpass", hz = 800 }]
+
+[[layer]]
+synth = { kind = "triangle", hz = [84, 94], hz_end = [66, 74], length = 300 }
+offset = 640
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [210, -5], [300, -60]]
+filter = [{ type = "lowpass", hz = 800 }]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -16, predelay_ms = 5 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 60 },
+  { type = "fade_out", ms = 30 },
+]

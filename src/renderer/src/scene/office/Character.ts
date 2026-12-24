@@ -421,6 +421,12 @@ export class Character {
     this.moveTo(tile);
   }
 
+  /** Another desk from now on. Nobody is moved to it: they walk there when they next sit down. */
+  setDesk(tile: { x: number; y: number }, facing: Direction): void {
+    this.deskTile = tile;
+    this.seatDirection = facing;
+  }
+
   repositionTo(tx: number, ty: number): void {
     this.deskTile = { x: tx, y: ty };
     const pos = this.mapRenderer.tileToPixel(tx, ty);
@@ -512,6 +518,11 @@ export class Character {
     void getActPictures(species).then((found) => { if (this.acting?.species === species) this.actPictures = found; }).catch(() => {});
   }
 
+  private held: Texture | null = null;
+  private holding = false;
+  /** Stand there as this picture, or go back to normal. */
+  hold(picture: Texture | null): void { this.held = picture; }
+
   /** Seconds until the act in progress is over. */
   actLeft(): number {
     return this.acting ? Math.max(0, ACT_SECONDS[this.acting.kind] - this.acting.t) : 0;
@@ -521,11 +532,22 @@ export class Character {
     const a = this.acting;
     // What it's holding up goes where its words would be. They come after.
     this.thoughtBubble.container.renderable = !a;
-    if (!a) return;
+    if (!a) {
+      const held = this.held;
+      if (!held && !this.holding) return;
+      this.holding = !!held;
+      this.actSprite.visible = !!held;
+      this.sprite.container.renderable = !held;
+      if (!held) return;
+      this.actSprite.texture = held;
+      this.actSprite.zIndex = this.py;
+      this.actSprite.position.set(Math.round(this.px), Math.round(this.py));
+      return;
+    }
     a.t += dt;
     const over = a.t >= ACT_SECONDS[a.kind];
     const picture = this.actPictures?.get(pictureAt(a.species, a.kind, a.t, a.still) ?? '');
-    drawAct(this.jobFx, a.species, a.kind, a.t, a.still, !!picture);
+    drawAct(this.jobFx, a.species, a.kind, a.t, a.still);
     this.jobFx.position.set(Math.round(this.sprite.container.x), Math.round(this.sprite.container.y));
     const pose = a.still ? poseAt(a.species, a.kind, -1) : poseAt(a.species, a.kind, a.t);
     this.sprite.setPose(pose.up, pose.wide, pose.tall, pose.lean);

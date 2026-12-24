@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { floorPowerPreference, recordFloorRenderer } from '../graphicsProbe';
-import { Application, Container, Graphics, Sprite, Ticker, Texture } from 'pixi.js';
+import { Application, Container, Graphics, Sprite, Text, Ticker, Texture } from 'pixi.js';
 // PixiJS uses new Function() internally, blocked by Electron CSP — this patches it.
 import 'pixi.js/unsafe-eval';
 import { useStore, type Agent } from '@/store/store';
@@ -9,8 +9,13 @@ import { TiledMapRenderer } from './TiledMapRenderer';
 import { Camera } from './Camera';
 import { Character, paintCup } from './Character';
 import { DeskScreen } from './DeskScreen';
+import { Bobs } from './Bobs';
 import { Copier } from './Copier';
-import { FLOOR_COPIER, FLOOR_DESK_SIDE, FLOOR_DESK_THINGS } from '@/theme/floor';
+import { Idleness, LIVES_DOWNSTAIRS, moveDesk } from './jokePlans';
+import { MondayNotice } from './MondayNotice';
+import { Rounds } from './Rounds';
+import { floorStack } from '@/i18n/localeFonts';
+import { BASEMENT_SEATS, FLOOR_BASEMENT_SIGN, FLOOR_COPIER, FLOOR_DESK_SIDE, FLOOR_DESK_THINGS, FLOOR_NOTICE } from '@/theme/floor';
 import { followJam } from '@/store/jam';
 import { chatterNow, speak } from '@/sound/speak';
 import { nextMutter } from '@shared/speech';
@@ -34,7 +39,7 @@ import { floorActionWord } from '@shared/floorActionWord';
 import type { TFunction } from 'i18next';
 import { floorPaused, applyFloorPause, drawOnceWhilePaused, drawSettledWhilePaused, FLOOR_MAX_FPS } from './floorPause';
 import { actFor } from '@shared/jobShow';
-import { workLine, ownLine } from '@shared/language';
+import { workLine, ownLine, sign } from '@shared/language';
 import { DEFAULT_SPECIES, speciesOf, type SpeciesId } from '@shared/species';
 import { jobsAreQuiet, onJobEvents, stillMotion } from '@/store/jobs';
 import { JobCutIns } from '@/components/JobCutIns';
@@ -285,6 +290,7 @@ export function OfficeFloor() {
     appRef.current = app;
 
     const runtimes = new Map<string, Runtime>();
+    let rounds: Rounds | null = null;
     /** On their way out, and still drawn. */
     const leaving = new Set<Character>();
     const seatClaims = new Set<number>();
@@ -443,10 +449,21 @@ export function OfficeFloor() {
       const GOD_SEAT = 0;
       const claimSeat = (agent: Agent): number | null => {
         if (agent.isGod) { seatClaims.add(GOD_SEAT); return GOD_SEAT; }
+        if (speciesOf(agent.character) === LIVES_DOWNSTAIRS) {
+          const down = freeSeat(true);
+          if (down !== null) { seatClaims.add(down); return down; }
+        }
         for (let i = 1; i < seatTiles.length; i++) {
           if (!seatClaims.has(i)) { seatClaims.add(i); return i; }
         }
         return null;
+      };
+      const basement = new Set(BASEMENT_SEATS.map((name) => mapRenderer.getSpawnPoint(name)).map((p) => seatTiles.findIndex((s) => s.x === p?.x && s.y === p?.y)));
+      /** Moved to the basement, where they stay put. The pig lives there, and comes and goes. */
+      const sentDown = (rt: Runtime): boolean => basement.has(rt.seatIndex ?? -1) && speciesOf(rt.charName) !== LIVES_DOWNSTAIRS;
+      const freeSeat = (down: boolean): number | null => {
+        const found = seatTiles.findIndex((_, i) => i > 0 && basement.has(i) === down && !seatClaims.has(i) && i < theme.primarySeatNames.length);
+        return found < 0 ? null : found;
       };
 
       // Face a seated agent toward their desk (the adjacent non-walkable
@@ -800,7 +817,7 @@ export function OfficeFloor() {
       };
 
       const breakEligible = (agent: Agent, rt: Runtime): boolean => {
-        if (agent.isGod || rt.brk || rt.err || rt.run || rt.cupCarryHome) return false;
+        if (agent.isGod || rt.brk || rt.err || rt.run || rt.cupCarryHome || sentDown(rt)) return false;
         if (agent.status !== 'idle' && agent.status !== 'success') return false;
         return !rt.character.isSitting();   // already parked at a desk → leave it
       };
@@ -1447,6 +1464,44 @@ export function OfficeFloor() {
       (app as any).__taskBoardPoll = taskBoardPoll;
       taskBoardPollRef.current = () => { if (mountIdRef.current === mountId) void pollTaskBoard(); };
 
+      /** Put somebody's screen and things on a desk, and take them off the last one. */
+      const furnish = (rt: Runtime, seatTile: Tile): void => {
+        rt.screen?.destroy();
+        rt.things?.destroy();
+        rt.screen = undefined;
+        rt.things = undefined;
+        // Standard desks paint the 2×2 PC monitor two rows above the seat —
+        // give those a DeskScreen (lights up while seated) and a cup spot
+        // beside the monitor, exactly where the tileset's baked-in mug used
+        // to sit before we cleared it (desks start clean now; cups only exist
+        // where an agent actually carried one).
+        if (mapRenderer.gidAt('furniture-above', seatTile.x, seatTile.y - 2) === theme.monitor.offTopLeftGid) {
+          const top = { x: seatTile.x, y: seatTile.y - 2 };
+          rt.screen = new DeskScreen(mapRenderer, top, theme.monitor);
+          charLayer.addChild(rt.screen.container);
+          const things = mapRenderer.textureForGid(FLOOR_DESK_THINGS[speciesOf(rt.charName) ?? DEFAULT_SPECIES] ?? 0);
+          if (things && mapRenderer.gidAt('furniture-above', seatTile.x - 1, seatTile.y - 1) === FLOOR_DESK_SIDE) {
+            rt.things = new Sprite(things);
+            rt.things.position.set((seatTile.x - 1) * mapRenderer.tileSize, (seatTile.y - 1) * mapRenderer.tileSize);
+            rt.things.zIndex = seatTile.y * mapRenderer.tileSize - 1;
+            rt.things.eventMode = 'none';
+            charLayer.addChild(rt.things);
+          }
+          const ts2 = mapRenderer.tileSize;
+          rt.character.setCupSpot({ x: top.x * ts2 + 18, y: top.y * ts2 + 23 });
+        }
+      };
+      const changeDesk = (rt: Runtime, down: boolean): boolean => {
+        const seat = freeSeat(down);
+        if (seat === null) return false;
+        if (rt.seatIndex !== null) seatClaims.delete(rt.seatIndex);
+        seatClaims.add(seat);
+        rt.seatIndex = seat;
+        rt.character.setDesk(seatTiles[seat], facingForSeat(seatTiles[seat]));
+        furnish(rt, seatTiles[seat]);
+        return true;
+      };
+
       const addCharacter = async (agent: Agent) => {
         const custom = theme.cast.byName[agent.character] ? undefined : castMemberFor(agent.character);
         const charName = theme.cast.byName[agent.character] || custom ? agent.character : theme.cast.defaultCharacter;
@@ -1484,26 +1539,7 @@ export function OfficeFloor() {
         });
         character.show(charLayer);
         const rt: Runtime = { character, seatIndex, waitTile, charName };
-        // Standard desks paint the 2×2 PC monitor two rows above the seat —
-        // give those a DeskScreen (lights up while seated) and a cup spot
-        // beside the monitor, exactly where the tileset's baked-in mug used
-        // to sit before we cleared it (desks start clean now; cups only exist
-        // where an agent actually carried one).
-        if (mapRenderer.gidAt('furniture-above', seatTile.x, seatTile.y - 2) === theme.monitor.offTopLeftGid) {
-          const top = { x: seatTile.x, y: seatTile.y - 2 };
-          rt.screen = new DeskScreen(mapRenderer, top, theme.monitor);
-          charLayer.addChild(rt.screen.container);
-          const things = mapRenderer.textureForGid(FLOOR_DESK_THINGS[speciesOf(agent.character ?? '') ?? DEFAULT_SPECIES] ?? 0);
-          if (things && mapRenderer.gidAt('furniture-above', seatTile.x - 1, seatTile.y - 1) === FLOOR_DESK_SIDE) {
-            rt.things = new Sprite(things);
-            rt.things.position.set((seatTile.x - 1) * mapRenderer.tileSize, (seatTile.y - 1) * mapRenderer.tileSize);
-            rt.things.zIndex = seatTile.y * mapRenderer.tileSize - 1;
-            rt.things.eventMode = 'none';
-            charLayer.addChild(rt.things);
-          }
-          const ts2 = mapRenderer.tileSize;
-          character.setCupSpot({ x: top.x * ts2 + 18, y: top.y * ts2 + 23 });
-        }
+        furnish(rt, seatTile);
         runtimes.set(agent.id, rt);
         applyState(agent, rt, true);
       };
@@ -1552,8 +1588,11 @@ export function OfficeFloor() {
         const c = rt.character;
         c.setBaseAlpha(agent.status === 'ghost' ? 0.5 : 1);
 
+        if (!agent.isGod && moveDesk(speciesOf(rt.charName) ?? DEFAULT_SPECIES, basement.has(rt.seatIndex ?? -1), agent.status, 0) === 'up') changeDesk(rt, false);
+
         // The orchestrator keeps the reserved chair in every status.
         if (agent.isGod) {
+          if (rounds?.out) { c.setStatusGlyph(agent.status === 'blocked' ? 'blocked' : 'none'); return; }
           if (rt.brk) releaseBreak(rt);
           if (rt.err) releaseErrand(rt);
           if (rt.run) releaseRun(rt);
@@ -1632,7 +1671,7 @@ export function OfficeFloor() {
           case 'success':
             c.setStatusGlyph('success');
             if (agent.isGod) { c.hideThought(); c.sitAtDesk(true); break; }
-            c.startWandering();
+            if (sentDown(rt)) c.sitAtDesk(false); else c.startWandering();
             c.hideThought();
             break;
           case 'ghost':
@@ -1645,7 +1684,10 @@ export function OfficeFloor() {
             c.setStatusGlyph('none');
             // The god runs the floor from its desk; everyone else wanders when idle.
             if (agent.isGod) { c.sitAtDesk(true); c.showThought(activity(agent, t('office.activity.runningFloor'))); }
-            else { c.startWandering(); c.showThought(activity(agent, t('office.activity.idle'))); }
+            else {
+              if (sentDown(rt)) c.sitAtDesk(false); else c.startWandering();
+              c.showThought(activity(agent, t('office.activity.idle')));
+            }
             break;
         }
       };
@@ -1722,7 +1764,10 @@ export function OfficeFloor() {
       // this method) degrades to "no envelopes" rather than crashing the floor.
       const offMessage = window.cth.onHiveMessage
         ? window.cth.onHiveMessage((e) => {
-            for (const target of e.targets) spawnHandoff(e.from, target, e.act, e.needsHuman);
+            const send = (): void => { for (const target of e.targets) spawnHandoff(e.from, target, e.act, e.needsHuman); };
+            // A report goes in once the cut-in is out of its way.
+            if (e.act === 'done' && !jobsAreQuiet()) setTimeout(() => { if (mountIdRef.current === mountId) send(); }, 3600);
+            else send();
           })
         : () => { /* onHiveMessage unavailable — real handoffs disabled this session */ };
       // Demo path: with no live hive, the mock loop dispatches synthetic handoffs
@@ -1737,12 +1782,65 @@ export function OfficeFloor() {
       charLayer.addChild(copier.container);
       const runCopier = (): void => copier.update(app.ticker.deltaMS / 1000, stillMotion());
       app.ticker.add(runCopier);
+      const bobs = new Bobs({
+        map: mapRenderer, layer: charLayer, door: entrance, area: theme.art, quiet: jobsAreQuiet, still: stillMotion,
+        deskOf: (id) => runtimes.get(id)?.character.getDeskTile() ?? null
+      });
+      rounds = new Rounds({
+        bear: () => { const god = useStore.getState().agents.find((a) => a.isGod); return god && runtimes.get(god.id)?.character; },
+        deskOf: (id) => runtimes.get(id)?.character.getDeskTile() ?? null,
+        free: (x, y) => mapRenderer.isWalkable(x, y),
+        still: stillMotion
+      });
+      const walking = rounds;
+      const runBobs = (): void => { bobs.update(app.ticker.deltaMS / 1000, world.scale.x); walking.update(app.ticker.deltaMS / 1000); };
+
+      const { x: noticeX, y: noticeY } = FLOOR_NOTICE;
+      const notice = new MondayNotice({ x: noticeX, y: noticeY });
+      notice.container.zIndex = 3 * mapRenderer.tileSize;
+      const downstairs = new Text({ text: sign('basement') ?? '', style: { fontFamily: floorStack(), fontSize: 6, fontWeight: 'bold', fill: 0xfff8ea, stroke: { color: 0x4a343c, width: 2 } }, resolution: 4 });
+      downstairs.eventMode = 'none';
+      downstairs.position.set(FLOOR_BASEMENT_SIGN.x, FLOOR_BASEMENT_SIGN.y);
+      downstairs.zIndex = 8 * mapRenderer.tileSize;
+      charLayer.addChild(notice.container, downstairs);
+      let missions: Awaited<ReturnType<typeof window.cth.listMissions>> = [];
+      const askMissions = (): void => { void window.cth.listMissions?.().then((all) => { missions = all; notice.update(missions); }, () => {}); };
+      askMissions();
+      const offMissions = window.cth.onMissionsUpdated?.(askMissions);
+
+      // Who has had nothing to do for so long that their desk has gone downstairs.
+      const idleness = new Idleness();
+      const lookForIdlers = (): void => {
+        const { agents } = useStore.getState();
+        idleness.keep(new Set(agents.map((a) => a.id)));
+        notice.update(missions);
+        for (const agent of agents) {
+          const rt = runtimes.get(agent.id);
+          const species = rt && (speciesOf(rt.charName) ?? DEFAULT_SPECIES);
+          const idle = idleness.see(agent.id, agent.status, Date.now());
+          if (!rt || !species || agent.isGod || jobsAreQuiet() || pausedRef.current) continue;
+          if (moveDesk(species, basement.has(rt.seatIndex ?? -1), agent.status, idle) !== 'down' || !changeDesk(rt, true)) continue;
+          releaseBreak(rt);
+          releaseErrand(rt);
+          releaseRun(rt);
+          rt.character.sitAtDesk(false);
+          const host = [...runtimes].find(([id]) => speciesFor(id) === LIVES_DOWNSTAIRS)?.[1];
+          const [who, from] = host && Math.random() < 0.3 ? [LIVES_DOWNSTAIRS, host] as const : [species, rt] as const;
+          const line = ownLine(who, 'basement');
+          if (line) { from.character.mutter(line); speak(who, line, 'aside'); }
+        }
+      };
+      const idlers = setInterval(lookForIdlers, 5000);
+      app.ticker.add(runBobs);
+      const offBobs = window.cth.onBreakerState?.((s) => bobs.report(s.agentId, s.level));
       const speciesFor = (id: string): SpeciesId => speciesOf(agentById(id)?.character ?? '') ?? DEFAULT_SPECIES;
       const offJam = followJam((jammed) => {
         const quiet = jobsAreQuiet();
         copier.jam(jammed && !quiet);
         if (!jammed || quiet || pausedRef.current) return;
-        for (const [id, rt] of runtimes) {
+        // A few of them. A full floor all talking would hide the desks.
+        const anyone = [...runtimes].sort(() => Math.random() - 0.5).slice(0, 3);
+        for (const [id, rt] of anyone) {
           const species = speciesFor(id);
           const line = ownLine(species, 'jam');
           if (!line) continue;
@@ -1776,6 +1874,8 @@ export function OfficeFloor() {
         const boss = useStore.getState().agents.find((a) => a.isGod)?.id;
         for (const event of events) {
           const act = actFor(event, find(event.job), boss);
+          // The first desk comes with a cut-in. He goes round the others without one.
+          if (!act && event.kind === 'assigned' && event.agent && event.agent !== boss && (!event.from || event.from === boss) && !jobsAreQuiet()) walking.visit(event.agent);
           const rt = act && runtimes.get(act.agent);
           if (!act || !rt) continue;
           if (jobsAreQuiet()) {
@@ -1783,9 +1883,10 @@ export function OfficeFloor() {
             continue;
           }
           const species = speciesOf(agentById(act.agent)?.character ?? '') ?? DEFAULT_SPECIES;
+          const line = workLine(species, act.kind, act.seq);
+          if (act.kind === 'handout') { if (event.agent) walking.visit(event.agent, line); continue; }
           rt.character.act(species, act.kind, stillMotion());
           if (act.kind === 'finish') copier.print();
-          const line = workLine(species, act.kind, act.seq);
           if (line) rt.character.mutter(line);
           else if (act.kind === 'finish') say(rt.character, CHEER_KEYS[act.seq % CHEER_KEYS.length]);
         }
@@ -1795,6 +1896,11 @@ export function OfficeFloor() {
         offJam();
         clearInterval(mutters);
         app.ticker.remove(runCopier);
+        app.ticker.remove(runBobs);
+        offBobs?.();
+        offMissions?.();
+        clearInterval(idlers);
+        bobs.destroy();
         offMessage();
         window.removeEventListener('cth:demo-handoff', onDemoHandoff);
       };

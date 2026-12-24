@@ -5,6 +5,7 @@ import type { Job, JobPiece } from '@shared/jobs';
 import { useJobs } from '@/store/jobs';
 import { useStore } from '@/store/store';
 import { PixelButton } from './PixelButton';
+import { CoverSheet } from './Signs';
 import { SpritePortrait } from './SpritePortrait';
 
 const COLOR: Record<JobStage | JobPiece['state'], string> = {
@@ -65,7 +66,7 @@ function JobCard({ job }: { job: Job }) {
         <span style={{ flex: 1, minWidth: 0, fontSize: 14, lineHeight: '20px', fontWeight: 700, overflowWrap: 'anywhere' }}>{job.title || job.id}</span>
         <Badge state={stage}>{t(`jobs.stage.${stage}`)}</Badge>
       </header>
-      {job.result && <p style={{ margin: 0, fontSize: 13, lineHeight: '20px', overflowWrap: 'anywhere' }}>{job.result}</p>}
+      {job.result && <CoverSheet><p style={{ margin: 0, fontSize: 13, lineHeight: '20px', overflowWrap: 'anywhere' }}>{job.result}</p></CoverSheet>}
       {job.joined && <p style={{ margin: 0, fontSize: 12 }}>{t('jobs.joinedTo', { job: job.joined })}</p>}
       {job.pieces.map((piece) => (
         <div key={piece.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>

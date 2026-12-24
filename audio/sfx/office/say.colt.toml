@@ -1,0 +1,47 @@
+# The colt, talking fast, and then being asked to repeat it. For a line with no recording.
+variants = 4
+seed = 47
+group = "desk"
+max_ms = 1200
+
+[[layer]]
+synth = { kind = "square", hz = [250, 290], hz_end = [260, 300], length = 60 }
+offset = 0
+gain = [-9, -6]
+envelope = [[0, -40], [14, 0], [42, -5], [60, -60]]
+filter = [{ type = "lowpass", hz = 1500 }]
+
+[[layer]]
+synth = { kind = "square", hz = [270, 310], hz_end = [250, 280], length = 60 }
+offset = 75
+gain = [-9, -6]
+envelope = [[0, -40], [14, 0], [42, -5], [60, -60]]
+filter = [{ type = "lowpass", hz = 1500 }]
+
+[[layer]]
+synth = { kind = "square", hz = [240, 280], hz_end = [260, 300], length = 60 }
+offset = 150
+gain = [-9, -6]
+envelope = [[0, -40], [14, 0], [42, -5], [60, -60]]
+filter = [{ type = "lowpass", hz = 1500 }]
+
+[[layer]]
+synth = { kind = "square", hz = [280, 320], hz_end = [250, 280], length = 70 }
+offset = 225
+gain = [-9, -6]
+envelope = [[0, -40], [14, 0], [49, -5], [70, -60]]
+filter = [{ type = "lowpass", hz = 1500 }]
+
+[[layer]]
+synth = { kind = "square", hz = [230, 260], hz_end = [290, 330], length = 200 }
+offset = 430
+gain = [-9, -6]
+envelope = [[0, -40], [14, 0], [140, -5], [200, -60]]
+filter = [{ type = "lowpass", hz = 1500 }]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -22, predelay_ms = 5 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 60 },
+  { type = "fade_out", ms = 30 },
+]

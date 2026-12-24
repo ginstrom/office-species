@@ -13,6 +13,40 @@
         1
       ]
     },
+    "boiler": {
+      "frames": {
+        "main": [
+          [
+            66,
+            67
+          ],
+          [
+            68,
+            69
+          ]
+        ]
+      },
+      "size": [
+        2,
+        2
+      ]
+    },
+    "boxes": {
+      "frames": {
+        "main": [
+          [
+            70
+          ],
+          [
+            71
+          ]
+        ]
+      },
+      "size": [
+        1,
+        2
+      ]
+    },
     "carpet": {
       "frames": {
         "main": [
@@ -217,6 +251,19 @@
         1
       ]
     },
+    "floor_concrete": {
+      "frames": {
+        "main": [
+          [
+            72
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
     "floor_tile": {
       "frames": {
         "main": [
@@ -367,6 +414,19 @@
         "main": [
           [
             35
+          ]
+        ]
+      },
+      "size": [
+        1,
+        1
+      ]
+    },
+    "wall_pipe": {
+      "frames": {
+        "main": [
+          [
+            73
           ]
         ]
       },

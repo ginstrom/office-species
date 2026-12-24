@@ -58,13 +58,13 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 - [x] Give it a language setting, and hold a Japanese listening test: the bear and the pig, two engines, five lines each. One of the bear's is 「……助かるんだよねえ」, and the engine that can't make it sound like an order loses
 - [x] Sound player: volumes, mute, pause rules, and music that follows the office
 - [x] Give each job a history ([#4](https://github.com/ginstrom/office-species/issues/4))
-- [ ] Act out real work ([#5](https://github.com/ginstrom/office-species/issues/5)). The bear and the pig take and finish it, with their own pictures, sound and voices. The others still share a simpler version
+- [ ] Act out real work ([#5](https://github.com/ginstrom/office-species/issues/5)). Everyone has their own pictures and lines for it. The other six still need their voices
 - [ ] One corner, complete with art, lines, animation, spoken lines, one music track and its sound effects
-- [ ] Show it to a Japanese reader who hasn't seen the film
-- [ ] Tiles for the whole floor, drawn in sprite-tool, and the map, drawn in Tiled
+- [x] Show it to a Japanese reader who hasn't seen the film. They gave it 5 out of 5, laughed at 15 of the 24 lines, and understood all of them. The stapler and cake jokes had been explained to them first, so those three laughs prove nothing
+- [x] Tiles for the whole floor, drawn in sprite-tool, and the map, drawn in Tiled
 - [ ] The remaining eight characters (R3), each with a designed voice
 - [ ] Desk and break-room chatter, recorded in Japanese
-- [ ] 稟議 and ハンコ, TPS報告書, the Bobs, the printer, and the basement (R2)
+- [x] 稟議 and ハンコ, TPS報告書, the Bobs, the printer, and the basement (R2)
 - [ ] Download the last three music tracks after Suno renews on 10 January 2027. All six are made: see [music](music.md)
 - [ ] The rest of the music and sound effects (R12)
 - [ ] The big finish when the bear delivers a job ([#6](https://github.com/ginstrom/office-species/issues/6)): a victory sequence you can skip, a results card, and endings just as clear for failed, canceled and blocked jobs
@@ -105,7 +105,7 @@ The text was brought forward, so that a release offers English and Japanese. The
 
 ## Upkeep
 
-CI has only Linux, and it isn't getting a Mac. Run the same checks on a Mac before merging a milestone and before a release: `npm run typecheck`, `npm run check:locales`, `npm run check:voices`, `npm run build`, `npm run test:focused`, `node tools/smoke.cjs`, `node tools/walk-locale.cjs` alone and with `ja` and `en`, `node tools/demo-jobs.cjs`, `node tools/demo-sound.cjs`, and `node tools/demo-corner.cjs`.
+CI has only Linux, and it isn't getting a Mac. Run the same checks on a Mac before merging a milestone and before a release: `npm run typecheck`, `npm run check:locales`, `npm run check:voices`, `npm run build`, `npm run test:focused`, `node tools/smoke.cjs`, `node tools/walk-locale.cjs` alone and with `ja` and `en`, `node tools/demo-jobs.cjs`, `node tools/demo-sound.cjs`, `node tools/demo-corner.cjs`, `node tools/demo-cast.cjs`, and `node tools/demo-jokes.cjs`.
 
 Fix sprite-tool's rough edges in sprite-tool, not here. Each fix is a tagged release, and this repo moves its pin.
 

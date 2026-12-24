@@ -1,0 +1,40 @@
+# The kangaroo, bright and bouncing. Every note goes up, as she was told to. For a line with no recording.
+variants = 4
+seed = 53
+group = "desk"
+max_ms = 1100
+
+[[layer]]
+synth = { kind = "triangle", hz = [410, 450], hz_end = [500, 550], length = 90 }
+offset = 0
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [62, -5], [90, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]
+synth = { kind = "triangle", hz = [440, 490], hz_end = [540, 590], length = 90 }
+offset = 130
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [62, -5], [90, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]
+synth = { kind = "triangle", hz = [410, 450], hz_end = [520, 570], length = 90 }
+offset = 260
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [62, -5], [90, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[[layer]]
+synth = { kind = "triangle", hz = [470, 510], hz_end = [680, 740], length = 210 }
+offset = 390
+gain = [-3, 0]
+envelope = [[0, -40], [14, 0], [147, -5], [210, -60]]
+filter = [{ type = "lowpass", hz = 2600 }]
+
+[post]
+chain = [
+  { type = "reverb", impulse = "small_room", wet_db = -22, predelay_ms = 5 },
+  { type = "trim", threshold_db = -55, keep_tail_ms = 60 },
+  { type = "fade_out", ms = 30 },
+]

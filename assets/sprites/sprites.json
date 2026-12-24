@@ -185,6 +185,324 @@
       44
     ]
   },
+  "bobcat_a": {
+    "anchor": [
+      11,
+      26
+    ],
+    "anims": {
+      "walk": {
+        "frames": [
+          {
+            "frame": "front_1",
+            "ms": 150
+          },
+          {
+            "frame": "front_0",
+            "ms": 150
+          },
+          {
+            "frame": "front_2",
+            "ms": 150
+          },
+          {
+            "frame": "front_0",
+            "ms": 150
+          }
+        ],
+        "loop": true
+      },
+      "walk_back": {
+        "frames": [
+          {
+            "frame": "back_1",
+            "ms": 150
+          },
+          {
+            "frame": "back_0",
+            "ms": 150
+          },
+          {
+            "frame": "back_2",
+            "ms": 150
+          },
+          {
+            "frame": "back_0",
+            "ms": 150
+          }
+        ],
+        "loop": true
+      }
+    },
+    "bounds": [
+      1,
+      0,
+      20,
+      26
+    ],
+    "canvas": "actor",
+    "display_scale": 4,
+    "file": "bobcat_a.png",
+    "frames": {
+      "back_0": {
+        "bounds": [
+          1,
+          0,
+          20,
+          26
+        ],
+        "file": "bobcat_a__back_0.png"
+      },
+      "back_1": {
+        "bounds": [
+          1,
+          0,
+          20,
+          26
+        ],
+        "file": "bobcat_a__back_1.png"
+      },
+      "back_2": {
+        "bounds": [
+          1,
+          0,
+          20,
+          26
+        ],
+        "file": "bobcat_a__back_2.png"
+      },
+      "front_0": {
+        "bounds": [
+          1,
+          0,
+          20,
+          26
+        ],
+        "file": "bobcat_a__front_0.png"
+      },
+      "front_1": {
+        "bounds": [
+          1,
+          0,
+          20,
+          26
+        ],
+        "file": "bobcat_a__front_1.png"
+      },
+      "front_2": {
+        "bounds": [
+          1,
+          0,
+          20,
+          26
+        ],
+        "file": "bobcat_a__front_2.png"
+      }
+    },
+    "size": [
+      22,
+      26
+    ]
+  },
+  "bobcat_a_act": {
+    "anchor": [
+      20,
+      44
+    ],
+    "anims": {},
+    "bounds": [
+      10,
+      18,
+      20,
+      26
+    ],
+    "canvas": "act",
+    "display_scale": 4,
+    "file": "bobcat_a_act.png",
+    "frames": {
+      "ask": {
+        "bounds": [
+          10,
+          18,
+          20,
+          26
+        ],
+        "file": "bobcat_a_act__ask.png"
+      },
+      "stand": {
+        "bounds": [
+          10,
+          18,
+          20,
+          26
+        ],
+        "file": "bobcat_a_act__stand.png"
+      }
+    },
+    "size": [
+      40,
+      44
+    ]
+  },
+  "bobcat_b": {
+    "anchor": [
+      11,
+      26
+    ],
+    "anims": {
+      "walk": {
+        "frames": [
+          {
+            "frame": "front_1",
+            "ms": 150
+          },
+          {
+            "frame": "front_0",
+            "ms": 150
+          },
+          {
+            "frame": "front_2",
+            "ms": 150
+          },
+          {
+            "frame": "front_0",
+            "ms": 150
+          }
+        ],
+        "loop": true
+      },
+      "walk_back": {
+        "frames": [
+          {
+            "frame": "back_1",
+            "ms": 150
+          },
+          {
+            "frame": "back_0",
+            "ms": 150
+          },
+          {
+            "frame": "back_2",
+            "ms": 150
+          },
+          {
+            "frame": "back_0",
+            "ms": 150
+          }
+        ],
+        "loop": true
+      }
+    },
+    "bounds": [
+      1,
+      0,
+      20,
+      26
+    ],
+    "canvas": "actor",
+    "display_scale": 4,
+    "file": "bobcat_b.png",
+    "frames": {
+      "back_0": {
+        "bounds": [
+          1,
+          0,
+          20,
+          26
+        ],
+        "file": "bobcat_b__back_0.png"
+      },
+      "back_1": {
+        "bounds": [
+          1,
+          0,
+          20,
+          26
+        ],
+        "file": "bobcat_b__back_1.png"
+      },
+      "back_2": {
+        "bounds": [
+          1,
+          0,
+          20,
+          26
+        ],
+        "file": "bobcat_b__back_2.png"
+      },
+      "front_0": {
+        "bounds": [
+          1,
+          0,
+          20,
+          26
+        ],
+        "file": "bobcat_b__front_0.png"
+      },
+      "front_1": {
+        "bounds": [
+          1,
+          0,
+          20,
+          26
+        ],
+        "file": "bobcat_b__front_1.png"
+      },
+      "front_2": {
+        "bounds": [
+          1,
+          0,
+          20,
+          26
+        ],
+        "file": "bobcat_b__front_2.png"
+      }
+    },
+    "size": [
+      22,
+      26
+    ]
+  },
+  "bobcat_b_act": {
+    "anchor": [
+      20,
+      44
+    ],
+    "anims": {},
+    "bounds": [
+      10,
+      18,
+      25,
+      26
+    ],
+    "canvas": "act",
+    "display_scale": 4,
+    "file": "bobcat_b_act.png",
+    "frames": {
+      "ask": {
+        "bounds": [
+          10,
+          18,
+          25,
+          26
+        ],
+        "file": "bobcat_b_act__ask.png"
+      },
+      "stand": {
+        "bounds": [
+          10,
+          18,
+          20,
+          26
+        ],
+        "file": "bobcat_b_act__stand.png"
+      }
+    },
+    "size": [
+      40,
+      44
+    ]
+  },
   "colt": {
     "anchor": [
       11,
@@ -302,6 +620,55 @@
     "size": [
       22,
       26
+    ]
+  },
+  "colt_act": {
+    "anchor": [
+      20,
+      44
+    ],
+    "anims": {},
+    "bounds": [
+      6,
+      7,
+      31,
+      37
+    ],
+    "canvas": "act",
+    "display_scale": 4,
+    "file": "colt_act.png",
+    "frames": {
+      "card": {
+        "bounds": [
+          7,
+          18,
+          25,
+          26
+        ],
+        "file": "colt_act__card.png"
+      },
+      "music": {
+        "bounds": [
+          6,
+          7,
+          31,
+          37
+        ],
+        "file": "colt_act__music.png"
+      },
+      "stand": {
+        "bounds": [
+          10,
+          18,
+          20,
+          26
+        ],
+        "file": "colt_act__stand.png"
+      }
+    },
+    "size": [
+      40,
+      44
     ]
   },
   "donkey": {
@@ -423,6 +790,55 @@
       26
     ]
   },
+  "donkey_act": {
+    "anchor": [
+      20,
+      44
+    ],
+    "anims": {},
+    "bounds": [
+      3,
+      13,
+      37,
+      31
+    ],
+    "canvas": "act",
+    "display_scale": 4,
+    "file": "donkey_act.png",
+    "frames": {
+      "cheers": {
+        "bounds": [
+          3,
+          13,
+          27,
+          31
+        ],
+        "file": "donkey_act__cheers.png"
+      },
+      "listen": {
+        "bounds": [
+          10,
+          17,
+          30,
+          27
+        ],
+        "file": "donkey_act__listen.png"
+      },
+      "stand": {
+        "bounds": [
+          10,
+          18,
+          20,
+          26
+        ],
+        "file": "donkey_act__stand.png"
+      }
+    },
+    "size": [
+      40,
+      44
+    ]
+  },
   "frog": {
     "anchor": [
       11,
@@ -540,6 +956,55 @@
     "size": [
       22,
       26
+    ]
+  },
+  "frog_act": {
+    "anchor": [
+      20,
+      44
+    ],
+    "anims": {},
+    "bounds": [
+      2,
+      5,
+      35,
+      39
+    ],
+    "canvas": "act",
+    "display_scale": 4,
+    "file": "frog_act.png",
+    "frames": {
+      "conclude": {
+        "bounds": [
+          2,
+          5,
+          35,
+          39
+        ],
+        "file": "frog_act__conclude.png"
+      },
+      "leap": {
+        "bounds": [
+          5,
+          8,
+          30,
+          36
+        ],
+        "file": "frog_act__leap.png"
+      },
+      "stand": {
+        "bounds": [
+          9,
+          18,
+          22,
+          26
+        ],
+        "file": "frog_act__stand.png"
+      }
+    },
+    "size": [
+      40,
+      44
     ]
   },
   "gibbon": {
@@ -661,6 +1126,55 @@
       26
     ]
   },
+  "gibbon_act": {
+    "anchor": [
+      20,
+      44
+    ],
+    "anims": {},
+    "bounds": [
+      2,
+      0,
+      36,
+      44
+    ],
+    "canvas": "act",
+    "display_scale": 4,
+    "file": "gibbon_act.png",
+    "frames": {
+      "hang": {
+        "bounds": [
+          3,
+          0,
+          34,
+          44
+        ],
+        "file": "gibbon_act__hang.png"
+      },
+      "shrug": {
+        "bounds": [
+          2,
+          18,
+          36,
+          26
+        ],
+        "file": "gibbon_act__shrug.png"
+      },
+      "stand": {
+        "bounds": [
+          9,
+          18,
+          22,
+          26
+        ],
+        "file": "gibbon_act__stand.png"
+      }
+    },
+    "size": [
+      40,
+      44
+    ]
+  },
   "kangaroo": {
     "anchor": [
       11,
@@ -778,6 +1292,55 @@
     "size": [
       22,
       26
+    ]
+  },
+  "kangaroo_act": {
+    "anchor": [
+      20,
+      44
+    ],
+    "anims": {},
+    "bounds": [
+      10,
+      18,
+      26,
+      26
+    ],
+    "canvas": "act",
+    "display_scale": 4,
+    "file": "kangaroo_act.png",
+    "frames": {
+      "badges": {
+        "bounds": [
+          10,
+          18,
+          26,
+          26
+        ],
+        "file": "kangaroo_act__badges.png"
+      },
+      "pouch": {
+        "bounds": [
+          10,
+          18,
+          20,
+          26
+        ],
+        "file": "kangaroo_act__pouch.png"
+      },
+      "stand": {
+        "bounds": [
+          10,
+          18,
+          20,
+          26
+        ],
+        "file": "kangaroo_act__stand.png"
+      }
+    },
+    "size": [
+      40,
+      44
     ]
   },
   "pig": {
@@ -1083,6 +1646,55 @@
     "size": [
       22,
       26
+    ]
+  },
+  "shark_act": {
+    "anchor": [
+      20,
+      44
+    ],
+    "anims": {},
+    "bounds": [
+      2,
+      17,
+      36,
+      27
+    ],
+    "canvas": "act",
+    "display_scale": 4,
+    "file": "shark_act.png",
+    "frames": {
+      "bite": {
+        "bounds": [
+          9,
+          18,
+          25,
+          26
+        ],
+        "file": "shark_act__bite.png"
+      },
+      "cheer": {
+        "bounds": [
+          2,
+          17,
+          36,
+          27
+        ],
+        "file": "shark_act__cheer.png"
+      },
+      "stand": {
+        "bounds": [
+          9,
+          18,
+          22,
+          26
+        ],
+        "file": "shark_act__stand.png"
+      }
+    },
+    "size": [
+      40,
+      44
     ]
   }
 }

@@ -47,3 +47,6 @@ H = { hex = "#6fa353", name = "frog dark" }
 M = { hex = "#aaa1a8", name = "donkey" }
 Q = { hex = "#c6bec4", name = "donkey light" }
 W = { hex = "#7d737c", name = "donkey dark" }
+B = { hex = "#d9b48a", name = "bobcat" }
+A = { hex = "#eed3b0", name = "bobcat light" }
+I = { hex = "#a67c58", name = "bobcat spots" }

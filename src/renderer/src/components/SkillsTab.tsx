@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { skillInstallError } from './skillInstallError';
 import { PixelButton } from './PixelButton';
+import { BadgeSash } from './Signs';
 import type { LocalSkill, CatalogSkill } from '../../../preload';
 import { mainText, caughtText } from '@/i18n';
 
@@ -240,6 +241,7 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
             </Muted>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <BadgeSash count={local.length} />
               {shownLocal.map((s) => (
                 <div key={s.id + s.path} style={rowStyle}>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

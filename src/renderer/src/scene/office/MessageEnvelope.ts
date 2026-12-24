@@ -77,6 +77,15 @@ export class MessageEnvelope {
     // centered so rotation/scale pivot at the middle.
     this.body = new Graphics();
     const w = 14, h = 10;
+    if (act === 'done' && !needsHuman) {
+      this.report();
+      this.container.addChild(this.body);
+      this.burst = new Graphics();
+      this.burst.visible = false;
+      this.container.addChild(this.burst);
+      this.setPos(this.sx, this.sy);
+      return;
+    }
     this.body.rect(-w / 2, -h / 2, w, h).fill({ color: fill }).stroke({ color: OUTLINE, width: 1 });
     // flap — two lines from the top corners meeting at the centre
     this.body.moveTo(-w / 2, -h / 2).lineTo(0, h / 2 - 3).lineTo(w / 2, -h / 2)
@@ -88,6 +97,16 @@ export class MessageEnvelope {
     this.container.addChild(this.burst);
 
     this.setPos(this.sx, this.sy);
+  }
+
+  /** Work that's done goes in as a TPS report, with the cover sheet on. */
+  private report(): void {
+    const g = this.body;
+    g.rect(-5, -8, 14, 18).fill(colors.cream[200]).stroke({ color: OUTLINE, width: 1 });
+    g.rect(-8, -10, 14, 18).fill(0xfff8ea).stroke({ color: OUTLINE, width: 1 });
+    const dots = ['###.##..###', '.#..#.#.#..', '.#..##..###', '.#..#.....#', '.#..#...###'];
+    dots.forEach((row, y) => [...row].forEach((dot, x) => { if (dot === '#') g.rect(x - 6.5, y - 7, 1, 1).fill(0xc93a3a); }));
+    for (const y of [1, 3, 5]) g.rect(-5, y, 8, 1).fill(0xb79f86);
   }
 
   private setPos(x: number, y: number): void {

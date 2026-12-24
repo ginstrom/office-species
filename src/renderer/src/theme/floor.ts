@@ -55,6 +55,13 @@ export const FLOOR_COFFEE: CoffeeConfig = {
   maxCups: 4
 };
 
+/** In map pixels: the Monday notice, on the meeting room's wall, and the sign over the basement. */
+export const FLOOR_NOTICE = { x: 132, y: 22 };
+export const FLOOR_BASEMENT_SIGN = { x: 26.5 * 16, y: 7 * 16 + 1 };
+
+/** Desks nobody asks for. The pig has the first, and the rest are for people with nothing to do. */
+export const BASEMENT_SEATS = ['desk-basement-1', 'desk-basement-2', 'desk-basement-3'];
+
 export const FLOOR_ANCHORS: AnchorConfig = {
   calendar: { x: 4, y: 1 },
   boards: { x: 6, y: 10 },
