@@ -421,6 +421,12 @@ export class Character {
     this.moveTo(tile);
   }
 
+  /** Another desk from now on. Nobody is moved to it: they walk there when they next sit down. */
+  setDesk(tile: { x: number; y: number }, facing: Direction): void {
+    this.deskTile = tile;
+    this.seatDirection = facing;
+  }
+
   repositionTo(tx: number, ty: number): void {
     this.deskTile = { x: tx, y: ty };
     const pos = this.mapRenderer.tileToPixel(tx, ty);

@@ -33,7 +33,7 @@ const names = (key) => {
   const list = registry.slice(registry.indexOf(`\n  ${key}: [`) + 1).split(/\n  (?=\w)/)[0];
   return [...list.matchAll(/'((?:desk|pc|cafe)-[^']+)'/g)].map((m) => m[1]);
 };
-const SEATS = names('primarySeatNames');
+const SEATS = [...names('primarySeatNames'), ...floor.BASEMENT_SEATS];
 const CAFE = [...names('cafeSeatNames'), ...names('cafeStands')];
 
 const layer = (name) => map.layers.find((l) => l.name === name);
@@ -62,7 +62,7 @@ test('it is the size that the scene frames, and drawn only with our tiles', () =
 });
 
 test('everyone can walk from the door to every desk, seat and errand', () => {
-  assert.equal(SEATS.length, 16);
+  assert.equal(SEATS.length, 19);
   assert.equal(CAFE.length, 6);
   const { trayStand, machineStand, sinkStand } = floor.FLOOR_COFFEE;
   const places = [

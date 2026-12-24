@@ -9,33 +9,8 @@ import { CONSULTANTS } from '@shared/species';
 import { speakTogether } from '@/sound/speak';
 import { getActPictures, getConsultantFrames } from './cast';
 import { Character } from './Character';
+import { besideDesk, whoToAudit, type Level, type Tile } from './jokePlans';
 import type { TiledMapRenderer } from './TiledMapRenderer';
-
-interface Tile { x: number; y: number }
-export type Level = 'healthy' | 'steering' | 'constrained' | 'stopped';
-const SEVERITY: Record<Level, number> = { healthy: 0, steering: 1, constrained: 2, stopped: 3 };
-
-/** Who needs auditing most. They stay where they are unless somebody else is worse. */
-export function whoToAudit(levels: ReadonlyMap<string, Level>, now: string | null): string | null {
-  let worst = now !== null && levels.has(now) ? now : null;
-  for (const [id, level] of levels) if (worst === null || SEVERITY[level] > SEVERITY[levels.get(worst)!]) worst = id;
-  return worst;
-}
-
-/** Two places to stand by a desk, one on each side if there's room. */
-export function besideDesk(desk: Tile, free: (x: number, y: number) => boolean): [Tile, Tile] | null {
-  const near: Tile[] = [];
-  for (let y = desk.y - 2; y <= desk.y + 2; y++) for (let x = desk.x - 3; x <= desk.x + 3; x++) {
-    if ((x !== desk.x || y !== desk.y) && free(x, y)) near.push({ x, y });
-  }
-  // A step in front of the desk, so they don't cover who they've come to see.
-  const cost = (t: Tile, side: number): number => Math.abs(t.x - (desk.x + side)) * 2 + Math.abs(t.y - (desk.y + 1)) + (t.x === desk.x ? 3 : 0);
-  const best = (side: number, not?: Tile): Tile | undefined =>
-    near.filter((t) => !not || Math.abs(t.x - not.x) + Math.abs(t.y - not.y) > 1).sort((a, b) => cost(a, side) - cost(b, side))[0];
-  const left = best(-1);
-  const right = left && best(1, left);
-  return left && right ? [left, right] : null;
-}
 
 /** One asks, and then the other agrees. */
 const REPLY_AFTER = 3;
@@ -73,12 +48,12 @@ export class Bobs {
     if (level === 'healthy') this.levels.delete(agent); else this.levels.set(agent, level);
   }
 
-  update(dt: number): void {
+  update(dt: number, zoom = 1): void {
     for (const id of this.levels.keys()) if (!this.office.deskOf(id)) this.levels.delete(id);
     const who = this.office.quiet() ? null : whoToAudit(this.levels, this.at);
     if (who !== this.at) { this.at = who; this.stopped = false; if (who) void this.go(who); else this.leave(); }
     if (who && this.arrived === 2) this.talk(dt, this.levels.get(who) === 'stopped');
-    for (const bob of this.pair) bob.update(dt);
+    for (const bob of this.pair) { bob.setBubbleZoom(zoom); bob.update(dt); }
     if (!who && this.pair.length && this.pair.every((b) => !b.isVisible)) this.clear();
   }
 

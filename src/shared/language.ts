@@ -9,7 +9,7 @@
 import { createInstance } from 'i18next';
 import { native as english } from '../locales/en/app.json';
 import englishFlavor from '../locales/en/flavor.json';
-import { SOURCE_LANGUAGE, type Flavor, type LocaleInfo, type TextTree } from './locales';
+import { SOURCE_LANGUAGE, type Flavor, type LocaleInfo, type Sign, type TextTree } from './locales';
 import { CONSULTANTS, type SpeakerId, type SpeciesId } from './species';
 import type { ActKind } from './jobShow';
 import { Rotation, takesOf, textOf, type Line, type Utterance } from './speech';
@@ -83,6 +83,11 @@ export function consultantLines(place: 'audit' | 'stop', roll = Math.random()): 
   const asked = turns.next(`bobs.${place}`, first, roll);
   const reply = asked && second[first.indexOf(asked)];
   return asked && reply ? [textOf(asked), textOf(reply)] : undefined;
+}
+
+/** What's written on one of the office's own bits of paper. Undefined if this language has nothing for it. */
+export function sign(id: Sign, vars: Record<string, string | number> = {}): string | undefined {
+  return flavor.signs?.[id]?.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(vars[name] ?? ''));
 }
 
 /** The recordings of something an animal is saying. None, if it isn't one of its recorded lines. */

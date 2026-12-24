@@ -103,6 +103,9 @@
       ],
       "table": [
         "I’m on my break. it’s going on nine hours."
+      ],
+      "basement": [
+        "quiet down here. I could stay. I might."
       ]
     },
     "pig": {
@@ -124,6 +127,9 @@
       ],
       "table": [
         "can I sit here? ...I’ll stand."
+      ],
+      "basement": [
+        "welcome. please don’t talk to the boiler. it’s shy."
       ]
     },
     "shark": {
@@ -145,6 +151,9 @@
       ],
       "table": [
         "I sat down and everyone remembered a meeting."
+      ],
+      "basement": [
+        "my desk is in the basement now. I see well in the dark."
       ]
     },
     "colt": {
@@ -165,6 +174,9 @@
       ],
       "table": [
         "if this is about karaoke, I’m moving."
+      ],
+      "basement": [
+        "even the boiler guy asked about my name."
       ]
     },
     "kangaroo": {
@@ -185,6 +197,9 @@
       ],
       "table": [
         "without the badges I’m six pounds lighter."
+      ],
+      "basement": [
+        "front desk’s in the basement. so who’s the front for?"
       ]
     },
     "frog": {
@@ -205,6 +220,9 @@
       ],
       "table": [
         "those two are dating. ...they’re brothers?"
+      ],
+      "basement": [
+        "they moved me downstairs. clearly a promotion."
       ]
     },
     "donkey": {
@@ -225,6 +243,9 @@
       ],
       "table": [
         "put a door in that wall and I’d save eleven steps."
+      ],
+      "basement": [
+        "huh. I can hear my own TV from here."
       ]
     },
     "bobcat-a": {
@@ -360,5 +381,14 @@
       "doesn’t matter.",
       "...fine."
     ]
-  ]
+  ],
+  "signs": {
+    "ringi": "Sign here",
+    "approved": "SIGNED",
+    "report": "TPS Report",
+    "badges": "{{count}} badges. That’s the minimum, apparently",
+    "fraction": "{{amount}} of that went somewhere",
+    "monday": "MONDAY",
+    "basement": "BASEMENT"
+  }
 }

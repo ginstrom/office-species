@@ -69,7 +69,15 @@
     "copier/jam_1/0,1",
     "copier/jam_1/1,1",
     "desk_side_bear/main/0,0",
-    "desk_side_pig/main/0,0"
+    "desk_side_pig/main/0,0",
+    "boiler/main/0,0",
+    "boiler/main/1,0",
+    "boiler/main/0,1",
+    "boiler/main/1,1",
+    "boxes/main/0,0",
+    "boxes/main/0,1",
+    "floor_concrete/main/0,0",
+    "wall_pipe/main/0,0"
   ],
   "version": 1
 }

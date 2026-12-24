@@ -1,0 +1,21 @@
+# A pipe goes somewhere.
+canvas = "tile"
+[frames]
+main = """
+uuuuuuuuuuuuuuuu
+kkkkkkkkkkkkkkkk
+MMMMMMMMMMMMMMMM
+MMMMMMMWMMMMMMMM
+kkkkkkkkkkkkkkkk
+nhhhhhhhkRhhhhhh
+nnnnnnnnkRnnnnnn
+NNNNNNNNkRNNNNNN
+kkkkkkkkkkkkkkkk
+MMMMMMMMMMMMMMMM
+MMMMMMMMMMMMMMWM
+WWWWWWWWWWWWWWWW
+MMMWMMMMMMMWMMMM
+MMMWMMMMMMMWMMMM
+WWWWWWWWWWWWWWWW
+kkkkkkkkkkkkkkkk
+"""

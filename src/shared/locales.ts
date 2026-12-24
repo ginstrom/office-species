@@ -43,12 +43,17 @@ export interface LocaleInfo {
   bubble?: { columns: number };
 }
 
+export const SIGNS = ['ringi', 'approved', 'report', 'badges', 'fraction', 'monday', 'basement'] as const;
+export type Sign = typeof SIGNS[number];
+
 export interface Flavor {
   cast?: Partial<Record<SpeakerId, { name: string; blurb: string }>>;
   /** By species, then by place. `any` fits every place, and `all` every animal. */
   chatter?: Partial<Record<SpeakerId | 'all', Partial<Record<string, Line[]>>>>;
   /** Said when handing work out, taking it, finishing it and delivering it. */
   work?: Partial<Record<SpeciesId, Partial<Record<ActKind, Line[]>>>>;
+  /** The office's own paperwork, each beside plain words that say the same (components/Signs.tsx). */
+  signs?: Partial<Record<Sign, string>>;
   /** Conversations for two, taking turns. */
   exchanges?: string[][];
 }
@@ -162,6 +167,7 @@ export function checkLocale(code: string, files: LocaleFiles, source: TextTree, 
     else names.add(who.name.toLowerCase());
     if (!Object.values(flavor?.chatter?.[id as SpeciesId] ?? {}).some((lines) => lines?.length)) missing.push(`flavor: ${id} has no lines`);
   }
+  for (const id of SIGNS) if (!flavor?.signs?.[id]) missing.push(`flavor: no ${id} sign`);
   // The Bobs share a name. That's the joke, and nobody types it to pick one.
   for (const id of CONSULTANTS) {
     if (!flavor?.cast?.[id]?.name) missing.push(`flavor: ${id} needs a name`);

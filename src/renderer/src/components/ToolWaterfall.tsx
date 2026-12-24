@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useAgentSpans, useFleetTelemetry, totalTokens, cacheFraction } from '@/hooks/useTelemetry';
 import { mainText } from '@/i18n';
+import { Fraction } from './Signs';
 
 /**
  * Per-agent tool-call timeline (#7B.2) — a horizontal waterfall of tool spans
@@ -30,6 +31,7 @@ export function ToolWaterfall({ agentId }: { agentId: string }) {
         {sample ? (
           <>
             <span><strong>${sample.usd.toFixed(2)}</strong></span>
+            <Fraction usd={sample.usd} />
             <span style={{ color: 'var(--cth-ink-700)' }}>
               {t('toolWaterfall.fresh', { tokens: fmtTokens(sample.input + sample.cacheCreation) })}
             </span>
