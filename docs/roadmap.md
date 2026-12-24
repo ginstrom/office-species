@@ -55,7 +55,7 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 
 - [x] Confirm the Suno Pro plan, reread its terms, and add `LICENSE-ASSETS` for the music
 - [x] Move Yomi's sound and narration tool to its own repo, [sound-tool](https://github.com/ginstrom/sound-tool), and have both projects use it (R12)
-- [ ] Give it a language setting, and hold a Japanese listening test: the bear and the pig, two engines, five lines each. One of the bear's is 「……助かるんだよねえ」, and the engine that can't make it sound like an order loses
+- [x] Give it a language setting, and hold a Japanese listening test: the bear and the pig, two engines, five lines each. One of the bear's is 「……助かるんだよねえ」, and the engine that can't make it sound like an order loses
 - [x] Sound player: volumes, mute, pause rules, and music that follows the office
 - [x] Give each job a history ([#4](https://github.com/ginstrom/office-species/issues/4))
 - [ ] Act out real work ([#5](https://github.com/ginstrom/office-species/issues/5)). The bear and the pig take and finish it, without sound so far

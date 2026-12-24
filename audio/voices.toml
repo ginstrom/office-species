@@ -1,0 +1,31 @@
+# Who speaks, and how. In the listening test of 24 December 2026, someone fluent
+# scored two engines without knowing which was which. Chatterbox averaged 4.4
+# out of 5 for naturalness and Qwen3 4.0, and Qwen3's bear didn't sound like
+# the same bear from one line to the next.
+#
+# Each voice was designed from a written description (bakeoff.toml), and
+# Chatterbox speaks in it from that one clip. No real person's voice is used.
+#
+# Chatterbox guesses at how kanji are read, so every line needs its `spoken`
+# text in kana. It's weak on questions that have no か. Listen to those.
+adapter_version = 1
+
+[ja_bear]
+language = "ja"
+engine = "chatterbox_multilingual"
+model = "mlx-community/chatterbox-multilingual-v3"
+revision = "03565773edd72e949572557597af8063bb49a18a"
+upstream = "ResembleAI/chatterbox@5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"   # MIT
+
+[ja_bear.clips]
+neutral = "sources/voices/voice_bear_neutral.flac"
+
+[ja_pig]
+language = "ja"
+engine = "chatterbox_multilingual"
+model = "mlx-community/chatterbox-multilingual-v3"
+revision = "03565773edd72e949572557597af8063bb49a18a"
+upstream = "ResembleAI/chatterbox@5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"   # MIT
+
+[ja_pig.clips]
+neutral = "sources/voices/voice_pig_neutral.flac"
