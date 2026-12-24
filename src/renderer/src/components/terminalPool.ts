@@ -122,6 +122,7 @@ export interface TerminalEntry {
 const pool = new Map<string, TerminalEntry>();
 
 import { parseHexColor, oscColorBody, isDarkBackground } from './termColor';
+import { monoStack } from '@/i18n/localeFonts';
 
 type ThemeMap = Record<string, string>;
 
@@ -163,7 +164,7 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
     theme,
     // v0.3.4: JetBrains Mono replaces VT323 — the narrow CRT face strained at
     // data density. lineHeight stays 1.0 so TUI box-drawing rows stay joined.
-    fontFamily: '"JetBrains Mono", "SF Mono", Menlo, monospace',
+    fontFamily: monoStack(),
     fontSize,
     lineHeight: 1.0,
     cursorBlink: true,
@@ -266,7 +267,7 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
   // stale event is suppressed in the main process and never reaches here.
   entry.unsub.push(window.cth.onPtyExit(ptyId, ({ exitCode, signal }) => {
     entry.exited = true;
-    term.writeln(`\r\n\x1b[2m─ process exited (code ${exitCode}${signal ? `, signal ${signal}` : ''}) ─\x1b[0m`);
+    term.writeln(`\r\n\x1b[2m─ ${signal ? i18n.t('terminalLine.exitedSignal', { code: exitCode, signal }) : i18n.t('terminalLine.exited', { code: exitCode })} ─\x1b[0m`);
   }));
   // A first-time engine-CLI install just finished and the agent is auto
   // restart-and-continuing into THIS same pty (main re-ran the spawn). Re-arm the
@@ -281,7 +282,7 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
     // The CLI would not reopen the last session. Its error and the exit
     // line are cleared above; one quiet line says what happened instead.
     if (info?.startedFresh) {
-      try { term.writeln(STARTED_FRESH_LINE); } catch { /* not yet open */ }
+      try { term.writeln(startedFreshLine()); } catch { /* not yet open */ }
     }
   }));
   // I2: the engine CLI is not installed. Nothing was spawned, so there is no
@@ -1198,7 +1199,7 @@ export function reflowTerminal(ptyId: string): void {
 
 /** What the terminal says when a refused resume started the agent fresh: the
  *  words the agent's row uses for the same thing, dim, like the resume line. */
-export const STARTED_FRESH_LINE = '\x1b[2m─ started fresh, last session not found ─\x1b[0m';
+export const startedFreshLine = (): string => `\x1b[2m─ ${i18n.t('office.activity.live.startedFresh')} ─\x1b[0m`;
 
 /**
  * Soft-reset a pooled terminal for an IN-PLACE pty respawn (the same ptyId is
@@ -1236,7 +1237,7 @@ export function resetTerminal(
   setCliSetup(entry, null);
   try {
     if (opts.preserveScrollback) {
-      entry.term.writeln('\r\n\x1b[2m─ resuming existing session ─\x1b[0m');
+      entry.term.writeln(`\r\n\x1b[2m─ ${i18n.t('terminalLine.resuming')} ─\x1b[0m`);
     } else {
       // Fresh sessions need a clean grid; resume keeps the existing scrollback.
       entry.term.reset();

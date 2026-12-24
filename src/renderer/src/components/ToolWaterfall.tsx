@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useAgentSpans, useFleetTelemetry, totalTokens, cacheFraction } from '@/hooks/useTelemetry';
+import { mainText } from '@/i18n';
 
 /**
  * Per-agent tool-call timeline (#7B.2) — a horizontal waterfall of tool spans
@@ -61,7 +62,7 @@ export function ToolWaterfall({ agentId }: { agentId: string }) {
               <div style={{ flex: 1, height: 12, background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)' }}>
                 <div
                   title={s.error
-                    ? `${s.tool}: ${s.error}`
+                    ? `${s.tool}: ${mainText(s.error)}`
                     : ok
                       ? t('toolWaterfall.barOk', { tool: s.tool, ms: s.durationMs })
                       : t('toolWaterfall.barFailed', { tool: s.tool, ms: s.durationMs })}

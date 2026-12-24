@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
 
-const { DEFAULT_GOD_NAME, resolveGodName } = loadTs('src/shared/godIdentity.ts');
+const { defaultGodName, resolveGodName } = loadTs('src/shared/godIdentity.ts');
 
 test('a persisted rename wins over the default', () => {
   assert.equal(resolveGodName('Savvas'), 'Savvas');
@@ -12,8 +12,8 @@ test('a persisted rename wins over the default', () => {
 });
 
 test('nothing persisted yet falls back to the default', () => {
-  assert.equal(resolveGodName(undefined), DEFAULT_GOD_NAME);
-  assert.equal(resolveGodName(null), DEFAULT_GOD_NAME);
-  assert.equal(resolveGodName(''), DEFAULT_GOD_NAME);
-  assert.equal(resolveGodName('   '), DEFAULT_GOD_NAME); // whitespace-only is not a real name
+  assert.equal(resolveGodName(undefined), defaultGodName());
+  assert.equal(resolveGodName(null), defaultGodName());
+  assert.equal(resolveGodName(''), defaultGodName());
+  assert.equal(resolveGodName('   '), defaultGodName()); // whitespace-only is not a real name
 });

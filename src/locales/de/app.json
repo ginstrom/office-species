@@ -1199,7 +1199,7 @@
     "versionNotice": "Installiert: {{installed}}. Diese App ist mit {{pinned}} getestet. Es wurde nichts geändert.",
     "title": "VORAUSSETZUNGEN",
     "checking": "Prüfe, was installiert ist…",
-    "summary": "{{ready}} von {{total}} bereit{{missing}}",
+    "summary": "{{ready}} von {{total}} bereit",
     "recheck": "erneut prüfen",
     "checkingBtn": "wird geprüft…",
     "statusReady": "BEREIT",

@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CodexFolderEntry, CodexHeldState } from '@shared/codexFolders';
 import { PixelButton } from './PixelButton';
+import { mainText, caughtText } from '@/i18n';
 
 const overlay: CSSProperties = {
   position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -148,10 +149,10 @@ export function CodexFolderCard({ ptyId, agentName, state, placement = 'pane', o
       const r = await window.cth.codexAllowFolder(ptyId);
       if (r.ok) { onStarted?.(r); return; }
       // Held again (a worktree's own .codex): main pushes the new hold, which redraws the card.
-      if (!r.codexFolders?.length) setRefused(r.error ?? 'refused');
+      if (!r.codexFolders?.length) setRefused(r.error ? mainText(r.error) : t('common.noReason'));
       onRefused?.();
     } catch (e) {
-      setRefused(e instanceof Error ? e.message : String(e));
+      setRefused(caughtText(e));
       onRefused?.();
     } finally { setBusy(false); }
   };

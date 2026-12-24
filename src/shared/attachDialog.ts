@@ -16,6 +16,8 @@
  * trailing slash, so the chip and the message line both say it is a folder.
  */
 
+import { nativeText } from './language';
+
 export type AttachWant = 'any' | 'files' | 'folders';
 
 export interface AttachDialogOptions {
@@ -24,11 +26,12 @@ export interface AttachDialogOptions {
   filters?: { name: string; extensions: string[] }[];
 }
 
-export const ATTACH_FILTERS: { name: string; extensions: string[] }[] = [
-  { name: 'All Files', extensions: ['*'] },
-  { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'heic', 'tiff', 'avif'] },
+/** A function, because the names are in the language in use. */
+export const attachFilters = (): { name: string; extensions: string[] }[] => [
+  { name: nativeText('native.pick.allFiles'), extensions: ['*'] },
+  { name: nativeText('native.pick.images'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'heic', 'tiff', 'avif'] },
   { name: 'PDF', extensions: ['pdf'] },
-  { name: 'Videos', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'mpg', 'mpeg'] }
+  { name: nativeText('native.pick.videos'), extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'mpg', 'mpeg'] }
 ];
 
 /** One picker takes files and folders together only on the Mac. */
@@ -45,9 +48,9 @@ export function attachWants(platform: string): AttachWant[] {
  *  to files, the old behaviour, rather than a folder picker nobody expected. */
 export function attachDialogOptions(platform: string, want: AttachWant = 'any'): AttachDialogOptions {
   const kind: AttachWant = want === 'any' && !mixesFilesAndFolders(platform) ? 'files' : want;
-  if (kind === 'folders') return { title: 'Attach folders', properties: ['openDirectory', 'multiSelections'] };
-  if (kind === 'files') return { title: 'Attach files', properties: ['openFile', 'multiSelections'], filters: ATTACH_FILTERS };
-  return { title: 'Attach files or folders', properties: ['openFile', 'openDirectory', 'multiSelections'], filters: ATTACH_FILTERS };
+  if (kind === 'folders') return { title: nativeText('native.pick.attachFolders'), properties: ['openDirectory', 'multiSelections'] };
+  if (kind === 'files') return { title: nativeText('native.pick.attachFiles'), properties: ['openFile', 'multiSelections'], filters: attachFilters() };
+  return { title: nativeText('native.pick.attachAny'), properties: ['openFile', 'openDirectory', 'multiSelections'], filters: attachFilters() };
 }
 
 /** A chosen path's name for the chip and the message: a folder ends in "/". */

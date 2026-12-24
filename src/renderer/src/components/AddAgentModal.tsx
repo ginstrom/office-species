@@ -34,6 +34,8 @@ import {
 } from '@/store/config';
 import { useRtl } from '@/i18n/useDirection';
 import { BooCopied, WebTick, settle, useKitOn } from './season/Kit';
+import { mainText } from '@/i18n';
+import { NO_DESCRIPTION } from '@shared/agentRole';
 
 const ACCENTS: AccentColorName[] = ['coral', 'mint', 'sky', 'lemon', 'lilac', 'peach'];
 
@@ -54,30 +56,30 @@ const ossGroupHead: CSSProperties = {
 // role so a user isn't staring at a blank field (item 7). The template BRIEFINGS
 // stay English (they become agent prompts — see the i18n report); only the
 // picker labels are translated.
-const DESCRIPTION_TEMPLATES: { labelKey: string; description: string; goal: string }[] = [
+const DESCRIPTION_TEMPLATES: { labelKey: string; descriptionKey: string; goal: string }[] = [
   {
     labelKey: 'addAgent.templatesHint.repoJanitor.label',
-    description: 'keeps the codebase tidy and healthy',
+    descriptionKey: 'addAgent.templateDesc.repoJanitor',
     goal: 'Continuously hunt for dead code, lint errors, flaky tests, and small safe refactors. Fix the safe ones and leave a note for anything risky. Never change behavior without flagging it.'
   },
   {
     labelKey: 'addAgent.templatesHint.docsWriter.label',
-    description: 'keeps docs in sync with the code',
+    descriptionKey: 'addAgent.templateDesc.docsWriter',
     goal: 'Watch for code changes that outdate the README and docs, then update them. Write for newcomers and prefer concrete examples over prose.'
   },
   {
     labelKey: 'addAgent.templatesHint.bugTriager.label',
-    description: 'investigates and root-causes bugs',
+    descriptionKey: 'addAgent.templateDesc.bugTriager',
     goal: 'For each reported issue: reproduce it, find the root cause, then propose a minimal fix with evidence. No fixes without a confirmed root cause.'
   },
   {
     labelKey: 'addAgent.templatesHint.researchAssistant.label',
-    description: 'gathers and summarizes information',
+    descriptionKey: 'addAgent.templateDesc.researchAssistant',
     goal: 'Research the questions you are given across multiple sources, verify the key claims, and return a concise, cited summary.'
   },
   {
     labelKey: 'addAgent.templatesHint.releaseManager.label',
-    description: 'prepares and ships releases',
+    descriptionKey: 'addAgent.templateDesc.releaseManager',
     goal: 'Track what has shipped since the last release, update the changelog and version, and draft clear release notes.'
   }
 ];
@@ -230,7 +232,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   const [command, setCommand] = useState(
     pendingHire ? hireCommand(pendingHire) : buildSpawnCommand(config, initialModel, initialProvider)
   );
-  const [description, setDescription] = useState(pendingHire?.description ?? 'a fresh harness');
+  const [description, setDescription] = useState(pendingHire?.description ?? '');
   const [hireMeta, setHireMeta] = useState<HireManifest | null>(pendingHire);
 
   // Picking a model rebuilds the command; the command field stays editable for
@@ -319,7 +321,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     setError(undefined);
     const res = await window.cth.chooseFolder();
     if (res.ok) setCwd(res.path);
-    else if (res.error !== 'cancelled') setError(res.error);
+    else if (res.error !== 'cancelled') setError(mainText(res.error));
   };
 
   /** Register `path` as a project (folder quick-pick) right now: dedupe-prepend,
@@ -362,7 +364,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     setError(undefined);
     const res = await window.cth.chooseFolder();
     if (res.ok) await registerProject(res.path);
-    else if (res.error !== 'cancelled') setError(res.error);
+    else if (res.error !== 'cancelled') setError(mainText(res.error));
   };
 
   /** Apply an imported manifest to every form field (file import path). The
@@ -379,7 +381,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     setProvider(m.provider ?? initialProvider);
     setModel(m.model);
     setCommand(hireCommand(m));
-    setDescription(m.description ?? 'a fresh harness');
+    setDescription(m.description ?? '');
     setGoal(m.goal ?? '');
     setIsolate(m.isolate ?? false);
     setResumeSessionId('');
@@ -409,10 +411,9 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     const res = await window.cth.importHireFiles();
     if (res.manifests.length > 0) enqueuePendingHires(res.manifests);
     if (res.errors.length > 0) {
-      const noun = res.errors.length === 1 ? 'file' : 'files';
-      setError(`Skipped ${res.errors.length} invalid ${noun}: ${res.errors.join(' · ')}`);
+      setError(tr('addAgent.skippedFiles', { count: res.errors.length, why: res.errors.map(mainText).join(' · ') }));
     } else if (!res.ok && res.error && res.error !== 'cancelled') {
-      setError(res.error);
+      setError(mainText(res.error));
     }
   };
 
@@ -441,7 +442,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
       name: name.trim(),
       character,
       accent,
-      description: description.trim() || 'a fresh harness',
+      description: description.trim() || NO_DESCRIPTION,
       cwd,
       goal: goal.trim() || undefined,
       command: command.trim(),
@@ -486,7 +487,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
       // The folder's own Codex settings wait for the person's OK.
       // No agent is added, so the card shows here; its Allow finishes this press.
       if (spawnRes.codexFolders?.length) { setHeld(attempt); return; }
-      setError(spawnRes.error ?? 'spawn failed');
+      setError(spawnRes.error ? mainText(spawnRes.error) : tr('addAgent.spawnFailed'));
       return;
     }
     await finishStart(attempt, spawnRes);
@@ -523,7 +524,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
       cwd: spawnedCwd,
       goal: a.goal,
       status: 'idle',
-      action: a.resuming && spawnRes.resumeNotFound ? 'session not found — fresh start' : 'starting up',
+      action: a.resuming && spawnRes.resumeNotFound ? 'started fresh, last session not found' : 'starting up',
       progress: 0,
       currentStation: 'desk',
       ptyId: a.ptyId,
@@ -770,7 +771,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                               cursor: 'pointer',
                               border: 'none'
                             }}
-                            aria-label={a}
+                            aria-label={tr(`accent.${a}`)}
                           />
                         ))}
                       </div>
@@ -832,8 +833,8 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                               </button>
                               <button
                                 onClick={() => unregisterProject(r)}
-                                title={`Remove ${basename(r)} from this list. The folder itself is left alone.`}
-                                aria-label={`Remove ${basename(r)} from the project list`}
+                                title={tr('addAgent.removeProjectTip', { name: basename(r) })}
+                                aria-label={tr('addAgent.removeProject', { name: basename(r) })}
                                 style={{
                                   padding: '3px 6px 1px 2px',
                                   background: 'transparent',
@@ -1072,7 +1073,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                         {DESCRIPTION_TEMPLATES.map((t) => (
                           <button
                             key={t.labelKey}
-                            onClick={() => { setDescription(t.description); setGoal(t.goal); }}
+                            onClick={() => { setDescription(tr(t.descriptionKey)); setGoal(t.goal); }}
                             title={t.goal}
                             style={{
                               padding: '3px 8px 1px',

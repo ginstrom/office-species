@@ -11,6 +11,7 @@ import {
 import { formatWeekly, nextWeeklyFireMs, withSavedZone } from '@shared/weeklySchedule';
 import { receiverOptions, receiverShown, receiverWords, tempReceiverLabel, type ReceiverAgent, type ReceiverOption } from './receiverOptions';
 import { useRtl } from '@/i18n/useDirection';
+import { spanWords } from '@/i18n/time';
 
 /**
  * SCHEDULES — recurring auto-dispatched missions. The oldest trigger type, and
@@ -49,7 +50,7 @@ function relTime(ms: number, t: TFunction): string {
   if (a < 45_000) return t('schedulesSection.justNow');
   const mins = Math.round(a / 60_000);
   const unit = mins < 60 ? `${mins}m` : mins < 1440 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`;
-  return past ? t('schedulesSection.ago', { unit }) : t('schedulesSection.in', { unit });
+  return past ? t('schedulesSection.ago', { unit: spanWords(unit, t) }) : t('schedulesSection.in', { unit: spanWords(unit, t) });
 }
 
 export function SchedulesSection({ onSummary }: { onSummary?: (s: string) => void }) {
@@ -109,7 +110,7 @@ export function SchedulesSection({ onSummary }: { onSummary?: (s: string) => voi
 
   const targetName = (to: string) =>
     to === 'broadcast' ? t('schedulesSection.everyone')
-      : to === 'god' ? (agents.find((a) => a.isGod)?.name ?? 'the orchestrator')
+      : to === 'god' ? (agents.find((a) => a.isGod)?.name ?? t('sidebarMore.orchestrator'))
         : tempReceiverLabel(to, agents, receiverWords(t)) ?? agents.find((a) => a.id === to)?.name ?? to;
   const targets = missionTargets(agents, t);
 
@@ -190,7 +191,7 @@ type RosterAgent = ReceiverAgent;
 function missionTargets(agents: readonly RosterAgent[], t: TFunction): ReceiverOption[] {
   return [
     { value: 'broadcast', label: t('schedulesSection.everyone') },
-    ...receiverOptions(agents, { value: 'god', label: agents.find((a) => a.isGod)?.name ?? 'the orchestrator' }, receiverWords(t), agents.filter((a) => !a.isGod))
+    ...receiverOptions(agents, { value: 'god', label: agents.find((a) => a.isGod)?.name ?? t('sidebarMore.orchestrator') }, receiverWords(t), agents.filter((a) => !a.isGod))
   ];
 }
 
@@ -273,7 +274,7 @@ function MissionRow({ mission, targetName, agents, onPatch, onDelete }: {
               {heartbeat ? t('schedulesSection.beat') : storedWeekly ? formatWeekly(storedWeekly) : fmtInterval(mission.intervalMs)}
             </Chip>
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {mission.label}
+              {heartbeat && mission.label === 'Floor heartbeat' ? t('schedulesSection.heartbeatLabel') : mission.label}
             </span>
           </span>
         }
@@ -289,7 +290,7 @@ function MissionRow({ mission, targetName, agents, onPatch, onDelete }: {
           background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
           fontFamily: 'var(--cth-font-mono)', fontSize: 11, lineHeight: '15px',
           color: 'var(--cth-ink-700)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
-        }}>{mission.body.trim() || t('schedulesSection.noPrompt')}</div>
+        }} data-log>{mission.body.trim() || t('schedulesSection.noPrompt')}</div>
       )}
 
       {open && (

@@ -1199,7 +1199,7 @@
     "versionNotice": "설치된 버전: {{installed}}. 이 앱은 {{pinned}} 버전으로 테스트되었습니다. 변경된 것은 없습니다.",
     "title": "사전 요구 사항",
     "checking": "설치된 항목 확인 중…",
-    "summary": "{{total}}개 중 {{ready}}개 준비됨{{missing}}",
+    "summary": "{{total}}개 중 {{ready}}개 준비됨",
     "recheck": "다시 확인",
     "checkingBtn": "확인 중…",
     "statusReady": "준비됨",

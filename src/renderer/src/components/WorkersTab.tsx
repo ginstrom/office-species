@@ -1,7 +1,9 @@
+import { defaultGodName } from '@shared/godIdentity';
 import { useEffect, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
 import { useStore } from '@/store/store';
+import { spanWords } from '@/i18n/time';
 
 /**
  * WORKERS — live god-triggered ephemeral Slack workers (the Phase-1 spawn loop):
@@ -66,7 +68,7 @@ function StatusBadge({ w }: { w: WorkerSnapshot }) {
 
 export function WorkersTab() {
   const { t } = useTranslation();
-  const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? 'the orchestrator';
+  const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? defaultGodName();
   const [data, setData] = useState<WorkersData | null>(null);
   const [stopping, setStopping] = useState<Record<string, boolean>>({});
 
@@ -136,9 +138,9 @@ export function WorkersTab() {
                 <div style={metaRow}>
                   <span title={t('workersTab.workerIdTitle')}>{w.workerId}</span>
                   <span title={t('workersTab.baseBranchTitle')}>{t('workersTab.base', { branch: w.baseBranch })}</span>
-                  <span title={t('workersTab.upSinceTitle')}>{t('workersTab.up', { age: relAge(w.ageMs) })}</span>
+                  <span title={t('workersTab.upSinceTitle')}>{t('workersTab.up', { age: spanWords(relAge(w.ageMs), t) })}</span>
                   <span title={t('workersTab.idleTitle')}>
-                    {w.idleMs === null ? t('workersTab.ptyGone') : t('workersTab.idle', { age: relAge(w.idleMs) })}
+                    {w.idleMs === null ? t('workersTab.ptyGone') : t('workersTab.idle', { age: spanWords(relAge(w.idleMs), t) })}
                   </span>
                   <span title={t('workersTab.tokensTitle')}>
                     {t('workersTab.tokens', { value: fmtTokens(w.tokensUsed) })}{w.tokenCap !== null ? ` / ${fmtTokens(w.tokenCap)}` : ` · ${t('workersTab.uncapped')}`}

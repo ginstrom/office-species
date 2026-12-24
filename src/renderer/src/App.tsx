@@ -80,7 +80,7 @@ function BootOverlay({ onboardingComplete }: { onboardingComplete: boolean | und
       }}
     >
       <div style={{ width: 360 }}>
-        <PixelPanel variant="dialog" title="CLOCKING IN" noPadding>
+        <PixelPanel variant="dialog" title={t('shell.clockingIn')} noPadding>
           <div style={{ padding: 20, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
             <div style={{ display: 'flex', gap: 6 }}>
               {[0, 1, 2, 3].map((i) => (
@@ -88,13 +88,13 @@ function BootOverlay({ onboardingComplete }: { onboardingComplete: boolean | und
               ))}
             </div>
             <p style={{ margin: 0, fontSize: 13, lineHeight: '20px', textAlign: 'center', color: 'var(--cth-ink-700)' }}>
-              {t('pro.boot.restoring', { count: gate.remaining, defaultValue: 'Restoring your agents… ({{count}} left)' })}
+              {t('pro.boot.restoring', { count: gate.remaining })}
             </p>
             <p style={{ margin: 0, fontSize: 12, lineHeight: '18px', textAlign: 'center', color: 'var(--cth-ink-500)' }}>
-              {t('pro.boot.note', 'Reconnecting each session where it left off.')}
+              {t('pro.boot.note')}
             </p>
             {gate.skippable && (
-              <PixelButton variant="secondary" size="md" onClick={skipBootWait}>{t('pro.boot.skip', 'Continue without waiting')}</PixelButton>
+              <PixelButton variant="secondary" size="md" onClick={skipBootWait}>{t('pro.boot.skip')}</PixelButton>
             )}
           </div>
         </PixelPanel>
@@ -138,6 +138,7 @@ const TOP_BUTTON: CSSProperties = {
 };
 
 export function App() {
+  const { t } = useTranslation();
   // Point every {{godName}} string at the orchestrator's real, renameable name.
   useGodNameSync();
   // Mirror the document only for a user who has picked an RTL app language.
@@ -455,7 +456,7 @@ export function App() {
           fontSize: 13,
           color: 'var(--cth-ink-500)'
         }}>
-          {config.autoMode ? 'auto mode on' : 'auto mode off'}
+          {config.autoMode ? t('shell.autoOn') : t('shell.autoOff')}
         </span>
         {/* Usage limits: 28 px to match the buttons beside it. It takes the
             right hand push. */}
@@ -466,8 +467,8 @@ export function App() {
         <button
           className="cth-titlebar-nodrag cth-tip"
           onClick={flipTheme}
-          data-tip={appThemeNow === 'dark' ? 'Light theme' : 'Dark theme'}
-          aria-label="Toggle dark mode"
+          data-tip={appThemeNow === 'dark' ? t('shell.lightTheme') : t('shell.darkTheme')}
+          aria-label={t('shell.toggleDark')}
           style={{ ...TOP_BUTTON, fontSize: 13, lineHeight: 1 }}
         >
           {appThemeNow === 'dark' ? '☀' : '☾'}
@@ -477,8 +478,8 @@ export function App() {
         <button
           className="cth-titlebar-nodrag cth-settings-btn cth-tip"
           onClick={() => window.dispatchEvent(new CustomEvent('cth:open-settings'))}
-          data-tip="Settings"
-          aria-label="Settings"
+          data-tip={t('shell.settings')}
+          aria-label={t('shell.settings')}
           style={TOP_BUTTON}
         >
           <GearGlyph />
@@ -487,8 +488,8 @@ export function App() {
         <button
           className="cth-titlebar-nodrag cth-tip"
           onClick={toggleFocusMode}
-          data-tip={fullscreenAgentId ? 'Exit focus mode (Esc)' : 'Focus mode'}
-          aria-label="Toggle focus mode"
+          data-tip={fullscreenAgentId ? t('shell.exitFocus') : t('shell.focus')}
+          aria-label={t('shell.toggleFocus')}
           style={TOP_BUTTON}
         >
           {fullscreenAgentId ? <CollapseGlyph /> : <ExpandGlyph />}
@@ -522,14 +523,14 @@ export function App() {
               pointerEvents: 'none'
             }}>
               <div style={{ pointerEvents: 'auto', width: 360 }}>
-                <PixelPanel variant="dialog" title="EMPTY FLOOR" noPadding>
+                <PixelPanel variant="dialog" title={t('shell.emptyFloor')} noPadding>
                   <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
                     <p style={{ margin: 0, fontSize: 13, lineHeight: '20px' }}>
-                      No agents on the floor yet. Spawn one to see real claude output stream in here.
+                      {t('shell.emptyFloorBody')}
                     </p>
                     <PixelButton variant="primary" size="md" onClick={() => setAddAgentOpen(true)}>
                       <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                        <Icon name="plus" /> add agent
+                        <Icon name="plus" /> {t('shell.addAgent')}
                       </span>
                     </PixelButton>
                   </div>
@@ -561,10 +562,10 @@ export function App() {
               <div style={{
                 fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px',
                 color: 'var(--cth-ink-500)'
-              }}>WAKING THE FLOOR</div>
+              }}>{t('shell.waking')}</div>
               <p style={{ margin: 0, fontSize: 13, textAlign: 'center', color: 'var(--cth-ink-700)' }}>
-                {bootingGodName} is clocking in.<br />
-                The terminal will land here once he's seated.
+                {t('shell.wakingName', { name: bootingGodName })}<br />
+                {t('shell.wakingBody')}
               </p>
             </PixelPanel>
           ) : (
@@ -576,14 +577,14 @@ export function App() {
               <div style={{
                 fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px',
                 color: 'var(--cth-ink-500)'
-              }}>NO AGENT SELECTED</div>
+              }}>{t('shell.noAgent')}</div>
               <p style={{ margin: 0, fontSize: 13, textAlign: 'center', color: 'var(--cth-ink-700)' }}>
-                Spawn an agent from the strip below.<br />
-                The terminal and command bar will land here.
+                {t('shell.noAgentBody')}<br />
+                {t('shell.noAgentBody2')}
               </p>
               <PixelButton variant="secondary" size="md" onClick={() => setAddAgentOpen(true)}>
                 <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                  <Icon name="plus" /> add agent
+                  <Icon name="plus" /> {t('shell.addAgent')}
                 </span>
               </PixelButton>
             </PixelPanel>

@@ -45,6 +45,7 @@ import { openQuestions } from '@/store/openQuestions';
 import { OFFICE_CAST, DEFAULT_CHARACTER } from '@/scene/office/castRoster';
 import { ORCHESTRATOR } from '@shared/species';
 import { terminalWorkOrderPrompt } from '../../../shared/terminalWorkOrder';
+import i18n from '@/i18n';
 
 const GOD_ID = 'god';
 const GOD_PTY = `pty-${GOD_ID}`;
@@ -529,7 +530,7 @@ export function useHive(config: HarnessConfig | null): void {
       godSpawning.current = true;
       // A prior rename (Edit Agent panel → renameAgent() → hive.ts's renameAgent())
       // persists straight into registry.json, so read it back here rather than
-      // hardcoding DEFAULT_GOD_NAME below — otherwise a custom name reverts on
+      // hardcoding the default below — otherwise a custom name reverts on
       // every respawn even though the registry still has it right.
       const reg = await window.cth.hiveRegistry().catch(() => null);
       const godName = resolveGodName(reg?.agents?.[GOD_ID]?.name);
@@ -561,7 +562,7 @@ export function useHive(config: HarnessConfig | null): void {
         name: godName,
         character: ORCHESTRATOR,
         accent: 'lemon',
-        description: 'Runs the office, sorts requests, and asks you only about critical calls.',
+        description: i18n.t('sidebarMore.orchestratorJob'),
         project: 'hive',
         tmuxTarget: '',
         cwd: config.harnessHome!,

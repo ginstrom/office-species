@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { CommitGraph } from '@/components/git/CommitGraph';
 import { FileIcon, IdeIcon, gitCodeColor } from './ideIcons';
 import { IDE_ROW_CLASS, ensureIdeSidebarStyle } from './SidebarChrome';
+import { mainText } from '@/i18n';
 
 // Local mirrors of the main-side git shapes (renderer-local by convention —
 // importing the preload module would drag electron into the bundle).
@@ -104,13 +105,13 @@ export function HistoryPane({ gitRoot, onOpenRevDiff }: {
     if (!c) return;
     const res = await window.cth.gitCommitFiles(gitRoot, sha);
     if (Array.isArray(res)) setFiles(res);
-    else setNote(res.error);
+    else setNote(mainText(res.error));
   }, [commits, gitRoot]);
 
   const jump = async (c: GitCommitRow) => {
     if (!window.confirm(t('gitPanes.jumpConfirm', { sha: c.shortSha, subject: c.subject.slice(0, 60) }))) return;
     const res = await window.cth.gitCheckout(gitRoot, c.sha, true);
-    setNote(res.ok ? t('gitPanes.nowAt', { sha: c.shortSha }) : res.error);
+    setNote(res.ok ? t('gitPanes.nowAt', { sha: c.shortSha }) : mainText(res.error));
     if (res.ok) void load(page);
   };
 
@@ -185,7 +186,7 @@ export function ComparePane({ gitRoot, onOpenRevDiff }: {
 
   useEffect(() => {
     void window.cth.gitBranches(gitRoot).then((res) => {
-      if ('error' in res) { setNote(res.error); return; }
+      if ('error' in res) { setNote(mainText(res.error)); return; }
       const all = [...res.local, ...res.remote];
       setBranches(all);
       if (res.current) setHead((h) => h || res.current!);
@@ -200,7 +201,7 @@ export function ComparePane({ gitRoot, onOpenRevDiff }: {
     setNote(t('gitPanes.comparing'));
     void window.cth.gitCompareRefs(gitRoot, base, head, mode).then((res) => {
       if (!alive) return;
-      if ('error' in res) { setNote(res.error); setResult(null); return; }
+      if ('error' in res) { setNote(mainText(res.error)); setResult(null); return; }
       setNote('');
       setResult(res);
     });
@@ -211,7 +212,7 @@ export function ComparePane({ gitRoot, onOpenRevDiff }: {
     if (!head) return;
     if (!window.confirm(t('gitPanes.switchConfirm', { head }))) return;
     const res = await window.cth.gitCheckout(gitRoot, head.replace(/^origin\//, ''), false);
-    setNote(res.ok ? t('gitPanes.switchedTo', { head }) : res.error);
+    setNote(res.ok ? t('gitPanes.switchedTo', { head }) : mainText(res.error));
   };
 
   const sel: React.CSSProperties = {

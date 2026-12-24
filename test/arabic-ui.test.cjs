@@ -21,7 +21,7 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const locale = (code) =>
-  JSON.parse(read(`src/renderer/src/i18n/locales/${code}.json`));
+  JSON.parse(read(`src/locales/${code}/app.json`));
 
 /** Every leaf path in a locale tree, arrays included by index. */
 function leaves(node, prefix = '') {
@@ -58,12 +58,8 @@ test('direction is decided by the SELECTED language and nothing else', () => {
 test('an unregistered language code is left-to-right, never guessed at', () => {
   const src = read('src/renderer/src/i18n/index.ts');
   // Exact set membership. A prefix match ('ar-EG'.startsWith('ar')) or a script
-  // guess would let an unknown value mirror somebody's UI, and LTR is the
-  // direction every existing user already has.
-  assert.match(src, /RTL_CODES\.has\(lng\)/,
-    'isRtlLanguage must be exact-match on a registered code');
-  assert.match(src, /LANGUAGES\.filter\(\(l\) => l\.dir === 'rtl'\)/,
-    'the RTL set must be derived from LANGUAGES, not maintained separately');
+  // guess would let an unknown value mirror somebody's UI.
+  assert.match(src, /return !!lng && INFOS\[lng\]\?\.dir === 'rtl';/);
 });
 
 test('every RTL CSS rule is scoped to [dir="rtl"], so LTR sees no change at all', () => {
@@ -170,30 +166,17 @@ test('no unbundled webfont rides in with the Arabic locale', () => {
 });
 
 // --- coverage and shape: what makes a PARTIAL translation safe -------------
+// test/locales.test.cjs checks the keys, placeholders and markup of every language.
 
-test('English is still the default, and still not auto-detected', () => {
+test('an Arabic string that is missing falls back to English, and the computer is never asked', () => {
   const code = strip(read('src/renderer/src/i18n/index.ts'));
-  assert.match(code, /return 'en';/, 'the fallback language must stay English');
-  assert.match(code, /fallbackLng: 'en'/, 'a missing Arabic key must fall back to English');
-  assert.ok(!code.includes('navigator'),
-    'adding a locale must not turn on OS auto-detect');
+  assert.match(code, /fallbackLng: SOURCE_LANGUAGE/);
+  assert.ok(!code.includes('navigator'), 'adding a locale must not turn on OS auto-detect');
 });
 
-test('ar is registered everywhere a language has to be registered', () => {
-  const src = read('src/renderer/src/i18n/index.ts');
-  assert.match(src, /ar: \{ translation: ar \}/, 'ar is missing from resources');
-  assert.match(src, /supportedLngs: \[[^\]]*'ar'[^\]]*\]/, 'ar is missing from supportedLngs');
-  assert.match(src, /code: 'ar'[^}]*dir: 'rtl'/, 'ar is not marked right-to-left');
-});
-
-test('every locale has exactly the same key tree', () => {
-  const e = pathsOf(en), a = pathsOf(ar), z = pathsOf(zh);
-  const missing = [...e.keys()].filter((k) => !a.has(k));
-  const extra = [...a.keys()].filter((k) => !e.has(k));
-  assert.deepEqual(missing, [], 'ar is missing keys — they would silently fall back');
-  assert.deepEqual(extra, [], 'ar has keys en does not — dead strings');
-  assert.equal(z.size, e.size, 'zh-CN drifted from en');
-  assert.ok(e.size > 1000, `sanity: only ${e.size} keys found`);
+test('Arabic is marked right-to-left, and nothing else is', () => {
+  const rtl = fs.readdirSync(path.join(root, 'src/locales')).filter((code) => JSON.parse(read(`src/locales/${code}/locale.json`)).dir === 'rtl');
+  assert.deepEqual(rtl, ['ar']);
 });
 
 test('no Arabic string is left as its English source', () => {
@@ -210,7 +193,6 @@ test('no Arabic string is left as its English source', () => {
     'onboarding.providerBlurb.gemini',
     'addAgent.projectPlaceholder',           // /path/to/your/project — a filesystem path
     'onboarding.home.placeholder',           // /path/to/OfficeSpecies — same
-    'mcpDefaults.toggleNote',                // "{{id}}: {{state}}" — pure interpolation
     'webhooksSection.summary',               // "{{count}} · {{state}}" — same
     'pro.limits.resetShortOn',               // "{{day}} {{time}}" — same
     'avatars.picker.cast',                   // "Office Species", the product name
@@ -231,33 +213,6 @@ test('no Arabic string is left as its English source', () => {
   // The allowlist must not rot into a way of hiding real gaps.
   const stale = [...SAME_ON_PURPOSE].filter((k) => a.get(k) !== e.get(k));
   assert.deepEqual(stale, [], 'allowlisted keys that ARE translated — drop them from the list');
-});
-
-test('every interpolation variable survives translation', () => {
-  // `{{godName}}` mistyped is a literal "{{godname}}" on screen, and i18next
-  // will not warn. This is the highest-frequency way a locale file breaks.
-  const e = pathsOf(en), a = pathsOf(ar), z = pathsOf(zh);
-  // By name, not by count: a translation may say "it" where English names the
-  // app a second time.
-  const vars = (s) => [...new Set([...String(s).matchAll(/\{\{\s*([\w.]+)\s*\}\}/g)].map((m) => m[1]))].sort().join(',');
-  const bad = [];
-  for (const [k, v] of e) {
-    if (vars(v) !== vars(a.get(k))) bad.push(`ar ${k}: [${vars(v)}] -> [${vars(a.get(k))}]`);
-    if (vars(v) !== vars(z.get(k))) bad.push(`zh ${k}: [${vars(v)}] -> [${vars(z.get(k))}]`);
-  }
-  assert.deepEqual(bad, []);
-  // Positive control: the comparison above can actually fail.
-  assert.notEqual(vars('a {{x}}'), vars('a'));
-});
-
-test('inline markup is preserved', () => {
-  // Several onboarding strings carry <strong>. A list that changed length is
-  // caught by the key tree test above: its entries are keys there.
-  const e = pathsOf(en), a = pathsOf(ar);
-  const tags = (s) => [...String(s).matchAll(/<\/?([a-z]+)>/g)].map((m) => m[1]).sort().join(',');
-  for (const [k, v] of e) {
-    assert.equal(tags(a.get(k)), tags(v), `markup changed in ${k}`);
-  }
 });
 
 test('the terminal setting still explains its performance cost, in every locale', () => {

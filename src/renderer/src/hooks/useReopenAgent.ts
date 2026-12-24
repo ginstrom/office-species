@@ -5,6 +5,7 @@ import { buildSpawnCommand, inferAgentProvider, tokenizeCommand } from '@/store/
 import { commandWithModel } from '@shared/liveModel';
 import { respawnAgent, rendererRespawnDeps, type RespawnRecipe } from './respawnAgent';
 import { reopenArchivedAgent, reopenInFlight, type ReopenOutcome } from './reopenAgent';
+import { mainText } from '@/i18n';
 
 /** The saved command, replayed on the model last seen running, like the restore. */
 export async function recipeFor(a: Agent): Promise<RespawnRecipe> {
@@ -40,7 +41,7 @@ export function useReopenAgent(): {
       alreadyOpenText: t('commandCenter.alreadyOpen')
     });
     setReopening(null);
-    if (r.outcome === 'failed') setErrors((e) => ({ ...e, [a.id]: t('commandCenter.reopenFailed', { error: r.error }) }));
+    if (r.outcome === 'failed') setErrors((e) => ({ ...e, [a.id]: t('commandCenter.reopenFailed', { error: mainText(r.error) }) }));
     return r;
   }, [addAgent, t]);
   return { reopen, reopening, errors };

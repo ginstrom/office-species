@@ -4,6 +4,7 @@ import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
 import { isComposingKey } from '@shared/imeGuard';
 import { useRtl } from '@/i18n/useDirection';
+import { mainText } from '@/i18n';
 
 interface MemoryStatus {
   available: boolean;
@@ -58,7 +59,7 @@ export function MemoryPanel() {
     setResult('');
     try {
       const res = await window.cth.searchMemory(query.trim());
-      setResult(res.ok ? (res.output || t('memoryPanel.nothingMatched')) : `${t('memoryPanel.searchFailed')}: ${res.error}`);
+      setResult(res.ok ? (res.output || t('memoryPanel.nothingMatched')) : `${t('memoryPanel.searchFailed')}: ${mainText(res.error ?? '?')}`);
     } finally {
       setBusy(false);
     }

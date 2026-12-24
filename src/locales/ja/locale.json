@@ -1,0 +1,36 @@
+{
+  "code": "ja",
+  "label": "日本語",
+  "english": "Japanese",
+  "dir": "ltr",
+  "status": "supported",
+  "fonts": {
+    "ui": [
+      "Hiragino Sans",
+      "Hiragino Kaku Gothic ProN",
+      "Noto Sans CJK JP",
+      "Noto Sans JP",
+      "Yu Gothic UI",
+      "Meiryo"
+    ],
+    "mono": [
+      "Hiragino Sans",
+      "Noto Sans Mono CJK JP",
+      "Noto Sans CJK JP",
+      "BIZ UDGothic"
+    ],
+    "pixel": [
+      "DotGothic16"
+    ]
+  },
+  "bundledFonts": [
+    {
+      "family": "DotGothic16",
+      "file": "DotGothic16.woff2",
+      "sizeAdjust": "140%"
+    }
+  ],
+  "bubble": {
+    "columns": 120
+  }
+}

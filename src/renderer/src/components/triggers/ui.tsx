@@ -5,6 +5,7 @@ import {
   WEEKDAY_INITIALS, WEEKDAY_LABELS, formatMinute, normalizeWeekly,
   type WeeklySchedule
 } from '@shared/weeklySchedule';
+import i18n from '@/i18n';
 
 /**
  * Shared chrome for the Triggers tab.
@@ -242,13 +243,14 @@ export function SubHeader({ open, onToggle, title, sub, right }: {
 /** The shared `strict / allow-all / communication-only` gate. Labels and blurbs
  *  come from `TRIGGER_MODES` so webhooks and org can never drift apart. */
 export function ModePicker({ value, onChange }: { value: TriggerMode; onChange: (m: TriggerMode) => void }) {
+  const { t } = useTranslation();
   const current = TRIGGER_MODES.find((m) => m.value === value) ?? TRIGGER_MODES[0];
   return (
     <>
       <Select value={value} onChange={(v) => onChange(v as TriggerMode)} style={{ width: '100%' }}>
-        {TRIGGER_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+        {TRIGGER_MODES.map((m) => <option key={m.value} value={m.value}>{t(`triggerMode.${m.value}`)}</option>)}
       </Select>
-      <Hint>{current.blurb}</Hint>
+      <Hint>{t(`triggerMode.${current.value}Blurb`)}</Hint>
     </>
   );
 }
@@ -260,28 +262,19 @@ const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const WEEK = 604_800_000;
 
-export const INTERVAL_OPTS: { ms: number; label: string }[] = [
-  { ms: 15 * MINUTE, label: '15m' },
-  { ms: 30 * MINUTE, label: '30m' },
-  { ms: HOUR, label: '1h' },
-  { ms: 2 * HOUR, label: '2h' },
-  { ms: 6 * HOUR, label: '6h' },
-  { ms: 12 * HOUR, label: '12h' },
-  { ms: DAY, label: '24h' },
-  { ms: WEEK, label: 'weekly' }
-];
+const INTERVALS = [15 * MINUTE, 30 * MINUTE, HOUR, 2 * HOUR, 6 * HOUR, 12 * HOUR, DAY, WEEK];
 
 /** A truthful label for ANY stored interval, preset or not. Arbitrary intervals
  *  persist now, so the label is computed rather than looked up — a select that
  *  falls back to the nearest preset would quietly lie about the stored value. */
 export function fmtInterval(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return 'off';
-  if (ms === WEEK) return 'weekly';
-  if (ms % WEEK === 0) return `${ms / WEEK}w`;
-  if (ms % DAY === 0) return `${ms / DAY}d`;
-  if (ms % HOUR === 0) return `${ms / HOUR}h`;
-  if (ms % MINUTE === 0) return `${ms / MINUTE}m`;
-  return `${Math.round(ms / 1000)}s`;
+  if (!Number.isFinite(ms) || ms <= 0) return i18n.t('interval.off');
+  if (ms === WEEK) return i18n.t('interval.weekly');
+  if (ms % WEEK === 0) return i18n.t('interval.weeks', { n: ms / WEEK });
+  if (ms % DAY === 0) return i18n.t('interval.days', { n: ms / DAY });
+  if (ms % HOUR === 0) return i18n.t('interval.hours', { n: ms / HOUR });
+  if (ms % MINUTE === 0) return i18n.t('interval.minutes', { n: ms / MINUTE });
+  return i18n.t('interval.seconds', { n: Math.round(ms / 1000) });
 }
 
 const CUSTOM = '__custom';
@@ -296,8 +289,8 @@ export function IntervalPicker({ value, onChange, minMs = MINUTE, maxMs = Number
   value: number; onChange: (ms: number) => void; minMs?: number; maxMs?: number;
 }) {
   const { t } = useTranslation();
-  const opts = INTERVAL_OPTS.filter((o) => o.ms >= minMs && o.ms <= maxMs);
-  const preset = opts.some((o) => o.ms === value);
+  const opts = INTERVALS.filter((ms) => ms >= minMs && ms <= maxMs);
+  const preset = opts.includes(value);
   const [custom, setCustom] = useState(!preset);
   const showCustom = custom || !preset;
   const clamp = (ms: number) => Math.min(maxMs, Math.max(minMs, ms));
@@ -312,7 +305,7 @@ export function IntervalPicker({ value, onChange, minMs = MINUTE, maxMs = Number
         }}
       >
         {!preset && <option value={CUSTOM}>{fmtInterval(value)} ({t('triggersUi.custom')})</option>}
-        {opts.map((o) => <option key={o.ms} value={String(o.ms)}>{o.label}</option>)}
+        {opts.map((ms) => <option key={ms} value={String(ms)}>{fmtInterval(ms)}</option>)}
         {preset && <option value={CUSTOM}>{t('triggersUi.customEllipsis')}</option>}
       </Select>
       {showCustom && (

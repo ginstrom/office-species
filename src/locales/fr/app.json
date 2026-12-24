@@ -1199,7 +1199,7 @@
     "versionNotice": "Version installée : {{installed}}. Cette app est testée avec {{pinned}}. Rien n'a été modifié.",
     "title": "PRÉREQUIS",
     "checking": "Vérification de ce qui est installé…",
-    "summary": "{{ready}} sur {{total}} prêts{{missing}}",
+    "summary": "{{ready}} sur {{total}} prêts",
     "recheck": "revérifier",
     "checkingBtn": "vérification…",
     "statusReady": "PRÊT",

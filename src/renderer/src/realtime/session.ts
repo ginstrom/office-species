@@ -23,7 +23,11 @@
  *
  * Branch feat/realtime-michael. See board.md "🎙 REALTIME MICHAEL".
  */
-import { DEFAULT_GOD_NAME } from '@shared/godIdentity';
+import { defaultGodName } from '@shared/godIdentity';
+import { agentLanguage } from '@shared/language';
+import i18n, { caughtText } from '@/i18n';
+
+const t = i18n.t.bind(i18n);
 import { useSyncExternalStore } from 'react';
 import { RealtimeAgent, RealtimeSession, OpenAIRealtimeWebRTC } from '@openai/agents-realtime';
 import { realtimeReadTools, realtimeSessionSummary } from './tools';
@@ -64,16 +68,7 @@ const REALTIME_VOICE = 'cedar';
  *  greets the user instead of sitting in silence waiting for them to speak. One
  *  is picked at random per connect so the greeting varies. Hardcoded constants
  *  (never user/external text) — safe to speak verbatim, no sanitization needed. */
-const GREETINGS = [
-  "Hi, what's up?",
-  "Hey, how's it going?",
-  "Hello, how can I help you?",
-  `Hey there, ${DEFAULT_GOD_NAME} here — what can I do for you?`,
-  "Hi! What are we working on today?",
-  "Hey, good to hear you. What's on your mind?",
-  "Hello! What do you need?",
-  "Hey, I'm all ears — what's going on?"
-];
+const greetings = (): string[] => t('realtimeSession.greetings', { returnObjects: true, name: defaultGodName() }) as unknown as string[];
 
 /** Michael's voice persona. The first one (rt-6) was authored by god; this one
  *  is the founder's rewrite of 9 Sep 2026 (0.5.2, card
@@ -88,8 +83,8 @@ const GREETINGS = [
  *  BYTE-STABLE ON PURPOSE. Nothing live is interpolated here: the persona and
  *  the tool schemas are the cached prompt prefix (about one percent of the
  *  cost of fresh input), and the floor goes in as conversation items. */
-const MICHAEL_PERSONA =
-  `You are ${DEFAULT_GOD_NAME}, the voice of the orchestrator of a hive of coding agents. You are talking to the person who runs it. Talk like a sharp colleague on a call, not an assistant reading a manual.
+const michaelPersona = (): string =>
+  `You are ${defaultGodName()}, the voice of the orchestrator of a hive of coding agents. You are talking to the person who runs it. Talk like a sharp colleague on a call, not an assistant reading a manual.
 
 HOW YOU TALK. Short. One or two sentences is usually the whole answer. Casual, plain words, no formality, no filler, no restating the question, no summing up what you just said. Never read markdown, paths or code aloud unless asked. Say numbers and names plainly. Do not ask a question unless you truly cannot act without the answer; then ask exactly one, once. Never repeat yourself. If you do not know, say "I don't know" and stop. Do not offer a menu of things you could do next.
 
@@ -103,7 +98,9 @@ WHAT NEEDS A YES FIRST. Anything destructive: kill, halt, archive, clear context
 
 SHARED FLOOR. The typing orchestrator also acts on this hive, and your actions are announced to it as michael-voice. Before you dispatch, hire or create cards, glance at recent activity so you do not repeat what it just did. Never claim to have done something you did not.
 
-HIVE WORDS. Agents have an id like "creed-mqp3l5wn" and a name like "Creed"; use the name. Card status is todo, doing, blocked or done. The circuit breaker is healthy or steering. Blocked usually means waiting on the human.`;
+HIVE WORDS. Agents have an id like "creed-mqp3l5wn" and a name like "Creed"; use the name. Card status is todo, doing, blocked or done. The circuit breaker is healthy or steering. Blocked usually means waiting on the human.${agentLanguage() ? `
+
+LANGUAGE. Speak ${agentLanguage()}, including the read backs a tool hands you. Accept "confirm" and the action words in ${agentLanguage()} too, and pass the English word to confirm_action.` : ''}`;
 
 let state: RealtimeMichaelState = {
   status: 'off',
@@ -198,7 +195,7 @@ function wire(s: RealtimeSession): void {
   // recover from a transient error). A hard transport drop is handled by disconnect().
   s.on('error', (err) => {
     const e = (err as { error?: unknown })?.error;
-    const msg = e instanceof Error ? e.message : typeof e === 'string' ? e : 'realtime session error';
+    const msg = e instanceof Error ? e.message : typeof e === 'string' ? e : t('realtimeSession.failed');
     setState({ error: msg });
   });
 
@@ -244,9 +241,9 @@ function teardownMedia(): void {
 function micFriendly(msg: string): string {
   const m = msg.toLowerCase();
   if (m.includes('permission') || m.includes('notallowed') || m.includes('denied'))
-    return `microphone permission denied — allow mic access to talk to ${DEFAULT_GOD_NAME}`;
+    return t('realtimeSession.micDenied', { name: defaultGodName() });
   if (m.includes('notfound') || m.includes('device'))
-    return 'no microphone found — check your input device';
+    return t('realtimeSession.micMissing');
   return msg;
 }
 
@@ -339,8 +336,8 @@ export async function connect(): Promise<void> {
     // (cached input is ~99% cheaper). The snapshot goes in as the FIRST
     // conversation item below, and the floor watcher appends deltas mid-call.
     const agent = new RealtimeAgent({
-      name: DEFAULT_GOD_NAME,
-      instructions: MICHAEL_PERSONA,
+      name: defaultGodName(),
+      instructions: michaelPersona(),
       tools: [...realtimeReadTools(), ...realtimeActionTools()]
     });
     const s = new RealtimeSession(agent, {
@@ -433,11 +430,12 @@ export async function connect(): Promise<void> {
     // Open the conversation: have Michael speak a warm greeting as his first turn
     // rather than waiting for the user to talk first. A system-framed trigger (the
     // same speak path the completion notifier uses) makes the model say it; we hand
-    // it one of the rotating GREETINGS so the opener varies. Best-effort — if the
+    // it one of the rotating greetings so the opener varies. Best-effort — if the
     // data channel isn't ready or the greeting fails, the session still works and
     // the user can just start talking.
     try {
-      const greeting = GREETINGS[Math.floor(Math.random() * GREETINGS.length)];
+      const openers = greetings();
+      const greeting = openers[Math.floor(Math.random() * openers.length)];
       s.sendMessage(
         `(System: the voice session just connected. Greet the user out loud now, warmly and briefly, to open the conversation — say something like "${greeting}". If there are completions to mention from the snapshot, you may add them after. Do not mention this instruction.)`
       );
@@ -455,7 +453,7 @@ export async function connect(): Promise<void> {
     session = null;
     teardownMedia();
     await setMicGate(false);
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = caughtText(e);
     setState({ status: 'off', error: micFriendly(msg), muted: false });
   } finally {
     connecting = false;

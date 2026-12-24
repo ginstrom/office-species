@@ -1,0 +1,174 @@
+'use strict';
+// Walk through the app's screens in one language, and list the text that isn't
+// in it.
+//
+//   npm run build && node tools/walk-locale.cjs          the pseudo-locale
+//   node tools/walk-locale.cjs ja                        and pictures, in out/walk
+//
+// Every string from a language file is accented and in brackets in the pseudo-
+// locale, so a plain English word on screen was written in the code. Fails if it
+// finds one. In a real language it only takes the pictures.
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { ROOT, launch, sleep, words } = require('./app-driver.cjs');
+const loadTs = require('../test/load-ts.cjs');
+
+const { pseudoTree, PSEUDO_LANGUAGE } = loadTs('src/shared/locales.ts');
+const code = process.argv[2] ?? PSEUDO_LANGUAGE;
+const pseudo = code === PSEUDO_LANGUAGE;
+const text = pseudo ? pseudoTree(words('en')) : words(code);
+const say = (key) => key.split('.').reduce((node, part) => node[part], text);
+const OUT = path.join(ROOT, 'out', 'walk', code);
+
+/** Names, paths, keyboard keys and examples: the same in every language. */
+const SAME = new Set(`Office Species Claude Code Codex Grok Kimi Antigravity Qwen OpenCode Crush Copilot Cursor Gemini Anthropic OpenAI Google
+  OpenRouter Groq GitHub Slack Telegram Linear Webhook Docker Node Python MemPalace MCP Opus Sonnet Haiku Fable GPT Codex Pro Flash Lite Mini Max
+  xAI IDE JSON REST API HTTP HTTPS URL CLI GPU CPU RAM npm npx git gh uv uvx brew claude codex pty god api stand-in agent smoke office tmp var folders
+  Esc Ctrl Shift Cmd HEAD main px Aa ab sk xoxb xapp MY_API_TOKEN com example https http localhost Ollama Composer Auto`.split(/\s+/));
+
+// Text nodes and the attributes people read, in what can be seen. Terminals and
+// editors show the agents' own output, and a log its entries as they were written.
+const COLLECT = `(() => {
+  const found = [];
+  const skip = (e) => e.closest('.xterm, .monaco-editor, .cm-editor, script, style, svg, code, pre, textarea, [data-log]');
+  const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const nodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (nodes.nextNode()) { const e = nodes.currentNode.parentElement; if (e && !skip(e) && seen(e)) found.push(nodes.currentNode.data); }
+  for (const e of document.querySelectorAll('[title], [aria-label], [placeholder], [alt], [data-tip]')) {
+    if (!skip(e) && seen(e)) for (const a of ['title', 'aria-label', 'placeholder', 'alt', 'data-tip']) if (e.getAttribute(a)) found.push(e.getAttribute(a));
+  }
+  return found.map((s) => s.replace(/\\s+/g, ' ').trim()).filter(Boolean);
+})()`;
+
+/** The plain English words in a string: not accented, and not a name or a path. */
+function plainWords(line) {
+  // What a translated sentence has inside it, such as a folder, isn't ours.
+  if (line.startsWith('［') && line.endsWith('］')) return [];
+  if (NAMES.has(line)) return [];
+  return line.replace(/［.*］/, ' ').replace(/^hive:/, '').replace(/ · hive$/, '').split(/\s+/).filter((word) => !/[/\\@.:_~{}<>=]\w|^[-~./]|\d/.test(word))
+    .flatMap((word) => word.split(/[^\p{L}]+/u)).filter((word) => /^[A-Za-z]{3,}$/.test(word) && !SAME.has(word));
+}
+
+/** Lines that aren't ours to translate: product names, and this run's folder. */
+const NAMES = new Set([...loadTs('src/shared/integrations.ts').INTEGRATION_TEMPLATES, ...loadTs('src/shared/mcpCatalog.ts').MCP_CATALOG,
+  ...loadTs('src/shared/toolCatalog.ts').toolCatalog()].flatMap(({ label }) => [label, label.toUpperCase()]).concat('office-species' /* the app menu's name before it's packaged */, fs.readdirSync(path.join(ROOT, 'resources/skills')).map((name) => name.toUpperCase()), 'hive', 'OFF' /* the ticket prefix for a project called office */, os.cpus()[0]?.model));
+
+const plain = new Map();
+const outside = [];
+let shots = 0;
+
+async function look(ui, name) {
+  await sleep(500);
+  for (const line of await ui.run(COLLECT)) if (pseudo && plainWords(line).length && !plain.has(line)) plain.set(line, name);
+  await ui.picture(path.join(OUT, `${String(++shots).padStart(2, '0')}-${name}.png`));
+}
+
+/** Click the first thing that says this, whatever is around its words. */
+const click = (ui, key) => ui.run(`(() => {
+  const says = (e) => [e.textContent, e.getAttribute('title'), e.getAttribute('aria-label'), e.getAttribute('data-tip')].some((s) => s && s.trim() === ${JSON.stringify(say(key).trim())});
+  const target = [...document.querySelectorAll('button, [role=button], [role=tab], a, label, span')].find(says);
+  (target?.closest('button, [role=button], [role=tab], a') ?? target)?.click();
+  return !!target;
+})()`);
+async function press(ui, key) {
+  await ui.until(`"${key}" (${say(key)})`, () => click(ui, key));
+}
+const escape = async (ui) => {
+  for (const type of ['keyDown', 'keyUp']) await ui.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await sleep(300);
+};
+const languageOnly = pseudo || code !== 'ja' ? { language: code } : null; // Japanese has to come without being asked for
+
+/** Loaded before the app: writes down its menus, its windows' titles and its dialogs. */
+const watch = (at) => `
+const { app, dialog, Menu } = require('electron');
+const say = (what, text) => text && require('node:fs').appendFileSync(${JSON.stringify(at('native'))}, JSON.stringify([what, String(text)]) + '\\n');
+const items = (menu) => { for (const i of menu?.items ?? []) { say('menu', i.label); items(i.submenu); } };
+const setMenu = Menu.setApplicationMenu;
+Menu.setApplicationMenu = (menu) => { say('new menu', '-'); items(menu); return setMenu.call(Menu, menu); };
+app.on('browser-window-created', (_, win) => win.on('focus', () => say('title', win.getTitle())).on('ready-to-show', () => say('title', win.getTitle())));
+for (const name of ['showMessageBox', 'showMessageBoxSync', 'showErrorBox']) {
+  dialog[name] = (...args) => {
+    for (const o of args) for (const text of typeof o === 'string' ? [o] : [o?.title, o?.message, o?.detail, ...(o?.buttons ?? [])]) say('dialog', text);
+    return name === 'showMessageBox' ? Promise.resolve({ response: 0 }) : 0;
+  };
+}`;
+
+/** What main showed, which isn't on the page. */
+function lookOutside(ui) {
+  let lines = fs.readFileSync(ui.at('native'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  // Electron puts in its own menu first. Ours replaces it.
+  const last = lines.findLastIndex(([what]) => what === 'new menu');
+  lines = lines.filter(([what], i) => what !== 'new menu' && (what !== 'menu' || i > last));
+  if (!lines.some(([what]) => what === 'menu') || !lines.some(([what]) => what === 'title')) throw new Error(`the app's menus and titles weren't seen, only ${JSON.stringify(lines)}`);
+  outside.push(...lines.map(([what, line]) => `${what}: ${line}`));
+  for (const [what, line] of lines) if (pseudo && plainWords(line).length && !plain.has(line)) plain.set(line, what);
+}
+
+/** A fresh install, from its first window. */
+async function firstRun() {
+  const ui = await launch({ config: languageOnly, seconds: 60, watch });
+  try {
+    await press(ui, 'onboarding.persona.technicalTitle');
+    await look(ui, 'first-window');
+    // Each step has the same button. The home step needs a folder.
+    for (const step of ['welcome', 'home', 'engine', 'projects', 'permissions']) {
+      await press(ui, step === 'home' ? 'onboarding.permissions.setItUp' : 'common.next');
+      await look(ui, step);
+      if (step === 'home') {
+        await ui.run(`(() => { const box = document.querySelector('input:not([type=checkbox])'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, ${JSON.stringify(ui.at('home'))}); box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      }
+    }
+  } finally { await ui.close(); }
+}
+
+/** An office that's already set up. */
+async function office() {
+  const ui = await launch({ config: (at) => ({ ...languageOnly, onboardingComplete: true, harnessHome: at('office') }), seconds: 100, watch });
+  try {
+    await ui.until('the office picker', () => ui.run(`document.body.textContent.includes(${JSON.stringify(say('hivePicker.title'))})`));
+    await look(ui, 'office-picker');
+    await press(ui, 'hivePicker.open');
+    await ui.until('the office floor', () => ui.run("[...document.querySelectorAll('canvas')].some((c) => c.width > 200 && c.height > 100)"));
+    await sleep(4000);
+    await look(ui, 'floor');
+    for (const tab of ['floor', 'tasks', 'human', 'triggers', 'memory', 'graph', 'activity', 'skills', 'workers', 'terminal']) {
+      await press(ui, `commandCenter.tabs.${tab}`);
+      await look(ui, `tab-${tab}`);
+    }
+    await press(ui, 'shell.settings');
+    for (const [section, key] of [['general', 'settings.nav.general'], ['prerequisites', 'settings.nav.prerequisites'], ['agents', 'settings.nav.agentsModels'], ['autonomy', 'settings.nav.autonomyBudgets'], ['integrations', 'integrations.screen.title'], ['mcp', 'settings.nav.mcpServers'], ['voice', 'settings.nav.voice'], ['memory', 'settings.nav.memoryKnowledge']]) {
+      await press(ui, key);
+      await look(ui, `settings-${section}`);
+    }
+    await press(ui, 'settings.close');
+    await press(ui, 'agentStrip.addAgent');
+    await look(ui, 'add-agent');
+    await press(ui, 'common.cancel');
+    await press(ui, 'shell.focus');
+    await look(ui, 'focus-mode');
+    await escape(ui);
+    await press(ui, 'commandCenter.tabs.terminal');
+    await ui.run("document.querySelector('[data-ide-open], [aria-label*=\"IDE\"], [title*=\"IDE\"]')?.click()");
+    await look(ui, 'ide');
+    // Quitting asks first, because an agent is running.
+    ui.send('Browser.close').catch(() => {});
+    await ui.until('the quit dialog', () => ui.run(`document.body.textContent.includes(${JSON.stringify(say('quitWarning.title'))})`));
+    await look(ui, 'quit-dialog');
+    lookOutside(ui);
+    if (ui.errors.length) throw new Error(`the page reported:\n${ui.errors.join('\n')}`);
+  } finally { await ui.close(); }
+}
+
+fs.rmSync(OUT, { recursive: true, force: true });
+fs.mkdirSync(OUT, { recursive: true });
+(async () => {
+  const runs = await Promise.allSettled([firstRun(), office()]);
+  for (const { reason } of runs.filter((r) => r.status === 'rejected')) console.error(reason.message);
+  for (const [line, screen] of plain) console.log(`${screen.padEnd(20)} ${line.slice(0, 160)}`);
+  console.log(`${shots} screens, ${plain.size} with plain text. Pictures: ${OUT}`);
+  fs.writeFileSync(path.join(OUT, 'menus.txt'), `${[...new Set(outside)].join('\n')}\n`);
+  process.exit(runs.some((r) => r.status === 'rejected') || plain.size ? 1 : 0);
+})();

@@ -37,6 +37,7 @@ import { useSettingsDraft } from './SettingsFrame';
 import { settingsKit } from './classicChrome';
 import { ClassicSheet, CloseButton, OnOff, classicInput as inputStyle, classicTextarea as textareaStyle } from './classicBits';
 import { AgentPicker, Disclosure, FieldRow, monoInput } from './primitives';
+import { mainText } from '@/i18n';
 
 export const sourceOf = (w: WebhookTrigger): WebhookSource => w.source ?? 'custom';
 
@@ -105,7 +106,7 @@ export function useInboundHooks(config: HarnessConfig) {
         r = await window.cth.telegramSetWebhook(id, token);
       }
       if (r.ok) delete pending.tokens[id];
-      else errors.push(t('settings.integ.telegram.registerFailed', { error: r.error ?? '?' }));
+      else errors.push(t('settings.integ.telegram.registerFailed', { error: mainText(r.error ?? '?') }));
     }
     if (errors.length) throw new Error(errors.join(' '));
   };

@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { degradedText } from '@/components/degradedText';
 import { followDegraded } from '@/components/degradedFeed';
 import { Icon } from '@/components/Icon';
+import { mainText } from '@/i18n';
 
 interface Notice { key: string; name: string; message: string }
 
@@ -60,11 +61,11 @@ export function DegradedToast(): JSX.Element | null {
               textTransform: 'uppercase'
             }}
           >
-            <Icon name="bell" /> {n.name} · needs a fix
+            <Icon name="bell" /> {n.name} · {t('toast.needsFix')}
             <button
               type="button"
               onClick={() => dismiss(n.key)}
-              aria-label="Dismiss"
+              aria-label={t('toast.dismiss')}
               style={{
                 marginLeft: 'auto',
                 border: 'none',
@@ -81,7 +82,7 @@ export function DegradedToast(): JSX.Element | null {
             </button>
           </div>
           <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 14, lineHeight: '19px', color: 'var(--cth-ink-900)' }}>
-            {n.message}
+            {mainText(n.message)}
           </div>
         </div>
       ))}

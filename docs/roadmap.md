@@ -37,13 +37,14 @@ Get upstream into the repo without anything we can't distribute, settle what clo
 
 This comes before the jokes, so they're written once, in the right place.
 
-- [ ] Locale folders, discovery, and separate `app` and `flavor` files (R5)
-- [ ] Save the language in config, and read it from the main process
-- [ ] Pseudo-locale and CI checks
-- [ ] Move hardcoded text out of components, dialogs, menus and notifications (R4)
-- [ ] Japanese fonts, bubble sizes and line breaks
-- [ ] Test Japanese input on macOS, and on Linux with fcitx5 and ibus
-- [ ] Read all of the imported Japanese and fix what sounds translated
+- [x] Locale folders, discovery, and separate `app` and `flavor` files (R5)
+- [x] Save the language in config, and read it from the main process
+- [x] Pseudo-locale and CI checks
+- [x] Move hardcoded text out of components, dialogs, menus and notifications (R4)
+- [x] Japanese fonts, bubble sizes and line breaks
+- [x] Test Japanese input on Linux (Ubuntu 24.04, X11) with fcitx5 and ibus
+- [ ] Test Japanese input by hand on macOS, and on Linux under Wayland
+- [x] Read all of the imported Japanese and fix what sounds translated
 
 **Done when:** a pseudo-locale walk finds no hardcoded text, and a fresh install is in Japanese from the first window to the quit dialog.
 

@@ -49,6 +49,7 @@ import type * as IntegrationsModule from '../main/integrations';
 import { githubStartEnv, githubToken } from '../shared/githubToken';
 import type { AgentProvider } from '../shared/agentProvider';
 import type { CliMissingState } from '../shared/cliMissing';
+import { nativeText } from '../shared/language';
 
 /** One live agent run, as main keeps it (the spawn path writes it). */
 export interface AgentRun<O extends PtyOwner> {
@@ -469,7 +470,7 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
         // A degraded spawn (proxy bridge never bound) is told to the user the same
         // way breaker escalations are: a native toast, gated on the notifications
         // setting. The hive already logged it and pushed hive:degraded to the floor.
-        if (inj.degraded) breakerToast('An agent needs a fix', inj.degraded);
+        if (inj.degraded) breakerToast(nativeText('native.notify.needsFix'), inj.degraded);
         // Point the agent's mempalace CLI at the shared palace + the `kg` CLI at the
         // enterprise knowledge store (both no-ops / empty when their flags are off).
         opts.env = { ...(opts.env ?? {}), ...inj.env, ...memory.env(), ...knowledge.env() };

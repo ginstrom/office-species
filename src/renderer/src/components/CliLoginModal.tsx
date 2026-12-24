@@ -25,6 +25,7 @@ import { actOnLogin, useCliSetup } from './terminalPool';
 import { PixelButton } from './PixelButton';
 import { showToast } from './toast';
 import { settingsKit } from './settings/classicChrome';
+import { mainText } from '@/i18n';
 
 const inputStyle = settingsKit.input;
 const monoInputStyle: CSSProperties = { ...settingsKit.input, fontFamily: 'var(--cth-font-mono)', fontSize: 12 };
@@ -64,14 +65,14 @@ export function CliLoginModal({ ptyId, prompt }: { ptyId: string; prompt: LoginP
 
   const openLink = async () => {
     setBusy(true); setNote(null);
-    try { const r = await actOnLogin(ptyId, 'open-link'); if (!r.ok) setNote(t('terminal.cliLogin.refused', { error: r.error ?? '' })); }
+    try { const r = await actOnLogin(ptyId, 'open-link'); if (!r.ok) setNote(t('terminal.cliLogin.refused', { error: mainText(r.error ?? '') })); }
     finally { setBusy(false); }
   };
   const copyCode = () => { if (prompt.code) { void window.cth.copyToClipboard(prompt.code); showToast(t('terminal.cliLogin.copied')); } };
   const paste = async () => {
     if (!text.trim()) return;
     setBusy(true); setNote(null);
-    try { const r = await actOnLogin(ptyId, 'paste', text.trim()); if (r.ok) setText(''); else setNote(t('terminal.cliLogin.refused', { error: r.error ?? '' })); }
+    try { const r = await actOnLogin(ptyId, 'paste', text.trim()); if (r.ok) setText(''); else setNote(t('terminal.cliLogin.refused', { error: mainText(r.error ?? '') })); }
     finally { setBusy(false); }
   };
   const saveKey = async () => {
@@ -80,7 +81,7 @@ export function CliLoginModal({ ptyId, prompt }: { ptyId: string; prompt: LoginP
     try {
       const r = await window.cth.providerKeySet({ backend, key: text.trim() });
       if (r.ok) { setText(''); setNote(t('terminal.cliLogin.keySaved')); }
-      else setNote(t('terminal.cliLogin.refused', { error: r.error ?? '' }));
+      else setNote(t('terminal.cliLogin.refused', { error: mainText(r.error ?? '') }));
     } finally { setBusy(false); }
   };
   const dismiss = () => { void actOnLogin(ptyId, 'dismiss'); };

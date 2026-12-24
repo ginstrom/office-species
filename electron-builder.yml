@@ -8,6 +8,10 @@ copyright: Copyright Â© 2026 Ryan Ginstrom. Based on Munder Difflin, copyright Â
 # it too. Root-level hook.
 afterSign: build/notarize.cjs
 
+# The privacy prompts below, in the computer's language: macOS draws them, so
+# they can't follow the app's own setting. Before signing, which seals them.
+afterPack: build/permission-prompts.cjs
+
 # Register the officespecies:// URL scheme (shareable-hires deep link) in the
 # packaged app: CFBundleURLTypes on macOS, registry entries via NSIS on Windows.
 protocols:
@@ -40,6 +44,8 @@ extraResources:
     to: LICENSE-UPSTREAM
   - from: src/renderer/src/assets/fonts/LICENSE.txt
     to: LICENSE-FONTS.txt
+  - from: src/locales/ja/fonts/LICENSE.txt
+    to: LICENSE-FONTS-ja.txt
   - from: resources/md-slack-reply.cjs
     to: md-slack-reply.cjs
   # The keys and secrets helper: a running agent uses a key saved in Settings
@@ -77,14 +83,14 @@ mac:
   # is asked ONCE instead of on every agent action.
   extendInfo:
     NSDocumentsFolderUsageDescription: "Office Species runs your Claude Code agents, which read and write files in the project folders you point them at."
-    NSDesktopFolderUsageDescription: "Office Species's agents may work on projects located on your Desktop."
-    NSDownloadsFolderUsageDescription: "Office Species's agents may work on projects located in your Downloads."
-    NSRemovableVolumesUsageDescription: "Office Species's agents may work on projects located on external volumes."
-    NSNetworkVolumesUsageDescription: "Office Species's agents may work on projects located on network volumes."
+    NSDesktopFolderUsageDescription: "Office Species' agents may work on projects located on your Desktop."
+    NSDownloadsFolderUsageDescription: "Office Species' agents may work on projects located in your Downloads."
+    NSRemovableVolumesUsageDescription: "Office Species' agents may work on projects located on external volumes."
+    NSNetworkVolumesUsageDescription: "Office Species' agents may work on projects located on network volumes."
     # The microphone is used by two opt-in, off-by-default voice features: Free
     # Flow dictation (Groq transcription) and Realtime Michael (live voice chat
     # with the orchestrator via OpenAI). Mic access only happens while one is on.
-    NSMicrophoneUsageDescription: "Office Species uses your microphone only for its opt-in voice features: Free Flow dictation (transcribed by Groq into the message queue) and talking to Michael in real time (streamed to OpenAI). The mic is off unless you turn one of these on."
+    NSMicrophoneUsageDescription: "Office Species uses your microphone only for its opt-in voice features: Free Flow dictation (transcribed by Groq into the message queue) and talking to the orchestrator in real time (streamed to OpenAI). The mic is off unless you turn one of these on."
   # Hardened runtime + entitlements so the spawned `claude` agents inherit this
   # app's TCC responsibility (one grant covers them all) and node-pty can load.
   hardenedRuntime: true

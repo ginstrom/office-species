@@ -9,13 +9,14 @@ const loadTs = require('./load-ts.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
-const { SPECIES, SPECIES_INFO, ORCHESTRATOR, DEFAULT_SPECIES, isSpecies, speciesOf } = loadTs('src/shared/species.ts');
-const { DEFAULT_GOD_NAME } = loadTs('src/shared/godIdentity.ts');
+const { SPECIES, ORCHESTRATOR, DEFAULT_SPECIES, isSpecies, speciesOf } = loadTs('src/shared/species.ts');
+const { defaultGodName } = loadTs('src/shared/godIdentity.ts');
+const { castName } = loadTs('src/shared/language.ts');
 const { agentFromSpawned } = loadTs('src/renderer/src/hooks/spawnedAgent.ts');
 const sprites = JSON.parse(read('assets/sprites/sprites.json'));
 const look = read('src/renderer/src/theme/cast.ts');
 
-const CAST = SPECIES.map((name) => ({ name, displayName: SPECIES_INFO[name].displayName }));
+const CAST = SPECIES.map((name) => ({ name, displayName: castName(name) }));
 const spawned = (rec) => agentFromSpawned({ ptyId: 'p', cwd: '/w', command: 'claude', ...rec }, CAST, DEFAULT_SPECIES, 'god', 1);
 
 test('every species has a standing and two walking pictures, front and back, at the size the scene expects', () => {
@@ -34,7 +35,7 @@ test('names are all different, because a typed name picks a character', () => {
 
 test('the bear runs the office, under his own name', () => {
   assert.equal(ORCHESTRATOR, 'bear');
-  assert.equal(DEFAULT_GOD_NAME, SPECIES_INFO.bear.displayName);
+  assert.equal(defaultGodName(), castName('bear'));
   assert.match(read('src/renderer/src/scene/office/castRoster.ts'), /HIREABLE_CAST = OFFICE_CAST\.filter\(\(c\) => c\.name !== ORCHESTRATOR\)/);
 });
 
@@ -56,7 +57,7 @@ test('a character from upstream is not a species, but its boss on file becomes t
 
 test('saying "Michael" means Michael Colton, and "bear" means the boss', async () => {
   const { voiceAction, voiceCancel } = loadTs('src/main/realtimeActions.ts');
-  const agents = { god: { name: DEFAULT_GOD_NAME, isGod: true }, 'colt-1': { name: SPECIES_INFO.colt.displayName } };
+  const agents = { god: { name: defaultGodName(), isGod: true }, 'colt-1': { name: castName('colt') } };
   const deps = { hiveEnabled: () => true, hiveLog: () => {}, hiveRegistry: () => ({ godId: 'god', agents }) };
   for (const [target, id] of [['Michael', 'colt-1'], ['bear', 'god']]) {
     const { needsConfirm, spoken } = await voiceAction(deps, { verb: 'ping', target, message: 'hi' });
@@ -72,7 +73,7 @@ test('the picker offers no avatars drawn from human parts', () => {
 
 test('the floor never says the name of a line that has not been written', () => {
   // Only the lines that exist may be passed to t() directly.
-  const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json'));
+  const en = JSON.parse(read('src/locales/en/app.json'));
   const spoken = [...read('src/renderer/src/scene/office/OfficeFloor.tsx').matchAll(/showThought\(t\(([^)]*)\)/g)].map((m) => m[1]);
   const fixed = spoken.filter((arg) => arg.startsWith("'")).map((arg) => arg.slice(1, -1));
   assert.ok(fixed.length > 0);

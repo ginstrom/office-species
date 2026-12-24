@@ -12,6 +12,7 @@
  */
 import { basename, dirname, join } from 'node:path';
 import { FLOORS_DIR, type FloorArgs } from './floorArgs';
+import { nativeText } from '../shared/language';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -70,13 +71,13 @@ export function floorFoldersAllowed(args: FloorArgs, mainUserData: string, realp
   const main = realOf(mainUserData, realpath);
   const shared = realOf(args.sharedDir, realpath);
   const data = realOf(args.dataDir, realpath);
-  if (shared !== main) return { ok: false, why: `This floor was started on another install's data folder (${args.sharedDir}). This app's own is ${mainUserData}.` };
+  if (shared !== main) return { ok: false, why: nativeText('native.floor.otherInstall', { folder: args.sharedDir, own: mainUserData }) };
   if (dirname(data) !== join(main, FLOORS_DIR) || !/^[0-9a-f]{12}$/.test(basename(data))) {
-    return { ok: false, why: `This floor's data folder (${args.dataDir}) is not one the app made. A floor's data is kept in ${join(mainUserData, FLOORS_DIR)}.` };
+    return { ok: false, why: nativeText('native.floor.notOurs', { folder: args.dataDir, own: join(mainUserData, FLOORS_DIR) }) };
   }
   return { ok: true };
 }
 
 /** What the person is told when a floor is refused. */
-export const FLOOR_REFUSED_TITLE = 'This floor cannot be opened';
-export const floorRefusedWords = (why: string): string => `${why}\n\nOpen the floor from the app instead: File, New Floor, and choose its folder.`;
+export const floorRefusedTitle = (): string => nativeText('native.floor.refusedTitle');
+export const floorRefusedWords = (why: string): string => nativeText('native.floor.refusedBody', { why });

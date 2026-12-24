@@ -21,6 +21,7 @@ import { Icon } from './Icon';
 import { AgentNameEditor } from './AgentNameEditor';
 import { useStore, type Agent } from '@/store/store';
 import { usePtyParser } from '@/hooks/usePtyParser';
+import { mainText, caughtText } from '@/i18n';
 
 export interface AgentDetailPanelProps {
   agent: Agent;
@@ -110,12 +111,12 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
         setTimeout(() => setOpenTerminalState('idle'), 1500);
       } else {
         setOpenTerminalState('error');
-        setOpenTerminalError(result.error ?? 'unknown error');
+        setOpenTerminalError(result.error ? mainText(result.error) : t('common.noReason'));
         setTimeout(() => setOpenTerminalState('idle'), 4000);
       }
     } catch (e) {
       setOpenTerminalState('error');
-      setOpenTerminalError(e instanceof Error ? e.message : String(e));
+      setOpenTerminalError(caughtText(e));
       setTimeout(() => setOpenTerminalState('idle'), 4000);
     }
   };
@@ -180,11 +181,11 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
         <PixelButton variant="secondary" size="sm" onClick={() => setEditOpen(true)}>
           <span
             className="cth-tip cth-tip-wrap"
-            data-tip={`Edit ${agent.name}: their name and face, which engine they run on, and the briefing that tells them what they are for.`}
-            aria-label="Edit this agent"
+            data-tip={t('editAgent.tip', { name: agent.name })}
+            aria-label={t('editAgent.editNamed', { name: agent.name })}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
           >
-            <Icon name="edit" />{!compactHeader && ' edit'}
+            <Icon name="edit" />{!compactHeader && ` ${t('editAgent.edit')}`}
           </span>
         </PixelButton>
         {/* v0.3.4: the IDE lives at agent level (replaces the old files tab) —

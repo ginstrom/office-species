@@ -1,3 +1,4 @@
+import { defaultGodName } from '@shared/godIdentity';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelButton } from '../PixelButton';
@@ -13,6 +14,7 @@ import {
   Callout, Field, Hint, MiniButton, ModePicker, Muted, SecretField, SubCard, SubHeader,
   Toggle, inputStyle
 } from './ui';
+import { caughtText } from '@/i18n';
 
 /**
  * WEBHOOKS — one inbound HTTP endpoint per caller. Several share one port and
@@ -125,7 +127,7 @@ function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
-  const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? 'the orchestrator';
+  const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? defaultGodName();
   const [open, setOpen] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState<'url' | 'secret' | null>(null);
@@ -168,7 +170,7 @@ function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
     } catch (e) {
       // Never persist a schema that cannot be parsed — a broken one would lock
       // the caller out of their own endpoint with nothing on screen to say why.
-      setSchemaError(e instanceof Error ? e.message : String(e));
+      setSchemaError(caughtText(e));
       return;
     }
     setSchemaError(null);
@@ -177,7 +179,7 @@ function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
     setTimeout(() => setSchemaSaved(false), 1300);
   };
 
-  const modeLabel = TRIGGER_MODES.find((m) => m.value === hook.mode)?.label ?? hook.mode;
+  const modeLabel = TRIGGER_MODES.some((m) => m.value === hook.mode) ? t(`triggerMode.${hook.mode}`) : hook.mode;
 
   return (
     <SubCard>

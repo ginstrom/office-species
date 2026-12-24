@@ -5,6 +5,7 @@ import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
 import type { HarnessConfig } from '@/store/config';
+import { mainText, caughtText } from '@/i18n';
 
 export interface NewFloorPickerProps {
   config: HarnessConfig;
@@ -60,7 +61,7 @@ export function NewFloorPicker({ config, onClose }: NewFloorPickerProps) {
       if (r.ok) { onClose(); return; }
       setError(refusalText(t, r.refusal, r.lock, r.detail));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(caughtText(e));
     }
     setBusy(null);
   };
@@ -69,7 +70,7 @@ export function NewFloorPicker({ config, onClose }: NewFloorPickerProps) {
     setError(null);
     const res = await window.cth.chooseFolder();
     if (res.ok) void open(res.path);
-    else if (res.error !== 'cancelled') setError(res.error);
+    else if (res.error !== 'cancelled') setError(mainText(res.error));
   };
 
   const stateLabel = (path: string): string => {

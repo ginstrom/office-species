@@ -1199,7 +1199,7 @@
     "versionNotice": "Versão instalada: {{installed}}. Este app é testado com {{pinned}}. Nada foi alterado.",
     "title": "PRÉ-REQUISITOS",
     "checking": "Verificando o que está instalado…",
-    "summary": "{{ready}} de {{total}} prontos{{missing}}",
+    "summary": "{{ready}} de {{total}} prontos",
     "recheck": "verificar de novo",
     "checkingBtn": "verificando…",
     "statusReady": "PRONTO",

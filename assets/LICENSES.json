@@ -24,6 +24,14 @@
       "text": "src/renderer/src/assets/fonts/LICENSE.txt"
     },
     {
+      "files": ["src/locales/ja/fonts/*"],
+      "what": "DotGothic16, for Japanese headings",
+      "author": "The DotGothic16 Project Authors",
+      "license": "OFL-1.1",
+      "source": "https://github.com/fontworks-fonts/DotGothic16",
+      "text": "src/locales/ja/fonts/LICENSE.txt"
+    },
+    {
       "files": ["src/renderer/src/assets/logos/*"],
       "what": "Logos of the tools the app connects to, used only to say which tool is meant",
       "author": "Their owners. The files came with Munder Difflin",

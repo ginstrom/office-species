@@ -1,3 +1,4 @@
+import { defaultGodName } from '@shared/godIdentity';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
@@ -30,6 +31,7 @@ import { useRtl } from '@/i18n/useDirection';
 import { CommandField } from './CommandField';
 import { planAgentRestart } from '@shared/agentRestart';
 import { applyFloorDelivery } from './floorDelivery';
+import { mainText, caughtText } from '@/i18n';
 
 /** Michael's control surface. Shown instead of the plain terminal/files panel
  *  when the god agent is selected: terminal + queue, the floor roster (with
@@ -338,7 +340,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
   const { t } = useTranslation();
   const rtl = useRtl();
   const agents = useStore((s) => s.agents);
-  const godName = agents.find((a) => a.isGod)?.name ?? 'the orchestrator';
+  const godName = agents.find((a) => a.isGod)?.name ?? defaultGodName();
   const select = useStore((s) => s.select);
   const updateAgent = useStore((s) => s.updateAgent);
   const toolCounts = useStore((s) => s.toolCounts);
@@ -428,7 +430,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
       const provider = opts.provider ?? previousProvider;
       let resume = opts.resume === true && provider === previousProvider;
       if (opts.resume && !resume && !opts.resumeOptional) {
-        throw new Error('Cannot resume a session through a different provider.');
+        throw new Error(t('issues.otherProvider'));
       }
       let resumeSessionId: string | undefined;
       if (resume) {
@@ -469,7 +471,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
       // `no pty: <id>`. Treating that as fatal aborted before the respawn and
       // turned the one situation the button exists for into a dead end.
       if (!killed.ok && !/^no pty:/.test(killed.error ?? '')) {
-        throw new Error(killed.error ?? 'Could not stop the current process.');
+        throw new Error(killed.error ?? t('issues.couldNotStop'));
       }
       // 0.5.3 bug 22, the agent restart half. The resume path used to throw
       // this agent's terminal away HERE, before the spawn below that can still
@@ -519,7 +521,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
         // is what "resume if you can" asked for.
         requireResume: resume && opts.resumeOptional !== true
       });
-      if (!res.ok) throw new Error(res.error ?? 'Restart failed.');
+      if (!res.ok) throw new Error(res.error ?? t('issues.restartFailed'));
       const continued = resume && res.resumed === true;
       if (resume && !continued && opts.resumeOptional !== true) {
         throw new Error('Resume was refused; no replacement session was accepted.');
@@ -571,7 +573,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
     } catch (error) {
       setRestartErrors((errors) => ({
         ...errors,
-        [a.id]: error instanceof Error ? error.message : String(error)
+        [a.id]: caughtText(error)
       }));
     } finally {
       setRestarting(null);
@@ -599,13 +601,13 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
       ? suggested
         ? t('commandCenter.sentToWithSuggestion', { godName, name: suggested.name })
         : t('commandCenter.sentToMichael', { godName })
-      : t('commandCenter.dispatchFailed', { error: res.error ?? '?' }));
+      : t('commandCenter.dispatchFailed', { error: mainText(res.error ?? '?') }));
     setTimeout(() => setDispatchMsg(null), 4000);
   };
 
   const fetchIssues = async () => {
     const repo = issueRepo || repos[0];
-    if (!repo) { setIssuesError('No repo selected.'); return; }
+    if (!repo) { setIssuesError(t('issues.noRepo')); return; }
     setIssuesLoading(true);
     setIssuesError(null);
     try {
@@ -614,11 +616,11 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
         setIssues((res.issues ?? []).slice(0, 10));
       } else {
         setIssues([]);
-        setIssuesError(res.error ?? 'Failed to fetch issues.');
+        setIssuesError(res.error ? mainText(res.error) : t('issues.failed'));
       }
     } catch (e) {
       setIssues([]);
-      setIssuesError(e instanceof Error ? e.message : String(e));
+      setIssuesError(caughtText(e));
     } finally {
       setIssuesLoading(false);
     }
@@ -779,8 +781,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                     title={t('commandCenter.meterTitle', {
                       used: workTokens.toLocaleString(),
                       limit: (agentCap as number).toLocaleString(),
-                      note: t('commandCenter.agentLimit', ' (agent limit: work tokens, cache reads excluded)'),
-                      defaultValue: 'Session usage: {{used}} of {{limit}} tokens{{note}}, not the context window'
+                      note: t('commandCenter.agentLimit')
                     })}
                     style={{ width: 64, height: 8, background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', flexShrink: 0 }}
                   >
@@ -855,7 +856,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
               >
                 {(!agentPreset.supportsModel || !currentModelKnown) && (
                   <option value={encodeProviderModel(agentProvider, a.model)}>
-                    {agentPreset.label} · {modelWord(agentProvider, a.model) ?? 'current'}
+                    {agentPreset.label} · {modelWord(agentProvider, a.model) ?? t('issues.currentModel')}
                   </option>
                 )}
                 {modelProvidersForAgent(a.isGod).map((preset) => (
@@ -870,7 +871,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                           key={`${preset.id}:${model.id ?? 'cli-default'}`}
                           value={encodeProviderModel(preset.id, model.id)}
                         >
-                          {model.label}{isHarnessDefault ? ' · default' : ''}
+                          {model.label}{isHarnessDefault ? ` · ${t('issues.defaultModel')}` : ''}
                         </option>
                       );
                     })}
@@ -1182,7 +1183,7 @@ function MemoryTab({ godId, who: controlledWho, onWho }: { godId: string; who?: 
     setBusy(true);
     try {
       const res = await window.cth.searchMemory(query.trim());
-      setSearchOut(res.ok ? (res.output || t('commandCenter.searchNoMatch')) : `${t('commandCenter.dispatchFailed', { error: res.error })}`);
+      setSearchOut(res.ok ? (res.output || t('commandCenter.searchNoMatch')) : `${t('commandCenter.dispatchFailed', { error: mainText(res.error ?? '?') })}`);
     } finally { setBusy(false); }
   };
 
@@ -1287,7 +1288,7 @@ function TokenLimitEditor({ value, onSet }: { value?: number; onSet: (tokens: nu
         type="button"
         data-token-cap-edit
         onClick={() => { setText(value != null ? String(value) : ''); setEditing(true); }}
-        title={t('commandCenter.tokenLimitTitle', 'Set this agent\'s token limit (work tokens: input, output and cache writes; cache reads do not count)')}
+        title={t('commandCenter.tokenLimitTitle')}
         style={{
           flexShrink: 0, padding: '1px 6px', border: 'none', cursor: 'pointer',
           background: value && value > 0 ? 'var(--cth-lemon)' : 'var(--cth-cream-200)',
@@ -1295,8 +1296,8 @@ function TokenLimitEditor({ value, onSet }: { value?: number; onSet: (tokens: nu
           fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-900)'
         }}
       >{value && value > 0
-        ? t('commandCenter.tokenLimit', { value: fmtTokens(value), defaultValue: 'limit {{value}}' })
-        : t('commandCenter.setLimit', 'set limit')}</button>
+        ? t('commandCenter.tokenLimit', { value: fmtTokens(value) })
+        : t('commandCenter.setLimit')}</button>
     );
   }
   return (
@@ -1369,7 +1370,7 @@ function ActivityTab() {
       <Section title={t('commandCenter.activity')}>
         {log.length === 0 && <Muted>{t('commandCenter.nothingYet')}</Muted>}
         {[...log].reverse().map((e, i) => (
-          <div key={i} style={{ fontSize: 12, color: 'var(--cth-ink-700)', padding: '2px 0', display: 'flex', gap: 6 }}>
+          <div key={i} data-log style={{ fontSize: 12, color: 'var(--cth-ink-700)', padding: '2px 0', display: 'flex', gap: 6 }}>
             <span style={{ color: 'var(--cth-ink-300)', flexShrink: 0 }}>{e.kind ?? '·'}</span>
             <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fmt(e)}</span>
           </div>

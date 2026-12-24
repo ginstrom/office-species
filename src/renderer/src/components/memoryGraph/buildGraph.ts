@@ -9,6 +9,7 @@ import type { AccentColorName } from '@/design/tokens';
 import type { StatusKind } from '@/components/PixelBadge';
 import type { MessageAct } from '@/scene/office/MessageEnvelope';
 import { extractTopics } from './extractTopics';
+import i18n from '@/i18n';
 
 export interface AgentNode {
   kind: 'agent';
@@ -180,8 +181,8 @@ export function buildGraph(
       degree: degree.get(a.id) ?? 0
     });
   }
-  if (pseudoUsed.has('broadcast')) nodes.push({ kind: 'pseudo', id: 'broadcast', label: 'broadcast' });
-  if (pseudoUsed.has('human')) nodes.push({ kind: 'pseudo', id: 'human', label: 'human' });
+  if (pseudoUsed.has('broadcast')) nodes.push({ kind: 'pseudo', id: 'broadcast', label: i18n.t('memoryGraphMore.everyone') });
+  if (pseudoUsed.has('human')) nodes.push({ kind: 'pseudo', id: 'human', label: i18n.t('memoryGraphMore.you') });
 
   for (const p of pairs.values()) {
     const dir: GraphEdge['dir'] = p.fwd && p.bwd ? 'both' : p.fwd ? 'fwd' : 'bwd';

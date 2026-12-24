@@ -5,6 +5,7 @@ import { advanceAlongPath, findPath } from './pathfinding';
 import type { TiledMapRenderer } from './TiledMapRenderer';
 import { ThoughtBubble } from './ThoughtBubble';
 import { colors } from '@/design/tokens';
+import { floorStack } from '@/i18n/localeFonts';
 
 // Adapted from shahar061/the-office (office/characters/Character.ts).
 // Differences: keyed by our dynamic agentId (not a fixed role); seat tile +
@@ -206,7 +207,7 @@ export class Character {
         fontWeight: 'bold',
         fill: colors.cream[50],
         stroke: { color: colors.ink[900], width: NAME_TAG_STROKE_WIDTH, join: 'round' },
-        fontFamily: 'monospace',
+        fontFamily: floorStack(),
         align: 'center'
       }
     });

@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
+import { monoStack } from '@/i18n/localeFonts';
+import { useTranslation } from 'react-i18next';
 
 // Cream-paper light theme — kept in sync with the tuned light palette in
 // PtyTerminalView.tsx. The old palette here used the dark-theme neon colours
@@ -39,6 +41,7 @@ export interface TerminalViewProps {
 }
 
 export function TerminalView({ initialLines = [], feed = [] }: TerminalViewProps) {
+  const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -48,7 +51,7 @@ export function TerminalView({ initialLines = [], feed = [] }: TerminalViewProps
     if (!hostRef.current) return;
     const term = new Terminal({
       theme,
-      fontFamily: '"JetBrains Mono", "SF Mono", Menlo, monospace',
+      fontFamily: monoStack(),
       fontSize: 13,
       lineHeight: 1.0,
       cursorBlink: true,
@@ -118,7 +121,7 @@ export function TerminalView({ initialLines = [], feed = [] }: TerminalViewProps
           width: 8, height: 8, background: 'var(--cth-coral)',
           boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
         }} />
-        live · pipe-pane
+        {t('terminalBar.live', { id: 'pipe-pane' })}
       </div>
       <div ref={hostRef} style={{ flex: 1, minHeight: 0 }} />
     </div>

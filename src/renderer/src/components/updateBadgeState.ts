@@ -8,6 +8,9 @@
  * lifted it here so the facts live apart from the pixels.
  */
 import { useCallback, useEffect, useState } from 'react';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
+import { mainText } from '@/i18n';
 import { describeUpdate, reduceStatus, type UpdateBadgeView, type UpdateStatus } from '@shared/updateState';
 
 declare const __APP_VERSION__: string;
@@ -25,6 +28,23 @@ export interface UpdateBadgeState {
   checkedOk: boolean;
   version: string;
   click: () => Promise<void>;
+}
+
+/** The same badge in the language in use. updateState.ts keeps the rules. */
+function inWords(view: UpdateBadgeView, status: UpdateStatus | null, t: TFunction): UpdateBadgeView {
+  const version = __APP_VERSION__;
+  const words = (label: string | null, title: string, vars = {}): UpdateBadgeView =>
+    ({ ...view, label: label && t(label, { version, ...vars }), title: t(title, { version, ...vars }) });
+  if (view.action === 'open-release' && status?.state === 'available') {
+    return words('updateMore.badgeAvailable', 'updateMore.badgeAvailableTip', { version: status.version });
+  }
+  switch (status?.state) {
+    case 'checking': return words('updateMore.badgeChecking', 'updateMore.badgeCheckingTip');
+    case 'error': return words('updateMore.badgeError', 'updateMore.badgeErrorTip', { message: mainText(status.message) });
+    case 'not-available':
+    case 'just-updated': return words('updateMore.badgeLatest', 'updateMore.badgeLatestTip');
+    default: return words(null, 'updateMore.badgeIdleTip');
+  }
 }
 
 export function useUpdateBadge(): UpdateBadgeState {
@@ -49,7 +69,8 @@ export function useUpdateBadge(): UpdateBadgeState {
     return () => clearTimeout(t);
   }, [checkedOk]);
 
-  const view = describeUpdate(status, __APP_VERSION__);
+  const { t } = useTranslation();
+  const view = inWords(describeUpdate(status, __APP_VERSION__), status, t);
 
   const click = useCallback(async () => {
     if (view.action === 'none' || busy) return;

@@ -19,6 +19,7 @@ import { summarizeReleaseNotes } from '@shared/releaseNotes';
 import {
   describeUpdateSettings, reduceStatus, secondaryUpdateAction, type UpdateStatus
 } from '@shared/updateState';
+import { mainText } from '@/i18n';
 
 declare const __APP_VERSION__: string;
 
@@ -81,16 +82,13 @@ export function useUpdatesSection(): UpdatesSectionState {
       case 'available':
         return {
           headline: t('updatesSection.availableHeadline', { version: status.version }),
-          detail: t('updatesSection.sourceDetail', {
-            v,
-            defaultValue: "You're on v{{v}}. Releases ship as source, so build it the way you built this one."
-          }),
+          detail: t('updatesSection.sourceDetail', { v }),
           button: t('updatesSection.openReleaseBtn')
         };
       case 'error':
         return {
           headline: t('updatesSection.errorHeadline'),
-          detail: t('updatesSection.errorDetail', { message: status.message, v }),
+          detail: t('updatesSection.errorDetail', { message: mainText(status.message), v }),
           button: t('updatesSection.retryBtn')
         };
       case 'not-available':

@@ -21,6 +21,7 @@ import {
   acquireFloorLock, releaseFloorLock, describeFloorLock, validateFloorRequest, probeFloor,
   type FloorContext, type FloorIdentity, type FloorLock, type FloorProbe, type FloorRefusal
 } from './floorLock';
+import { nativeText } from '../shared/language';
 
 export interface FloorGateDeps {
   /** HiveManager.root(): `<harnessHome>/hive`, or null before onboarding. */
@@ -74,26 +75,26 @@ export function acquireFloorAtBoot(deps: FloorGateDeps): boolean {
   log(`[floor] REFUSED: ${root} is open in another floor (${describeFloorLock(r.lock)})`);
   const choice = dialog.showMessageBoxSync({
     type: 'warning',
-    title: 'This hive is open in another floor',
-    message: `The folder ${deps.currentHome() ?? root} is already open in another floor of Office Species (${describeFloorLock(r.lock)}).`,
-    detail: 'A hive can be open in one floor at a time, or the two floors would take each other\'s agents. Close that floor and start again, or choose a different folder for this one.',
-    buttons: ['Choose another folder…', 'Quit'],
+    title: nativeText('native.floor.lockedTitle'),
+    message: nativeText('native.floor.lockedMessage', { folder: deps.currentHome() ?? root, holder: describeFloorLock(r.lock) }),
+    detail: nativeText('native.floor.lockedDetail'),
+    buttons: [nativeText('native.floor.chooseAnother'), nativeText('native.quit')],
     defaultId: 0,
     cancelId: 1
   });
   if (choice === 0) {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const picked = dialog.showOpenDialogSync({ properties: ['openDirectory', 'createDirectory'], title: 'Choose a folder for this floor' });
+      const picked = dialog.showOpenDialogSync({ properties: ['openDirectory', 'createDirectory'], title: nativeText('native.floor.choose') });
       const home = picked?.[0];
       if (!home) break;
       const v = validateFloorRequest({ harnessHome: home }, { ...ctxOf(deps), currentHome: null });
       if (!v.ok) {
-        dialog.showMessageBoxSync({ type: 'warning', title: 'That folder is open too', message: refusalText(v.refusal, v.lock), buttons: ['Choose again'] });
+        dialog.showMessageBoxSync({ type: 'warning', title: nativeText('native.floor.openToo'), message: refusalText(v.refusal, v.lock), buttons: [nativeText('native.floor.chooseAgain')] });
         continue;
       }
       const made = deps.ensureHome(v.harnessHome);
       if (!made.ok) {
-        dialog.showMessageBoxSync({ type: 'error', title: 'Could not use that folder', message: made.error ?? 'unknown error', buttons: ['Choose again'] });
+        dialog.showMessageBoxSync({ type: 'error', title: nativeText('native.floor.unusable'), message: made.error ?? nativeText('native.floor.unknown'), buttons: [nativeText('native.floor.chooseAgain')] });
         continue;
       }
       deps.writeHome(v.harnessHome);
@@ -108,10 +109,10 @@ export function acquireFloorAtBoot(deps: FloorGateDeps): boolean {
 
 function refusalText(refusal: FloorRefusal, lock?: FloorLock): string {
   switch (refusal) {
-    case 'current': return 'That folder is the hive this floor is already on.';
-    case 'held': return `That folder is open in another floor${lock ? ` (${describeFloorLock(lock)})` : ''}.`;
-    case 'same-data-dir': return 'A floor cannot use this floor\'s own data folder.';
-    default: return 'That is not a folder this app can open.';
+    case 'current': return nativeText('native.floor.current');
+    case 'held': return lock ? nativeText('native.floor.heldBy', { holder: describeFloorLock(lock) }) : nativeText('native.floor.held');
+    case 'same-data-dir': return nativeText('native.floor.sameData');
+    default: return nativeText('native.floor.invalid');
   }
 }
 

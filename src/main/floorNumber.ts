@@ -14,6 +14,7 @@
  */
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { nativeText } from '../shared/language';
 
 export const FLOOR_NUMBERS_FILE = 'floor-numbers.json';
 export const APP_TITLE = 'Office Species';
@@ -93,7 +94,7 @@ export function officeLabel(number: number, liveCount: number): { title: string;
 }
 
 /** The main window's name (round 2 item 9, founder, 4 Nov 2026): every window said the app's name. */
-export const MAIN_WINDOW_TITLE = 'Main Office';
+export const mainWindowTitle = (): string => nativeText('native.window');
 
 /**
  * A WINDOW'S TITLE: "Main Office", numbered as the label above is when more
@@ -101,5 +102,5 @@ export const MAIN_WINDOW_TITLE = 'Main Office';
  * is the label's, unchanged. Pure.
  */
 export function windowTitle(number: number, liveCount: number): string {
-  return liveCount <= 1 && number === 1 ? MAIN_WINDOW_TITLE : `${MAIN_WINDOW_TITLE} ${number}`;
+  return liveCount <= 1 && number === 1 ? mainWindowTitle() : `${mainWindowTitle()} ${number}`;
 }

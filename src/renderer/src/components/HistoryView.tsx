@@ -14,6 +14,7 @@ import {
   visibleRange,
   type HistoryWindow
 } from './historyModel';
+import i18n from '@/i18n';
 
 /**
  * An agent's conversation, read from its engine's OWN record of the session:
@@ -40,10 +41,10 @@ const COMPACTED: ReadonlySet<string> = new Set(['Conversation compacted', 'Conte
 
 /** One history row. Exported for render tests. */
 export function HistoryRow({ item }: { item: HistoryItem }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const rtl = useRtl();
   const clock = clockOf(item.at);
-  const when = item.at !== null ? new Date(item.at).toLocaleString() : undefined;
+  const when = item.at !== null ? new Date(item.at).toLocaleString(i18n.language) : undefined;
   if (item.kind === 'system') {
     // A rule with the words in the middle, not dashes typed into the text.
     const rule: CSSProperties = { flex: 1, height: 1, background: 'var(--cth-ink-300)' };

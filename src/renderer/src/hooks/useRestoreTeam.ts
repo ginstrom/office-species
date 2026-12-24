@@ -4,6 +4,7 @@ import { buildSpawnCommand, inferAgentProvider, tokenizeCommand, type HarnessCon
 import { respawnAgent, rendererRespawnDeps } from './respawnAgent';
 import { splitRestorable } from '@/hooks/restoreGate';
 import { commandWithModel } from '@shared/liveModel';
+import i18n, { mainText, caughtText } from '@/i18n';
 
 /** "Restore team" — respawn every worker from the previous session.
  *
@@ -110,8 +111,8 @@ async function heldAtBoot(): Promise<Map<string, 'crash-loop' | 'guardrail'>> {
 }
 
 const HELD_WHY: Record<'crash-loop' | 'guardrail', string> = {
-  'crash-loop': 'it ended on its own twice right after starting',
-  guardrail: 'the circuit breaker stopped it'
+  'crash-loop': 'restoreNote.crashLoop',
+  guardrail: 'restoreNote.guardrail'
 };
 
 function subscribe(listener: () => void): () => void {
@@ -224,7 +225,7 @@ export function useRestoreTeam(config?: HarnessConfig | null): RestoreTeamState 
             // No spawn recipe (an old entry persisted before `command`, with no
             // config to rebuild one). Keep it restorable and SAY why rather than
             // silently dropping it — silent removal read as "nothing happened".
-            failures.push(`${a.name}: no saved command`);
+            failures.push(i18n.t('restoreNote.failure', { name: a.name, why: mainText('no saved command') }));
             return null;
           }
           const [exe, ...args] = tokenizeCommand(command);
@@ -272,13 +273,13 @@ export function useRestoreTeam(config?: HarnessConfig | null): RestoreTeamState 
           } else {
             // Leave it restorable so the user can retry — but record WHY so the
             // outcome is shown on the floor, not buried in the devtools console.
-            failures.push(`${a.name}: ${res.error}`);
+            failures.push(i18n.t('restoreNote.failure', { name: a.name, why: mainText(res.error ?? '?') }));
             console.error('[restore] spawn failed for', a.id, res.error);
             landed++;
             emit();
           }
         } catch (e) {
-          failures.push(`${a.name}: ${e instanceof Error ? e.message : String(e)}`);
+          failures.push(i18n.t('restoreNote.failure', { name: a.name, why: caughtText(e) }));
           console.error('[restore] error for', a.id, e);
           landed++;
           emit();
@@ -294,15 +295,15 @@ export function useRestoreTeam(config?: HarnessConfig | null): RestoreTeamState 
       landed = 0;
       // ALWAYS surface a result so the button can never look inert.
       const parts: string[] = [];
-      if (restored) parts.push(`restored ${restored}`);
-      if (alreadyLive) parts.push(`${alreadyLive} already live`);
-      if (fresh.length) parts.push(`${fresh.length} started fresh, last session not found: ${fresh.join(', ')}`);
-      if (failures.length) parts.push(`${failures.length} failed — ${failures.join('; ')}`);
+      if (restored) parts.push(i18n.t('restoreNote.restored', { count: restored }));
+      if (alreadyLive) parts.push(i18n.t('restoreNote.already', { count: alreadyLive }));
+      if (fresh.length) parts.push(i18n.t('restoreNote.fresh', { count: fresh.length, names: fresh.join(', ') }));
+      if (failures.length) parts.push(i18n.t('restoreNote.failed', { count: failures.length, why: failures.join('; ') }));
       if (leftAlone.length) {
-        const why = leftAlone.map((a) => `${a.name} (${HELD_WHY[held.get(a.id) ?? 'crash-loop']})`).join('; ');
-        parts.push(`${leftAlone.length} not started on ${leftAlone.length === 1 ? 'its' : 'their'} own: ${why}. Press Restore team to start ${leftAlone.length === 1 ? 'it' : 'them'}`);
+        const why = leftAlone.map((a) => i18n.t('restoreNote.failure', { name: a.name, why: i18n.t(HELD_WHY[held.get(a.id) ?? 'crash-loop']) })).join('; ');
+        parts.push(i18n.t('restoreNote.held', { count: leftAlone.length, why }));
       }
-      note = parts.length ? parts.join(' · ') : 'nothing to restore';
+      note = parts.length ? parts.join(' · ') : i18n.t('restoreNote.nothing');
       emit();
     }
   };

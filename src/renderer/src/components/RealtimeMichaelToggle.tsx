@@ -23,6 +23,7 @@ import { Icon } from './Icon';
 import { useStore } from '@/store/store';
 import { useRealtimeMichael, type RealtimeStatus } from '@/realtime/session';
 import { isComposingKey } from '@shared/imeGuard';
+import { mainText } from '@/i18n';
 
 const OPENAI_KEYS_URL = 'https://platform.openai.com/api-keys';
 
@@ -146,7 +147,7 @@ export function RealtimeMichaelToggle({ compact = false }: RealtimeMichaelToggle
   const title = noKey
     ? t('realtimeToggle.noKeyTitle')
     : error
-      ? `${t(view.helpKey)} — ${error}`
+      ? `${t(view.helpKey)} — ${mainText(error)}`
       : t(view.helpKey);
 
   // Jump straight to the tab that holds the key. App owns the Settings modal's

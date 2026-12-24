@@ -23,6 +23,7 @@ import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import { normPath, projectAgentCards, type ProjectAgentCard } from '@shared/projectAgents';
 import type { WorktreeWork } from '@shared/worktreeList';
 import { IdeIcon } from './ideIcons';
+import { mainText } from '@/i18n';
 
 const LINE = '1px solid var(--cth-ink-300)';
 const WINDOWS = typeof navigator !== 'undefined' && /Win/i.test(navigator.platform);
@@ -201,7 +202,7 @@ export function ProjectAgentsPanel({ project, root, onOpenFiles, onCompareFile }
             {cmp ? (
               <div data-project-compare-list style={{ marginTop: 8, fontSize: 11.5 }}>
                 {cmp.status === 'loading' ? <span style={{ color: 'var(--cth-ink-500)' }}>{t('projectIde.comparing')}</span> : null}
-                {cmp.status === 'error' ? <span style={{ color: 'var(--cth-coral)' }}>{cmp.error}</span> : null}
+                {cmp.status === 'error' ? <span style={{ color: 'var(--cth-coral)' }}>{mainText(cmp.error ?? '')}</span> : null}
                 {cmp.status === 'ready' ? <>
                   <div style={{ color: 'var(--cth-ink-500)', marginBottom: 4 }}>{cmp.files.length ? t('projectIde.changedSince', { base: cmp.base }) : t('projectIde.nothingSince', { base: cmp.base })}</div>
                   {cmp.files.map((f) => (

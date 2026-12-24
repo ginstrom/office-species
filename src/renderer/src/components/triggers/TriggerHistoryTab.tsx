@@ -1,3 +1,4 @@
+import { defaultGodName } from '@shared/godIdentity';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -7,6 +8,8 @@ import type { TriggerHistoryEntry } from '@shared/triggers';
 import { cloneableIdsOf, resolveWebhookReceiver, type Receiver } from '@shared/responder';
 import { receiverWords } from './receiverOptions';
 import { useRtl } from '@/i18n/useDirection';
+import { mainText } from '@/i18n';
+import { spanWords } from '@/i18n/time';
 
 /**
  * TRIGGER HISTORY — the ledger of everything an outside party said to this hive
@@ -114,7 +117,7 @@ function relTime(ms: number, t: TFunction): string {
   if (a < 45_000) return t('triggerHistory.justNow');
   const mins = Math.round(a / 60_000);
   const unit = mins < 60 ? `${mins}m` : mins < 1440 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`;
-  return past ? t('triggerHistory.ago', { unit }) : t('triggerHistory.in', { unit });
+  return past ? t('triggerHistory.ago', { unit: spanWords(unit, t) }) : t('triggerHistory.in', { unit: spanWords(unit, t) });
 }
 
 const CLAMP_CHARS = 320;
@@ -269,7 +272,7 @@ function ExchangeCard({
   const tempName = receiver.kind !== 'temp' ? undefined
     : receiver.cloneOf ? words.cloneOf(agents.find((a) => a.id === receiver.cloneOf)?.name ?? receiver.cloneOf) : words.temp;
   const godName = tempName ? tempName.charAt(0).toLocaleLowerCase() + tempName.slice(1)
-    : agents.find((a) => a.id === recipientId)?.name ?? god?.name ?? 'the orchestrator';
+    : agents.find((a) => a.id === recipientId)?.name ?? god?.name ?? defaultGodName();
   const hasInbound = ex.msgs.some((m) => m.direction === 'inbound');
   const decision = head.decision;
   const pending = ex.pending;
@@ -388,7 +391,7 @@ const SECTIONS: { key: Source; labelKey: string; blurbKey: string }[] = [
 
 export function TriggerHistoryTab() {
   const { t } = useTranslation();
-  const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? 'the orchestrator';
+  const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? defaultGodName();
   const [entries, setEntries] = useState<TriggerHistoryEntry[]>([]);
   const source: Source = 'webhook';
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -426,7 +429,7 @@ export function TriggerHistoryTab() {
     call({ id, decision })
       .then((res) => {
         if (res && res.ok === false) {
-          setError(res.error || t('triggerHistory.decideFailed'));
+          setError(res.error ? mainText(res.error) : t('triggerHistory.decideFailed'));
           load();
         }
       })

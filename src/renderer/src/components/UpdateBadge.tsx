@@ -14,10 +14,12 @@
  * updateBadgeState.ts; this file is the pixels.
  */
 import { useUpdateBadge } from './updateBadgeState';
+import { useTranslation } from 'react-i18next';
 
 declare const __APP_VERSION__: string;
 
 export function UpdateBadge() {
+  const { t } = useTranslation();
   const { view, busy, checkedOk, click: onClick, interactive } = useUpdateBadge();
 
   // The chip only earns colour when it wants something: ready = mint (act on
@@ -37,7 +39,7 @@ export function UpdateBadge() {
       onClick={() => { void onClick(); }}
       disabled={!interactive}
       title={view.title}
-      aria-label={view.label ? `${view.title}` : `Version ${__APP_VERSION__} — check for updates`}
+      aria-label={view.label ? `${view.title}` : t('updateMore.badge', { version: __APP_VERSION__ })}
       aria-busy={view.busy || busy}
       style={{
         display: 'inline-flex', alignItems: 'center', gap: 6,
@@ -86,10 +88,10 @@ export function UpdateBadge() {
             width: 18, height: 18, borderRadius: 'var(--cth-radius-pill, 999px)',
             background: 'var(--cth-mint-light, #d0f0e0)', color: 'var(--cth-ink-900)', fontSize: 12
           }}>&#10003;</span>
-          You are on the latest version.
+          {t('updateMore.latest')}
         </div>
         <div style={{ marginTop: 4, color: 'var(--cth-ink-700)' }}>
-          v{__APP_VERSION__} is the newest release. Checked just now.
+          {t('updateMore.latestBody', { version: __APP_VERSION__ })}
         </div>
       </div>
     )}

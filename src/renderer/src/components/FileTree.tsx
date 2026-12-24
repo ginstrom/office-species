@@ -4,6 +4,7 @@ import { Icon } from './Icon';
 import { FileIcon, IDE_YELLOW, IdeIcon, gitCodeColor } from '@/ide/ideIcons';
 import { IDE_ROW_CLASS, ensureIdeSidebarStyle } from '@/ide/SidebarChrome';
 import { placeMenu } from '@shared/menuPlacement';
+import i18n, { mainText } from '@/i18n';
 
 interface DirEntry {
   name: string;
@@ -77,8 +78,8 @@ function fmtWhen(ms: number): string {
   const d = new Date(ms);
   const now = new Date();
   return d.toDateString() === now.toDateString()
-    ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-    : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+    ? d.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
 }
 
 function fmtSize(n: number): string {
@@ -316,7 +317,7 @@ export function FileTree({ root, activeRel, onOpenFile, onCopyPath, ops, dense, 
           )}
           {node.children?.map(c => renderNode(c, 0))}
           {node.loading && <div style={{ padding: 8, fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('fileTree.loading')}</div>}
-          {node.error && <div style={{ padding: 8, fontSize: 12, color: 'var(--cth-coral)' }}>{node.error}</div>}
+          {node.error && <div style={{ padding: 8, fontSize: 12, color: 'var(--cth-coral)' }}>{mainText(node.error)}</div>}
           {opError?.rel === '' && <div style={{ padding: 8, fontSize: 12, color: 'var(--cth-coral)' }}>{opError.message}</div>}
         </div>
       );
@@ -428,7 +429,7 @@ export function FileTree({ root, activeRel, onOpenFile, onCopyPath, ops, dense, 
             )}
             {node.error && (
               <div style={errStyle(depth)}>
-                {node.error}
+                {mainText(node.error)}
               </div>
             )}
             {node.children?.map(c => renderNode(c, depth + 1))}

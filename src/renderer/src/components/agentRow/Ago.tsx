@@ -7,7 +7,10 @@
  * age moves from 9m to 10m.
  */
 import { useSyncExternalStore } from 'react';
+import { useTranslation } from 'react-i18next';
 import { formatAgo } from '@shared/ago';
+import { spanWords } from '@/i18n/time';
+import i18n from '@/i18n';
 
 const TICK_MS = 30_000;
 let now = Date.now();
@@ -33,14 +36,15 @@ export function useAgoClock(): number {
 }
 
 export function Ago({ ts, style }: { ts: number | undefined | null; style?: React.CSSProperties }) {
+  const { t, i18n } = useTranslation();
   const clock = useAgoClock();
   const text = formatAgo(ts, Math.max(clock, Date.now()));
   if (!text) return null;
   return (
     <span
       data-agent-ago
-      title={typeof ts === 'number' ? new Date(ts).toLocaleString() : undefined}
+      title={typeof ts === 'number' ? new Date(ts).toLocaleString(i18n.language) : undefined}
       style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums', ...style }}
-    >{text}</span>
+    >{spanWords(text, t)}</span>
   );
 }

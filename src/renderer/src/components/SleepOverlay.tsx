@@ -39,16 +39,16 @@ export function SleepOverlay({ ptyId }: { ptyId: string }) {
       }}
     >
       <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px', textTransform: 'uppercase', color: 'var(--cth-ink-900)' }}>
-        {waking ? t('pro.agentSleep.waking', 'Waking up') : t('pro.status.sleeping', 'Sleeping')}
+        {waking ? t('pro.agentSleep.waking') : t('pro.status.sleeping')}
       </span>
       <span style={{ fontSize: 12, lineHeight: '16px' }}>
         {waking
-          ? t('pro.agentSleep.wakingDetail', 'Resuming this agent’s session. Your message stays queued until it is ready.')
-          : t('pro.agentSleep.detail', 'This agent is resting to save resources. Send a message to wake it and continue the same conversation.')}
+          ? t('pro.agentSleep.wakingDetail')
+          : t('pro.agentSleep.detail')}
       </span>
       {failed && (
         <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-status-blocked)' }}>
-          {t('pro.agentSleep.wakeFailed', { name: agent.name, defaultValue: 'Could not wake {{name}}.' })}
+          {t('pro.agentSleep.wakeFailed', { name: agent.name })}
         </span>
       )}
       {!waking && (
@@ -56,11 +56,11 @@ export function SleepOverlay({ ptyId }: { ptyId: string }) {
           variant="primary"
           size="sm"
           onClick={() => { void wake(); }}
-          title={t('pro.agentSleep.wakeTitle', { name: agent.name, defaultValue: 'Wake {{name}}' })}
+          title={t('pro.agentSleep.wakeTitle', { name: agent.name })}
           dataAttrs={{ 'data-agent-wake': '' }}
           style={{ alignSelf: 'flex-start' }}
         >
-          {t('pro.agentSleep.wake', 'Wake')}
+          {t('pro.agentSleep.wake')}
         </PixelButton>
       )}
     </div>

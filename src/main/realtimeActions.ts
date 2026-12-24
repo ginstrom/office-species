@@ -389,7 +389,7 @@ function execCreateTask(deps: RealtimeActionDeps, a: Record<string, unknown>): A
 // separate from `norm` above, which must preserve token shape for the
 // confirm-word echo-back rule.
 const normMatch = (s: string): string =>
-  (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+  (s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
 const toksMatch = (s: string): string[] => normMatch(s).split(' ').filter(Boolean);
 const AMBIGUOUS_MARGIN = 0.08; // top two within this => ask which one, don't guess
 

@@ -45,13 +45,18 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run check:locales
       - run: npm run build
       - run: npm run test:focused
       - name: Launch it and look for the office
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node tools/smoke.cjs
+      - name: Walk the screens and look for text that isn't translated
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node tools/walk-locale.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: office-${{ matrix.os }}
-          path: out/smoke.png
+          path: |
+            out/smoke.png
+            out/walk
           if-no-files-found: ignore

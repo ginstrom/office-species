@@ -29,6 +29,7 @@ import { cliMissingAction } from '@shared/cliMissing';
 import { installMissingCli, openManualSetup } from './terminalPool';
 import { PixelButton } from './PixelButton';
 import { settingsKit } from './settings/classicChrome';
+import { mainText } from '@/i18n';
 
 const codeBox: CSSProperties = { ...settingsKit.codeBox, wordBreak: 'break-word', overflow: 'auto', maxHeight: 220 };
 
@@ -60,7 +61,7 @@ export function CliMissingCard({ ptyId, state }: { ptyId: string; state: CliMiss
     setBusy(true); setRefused(null);
     try {
       const r = await fn(ptyId);
-      if (!r.ok) setRefused(r.error ?? 'refused');
+      if (!r.ok) setRefused(r.error ? mainText(r.error) : t('common.noReason'));
     } finally { setBusy(false); }
   };
 

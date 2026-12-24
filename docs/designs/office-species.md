@@ -145,7 +145,7 @@ A GitHub fork would be quicker to start, but it would carry the tilesets, over 5
 
 Internal names such as `window.cth` and the `md-` prefixes stay. Users don't see them, and renaming them would make every sync conflict.
 
-### Theme and language (proposed paths)
+### Theme and language
 
 ```text
 src/
@@ -178,12 +178,13 @@ assets/                sprites, tiles, fonts, LICENSES.json
   "label": "日本語",
   "dir": "ltr",
   "status": "supported",
+  "english": "Japanese",
   "fonts": { "ui": ["Hiragino Sans", "Noto Sans CJK JP"], "pixel": ["DotGothic16"] },
-  "bubble": { "maxChars": 60 }
+  "bubble": { "columns": 120 }
 }
 ```
 
-The numbers and fonts above are starting points to be tested on screen.
+Bubbles are measured in columns: a kanji takes two and a Latin letter one, so the limit is about the same width in any language.
 
 Rules:
 
@@ -193,7 +194,8 @@ Rules:
 4. English stays the source for `app` keys, because upstream adds them there. Japanese is the default the user sees.
 5. The language is saved in the app's config file. The main process and the renderer both read it from there.
 6. A generated `qps` pseudo-locale (`［Śàvé～～］`) makes hardcoded text visible.
-7. Upstream's other nine translations are imported as `draft`. They're complete, but no one has checked them against this theme.
+7. Messages that main writes in English for upstream's own code to read stay as they are. The window translates them when it shows them (`src/shared/knownText.ts`).
+8. Upstream's other nine translations are imported as `draft`. No one has checked them against this theme, and they don't have the text we've moved out of the code. `node tools/check-locales.cjs --drafts` lists what's missing.
 
 ### What agents are told
 

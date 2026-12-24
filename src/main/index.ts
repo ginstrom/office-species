@@ -129,7 +129,7 @@ import { appKeyFilesIn } from './sealedStore';
 import { CUSTOM_SECRET_PREFIX, customSecretNames, customSecretRef, secretNameProblem } from '../shared/customSecrets';
 import { validateBaseUrl, buildAuthRequest, resolveUpstreamUrl, probePathFor, probeQueryFor, INTEGRATION_TEMPLATES } from '../shared/integrations';
 import { guardNavigation } from './navigationGuard';
-import { debugSwitch, devRendererUrl, floorFoldersAllowed, floorRefusedWords, FLOOR_REFUSED_TITLE } from './packagedRoads';
+import { debugSwitch, devRendererUrl, floorFoldersAllowed, floorRefusedWords, floorRefusedTitle } from './packagedRoads';
 import { RosterStore } from './roster';
 import { buildWorkerLaunch, cloneBrief, cloneEngine, savedCardOf } from './workerLaunch';
 import { INBOUND_TEMP_WAIT_MS, resolveMaxTempsPerAgent } from '../shared/responder';
@@ -162,6 +162,9 @@ import { ClearHistory, type PendingSave } from '../shared/lastSession';
 import { handoffPathOf, lastSessionPathOf, saveLastSessionAt } from '../core/lastSessionSave';
 import { stat as statFile } from 'node:fs/promises';
 import { resolveGodName } from '../shared/godIdentity';
+import { nativeText } from '../shared/language';
+import { knownText } from '../shared/knownText';
+import { currentLanguage, useSavedLanguage } from './localeFiles';
 import { fetchHireManifest, readHireManifestFiles } from './hire';
 import { parseHireDeepLink, type HireManifest } from '../shared/hire';
 import {
@@ -230,10 +233,14 @@ const floorArgs = parseFloorArgs(process.argv, process.env);
 setGitPrivateRoot(() => join(app.getPath('userData'), 'git-private'));
 // A packaged app opens a floor only on the folders it would have made itself. Asked before the
 // data folder is moved, so `userData` here is still this install's own.
-const floorCheck = floorArgs && app.isPackaged ? floorFoldersAllowed(floorArgs, app.getPath('userData'), (p) => realpathSync(p)) : null;
+const checkFloor = () => (floorArgs && app.isPackaged ? floorFoldersAllowed(floorArgs, app.getPath('userData'), (p) => realpathSync(p)) : null);
+const floorCheck = checkFloor();
 if (floorCheck && !floorCheck.ok) {
+  useSavedLanguage(readConfig().language, false);
   console.error(`[floor] refused: ${floorCheck.why}`);
-  dialog.showErrorBox(FLOOR_REFUSED_TITLE, floorRefusedWords(floorCheck.why));
+  // Asked again, now that the answer comes in the right language.
+  const again = checkFloor();
+  dialog.showErrorBox(floorRefusedTitle(), floorRefusedWords(again && !again.ok ? again.why : floorCheck.why));
   process.exit(1);
 }
 if (floorArgs) {
@@ -250,6 +257,10 @@ if (floorArgs) {
     writeFileSync(floorConfig, JSON.stringify(seedFloorConfig(seed, floorArgs.home), null, 2), 'utf8');
   }
 }
+
+// The data folder is final, so the settings can be read: everything main says from here on is in the chosen language.
+useSavedLanguage(readConfig().language, !app.isPackaged);
+app.commandLine.appendSwitch('lang', currentLanguage()); // Chromium's own few words, off the Mac
 
 // Settings, Graphics: applied HERE, after the user data folder is final (the
 // mode is in its config.json) and before app ready (disableHardwareAcceleration
@@ -2647,9 +2658,9 @@ function breakerToast(title: string, body: string): void {
 function stopUncounted(agentId: string, name: string): void {
   const ptyId = ptyForAgent(agentId);
   if (ptyId) { try { ptyManager.kill(ptyId); } catch { /* already gone */ } teardownPty(ptyId, 'guardrail'); }
-  const message = 'Its token count is switched off. Remove CLAUDE_CODE_ENABLE_TELEMETRY and any OTEL_ settings from the env block of ~/.claude/settings.json and from the command that starts it, then start it again. If your organization manages your Claude Code settings, ask your administrator.';
+  const message = nativeText('native.notify.uncounted');
   try { hive.emitDegraded(agentId, name, 'telemetry-off', message); } catch { /* the toast below still says it */ }
-  breakerToast(`${name} stopped`, message);
+  breakerToast(nativeText('native.notify.stopped', { name }), message);
 }
 
 function reportBreakerNoticeError(name: string, action: BreakerNoticeAction, agentId: string, error: unknown): void {
@@ -2657,8 +2668,7 @@ function reportBreakerNoticeError(name: string, action: BreakerNoticeAction, age
   try {
     hive.appendLog({ kind: 'breaker-notice-send-error', action, agentId });
   } catch {}
-  breakerToast(`${name}: circuit breaker notice send failed`,
-    `Could not complete the ${action} notice send. Delivery is unconfirmed; check the agent before taking further action.`);
+  breakerToast(nativeText('native.notify.noticeFailed', { name }), nativeText(action === 'steer' ? 'native.notify.noticeFailedSteer' : 'native.notify.noticeFailedConstrain'));
 }
 
 function runBreakerBeat(progressWindowMs: number): void {
@@ -2764,13 +2774,13 @@ function runBreakerBeat(progressWindowMs: number): void {
         reportBreakerNoticeError(name, d.action, d.state.agentId, error);
         continue;
       }
-      if (d.action === 'constrain') breakerToast(`${name} constrained`, reason);
+      if (d.action === 'constrain') breakerToast(nativeText('native.notify.constrained', { name }), knownText(reason, nativeText));
     } else if (d.action === 'stop') {
       const ptyId = ptyForAgent(d.state.agentId);
       // A guardrail, not a person: nobody is at the keyboard, and an agent that is
       // looping or over budget is the likeliest of all to be halfway through an edit.
       if (ptyId) { try { ptyManager.kill(ptyId); } catch { /* already gone */ } teardownPty(ptyId, 'guardrail'); }
-      breakerToast(`${name} stopped by circuit breaker`, reason);
+      breakerToast(nativeText('native.notify.breakerStopped', { name }), knownText(reason, nativeText));
     }
   }
 }
@@ -4256,8 +4266,8 @@ ipcMain.handle('hire:drainPending', () => {
 // is validated independently; valid neighbours survive an invalid manifest.
 ipcMain.handle('hire:openFile', async () => {
   const res = await dialog.showOpenDialog({
-    title: 'Import hire manifests',
-    filters: [{ name: 'Hire manifest', extensions: ['json'] }],
+    title: nativeText('native.pick.hires'),
+    filters: [{ name: nativeText('native.pick.hireType'), extensions: ['json'] }],
     properties: ['openFile', 'multiSelections']
   });
   if (res.canceled || res.filePaths.length === 0) {
@@ -4472,11 +4482,11 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
       if (owned > 0) {
         const choice = dialog.showMessageBoxSync(win, {
           type: 'warning',
-          buttons: ['Close floor', 'Cancel'],
+          buttons: [nativeText('native.close.floorButton'), nativeText('native.cancel')],
           defaultId: 1,
           cancelId: 1,
-          message: `Close this floor? ${owned} running terminal${owned === 1 ? '' : 's'} on it will be stopped.`,
-          detail: 'Other floors keep running.'
+          message: nativeText('native.close.floor', { count: owned }),
+          detail: nativeText('native.close.floorDetail')
         });
         if (choice === 1) e.preventDefault();
       }
@@ -4489,11 +4499,11 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
       if (stopping > 0) {
         const choice = dialog.showMessageBoxSync(win, {
           type: 'warning',
-          buttons: ['Close window', 'Cancel'],
+          buttons: [nativeText('native.close.windowButton'), nativeText('native.cancel')],
           defaultId: 1,
           cancelId: 1,
-          message: `Close this window? ${stopping} running terminal${stopping === 1 ? '' : 's'} on it will stop.`,
-          detail: 'Your other windows stay open.'
+          message: nativeText('native.close.window', { count: stopping }),
+          detail: nativeText('native.close.windowDetail')
         });
         if (choice === 1) e.preventDefault();
       }
@@ -4605,26 +4615,38 @@ ipcMain.handle('window:controls', (evt, c: unknown) => {
   return { ok: true };
 });
 
-/** Build + install the application menu. Only called when multiWindow is on, so
- *  flag-off keeps Electron's default menu (zero behavior change). Uses standard
- *  role-based items so copy/paste/quit/etc. work per-platform, and adds the
- *  "New Floor" item (Cmd/Ctrl+Shift+N). */
+/** Build + install the application menu, again whenever the language changes.
+ *  Standard roles, so copy/paste/quit/etc. work per-platform, but each with its
+ *  own label: Electron's are English whatever the language. "New Floor"
+ *  (Cmd/Ctrl+Shift+N) is there when multiWindow is on. */
 function installAppMenu(): void {
   const isMac = process.platform === 'darwin';
   const newFloorItem = {
-    label: 'New Floor',
+    label: nativeText('native.menu.newFloor'),
     accelerator: 'CmdOrCtrl+Shift+N',
     // 0.5.3, B21: ask where to start (the picker in the focused window), not
     // a second window of this floor.
     click: () => { openFloorPicker(); }
   };
+  const line = { type: 'separator' as const };
+  const item = (role: Electron.MenuItemConstructorOptions['role'], words: string): Electron.MenuItemConstructorOptions =>
+    ({ role, label: nativeText(`native.menu.${words}`) });
   const template: Electron.MenuItemConstructorOptions[] = [
-    ...(isMac ? [{ role: 'appMenu' as const }] : []),
+    ...(isMac ? [{
+      role: 'appMenu' as const,
+      submenu: [
+        item('about', 'about'), line,
+        item('services', 'services'), line,
+        item('hide', 'hide'), item('hideOthers', 'hideOthers'), item('unhide', 'showAll'), line,
+        item('quit', 'quitApp')
+      ]
+    }] : []),
     {
-      label: 'File',
-      submenu: isMac
-        ? [newFloorItem, { type: 'separator' as const }, { role: 'close' as const }]
-        : [newFloorItem, { type: 'separator' as const }, { role: 'quit' as const }]
+      label: nativeText('native.menu.file'),
+      submenu: [
+        ...(readConfig().multiWindow ? [newFloorItem, line] : []),
+        isMac ? item('close', 'closeWindow') : item('quit', 'quitApp')
+      ]
     },
     // The Edit menu is spelled out rather than `{ role: 'editMenu' }` for one
     // reason: `registerAccelerator: false` on the clipboard items.
@@ -4643,19 +4665,29 @@ function installAppMenu(): void {
     // handler and the textarea's native paste event both read the clipboard
     // synchronously, inside the keystroke, before any restore can land.
     {
-      label: 'Edit',
+      label: nativeText('native.menu.edit'),
       submenu: [
-        { role: 'undo' as const, registerAccelerator: false },
-        { role: 'redo' as const, registerAccelerator: false },
+        { ...item('undo', 'undo'), registerAccelerator: false },
+        { ...item('redo', 'redo'), registerAccelerator: false },
         { type: 'separator' as const },
-        { role: 'cut' as const, registerAccelerator: false },
-        { role: 'copy' as const, registerAccelerator: false },
-        { role: 'paste' as const, registerAccelerator: false },
-        { role: 'selectAll' as const, registerAccelerator: false }
+        { ...item('cut', 'cut'), registerAccelerator: false },
+        { ...item('copy', 'copy'), registerAccelerator: false },
+        { ...item('paste', 'paste'), registerAccelerator: false },
+        { ...item('selectAll', 'selectAll'), registerAccelerator: false }
       ]
     },
-    { role: 'viewMenu' },
-    { role: 'windowMenu' }
+    {
+      ...item('viewMenu', 'view'),
+      submenu: [
+        item('reload', 'reload'), item('forceReload', 'forceReload'), item('toggleDevTools', 'devTools'), line,
+        item('resetZoom', 'actualSize'), item('zoomIn', 'zoomIn'), item('zoomOut', 'zoomOut'), line,
+        item('togglefullscreen', 'fullScreen')
+      ]
+    },
+    {
+      ...item('windowMenu', 'window'),
+      submenu: [item('minimize', 'minimize'), item('zoom', 'zoom'), ...(isMac ? [line, item('front', 'front')] : [item('close', 'closeWindow')])]
+    }
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -5211,7 +5243,7 @@ ipcMain.handle('dialog:chooseFolder', async (evt) => {
   if (!win) return { ok: false as const, error: 'no window' };
   const res = await dialog.showOpenDialog(win, {
     properties: ['openDirectory', 'createDirectory'],
-    title: 'Pick a folder'
+    title: nativeText('native.pick.folder')
   });
   if (res.canceled || res.filePaths.length === 0) return { ok: false as const, error: 'cancelled' };
   return { ok: true as const, path: res.filePaths[0] };
@@ -5691,6 +5723,8 @@ ipcMain.handle('fs:trash', async (_evt, root: unknown, rel: unknown) => {
 // instead of flashing an empty floor and then filling in.
 // (`roster` itself is constructed earlier so HookServer can read standing goals.)
 ipcMain.on('roster:readSync', (evt) => { evt.returnValue = roster.read(); });
+// Before the window draws anything, so its first words are in the right language.
+ipcMain.on('config:languageSync', (evt) => { evt.returnValue = { language: currentLanguage(), development: !app.isPackaged }; });
 ipcMain.on('config:homeSync', (evt) => { evt.returnValue = readConfig().harnessHome ?? null; });
 ipcMain.handle('roster:write', (_evt, snap: unknown) => roster.write(snap));
 // ─── IPC: hive, control, memory, files and git (this computer) ──────────────
@@ -6112,7 +6146,7 @@ ipcMain.handle('kg:addFiles', async (evt) => {
   if (!win) return { ok: false as const, error: 'no window' };
   const res = await dialog.showOpenDialog(win, {
     properties: ['openFile', 'multiSelections'],
-    title: 'Add documents to the Knowledge Graph'
+    title: nativeText('native.pick.documents')
   });
   if (res.canceled || res.filePaths.length === 0) return { ok: false as const, error: 'cancelled' };
   const results = res.filePaths.map((srcPath) => {
@@ -8303,7 +8337,7 @@ function healthCheckPtys(reason: string, awayMs: number | null): void {
   const away = awayMs != null ? ` (away ~${Math.round(awayMs / 1000)}s)` : '';
   if (dead.length) {
     console.warn(`[power] ${reason}${away}: ${dead.length}/${ptys.length} PTY(s) look wedged (process gone):`, dead.join(', '));
-    breakerToast('Agents need a restart', `${dead.length} agent terminal(s) didn't survive sleep — re-open them to resume.`);
+    breakerToast(nativeText('native.notify.restartTitle'), nativeText('native.notify.restart', { count: dead.length }));
   } else {
     console.log(`[power] ${reason}${away}: ${ptys.length} PTY(s) healthy`);
   }
@@ -8445,7 +8479,7 @@ app.whenReady().then(() => {
   powerMonitor.on('lock-screen', () => { lastSuspendAt = Date.now(); console.log('[power] lock-screen'); });
   // Multi-window floors (opt-in): install the menu carrying "New Floor". When
   // off, the app keeps Electron's default menu — zero behavior change.
-  if (readConfig().multiWindow) installAppMenu();
+  installAppMenu();
   createWindow();
   // 0.5.5, Plan G: read the mailboxes in the background now, so the first
   // screen that lists them does not wait for 6,000 files to be parsed.
@@ -8509,6 +8543,7 @@ app.on('before-quit', (e) => {
 // Every window loads the config once at start-up, so tell them all when a
 // setting is saved — a floor left out would keep showing what it opened with.
 onConfigWritten((config) => {
+  if (useSavedLanguage(config.language, !app.isPackaged) && app.isReady()) { installAppMenu(); applyOfficeLabel(); }
   for (const w of allWindows) {
     if (w.isDestroyed() || w.webContents.isDestroyed()) continue;
     w.webContents.send('config:changed', config);

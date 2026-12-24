@@ -4,6 +4,7 @@ import type { TFunction } from 'i18next';
 import { CommitGraph } from './git/CommitGraph';
 import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
+import { mainText } from '@/i18n';
 
 interface GitCommit {
   sha: string;
@@ -142,7 +143,7 @@ export function GitTab({ cwd }: GitTabProps) {
           color: 'var(--cth-ink-900)',
           fontSize: 12,
           borderBottom: '1px solid var(--cth-coral)'
-        }}>{error}</div>
+        }}>{mainText(error)}</div>
       )}
 
       {/* Body — scrollable, contains status + branches + graph */}

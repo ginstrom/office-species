@@ -17,6 +17,7 @@ import { IS_MAC } from './EditorChrome';
 import { FileIcon, IdeIcon } from './ideIcons';
 import { useWorkspaceSearch, type NameHit, type TextHit, type WorkspaceSearch } from './useWorkspaceSearch';
 import { keycap, settle, useKitOn } from '../components/season/Kit';
+import { mainText } from '@/i18n';
 
 export interface QuickOpenProps {
   root: string;
@@ -179,7 +180,7 @@ export function SearchResults({ search, query, rows, activeId, onPick }: {
       )}
       {search.status === 'indexing' && <Note>{t('ide.find.indexing')}</Note>}
       {search.status === 'searching' && <Note>{t('ide.search.working')}</Note>}
-      {search.status === 'error' && <Note tone="error">{search.error}</Note>}
+      {search.status === 'error' && <Note tone="error">{mainText(search.error ?? '')}</Note>}
       {nothing && <Note>{t('ide.quick.none', { query: query.trim() })}</Note>}
       {commands.length > 0 && <Section>{t('ide.quick.commands')}</Section>}
       {commands.map((r) => r.kind === 'command' && (

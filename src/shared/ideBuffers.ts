@@ -20,6 +20,8 @@
  * the test suite and a rule about losing someone's edits should be one that ran.
  */
 
+import { nativeText } from './language';
+
 export interface IdeBufferLike { content: string; original: string; status: string }
 export interface IdeTabLike { key: string; mode: string; rel: string }
 
@@ -100,11 +102,10 @@ export class IdeDirtyLedger {
 /** What main asks before it lets unsaved IDE text be lost. Plain words, no
  *  dash, and the count, so a person knows how much they are about to drop. */
 export function ideQuitWarning(unsaved: number): { message: string; detail: string; buttons: [string, string] } {
-  const files = unsaved === 1 ? '1 file' : `${unsaved} files`;
   return {
-    message: `${files} in the IDE ${unsaved === 1 ? 'has' : 'have'} unsaved changes.`,
-    detail: 'Closing now loses them. Unsaved text is never stored. Go back and save with Command S, or discard the changes from the tab menu.',
-    buttons: ['Go back', 'Lose the changes']
+    message: nativeText('native.unsaved.message', { count: unsaved }),
+    detail: nativeText('native.unsaved.detail'),
+    buttons: [nativeText('native.unsaved.back'), nativeText('native.unsaved.lose')]
   };
 }
 

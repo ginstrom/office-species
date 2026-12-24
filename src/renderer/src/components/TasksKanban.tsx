@@ -8,6 +8,7 @@ import { useRtl } from '@/i18n/useDirection';
 import { openQuestion as openAsk, waitsOnHuman as waitsOnHumanShared } from '@shared/humanAsk';
 import { PixelButton } from './PixelButton';
 import { PixelPanel } from './PixelPanel';
+import i18n from '@/i18n';
 
 /** A card on the task kanban. Mirrors HiveTask in the main/preload process —
  *  re-declared locally so the renderer doesn't reach into the preload package
@@ -139,7 +140,7 @@ export function parseTasks(raw: unknown): HiveTask[] {
         ? t.id
         : stableId(`${typeof t.title === 'string' ? t.title : ''}|${typeof t.createdAt === 'string' ? t.createdAt : ''}|${i}`),
       ...(typeof t.alias === 'string' && t.alias ? { alias: t.alias } : {}),
-      title: typeof t.title === 'string' ? t.title : '(untitled)',
+      title: typeof t.title === 'string' ? t.title : i18n.t('sidebarMore.untitled'),
       description: typeof t.description === 'string' ? t.description : undefined,
       assignee: typeof t.assignee === 'string' ? t.assignee : undefined,
       status: (['todo', 'doing', 'blocked', 'done'] as const).includes(t.status as Status)
@@ -431,7 +432,7 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose 
                 : <span style={{ fontSize: 11, color: 'var(--cth-ink-300)' }}>{t('kanban.unassigned')}</span>}
               <PriorityDots level={Math.max(1, Math.min(5, task.priority))} />
               <span style={{ marginLeft: 'auto', fontSize: 10, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-display)' }}>
-                {isNaN(created.getTime()) ? '' : created.toLocaleString()}
+                {isNaN(created.getTime()) ? '' : created.toLocaleString(i18n.language)}
               </span>
             </div>
 

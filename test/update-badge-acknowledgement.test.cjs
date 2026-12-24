@@ -30,7 +30,8 @@ test('the check branch acknowledges a no-update result', () => {
 test('the acknowledgement renders and auto-dismisses', () => {
   assert.ok(/\{checkedOk && \(/.test(BADGE),
     'the acknowledgement popover must render when checkedOk is set');
-  assert.ok(/on the latest version/i.test(BADGE),
+  assert.match(require('../src/locales/en/app.json').updateMore.latest, /on the latest version/i);
+  assert.ok(/t\('updateMore\.latest'/.test(BADGE),
     'it must say, in words, that the user is already current');
   assert.ok(/setTimeout\(\(\) => setCheckedOk\(false\)/.test(SRC),
     'it must auto-dismiss, or it is a stuck mode instead of a flash');

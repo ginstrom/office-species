@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { resolveGodName, DEFAULT_GOD_NAME } from '@shared/godIdentity';
+import { resolveGodName, defaultGodName } from '@shared/godIdentity';
 
 const GOD_ID = 'god';
 
@@ -11,7 +11,7 @@ const GOD_ID = 'god';
  * "clocking in" screen would flash the wrong name every launch.
  */
 export function useResolvedGodName(): string {
-  const [godName, setGodName] = useState(DEFAULT_GOD_NAME);
+  const [godName, setGodName] = useState(defaultGodName);
   useEffect(() => {
     let cancelled = false;
     void window.cth.hiveRegistry().then((reg) => {
