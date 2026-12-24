@@ -84,8 +84,13 @@ async function cues() {
     await sleep(listen ? 2500 : 300);
     await heard();
     await act();
+    // The first sound opens the audio device and decodes the file, which a slow
+    // machine takes a while over. So wait for what's due, then for any extras.
+    const got = [];
+    const listenFor = async () => got.push(...(await heard()).filter((c) => clicks || c !== 'click'));
+    for (const end = Date.now() + 10_000; got.length < wanted.length && Date.now() < end; await sleep(100)) await listenFor();
     await sleep(wait);
-    const got = (await heard()).filter((c) => clicks || c !== 'click');
+    await listenFor();
     assert.deepEqual(got, wanted, what);
     wanted.forEach((c) => triggered.add(c));
     console.log(`  ${what}: ${wanted.join(', ') || 'silence'}`);
