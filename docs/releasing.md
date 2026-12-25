@@ -26,7 +26,26 @@ The build isn't signed with anyone's certificate. It has an ad-hoc signature, be
 2. Open it. macOS says it can't check the app. Choose Done.
 3. Go to System Settings → Privacy & Security, scroll down, and choose Open Anyway.
 
-To sign it, get a Developer ID Application certificate, delete `identity: null` from `electron-builder.yml`, and set the `APPLE_*` variables that `build/notarize.cjs` lists.
+The release will be signed and notarized, so that nobody has to do that. **You** do this part once, on the Mac that builds it. An "Apple Development" certificate isn't enough.
+
+1. In Xcode, go to Settings → Accounts, choose the team, then Manage Certificates → + → Developer ID Application.
+2. Make an app-specific password at [account.apple.com](https://account.apple.com), under Sign-In and Security.
+3. Save it in the keychain. This asks for the Apple ID, the password and the team ID, and keeps them out of the repo and the shell:
+
+   ```sh
+   xcrun notarytool store-credentials office-species
+   ```
+
+Then delete `identity: null` from `electron-builder.yml`, build, and check the result. A failed notarization only prints a warning, so don't skip the checks:
+
+```sh
+APPLE_KEYCHAIN_PROFILE=office-species npm run dist:mac
+app="dist/mac-universal/Office Species.app"
+spctl -a -vv "$app"               # accepted, source=Notarized Developer ID
+xcrun stapler validate "$app"
+```
+
+Once a signed build passes, take the Open Anyway steps out of this page and out of the clean Mac test.
 
 ## Tests that need a person
 

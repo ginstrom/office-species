@@ -410,9 +410,9 @@ None of these block milestones 0 and 1.
 | Question | Working answer | Needed by |
 |---|---|---|
 | Is *Office Species* the name? | Yes, for a free project. Two web searches found no product using it, but neither was a trademark search | Settled for M0. Again before charging for anything |
-| What's the Japanese title? | 「リストラ・アニマル」, from the film's Japanese title and エコノミック・アニマル | M3 |
+| What's the Japanese title? | 「リストラ・ワン」: the film's Japanese title, with a bark for the last word. The tagline is 「株式会社イヌテックへようこそ。」 The app is still called Office Species on disk and in menus | Settled |
 | Which engines are supported at first? | Claude Code and Codex are tested. The rest stay available, marked untested | M1 |
-| Are Mac builds signed? | Unsigned for now. Signing needs an Apple Developer account | M5 |
+| Are Mac builds signed? | Yes, with a Developer ID certificate, and notarized. See [releasing](../releasing.md#signing-the-mac-app) | Settled |
 | Which engine speaks Japanese? | Qwen3-TTS or multilingual Chatterbox, after a listening test | M3, before recording |
 | Which Suno plan? | Pro. The free plan's terms don't fit a repo that anyone may reuse commercially | M3, before the first track is made |
 | Which Linux distribution do we test? | Ubuntu LTS | M2 |
