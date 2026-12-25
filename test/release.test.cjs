@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
+const loadTs = require('./load-ts.cjs');
 const { changesFor, packagesIn, notesFor } = require('../tools/release.cjs');
 
 const ALL = ['Office-Species-1.2.0-linux-amd64.deb', 'Office-Species-1.2.0-linux-x86_64.AppImage', 'Office-Species-1.2.0-mac-universal.dmg'];
@@ -27,4 +28,9 @@ test('the notes name every package and carry only their own version\'s changes',
 test('the changelog has something to say about the version in package.json', () => {
   const root = path.join(__dirname, '..');
   assert.ok(changesFor(fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8'), require('../package.json').version));
+});
+
+test('the app shows what is new from the notes, and not how to install it', () => {
+  const { summarizeReleaseNotes } = loadTs('src/shared/releaseNotes.ts');
+  assert.deepEqual(summarizeReleaseNotes(notesFor(LOG, '1.2.0', ALL)), ['New']);
 });

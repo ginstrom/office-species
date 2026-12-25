@@ -71,7 +71,7 @@ export function UpdatesSection() {
         </div>
       </div>
       {notes.length > 0 && (
-        <ul style={{
+        <ul data-log style={{
           listStyle: 'none', margin: '8px 0 0', padding: 0,
           display: 'flex', flexDirection: 'column', gap: 4
         }}>
