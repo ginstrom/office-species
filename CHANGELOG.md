@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Settings → Prerequisites shows what the Claude Code and Codex you have installed can do, and what to set up for the rest
+
 ## 0.0.1
 
 - The first import of Munder Difflin's harness, at 0.6.1, with its analytics, remote content and art left out

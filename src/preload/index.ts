@@ -16,6 +16,7 @@ export type { IntegrationRecord, IntegrationTemplate } from '../shared/integrati
 import type { UpdateStatus } from '../shared/updateState';
 export type { UpdateStatus } from '../shared/updateState';
 import type { ToolStatus } from '../shared/toolCatalog';
+import type { EngineFeatureReport } from '../shared/engineFeatures';
 import type { WorktreeDeleteRefusal, WorktreeRow, WorktreeWork } from '../shared/worktreeList';
 export type { ToolStatus } from '../shared/toolCatalog';
 import type { ModelCatalog } from '../shared/modelCatalogPayload';
@@ -1187,6 +1188,8 @@ const api = {
   /** Which external tools (uv, mempalace, git, each agent engine) are actually
    *  present on this machine, with a platform-resolved install command each. */
   toolsStatus: (): Promise<ToolStatus[]> => ipcRenderer.invoke('tools:status'),
+  /** What the installed Claude Code and Codex can do here, asked afresh. */
+  engineFeatures: (): Promise<EngineFeatureReport[]> => ipcRenderer.invoke('engines:features'),
   /** The remote model catalog — the agent model presets, fetched from the repo
    *  and cached, so a new model needs a JSON edit rather than a release. A null
    *  catalog means the renderer keeps the list compiled into the build. */

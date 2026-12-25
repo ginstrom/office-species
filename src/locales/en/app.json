@@ -1262,6 +1262,31 @@
       }
     }
   },
+  "engineFeatures": {
+    "feature": {
+      "resume": "Picks up an earlier session",
+      "background": "Keeps working without a window",
+      "computer": "Uses the computer",
+      "approvals": "Asks you to approve things",
+      "stop": "Can be paused and stopped from here"
+    },
+    "state": {
+      "available": "ready",
+      "needs-setup": "needs setup",
+      "unavailable": "not available",
+      "unknown": "can't tell"
+    },
+    "reason": {
+      "sign-in": "Sign in to this engine first",
+      "claude-computer": "Sign in with a claude.ai plan, type /mcp in its terminal, and enable computer-use",
+      "os": "Not offered on this system",
+      "os-version": "Needs macOS 14 or later",
+      "not-offered": "This version doesn't have it. Try an update",
+      "turned-off": "Turned off in this engine's settings",
+      "undocumented": "Its documentation doesn't say whether this works here",
+      "no-answer": "It didn't say. The terminal still works"
+    }
+  },
   "aiEngines": {
     "providers": "AI ENGINE PROVIDERS (BYOK)",
     "providersDesc": "Local endpoints and default models for the OpenCode, Crush, pi.dev and Qwen engines. Their API keys are in Integrations, under Keys and secrets. Claude Code and Codex use their own sign in.",

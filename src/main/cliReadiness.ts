@@ -123,12 +123,51 @@ function killTreeAsync(pid: number): void {
   } catch { /* gone */ }
 }
 
+/** What a status command printed, or null when it could not run or ran too long. */
+export interface StatusRun { code: number | null; stdout: string; stderr: string }
+
+/** Run one read-only command of a CLI, stdin closed, with a time limit. Never throws. */
+export function runStatusCommand(
+  binPath: string,
+  args: readonly string[],
+  env: Record<string, string | undefined>,
+  cwd: string,
+  timeoutMs: number = SIGNIN_CHECK_TIMEOUT_MS
+): Promise<StatusRun | null> {
+  const how = statusSpawn(binPath, args);
+  if (!how) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (r: StatusRun | null) => { if (!settled) { settled = true; resolve(r); } };
+    let child: ReturnType<typeof spawn>;
+    try {
+      const options: SpawnOptions = { cwd, env: (how.shell ? shellCheckEnv(env) : env) as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true };
+      child = how.shell ? spawn(how.command, { ...options, shell: true }) : spawn(how.command, how.args, options);
+    } catch { done(null); return; }
+    let stdout = '';
+    let stderr = '';
+    const cap = 64 * 1024;
+    child.stdout?.on('data', (d: Buffer) => { if (stdout.length < cap) stdout += d.toString('utf8'); });
+    child.stderr?.on('data', (d: Buffer) => { if (stderr.length < cap) stderr += d.toString('utf8'); });
+    const timer = setTimeout(() => {
+      // Over time: killed by pid (via cmd.exe, the whole tree), and there is no answer.
+      if (child.pid) {
+        if (how.shell) killTreeAsync(child.pid);
+        else { try { process.kill(child.pid, 'SIGKILL'); } catch { /* already gone */ } }
+      }
+      done(null);
+    }, timeoutMs);
+    child.on('error', () => { clearTimeout(timer); done(null); });
+    child.on('close', (code) => { clearTimeout(timer); done({ code, stdout, stderr }); });
+  });
+}
+
 /**
  * Run the provider's status command and read it. `binPath` is the resolved
  * binary; `env` is the full environment the agent is spawned with. Never
  * throws: anything that goes wrong is 'unknown'.
  */
-export function checkSignedIn(
+export async function checkSignedIn(
   provider: AgentProvider,
   binPath: string,
   env: Record<string, string | undefined>,
@@ -136,31 +175,7 @@ export function checkSignedIn(
   timeoutMs: number = SIGNIN_CHECK_TIMEOUT_MS
 ): Promise<SignInState> {
   const args = STATUS_ARGS[provider];
-  if (!args) return Promise.resolve('unknown');
-  const how = statusSpawn(binPath, args);
-  if (!how) return Promise.resolve('unknown');
-  return new Promise((resolve) => {
-    let settled = false;
-    const done = (s: SignInState) => { if (!settled) { settled = true; resolve(s); } };
-    let child: ReturnType<typeof spawn>;
-    try {
-      const options: SpawnOptions = { cwd, env: (how.shell ? shellCheckEnv(env) : env) as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true };
-      child = how.shell ? spawn(how.command, { ...options, shell: true }) : spawn(how.command, how.args, options);
-    } catch { done('unknown'); return; }
-    let stdout = '';
-    let stderr = '';
-    const cap = 64 * 1024;
-    child.stdout?.on('data', (d: Buffer) => { if (stdout.length < cap) stdout += d.toString('utf8'); });
-    child.stderr?.on('data', (d: Buffer) => { if (stderr.length < cap) stderr += d.toString('utf8'); });
-    const timer = setTimeout(() => {
-      // Over time: killed by pid (via cmd.exe, the whole tree), and the answer is "cannot tell".
-      if (child.pid) {
-        if (how.shell) killTreeAsync(child.pid);
-        else { try { process.kill(child.pid, 'SIGKILL'); } catch { /* already gone */ } }
-      }
-      done('unknown');
-    }, timeoutMs);
-    child.on('error', () => { clearTimeout(timer); done('unknown'); });
-    child.on('close', (code) => { clearTimeout(timer); done(readSignInStatus(provider, code, stdout, stderr)); });
-  });
+  if (!args) return 'unknown';
+  const ran = await runStatusCommand(binPath, args, env, cwd, timeoutMs);
+  return ran ? readSignInStatus(provider, ran.code, ran.stdout, ran.stderr) : 'unknown';
 }

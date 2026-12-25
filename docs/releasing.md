@@ -4,16 +4,20 @@ Steps marked **you** need a person. Nothing here tags or publishes by itself.
 
 1. Sync with upstream: [UPSTREAM.md](../UPSTREAM.md). If there's nothing new, it says so.
 2. Run the checks in the [roadmap's Upkeep section](roadmap.md#upkeep) on a Mac.
-3. Put the version in `package.json`, and its changes under the same number in the changelog. Commit and push.
-4. Make the draft, on the Mac that has the [signing certificate](#signing-the-mac-app):
+3. Check what the app says about Claude Code and Codex:
+   - Update both, then open Settings → Prerequisites. Does what it says match what they do?
+   - Reread the pages in `FALLBACK_SOURCES` in `src/shared/engineFeatures.ts`. If a rule changed, fix it. Then put in the versions you tested.
+   - Save the new help and flags in `test/fixtures/engine-features/`, and keep the old ones.
+4. Put the version in `package.json`, and its changes under the same number in the changelog. Commit and push.
+5. Make the draft, on the Mac that has the [signing certificate](#signing-the-mac-app):
 
    ```sh
    npm run release:draft
    ```
 
    It builds and notarizes the Mac app while GitHub builds the Linux packages from the same commit. It starts all of them, on Apple silicon and Intel for the Mac. Then it puts the `.dmg`, the AppImage, the `.deb`, their checksums and the changelog in a draft release. If anything fails, there's no draft. If you change something, run it again: it replaces the files in the draft.
-5. **You:** do the tests below, with the files from the draft. Only people who can write to the repo can see it, so log in to GitHub first.
-6. **You:** say go. Then take "(unreleased)" out of the changelog, change the README's "Status" to link to the release, merge, and make the draft again from `main`. Publish that one, which also makes the tag:
+6. **You:** do the tests below, with the files from the draft. Only people who can write to the repo can see it, so log in to GitHub first.
+7. **You:** say go. Then take "(unreleased)" out of the changelog, change the README's "Status" to link to the release, merge, and make the draft again from `main`. Publish that one, which also makes the tag:
 
    ```sh
    gh release edit v0.0.1 --draft=false
