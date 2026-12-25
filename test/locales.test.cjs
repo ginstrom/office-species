@@ -204,3 +204,10 @@ test('a session is called after the agent, or its id when the name has no Latin 
   assert.equal(sessionLabel('クマ2', 'bear-1a2b'), 'bear-1a2b');
   assert.equal(sessionLabel(undefined, 'god'), 'god');
 });
+
+test('every status badge has its words in the locale files', () => {
+  const table = read('src/renderer/src/components/PixelBadge.tsx').match(/labelKeyByStatus[^{]*\{([\s\S]*?)\n\};/)[1];
+  const keys = [...table.matchAll(/^ {2}\w+: +'([^']+)'/gm)].map((m) => m[1]);
+  assert.equal(keys.length, 11);
+  for (const code of ['en', 'ja']) for (const key of keys) assert.equal(typeof key.split('.').reduce((node, part) => node?.[part], app(code)), 'string', `${code} ${key}`);
+});
