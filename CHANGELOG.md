@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Settings → Prerequisites shows what the Claude Code and Codex you have installed can do, and what to set up for the rest
+- The same answers are there when you hire somebody and when you pick who gets a job. The bear sees them too
+- Fixed: the badge on a sleeping agent was in English in every language
 
 ## 0.0.1
 

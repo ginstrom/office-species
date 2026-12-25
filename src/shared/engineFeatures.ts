@@ -21,6 +21,7 @@ export interface EngineFeatureReport {
   engine: FeatureEngine;
   installed: boolean;
   version: string | null;
+  signedIn: EngineProbe['signedIn'];
   features: Record<EngineFeature, FeatureAnswer>;
 }
 
@@ -116,10 +117,10 @@ export function readEngineFeatures(engine: FeatureEngine, probe: EngineProbe): E
   if (probe.signedIn === 'signed-out') {
     for (const f of ENGINE_FEATURES) if (features[f].state === 'available') features[f] = { state: 'needs-setup', reason: 'sign-in' };
   }
-  return { engine, installed: true, version: readVersion(probe.version), features };
+  return { engine, installed: true, version: readVersion(probe.version), signedIn: probe.signedIn, features };
 }
 
 export function notInstalled(engine: FeatureEngine): EngineFeatureReport {
   const features = Object.fromEntries(ENGINE_FEATURES.map((f) => [f, unknown('no-answer')])) as Record<EngineFeature, FeatureAnswer>;
-  return { engine, installed: false, version: null, features };
+  return { engine, installed: false, version: null, signedIn: 'unknown', features };
 }

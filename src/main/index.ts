@@ -1473,6 +1473,11 @@ const webhookListNow = (): WebhookListInput[] => {
   const cfg = readConfig();
   return (cfg.webhookTriggers ?? []).map((t) => ({ id: t.id, name: t.name, enabled: t.enabled, source: t.source, to: t.to ?? cfg.webhookResponder, description: t.description }));
 };
+/** What the installed Claude Code and Codex can do here (#8). Asked afresh each time. */
+const engineFeaturesNow = (timeoutMs?: number) => probeEngineFeatures({
+  find: (engine) => ptyManager.commandPath(providerPreset(engine).defaultCommand),
+  env: ptyManager.childEnv(), cwd: homedir(), platform: process.platform, osVersion: process.getSystemVersion(), timeoutMs
+});
 /** `md-models` (hire-defaults-058, core/engineModels.ts): the engines and their models on this computer. An engine
  *  is installed when its command resolves as a start's does; signed in is its own status command, run with the
  *  environment a start gets and no agent's own home, at most once in five minutes. */
@@ -1484,7 +1489,9 @@ const engineModels = createEngineModels({
   installed: (program) => ptyManager.commandPath(program) !== null,
   signedIn: (provider, program) => (hasSignInCheck(provider)
     ? checkSignedIn(provider, ptyManager.commandPath(program) ?? program, ptyManager.childEnv(), homedir())
-    : Promise.resolve('unknown'))
+    : Promise.resolve('unknown')),
+  // Shorter than md-models waits for its answer.
+  features: () => engineFeaturesNow(5_000)
 });
 const integrationBroker = new IntegrationBroker({
   getRecord: integrations.getRecord,
@@ -5899,10 +5906,7 @@ ipcMain.handle('hive:agentDirectory', () => {
 });
 
 ipcMain.handle('tools:status', () => readToolsStatus(memory));
-ipcMain.handle('engines:features', () => probeEngineFeatures({
-  find: (engine) => ptyManager.commandPath(providerPreset(engine).defaultCommand),
-  env: ptyManager.childEnv(), cwd: homedir(), platform: process.platform, osVersion: process.getSystemVersion()
-}));
+ipcMain.handle('engines:features', () => engineFeaturesNow());
 ipcMain.handle('skills:local', (_evt, cwd: unknown): LocalSkill[] => {
   const cfg = readConfig();
   const cwds = [...(typeof cwd === 'string' && cwd ? [cwd] : []), ...(cfg.registeredRepos ?? [])];

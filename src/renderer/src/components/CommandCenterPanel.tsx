@@ -17,6 +17,8 @@ import { SkillsTab } from './SkillsTab';
 import { acquireTerminal, disposeTerminal, resetTerminal } from './terminalPool';
 import { terminalInstanceKey } from './terminalRecovery';
 import { Icon } from './Icon';
+import { EngineFeatures } from './EngineFeatures';
+import { reportsFeatures, useEngineFeatures } from '@/hooks/useEngineFeatures';
 import { MemoryGraphPanel } from './MemoryGraphPanel';
 import { useFleetTelemetry } from '@/hooks/useTelemetry';
 import { COMMAND_GROUPS } from '@shared/claudeCommands';
@@ -376,6 +378,10 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
   const [defaultModel, setDefaultModel] = useState<string | undefined>(undefined);
   const [dispatchTo, setDispatchTo] = useState<string>(''); // '' = Michael decides
   const [dispatchText, setDispatchText] = useState('');
+  // What the picked worker's engine isn't ready for, shown before the job goes out.
+  const picked = agents.find((a) => a.id === dispatchTo);
+  const pickedProvider = picked && inferAgentProvider(picked.command, picked.provider);
+  const pickedReport = useEngineFeatures(reportsFeatures(pickedProvider)).reportFor(pickedProvider);
   const [dispatchMsg, setDispatchMsg] = useState<string | null>(null);
   // ── ISSUES section state ──
   const [issueRepo, setIssueRepo] = useState<string>('');
@@ -686,6 +692,12 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
             ))}
           </Select>
         </div>
+        {pickedProvider && pickedReport?.installed && Object.values(pickedReport.features).some((f) => f.state !== 'available') && (
+          <div data-dispatch-features={dispatchTo} style={{ marginBottom: 6, fontSize: 12, lineHeight: 1.5, color: 'var(--cth-ink-700)' }}>
+            {t('engineFeatures.notReady', { engine: mainText(providerPreset(pickedProvider).label) })}
+            <EngineFeatures report={pickedReport} notReady />
+          </div>
+        )}
         <textarea
           dir={rtl ? 'auto' : undefined}
           value={dispatchText}
