@@ -77,7 +77,22 @@ export interface JobPiece {
   conversation?: string;
   /** The last tool its owner finished with, for picking up after a restart. */
   seen?: { at: string; tool: string };
+  /** Where its owner's files stood then. */
+  place?: WorkPlace;
 }
+
+export interface WorkPlace { path: string; repo?: string; branch?: string; commit?: string }
+
+/** Why somebody can't simply go on. */
+export type GoOnProblem = { agent: string } & (
+  | { kind: 'running'; pid: number }
+  | { kind: 'gone'; path: string }
+  | { kind: 'changed'; path: string; was: string; now: string }
+  | { kind: 'session' }
+  | { kind: 'failed'; why: string });
+export interface GoOnAnswer { ok: boolean; problems: GoOnProblem[] }
+/** What the person decided, by agent: a folder to work in, and who starts a new session. */
+export interface GoOnHow { folders?: Record<string, string>; fresh?: string[] }
 
 export interface Job {
   id: string;
@@ -261,18 +276,34 @@ export class JobBook {
     return { job, who };
   }
 
+  /** They couldn't go on after all, so their work waits again. */
+  holdAgain(agent: string): boolean {
+    let any = false;
+    for (const job of this.open()) {
+      if (!job.pieces.some((p) => p.owner === agent && unfinished(p))) continue;
+      any = true;
+      if (job.stopped?.includes(agent)) continue;
+      const had = !!job.stopped;
+      job.stopped = [...(job.stopped ?? []), agent];
+      if (!had) this.add(job, 'stopped');
+    }
+    return any;
+  }
+
   private goOn(job: Job): void {
     delete job.stopped;
     this.add(job, 'continued');
   }
 
   /** An agent has finished with a tool. */
-  saw(agent: string, tool: string): boolean {
-    let any = false;
+  saw(agent: string, tool: string, place?: WorkPlace): 'moved' | 'same' | null {
+    let any: 'moved' | 'same' | null = null;
     for (const { job, piece } of this.all()) {
       if (job.state !== 'open' || piece.owner !== agent || piece.state !== 'working') continue;
-      piece.seen = { at: this.stamp(), tool: tool.slice(0, 80) };
-      any = true;
+      if (tool) piece.seen = { at: this.stamp(), tool: tool.slice(0, 80) };
+      const moved = !!place && JSON.stringify(place) !== JSON.stringify(piece.place);
+      if (moved) piece.place = place;
+      if (moved || !any) any = moved ? 'moved' : 'same';
     }
     return any;
   }
@@ -716,13 +747,14 @@ export function jobContext(book: JobBook, current: string | null): string | null
 }
 
 /** What an agent is told when the person says to go on with work that was cut off. */
-export function goOnText(job: Job, work: readonly JobPiece[]): { subject: string; body: string } {
+export function goOnText(job: Job, work: readonly JobPiece[], fresh = false): { subject: string; body: string } {
   const seen = work.map((p) => p.seen).filter((x) => !!x).sort((a, b) => a!.at.localeCompare(b!.at)).at(-1);
   return {
     subject: `Go on with ${job.id} "${job.title}"`,
     body: `The app closed while you were on ${job.id}, and the human has said to go on.`
       + (work.length ? ` Your part: ${work.map((p) => `"${p.title}"`).join(', ')}.` : '')
       + (seen ? ` The last step the app saw you finish was ${seen.tool}, at ${seen.at}.` : '')
+      + (fresh ? ' This is a new session, because the old one could not be used. Read your memory and handoff files first.' : '')
       + ' You may have done more than that, so look at what is already there before you do anything again.'
       + ' Before you repeat anything that sends, publishes, pays or deletes, check that it did not already happen.'
       + ' If you were waiting for an approval, ask for it again.'

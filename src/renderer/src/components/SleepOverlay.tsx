@@ -21,7 +21,7 @@ export function SleepOverlay({ ptyId }: { ptyId: string }) {
   const wake = async (): Promise<void> => {
     setFailed(false);
     setWaking(agent.id, true);
-    const r = await window.cth.wakeAgent(agent.id).catch(() => null);
+    const r = await window.cth.wakeAgent(agent.id, true).catch(() => null);
     if (r?.ok === true) return;
     // Not started: it says Sleeping again, and the registry's next read agrees.
     setWaking(agent.id, false);

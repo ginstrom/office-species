@@ -27,7 +27,7 @@ async function launch({ config = null, seconds = 45, watch, args: more = () => [
   const at = (...parts) => path.join(home, ...parts);
   for (const dir of ['bin', 'data', 'office']) fs.mkdirSync(at(dir), { recursive: true });
   for (const name of ['claude', 'codex']) {
-    fs.writeFileSync(at('bin', name), '#!/bin/sh\ncase "$1" in --version) echo "99.0.0"; exit 0;; esac\necho "stand-in agent"\nexec sleep 600\n', { mode: 0o755 });
+    fs.writeFileSync(at('bin', name), '#!/bin/sh\ncase "$1" in --version) echo "99.0.0"; exit 0;; esac\nprev=; for a in "$@"; do [ "$prev" = --resume ] && { echo "$a" >> "$HOME/resumed"; [ -f "$HOME/refuse" ] && echo "No conversation found with session ID: $a" && exit 1; }; prev=$a; done\necho "stand-in agent"\nexec sleep 600\n', { mode: 0o755 });
   }
   fs.writeFileSync(at('.profile'), `PATH="${at('bin')}:/usr/bin:/bin"\n`);
   if (config) fs.writeFileSync(at('data', 'config.json'), JSON.stringify(typeof config === 'function' ? config(at) : config));

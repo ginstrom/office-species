@@ -8,7 +8,7 @@
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { wakeIds } from '../shared/hiveNudge';
-import { emptyJobs, goOnText, isJobData, JobBook, directContext, jobContext, unfinished, type JobCard, type JobChange, type JobMail } from '../shared/jobs';
+import { emptyJobs, goOnText, isJobData, JobBook, directContext, jobContext, unfinished, type WorkPlace, type JobCard, type JobChange, type JobMail } from '../shared/jobs';
 
 export interface JobHistoryDeps {
   root: () => string | null;
@@ -23,6 +23,8 @@ export interface JobHistoryDeps {
   nameOf?: (agent: string) => string | undefined;
   /** Can this agent be woken? A temp from before a restart can't. */
   canWake?: (agent: string) => boolean;
+  /** Where this agent's files stand now. */
+  place?: (agent: string) => WorkPlace | undefined;
   /** Tell the bear something. */
   notify: (subject: string, body: string, job: string | null, to?: string) => void;
   /** Tell the windows. */
@@ -62,7 +64,9 @@ export class JobHistory {
     if (event === 'PostToolUse' && tool) {
       // The step is worth losing in a crash, and a write for every tool isn't worth having.
       const now = this.deps.now?.() ?? Date.now();
-      if (book.saw(agent, tool) && now - this.sawAt >= SAW_EVERY_MS) { this.sawAt = now; this.save(); }
+      const saw = book.saw(agent, tool, this.placeFor(book, agent));
+      // Where the files stand has to be right after a crash, or their own commit looks like somebody else's.
+      if (saw === 'moved' || (saw && now - this.sawAt >= SAW_EVERY_MS)) { this.sawAt = now; this.save(); }
       return null;
     }
     if (god && (event === 'Stop' || event === 'StopFailure' || event === 'SessionEnd')) { this.turnOpen = false; delete book.data.turn; this.save(); return null; }
@@ -71,13 +75,19 @@ export class JobHistory {
       if (job) { book.begin(agent, job); this.save(); }
       return null;
     }
-    if (!god && (event === 'Stop' || event === 'StopFailure' || event === 'SessionEnd')) { this.turns.delete(agent); return null; }
+    if (!god && (event === 'Stop' || event === 'StopFailure' || event === 'SessionEnd')) {
+      this.turns.delete(agent);
+      if (book.saw(agent, '', this.placeFor(book, agent)) === 'moved') this.save();
+      return null;
+    }
     if (event !== 'UserPromptSubmit' || typeof prompt !== 'string') return null;
 
     // Cards the last turn made belong to the last turn.
     this.look();
     const { filed, yours } = wakeIds(prompt);
     const about = book.read(agent, [...filed, ...yours], this.deps.godId());
+    // From the first moment: it may be cut off before it has used a tool.
+    book.saw(agent, '', this.placeFor(book, agent));
     const asked = !filed.length && !yours.length && !NOT_A_REQUEST.test(prompt) && !prompt.includes(BRIEF_MARK)
       // The app starts Claude's remote control under the agent's name, and that comes back as a prompt.
       && prompt.trim() !== this.deps.nameOf?.(agent) && this.deps.personTyped(agent);
@@ -146,8 +156,34 @@ export class JobHistory {
     return this.load()?.holds(agent, this.deps.godId()) ?? false;
   }
 
+  /** Everybody who can be woken and had started on a job that waits, and where their files stood. */
+  begun(id: string): Array<{ agent: string; place?: WorkPlace }> | null {
+    const job = this.load()?.find(id);
+    if (job?.state !== 'open' || !job.stopped) return null;
+    return job.stopped.flatMap((agent) => {
+      const work = job.pieces.filter((p) => p.owner === agent && p.state === 'working');
+      return work.length && this.deps.canWake?.(agent) !== false ? [{ agent, place: work.find((p) => p.place)?.place }] : [];
+    });
+  }
+
+  setPlace(id: string, agent: string, place: WorkPlace): void {
+    for (const p of this.load()?.find(id)?.pieces ?? []) if (p.owner === agent && unfinished(p)) p.place = place;
+    this.save();
+  }
+
+  /** They couldn't go on after all. True when they have work that waits again. */
+  holdAgain(agent: string): boolean {
+    const any = this.load()?.holdAgain(agent) ?? false;
+    if (any) this.save();
+    return any;
+  }
+
+  private placeFor(book: JobBook, agent: string): WorkPlace | undefined {
+    return book.open().some((j) => j.pieces.some((p) => p.owner === agent && p.state === 'working')) ? this.deps.place?.(agent) : undefined;
+  }
+
   /** The person says to go on with a job the app cut off. */
-  carryOn(id: string): boolean {
+  carryOn(id: string, fresh: ReadonlySet<string> = new Set()): boolean {
     const book = this.load();
     const on = book?.carryOn(id);
     if (!on) return false;
@@ -165,7 +201,7 @@ export class JobHistory {
         bear = true;
       } else if (work.some((p) => p.state === 'working' || !p.mail.length)) {
         // Work nobody had started is still in the mail, and that wakes them now.
-        const { subject, body } = goOnText(on.job, work);
+        const { subject, body } = goOnText(on.job, work, fresh.has(agent));
         this.deps.notify(subject, body, on.job.id, agent);
       }
     }

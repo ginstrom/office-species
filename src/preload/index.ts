@@ -1,6 +1,7 @@
 import type { IntegrationActivityItem, IntegrationActivityKey } from '../shared/integrationActivity';
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { CloseRequest } from '../shared/closeChoice';
+import type { GoOnAnswer, GoOnHow } from '../shared/jobs';
 import type { Glance } from '../shared/glance';
 import type { JobChange } from '../shared/jobs';
 import type { AttachWant } from '../shared/attachDialog';
@@ -1088,7 +1089,8 @@ const api = {
     >,
 
   // ─── Hive (multi-agent coordination) ─────────────────────────────────────
-  wakeAgent: (id: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('hive:wake', id),
+  /** `person`: somebody asked for it, so it goes ahead even if their work was cut off. */
+  wakeAgent: (id: string, person = false): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('hive:wake', id, person),
   hiveRegistry: (): Promise<HiveRegistry> => ipcRenderer.invoke('hive:registry'),
   /** Persist a hire/job role to hive registry.json + identity.md (no respawn). */
   hivePatchAgentRole: (id: string, role: string): Promise<{ ok: boolean; error?: string }> =>
@@ -1108,7 +1110,7 @@ const api = {
   /** Each request and what happened to it (shared/jobs.ts), with the events after `seq`. */
   jobsSince: (seq = 0): Promise<JobChange> => ipcRenderer.invoke('jobs:since', seq),
   /** Go on with a job that was cut off when the app closed. */
-  jobsCarryOn: (id: string): Promise<boolean> => ipcRenderer.invoke('jobs:carryOn', id),
+  jobsCarryOn: (id: string, how?: GoOnHow): Promise<GoOnAnswer> => ipcRenderer.invoke('jobs:carryOn', id, how),
   jobsDismiss: (id: string): Promise<boolean> => ipcRenderer.invoke('jobs:dismiss', id),
   onJobsChanged: (cb: (change: JobChange) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, change: JobChange) => cb(change);
