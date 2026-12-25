@@ -8,7 +8,7 @@
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { wakeIds } from '../shared/hiveNudge';
-import { emptyJobs, isJobData, JobBook, directContext, jobContext, type JobCard, type JobChange, type JobMail } from '../shared/jobs';
+import { emptyJobs, goOnText, isJobData, JobBook, directContext, jobContext, unfinished, type JobCard, type JobChange, type JobMail } from '../shared/jobs';
 
 export interface JobHistoryDeps {
   root: () => string | null;
@@ -21,6 +21,8 @@ export interface JobHistoryDeps {
   people: () => ReadonlySet<string>;
   seesPickup: (agent: string) => boolean;
   nameOf?: (agent: string) => string | undefined;
+  /** Can this agent be woken? A temp from before a restart can't. */
+  canWake?: (agent: string) => boolean;
   /** Tell the bear something. */
   notify: (subject: string, body: string, job: string | null, to?: string) => void;
   /** Tell the windows. */
@@ -34,6 +36,8 @@ const NOT_A_REQUEST = /^\s*(?:\/[a-z][\w:-]*(?:\s|$)|<(?:task-notification|comma
 /** The brief an engine with no system prompt gets as its first message (hive.ts injectedPrompt). */
 export const BRIEF_MARK = 'WORDS: an "agent" is a member of this office with a lasting session.';
 
+const SAW_EVERY_MS = 10_000;
+
 export class JobHistory {
   private book: JobBook | null = null;
   private loadedFrom: string | null = null;
@@ -46,7 +50,7 @@ export class JobHistory {
   constructor(private deps: JobHistoryDeps) {}
 
   /** A hook from any agent's CLI. Returns what to add to the bear's prompt. */
-  onHook(agent: string, event: string, prompt?: string, source?: string): string | null {
+  onHook(agent: string, event: string, prompt?: string, source?: string, tool?: string): string | null {
     const book = this.load();
     if (!book) return null;
     const god = agent === this.deps.godId();
@@ -55,7 +59,13 @@ export class JobHistory {
       if (source !== 'compact') { this.turnOpen = false; this.current = null; }
       return jobContext(book, this.current);
     }
-    if (god && (event === 'Stop' || event === 'StopFailure' || event === 'SessionEnd')) { this.turnOpen = false; return null; }
+    if (event === 'PostToolUse' && tool) {
+      // The step is worth losing in a crash, and a write for every tool isn't worth having.
+      const now = this.deps.now?.() ?? Date.now();
+      if (book.saw(agent, tool) && now - this.sawAt >= SAW_EVERY_MS) { this.sawAt = now; this.save(); }
+      return null;
+    }
+    if (god && (event === 'Stop' || event === 'StopFailure' || event === 'SessionEnd')) { this.turnOpen = false; delete book.data.turn; this.save(); return null; }
     if (!god && event === 'PreToolUse') {
       const job = this.turns.get(agent);
       if (job) { book.begin(agent, job); this.save(); }
@@ -71,6 +81,7 @@ export class JobHistory {
     const asked = !filed.length && !yours.length && !NOT_A_REQUEST.test(prompt) && !prompt.includes(BRIEF_MARK)
       // The app starts Claude's remote control under the agent's name, and that comes back as a prompt.
       && prompt.trim() !== this.deps.nameOf?.(agent) && this.deps.personTyped(agent);
+    if (asked) book.spoken(agent);
     if (!god) {
       const job = asked && !this.deps.people().has(agent) ? book.direct(agent, prompt, this.turns.has(agent)) : null;
       if (job) this.turns.set(agent, job.id);
@@ -86,6 +97,7 @@ export class JobHistory {
     }
     // Asked in the middle of a turn, the bear may still be on the last job. Then only his own words count.
     this.current = busy ? null : told;
+    if (told) book.data.turn = told; else if (!busy) delete book.data.turn;
     this.save();
     return jobContext(book, told);
   }
@@ -127,6 +139,41 @@ export class JobHistory {
       jobs: structuredClone(book.data.jobs),
       stamps: book.stamps
     };
+  }
+
+  /** Is this agent waiting for the person to say go on? Mail doesn't wake it until then. */
+  holds(agent: string): boolean {
+    return this.load()?.holds(agent, this.deps.godId()) ?? false;
+  }
+
+  /** The person says to go on with a job the app cut off. */
+  carryOn(id: string): boolean {
+    const book = this.load();
+    const on = book?.carryOn(id);
+    if (!on) return false;
+    // Saved first: if the app dies here, they're asked again and nobody is told twice.
+    this.save();
+    const god = this.deps.godId();
+    const lost: string[] = [];
+    let bear = on.who.includes(god);
+    for (const agent of on.who) {
+      if (agent === god) continue;
+      const work = on.job.pieces.filter((p) => p.owner === agent && unfinished(p));
+      if (!work.length) continue;
+      if (this.deps.canWake?.(agent) === false) {
+        lost.push(...work.map((p) => `"${p.title}" (${on.job.names?.[agent] ?? agent})`));
+        bear = true;
+      } else if (work.some((p) => p.state === 'working' || !p.mail.length)) {
+        // Work nobody had started is still in the mail, and that wakes them now.
+        const { subject, body } = goOnText(on.job, work);
+        this.deps.notify(subject, body, on.job.id, agent);
+      }
+    }
+    if (bear) {
+      const { subject, body } = goOnText(on.job, []);
+      this.deps.notify(subject, body + (lost.length ? ` Whoever had this work has left, so find out how far it got and give it out again: ${lost.join(', ')}.` : ''), on.job.id);
+    }
+    return true;
   }
 
   dismiss(id: string): boolean {
@@ -173,6 +220,8 @@ export class JobHistory {
     this.book = new JobBook(data, this.deps.now);
     this.loadedFrom = root;
     this.current = null;
+    this.book.interrupt(this.deps.godId());
+    this.save();
     return this.book;
   }
 
@@ -206,4 +255,5 @@ export class JobHistory {
     this.deps.announce({ seq: book.data.seq, stamps: book.stamps, events, jobs: structuredClone(book.data.jobs.filter((j) => touched.has(j.id) || (j.joined && touched.has(j.joined)))) });
   }
   private saved = '';
+  private sawAt = 0;
 }

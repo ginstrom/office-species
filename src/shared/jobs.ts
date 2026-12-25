@@ -38,7 +38,9 @@ export type PieceState =
 export type JobEventKind =
   | 'requested' | 'assigned' | 'taken' | 'blocked' | 'question' | 'unblocked'
   | 'finished' | 'returned' | 'retried' | 'dropped'
-  | 'delivered' | 'failed' | 'dismissed' | 'joined' | 'lapsed';
+  | 'delivered' | 'failed' | 'dismissed' | 'joined' | 'lapsed'
+  /** The app closed in the middle of it, and later the person said to go on. */
+  | 'stopped' | 'continued';
 
 export interface JobEvent {
   seq: number;
@@ -73,6 +75,8 @@ export interface JobPiece {
   mail: string[];
   oldMail: string[];
   conversation?: string;
+  /** The last tool its owner finished with, for picking up after a restart. */
+  seen?: { at: string; tool: string };
 }
 
 export interface Job {
@@ -96,12 +100,16 @@ export interface Job {
   by?: string;
   /** What everyone in it was called, for after a temp has left. */
   names?: Record<string, string>;
+  /** Whose work was cut off when the app closed. Nobody's mail wakes them until the person says to go on. */
+  stopped?: string[];
 }
 
 export interface JobData {
   version: 1; seq: number; next: number; jobs: Job[];
   /** Jobs ever delivered here: one each, however much work they took. It outlives the jobs themselves. */
   stamps?: number;
+  /** The job the bear's turn is about, while it lasts. */
+  turn?: string;
 }
 
 /** What changed, and the jobs it changed. */
@@ -175,6 +183,8 @@ export function jobLink(link: unknown): string | undefined {
 }
 
 const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+/** Given out and not finished. Blocked work is waiting for something else. */
+export const unfinished = (p: JobPiece): boolean => p.state === 'assigned' || p.state === 'working';
 const over = (p: JobPiece): boolean => p.state === 'finished' || p.state === 'dropped';
 const pushCapped = (list: string[], id: string): void => {
   if (!list.includes(id)) list.push(id);
@@ -210,6 +220,61 @@ export class JobBook {
     const out = this.fresh;
     this.fresh = [];
     return out;
+  }
+
+  // ── Closing the app in the middle of things ───────────────────────────────
+
+  /** The app has just started, so nobody is at work. Mark what was cut off. */
+  interrupt(godId: string): void {
+    for (const job of this.open()) {
+      const who = new Set(job.stopped ?? []);
+      for (const p of job.pieces) if (p.owner && unfinished(p)) who.add(p.owner);
+      if (this.find(this.data.turn) === job) who.add(godId);
+      if (!who.size) continue;
+      const had = !!job.stopped;
+      job.stopped = [...who];
+      if (!had) this.add(job, 'stopped');
+    }
+    delete this.data.turn;
+  }
+
+  /** Is this agent waiting for the person to say go on? */
+  holds(agent: string, godId: string): boolean {
+    return this.open().some((j) => j.stopped?.includes(agent) && (agent === godId || j.pieces.some((p) => p.owner === agent && unfinished(p))));
+  }
+
+  /** The person typed to them, which is as good as pressing the button. */
+  spoken(agent: string): void {
+    for (const job of this.open()) {
+      if (!job.stopped?.includes(agent)) continue;
+      job.stopped = job.stopped.filter((a) => a !== agent);
+      if (!job.stopped.length) this.goOn(job);
+    }
+  }
+
+  /** Go on with a job. Returns whose work was cut off, or null when none was. */
+  carryOn(id: string): { job: Job; who: string[] } | null {
+    const job = this.find(id);
+    if (job?.state !== 'open' || !job.stopped) return null;
+    const who = job.stopped;
+    this.goOn(job);
+    return { job, who };
+  }
+
+  private goOn(job: Job): void {
+    delete job.stopped;
+    this.add(job, 'continued');
+  }
+
+  /** An agent has finished with a tool. */
+  saw(agent: string, tool: string): boolean {
+    let any = false;
+    for (const { job, piece } of this.all()) {
+      if (job.state !== 'open' || piece.owner !== agent || piece.state !== 'working') continue;
+      piece.seen = { at: this.stamp(), tool: tool.slice(0, 80) };
+      any = true;
+    }
+    return any;
   }
 
   /** A job by its ID, or the one it was joined to. */
@@ -576,6 +641,7 @@ export class JobBook {
 
   private close(job: Job, state: Exclude<JobState, 'open'>, agent?: string): void {
     job.state = state;
+    delete job.stopped;
     job.closedAt = this.stamp();
     if (state === 'delivered') this.data.stamps = this.stamps + 1;
     this.add(job, state, undefined, undefined, agent);
@@ -593,6 +659,12 @@ export class JobBook {
     };
     job.events.push(event);
     this.fresh.push(event);
+    if (job.stopped && piece) {
+      // What was cut off is over some other way: finished after all, or given to somebody else.
+      const over = new Set(job.events.filter((e) => e.agent && e.piece).map((e) => e.agent!));
+      job.stopped = job.stopped.filter((a) => !over.has(a) || job.pieces.some((p) => p.owner === a && unfinished(p)));
+      if (!job.stopped.length) delete job.stopped;
+    }
   }
 
   /** Forget the oldest finished jobs, never an open one. */
@@ -630,7 +702,8 @@ export function directContext(book: JobBook, job: Job): string {
 /** Added to the bear's prompt. `current` is the job his prompt just opened. */
 export function jobContext(book: JobBook, current: string | null): string | null {
   const job = book.find(current);
-  const others = book.open().filter((j) => j !== job && !j.by).slice(-8);
+  const stopped = book.open().filter((j) => j !== job && !j.by && j.stopped).slice(-8);
+  const others = book.open().filter((j) => j !== job && !j.by && !j.stopped).slice(-8);
   const lines: string[] = [];
   if (job) lines.push(`[JOB] This turn is about ${job.id}. Put "job":"${job.id}" on the cards, requests and temps you make for it.`
     + ` When all of it is finished and you have told the human the result, send {"to":"human","act":"done","job":"${job.id}","subject":"<the result in one line>"}.${ENDINGS}`
@@ -638,5 +711,20 @@ export function jobContext(book: JobBook, current: string | null): string | null
     + before(book, job)
     + ' For small talk, or a question you can answer at once, send nothing.');
   if (others.length) lines.push(`[OPEN JOBS] ${others.map(brief).join(' | ')}`);
+  if (stopped.length) lines.push(`[STOPPED JOBS] ${stopped.map(brief).join(' | ')}. The app closed in the middle of these. Leave them, and give their work to nobody, until the human or the app says to go on.`);
   return lines.length ? lines.join('\n') : null;
+}
+
+/** What an agent is told when the person says to go on with work that was cut off. */
+export function goOnText(job: Job, work: readonly JobPiece[]): { subject: string; body: string } {
+  const seen = work.map((p) => p.seen).filter((x) => !!x).sort((a, b) => a!.at.localeCompare(b!.at)).at(-1);
+  return {
+    subject: `Go on with ${job.id} "${job.title}"`,
+    body: `The app closed while you were on ${job.id}, and the human has said to go on.`
+      + (work.length ? ` Your part: ${work.map((p) => `"${p.title}"`).join(', ')}.` : '')
+      + (seen ? ` The last step the app saw you finish was ${seen.tool}, at ${seen.at}.` : '')
+      + ' You may have done more than that, so look at what is already there before you do anything again.'
+      + ' Before you repeat anything that sends, publishes, pays or deletes, check that it did not already happen.'
+      + ' If you were waiting for an approval, ask for it again.'
+  };
 }

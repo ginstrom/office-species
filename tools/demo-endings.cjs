@@ -141,7 +141,10 @@ const setup = { code, out: OUT, still, watch: shown, onPage: WATCH, workers: ['p
     await sleep(5000);
     assert.deepEqual(await finales(), [], 'the restart celebrated something old');
     assert.equal(await has('.cth-results'), false);
-    assert.deepEqual(o.jobs(), before);
+    // The kangaroo hadn't finished, so its job waits for you.
+    const [waits] = o.jobs().filter((j) => j.stopped);
+    assert.deepEqual([waits.id, waits.stopped, waits.events.at(-1).kind], ['job-4', ['kangaroo'], 'stopped']);
+    assert.deepEqual(o.jobs().filter((j) => j !== waits && j.id !== 'job-4'), before.filter((j) => j.id !== 'job-4'));
     await o.press(text.commandCenter.tabs.jobs);
     await o.until('the history', () => o.run(`[${[T.oneDone, T.fourWhy, card.showFile].map((s) => JSON.stringify(s)).join()}].every((s) => document.querySelector('[data-job="job-1"]').parentElement.textContent.includes(s))`));
     await o.shot('after-a-restart');

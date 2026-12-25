@@ -228,8 +228,8 @@ export class HookServer {
     this.onFacts = cb;
   }
   /** What to add to an agent's prompt about its jobs (main/jobHistory.ts). */
-  private jobs?: (agentId: string, event: string, prompt?: string, source?: string) => string | null;
-  setJobs(cb: ((agentId: string, event: string, prompt?: string, source?: string) => string | null) | undefined): void {
+  private jobs?: (agentId: string, event: string, prompt?: string, source?: string, tool?: string) => string | null;
+  setJobs(cb: ((agentId: string, event: string, prompt?: string, source?: string, tool?: string) => string | null) | undefined): void {
     this.jobs = cb;
   }
   /** Usage limits (DATA.md, limits-bar): a Claude agent's status line `rate_limits`, as sent, for
@@ -730,7 +730,7 @@ export class HookServer {
     let jobs: string | null = null;
     // A sub agent's hooks can carry its parent's ID, and its turns aren't the parent's.
     if (agentId && !p.agent_type) {
-      try { jobs = this.jobs?.(agentId, event, p.prompt, p.source) ?? null; } catch (e) { console.error('[jobs] hook', e); }
+      try { jobs = this.jobs?.(agentId, event, p.prompt, p.source, p.tool_name) ?? null; } catch (e) { console.error('[jobs] hook', e); }
     }
 
     if ((event === 'Stop' || event === 'SubagentStop') && agentId) {
