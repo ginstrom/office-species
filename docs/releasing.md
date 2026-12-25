@@ -4,17 +4,20 @@ Steps marked **you** need a person. Nothing here tags or publishes by itself.
 
 1. Sync with upstream: [UPSTREAM.md](../UPSTREAM.md). If there's nothing new, it says so.
 2. Run the checks in the [roadmap's Upkeep section](roadmap.md#upkeep) on a Mac.
-3. Build the packages.
-   - **Mac:** `APPLE_KEYCHAIN_PROFILE=office-species npm run dist:mac`, then [check the signature](#signing-the-mac-app) and
+3. Put the version in `package.json`, and its changes under the same number in the changelog. Commit and push.
+4. Make the draft, on the Mac that has the [signing certificate](#signing-the-mac-app):
 
-     ```sh
-     app="dist/mac-universal/Office Species.app/Contents/MacOS/Office Species"
-     node tools/check-package.cjs "$app"                           # Apple silicon
-     node tools/check-package.cjs "$app" /usr/bin/arch -x86_64     # Intel, through Rosetta
-     ```
-   - **Linux:** the Packages workflow builds the AppImage and the `.deb`, installs them, starts them, and keeps them for 14 days.
-4. **You:** do the tests below.
-5. **You:** say go. Then tag, make the GitHub release from the changelog, attach the `.dmg`, AppImage and `.deb`, and change the README's "Status" to link to it.
+   ```sh
+   npm run release:draft
+   ```
+
+   It builds and notarizes the Mac app while GitHub builds the Linux packages from the same commit. It starts all of them, on Apple silicon and Intel for the Mac. Then it puts the `.dmg`, the AppImage, the `.deb`, their checksums and the changelog in a draft release. If anything fails, there's no draft. If you change something, run it again: it replaces the files in the draft.
+5. **You:** do the tests below, with the files from the draft. Only people who can write to the repo can see it, so log in to GitHub first.
+6. **You:** say go. Then take "(unreleased)" out of the changelog, change the README's "Status" to link to the release, merge, and make the draft again from `main`. Publish that one, which also makes the tag:
+
+   ```sh
+   gh release edit v0.0.1 --draft=false
+   ```
 
 `check-package.cjs` gives the app its own home folder. Don't start a packaged app from a script any other way: it always opens your real office, even with `MD_USER_DATA` set.
 
@@ -31,7 +34,7 @@ The release is signed and notarized, so it opens without a trip to System Settin
 
 The first build asks to use the key. Choose Always Allow. Apple's check took about 20 minutes the first time.
 
-A failed notarization only prints a warning, so check every build:
+`npm run release:draft` stops if the app isn't notarized. `npm run dist:mac` only prints a warning, so check that one yourself:
 
 ```sh
 app="dist/mac-universal/Office Species.app"
@@ -39,7 +42,7 @@ spctl -a -vv "$app"               # accepted, source=Notarized Developer ID
 xcrun stapler validate "$app"
 ```
 
-Without the certificate, `npm run dist:mac` still makes an app for your own use. Don't release that one.
+To notarize with `dist:mac`, set `APPLE_KEYCHAIN_PROFILE=office-species`. Without the certificate it still makes an app for your own use.
 
 ## Tests that need a person
 
@@ -49,7 +52,7 @@ Write down what happened, even when it worked. The clean machines matter most: o
 
 Use a Mac, or a new user account on one, that has never run Office Species. It needs Claude Code or Codex, logged in.
 
-1. Download the `.dmg` with a browser, open it, and drag the app to Applications. Open the app. macOS should ask once whether to open something from the internet, and no more. Did it?
+1. Download the `.dmg` from the draft with a browser, open it, and drag the app to Applications. Open the app. macOS should ask once whether to open something from the internet, and no more. Did it?
 2. Go through setup in Japanese, and take the suggested engine.
 3. Hire two animals. Ask the bear: 「小さな電卓をPythonで作って。二人で分担して、テストも書いて」
 4. Answer what they ask. You should see the finale and a results card, and the files should be there.
