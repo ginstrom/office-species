@@ -91,7 +91,7 @@ The text was brought forward, so that a release offers English and Japanese. The
 
 - [ ] Universal `.dmg`, AppImage and `.deb`
 - [x] Decide on Mac signing: yes
-- [ ] Get the certificate, and sign and notarize the `.dmg`
+- [x] Get the certificate, and sign and notarize the Mac app
 - [ ] Clean-machine installs on both systems (R6). The steps are in [releasing.md](releasing.md)
 - [x] Credits screen that names Munder Difflin and the-office first (R10), and README screenshots
 - [x] Sync with upstream once more. On 25 December 2026 there was nothing new for us
