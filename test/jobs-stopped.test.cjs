@@ -1,0 +1,114 @@
+'use strict';
+// The app closes in the middle of a job. Nobody goes on, or does it twice, until the person says so.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const loadTs = require('./load-ts.cjs');
+const { JobHistory } = loadTs('src/main/jobHistory.ts');
+const { inboxNudgeText } = loadTs('src/shared/hiveNudge.ts');
+
+function office(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'office-stopped-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const o = { told: [], gone: new Set(), clock: Date.parse('2026-12-25T00:00:00Z'), n: 0 };
+  o.start = () => {
+    o.jobs = new JobHistory({
+      root: () => root, godId: () => 'bear', cards: () => [], personTyped: () => true, people: () => new Set(['human']), seesPickup: () => true,
+      canWake: (id) => !o.gone.has(id), nameOf: (id) => ({ pig: 'Miltom' })[id],
+      notify: (subject, body, job, to = 'god') => o.told.push({ to, subject, body, job }), announce() {}, now: () => (o.clock += 1000)
+    });
+  };
+  o.start();
+  o.ask = (words) => o.jobs.onHook('bear', 'UserPromptSubmit', words);
+  o.stop = () => o.jobs.onHook('bear', 'Stop');
+  o.give = (to, subject, job) => { const id = `m${++o.n}`; o.jobs.onMail({ id, from: 'bear', to, act: 'request', subject, job }, [to]); return id; };
+  o.read = (who, id) => o.jobs.onHook(who, 'UserPromptSubmit', inboxNudgeText([{ id, from: 'god', to: who, act: 'request', subject: 'x', body: '' }], '/inbox', {}));
+  o.job = (id = 'job-1') => o.jobs.since().jobs.find((j) => j.id === id);
+  o.kinds = (id) => o.job(id).events.map((e) => e.kind);
+  return o;
+}
+/** The pig has started, the frog hasn't, and the bear's turn is over. */
+function busy(t) {
+  const o = office(t);
+  o.ask('Fix the login page');
+  const mail = o.give('pig', 'Fix the form', 'job-1');
+  o.give('frog', 'Test the form', 'job-1');
+  o.stop();
+  o.read('pig', mail);
+  assert.equal(o.job().pieces[0].state, 'working');
+  o.jobs.onHook('pig', 'PostToolUse', undefined, undefined, 'Bash');
+  return o;
+}
+
+test('unfinished work waits after a restart, and mail wakes nobody who has it', (t) => {
+  const o = busy(t);
+  assert.equal(o.jobs.holds('pig'), false);
+  o.start();
+  assert.deepEqual(o.job().stopped, ['pig', 'frog']);
+  assert.equal(o.job().pieces[0].seen.tool, 'Bash');
+  assert.deepEqual(['pig', 'frog', 'bear', 'kangaroo'].map((id) => o.jobs.holds(id)), [true, true, false, false]);
+  assert.match(o.jobs.onHook('bear', 'SessionStart'), /\[STOPPED JOBS\] job-1/);
+  // Starting again and again says it once.
+  o.start(); o.start();
+  assert.equal(o.kinds().filter((k) => k === 'stopped').length, 1);
+  assert.deepEqual(o.told, []);
+});
+
+test('going on tells those who had started, once, and lets the mail wake the rest', (t) => {
+  const o = busy(t);
+  o.start();
+  assert.equal(o.jobs.carryOn('job-1'), true);
+  assert.equal(o.jobs.carryOn('job-1'), false, 'a second click');
+  assert.deepEqual(o.told.map((m) => m.to), ['pig']);
+  assert.match(o.told[0].body, /Fix the form[\s\S]*Bash[\s\S]*check that it did not already happen/);
+  assert.deepEqual(['pig', 'frog'].map((id) => o.jobs.holds(id)), [false, false]);
+  assert.equal(o.kinds().at(-1), 'continued');
+  assert.equal(o.job().pieces[0].attempt, 1);
+});
+
+test('work whose owner has left goes back to the bear', (t) => {
+  const o = busy(t);
+  o.gone.add('pig');
+  o.start();
+  o.jobs.carryOn('job-1');
+  assert.deepEqual(o.told.map((m) => m.to), ['god']);
+  assert.match(o.told[0].body, /"Fix the form" \(Miltom\)/);
+});
+
+test('the bear waits too, if it was cut off in the middle of his turn', (t) => {
+  const o = office(t);
+  o.ask('Fix the login page');
+  o.start();
+  assert.deepEqual(o.job().stopped, ['bear']);
+  assert.equal(o.jobs.holds('bear'), true);
+  o.jobs.carryOn('job-1');
+  assert.deepEqual(o.told.map((m) => m.to), ['god']);
+  assert.equal(o.jobs.holds('bear'), false);
+  // His turn was over, so there's nothing to go on with.
+  o.stop(); o.start();
+  assert.equal(o.job().stopped, undefined);
+});
+
+test('typing to them yourself is as good as the button', (t) => {
+  const o = busy(t);
+  o.start();
+  o.jobs.onHook('pig', 'UserPromptSubmit', 'Carry on');
+  assert.deepEqual(o.job().stopped, ['frog']);
+  assert.equal(o.jobs.holds('pig'), false);
+});
+
+test('finished, blocked and closed work is not waiting for anybody', (t) => {
+  const o = busy(t);
+  o.start();
+  o.jobs.onMail({ id: 'd1', from: 'pig', to: 'god', act: 'done', subject: 'fixed', job: 'job-1' }, ['bear']);
+  assert.deepEqual(o.job().stopped, ['frog'], 'the pig had finished after all');
+  o.give('kangaroo', 'Test the form', 'job-1');
+  o.jobs.dismiss('job-1');
+  assert.equal(o.job().stopped, undefined);
+  assert.equal(o.jobs.holds('frog'), false);
+  o.start();
+  assert.equal(o.job().stopped, undefined);
+});

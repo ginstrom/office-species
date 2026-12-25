@@ -1107,6 +1107,8 @@ const api = {
   hiveTasksSince: (since: string): Promise<{ stamp: string; tasks?: unknown }> => ipcRenderer.invoke('hive:tasksSince', since),
   /** Each request and what happened to it (shared/jobs.ts), with the events after `seq`. */
   jobsSince: (seq = 0): Promise<JobChange> => ipcRenderer.invoke('jobs:since', seq),
+  /** Go on with a job that was cut off when the app closed. */
+  jobsCarryOn: (id: string): Promise<boolean> => ipcRenderer.invoke('jobs:carryOn', id),
   jobsDismiss: (id: string): Promise<boolean> => ipcRenderer.invoke('jobs:dismiss', id),
   onJobsChanged: (cb: (change: JobChange) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, change: JobChange) => cb(change);

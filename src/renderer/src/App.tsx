@@ -48,6 +48,7 @@ import { TaskDetailOverlay } from '@/components/TaskDetailOverlay';
 import { IdePanel } from '@/ide/IdePanel';
 import { IdeShortcut } from '@/ide/IdeShortcut';
 import { AppOverlaySlot } from '@/components/AppSlots';
+import { StoppedToast } from '@/components/StoppedToast';
 import { MuteButton } from '@/components/SoundControls';
 import { useOfficeSound } from '@/sound/useOfficeSound';
 import brandLogo from '@brand/logo.png?url';
@@ -652,6 +653,7 @@ export function App() {
           <ToastHost key="toasts" />,
           <CompletionToast key="completion" />,
           <DegradedToast key="degraded" />,
+          <StoppedToast key="stopped" />,
           <UpdateToast key="update" />
         ]}
       />

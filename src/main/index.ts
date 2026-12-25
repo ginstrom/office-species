@@ -985,6 +985,7 @@ function switchLeftToWindow(agentId: string, mail: readonly HiveMessage[]): bool
  *  session is old enough, the hand off request is returned in its place; the
  *  first wake after the clear opens with one line saying so. */
 function inboxWakeFor(agentId: string): string | null {
+  if (jobs.holds(agentId)) return null;
   const mail = wakeFiling.pending(agentId, hive.inbox(agentId));
   if (!mail.length) return null;
   const provider = inferAgentProvider(undefined, hive.registry().agents[agentId]?.provider);
@@ -1518,6 +1519,7 @@ const jobs = new JobHistory({
   people: () => new Set([...PERSON_SENDERS, 'michael-voice', ...Object.values(hive.registry().agents).filter((a) => a.isAssistant).map((a) => a.id)]),
   seesPickup: (agent) => hookServer.proof.activitySeen(agent, 0),
   nameOf: (agent) => hive.registry().agents[agent]?.name,
+  canWake: (agent) => { const a = hive.registry().agents[agent]; return !!a && !a.archived && a.role !== 'temp' && !isTempAgentId(agent); },
   notify: (subject, body, job, to = 'god') => { hive.send({ to, act: 'inform', subject, body, ...(job ? { job } : {}) }, 'system'); },
   announce: (change) => { for (const w of allLiveWebContents()) { try { w.send('jobs:changed', change); } catch { /* window gone */ } } },
   log: (event) => { hive.appendLog(event); }
@@ -1527,7 +1529,7 @@ hive.setJobObservers((msg, delivered) => {
   const temp = liveWorkers.get(msg.to);
   jobs.onMail(temp && msg.subject === temp.name ? { ...msg, subject: temp.job } : msg, delivered);
 }, () => jobs.tick(), (msg) => jobs.isDirect(msg));
-hookServer.setJobs((agentId, event, prompt, source) => jobs.onHook(agentId, event, prompt, source));
+hookServer.setJobs((agentId, event, prompt, source, tool) => jobs.onHook(agentId, event, prompt, source, tool));
 /** 0.5.8: this computer's inbound webhooks as an agent's list reads them
  *  (shared/integrationList.ts), field by field: never the secret. Who takes
  *  an endpoint's messages is its own choice, else the webhook default. */
@@ -4898,6 +4900,8 @@ const agentDemand = new AgentDemand({
   }
 });
 function wakeDemand(id: string): void {
+  // Cut off when the app closed: the mail waits until the person says to go on.
+  if (jobs.holds(id)) return;
   const reg = hive.registry();
   if (!localDemandAllowed(id, reg.agents[id], roster.read(), reg.godId)) return;
   void agentDemand.wake(id).catch((e) => console.warn('[agent-demand]', id, String(e)));
@@ -5838,6 +5842,7 @@ ipcMain.handle('hive:board', () => hive.board());
 ipcMain.handle('hive:tasks', () => hive.tasks());
 ipcMain.handle('hive:tasksSince', (_evt, since: unknown) => hive.tasksSince(typeof since === 'string' ? since : ''));
 ipcMain.handle('jobs:since', (_evt, seq: unknown) => jobs.since(typeof seq === 'number' ? seq : 0));
+ipcMain.handle('jobs:carryOn', (_evt, id: unknown) => typeof id === 'string' && jobs.carryOn(id));
 ipcMain.handle('jobs:dismiss', (_evt, id: unknown) => typeof id === 'string' && jobs.dismiss(id));
 ipcMain.handle('hive:ticketPrefix', () => hive.ticketMeta(hive.tasks()).prefix);
 ipcMain.handle('hive:tasksArchive', () => hive.tasksArchive());
@@ -8343,7 +8348,7 @@ function runWorkerWakeBeat(): void {
       halted: snap.halted,
       // Hold is registry state (setAgentHold), not ControlRegistry state — the
       // two stores are disjoint, so it must be read from the registry here.
-      onHold: !!a.onHold,
+      onHold: !!a.onHold || jobs.holds(agentId),
       // A turn the CLI demonstrably took: a tool span, or a usage sample WITH
       // tokens. The zero token sample stamped at session start is not one, but
       // it does prove the CLI exports telemetry. Other engines show their

@@ -1949,7 +1949,9 @@
       "dismissed": "You closed the job",
       "joined": "It became part of another job",
       "lapsed": "The next request came with no work recorded for this one",
-      "failed": "{{who}} said it couldn’t be done"
+      "failed": "{{who}} said it couldn’t be done",
+      "stopped": "The app closed in the middle of it",
+      "continued": "It went on again"
     },
     "skip": "skip",
     "card": {
@@ -1975,6 +1977,17 @@
         "blocked": "“{{what}}” has stopped. Ask {{who}} what’s wrong.",
         "question": "“{{what}}” can go on once you answer."
       }
+    },
+    "stopped": {
+      "badge": "Cut off",
+      "what": "The app closed in the middle of this.",
+      "step": "{{who}} last finished using {{tool}}, {{when}}.",
+      "next": "Nobody will carry on until you say so. They're told to check what's already done first.",
+      "goOn": "Go on",
+      "goOnAll": "Go on with all {{count}}",
+      "toast_one": "{{count}} job was cut off when the app closed.",
+      "toast_other": "{{count}} jobs were cut off when the app closed.",
+      "see": "See jobs"
     }
   },
   "kanban": {
