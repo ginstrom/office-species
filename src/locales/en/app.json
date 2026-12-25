@@ -2890,6 +2890,16 @@
     },
     "board": {
       "header": "# Office board\n\n_Shared plans live here. The orchestrator keeps it up to date._\n"
+    },
+    "tray": {
+      "needYou_one": "{{count}} agent needs you",
+      "needYou_other": "{{count}} agents need you",
+      "working_one": "{{count}} agent working",
+      "working_other": "{{count}} agents working",
+      "nobody": "Nobody is working right now",
+      "jobs_one": "{{count}} open job",
+      "jobs_other": "{{count}} open jobs",
+      "show": "Show the office"
     }
   },
   "sound": {

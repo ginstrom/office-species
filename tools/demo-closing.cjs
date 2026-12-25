@@ -19,12 +19,17 @@ const OUT = path.join(ROOT, 'out', 'closing');
 // Loaded before the app: says whether its window is showing, answers the
 // question about unsaved files with "go back", and closes the window when asked.
 const watch = (at) => `
-const fs = require('node:fs'), { app, BrowserWindow, dialog } = require('electron');
+const fs = require('node:fs'), { app, BrowserWindow, dialog, Tray } = require('electron');
+let menu = null;
+const { setContextMenu, destroy } = Tray.prototype;
+const tray = (text) => fs.writeFileSync(${JSON.stringify(at('tray'))}, text);
+Tray.prototype.setContextMenu = function (m) { menu = m; tray(m.items.map((i) => i.label).join('\\n')); return setContextMenu.call(this, m); };
+Tray.prototype.destroy = function () { menu = null; tray(''); return destroy.call(this); };
 dialog.showMessageBoxSync = () => { fs.appendFileSync(${JSON.stringify(at('asked'))}, 'x'); return 0; };
 app.whenReady().then(() => setInterval(() => {
   const w = BrowserWindow.getAllWindows()[0];
   fs.writeFileSync(${JSON.stringify(at('window'))}, w ? (w.isVisible() ? 'showing' : 'hidden') : 'gone');
-  for (const [what, act] of [['close', () => w.close()], ['quit', () => app.quit()]]) {
+  for (const [what, act] of [['close', () => w.close()], ['quit', () => app.quit()], ['tray', () => menu.items.find((i) => i.label === ${JSON.stringify(text.native.tray.show)}).click()]]) {
     const file = ${JSON.stringify(at('do-'))} + what;
     if (fs.existsSync(file)) { fs.rmSync(file); act(); }
   }
@@ -68,6 +73,18 @@ app.whenReady().then(() => setInterval(() => {
     await is('showing');
     again.kill();
     working('when the app was opened again');
+
+    // The icon beside the clock says how it's going, and brings the window back.
+    const trayText = () => fs.readFileSync(at('tray'), 'utf8');
+    same(trayText(), '', 'the icon with the window showing');
+    doThis('close'); await dialog('close');
+    await click('keepWorking'); await is('hidden');
+    await until('the tray icon', async () => trayText().includes(text.native.tray.nobody));
+    await run('window.cth.glance({ working: 2, needYou: 1, jobs: 3 })');
+    const says = (key, count) => (text.native.tray[count === 1 && language === 'en' ? `${key}_one` : `${key}_other`]).replace('{{count}}', count);
+    await until('its news', async () => [says('needYou', 1), says('working', 2), says('jobs', 3)].every((l) => trayText().includes(l)));
+    doThis('tray'); await is('showing');
+    same(trayText(), '', 'the icon once the window is back');
 
     // Quitting from a hidden window brings it back to ask.
     doThis('close'); await dialog('close');

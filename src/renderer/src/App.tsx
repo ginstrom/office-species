@@ -1,5 +1,6 @@
 import { hideSouvenirs } from '@/store/souvenirs';
 import type { CloseRequest } from '@shared/closeChoice';
+import { useGlance } from '@/hooks/useGlance';
 import { setQuietJobs } from '@/store/jobs';
 import { useEffect, useLayoutEffect, useState, lazy, Suspense, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -279,6 +280,7 @@ export function App() {
   useEffect(() => { hideSouvenirs(config?.hideSouvenirs === true); }, [config?.hideSouvenirs]);
   useOfficeSound(hiveOpened ? config : null);
 
+  useGlance();
   // Quit warning subscription
   useEffect(() => window.cth.onCloseRequested((info) => setQuitWarn(info)), []);
 

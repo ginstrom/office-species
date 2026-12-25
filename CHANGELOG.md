@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Close the window and the agents can keep working. On a Mac, click the Dock icon to see them again. On Linux, open the app again. Quitting still stops everyone, and always asks first
+- Close the window and the agents can keep working. On a Mac, click the Dock icon to see them again. On Linux, open the app again. An icon beside the clock shows who's working and who needs you. Quitting still stops everyone, and always asks first
 - Settings → Prerequisites shows what the Claude Code and Codex you have installed can do, and what to set up for the rest
 - The same answers are there when you hire somebody and when you pick who gets a job. The bear sees them too
 - Fixed: the badge on a sleeping agent was in English in every language

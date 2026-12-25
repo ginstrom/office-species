@@ -1,6 +1,7 @@
 import type { IntegrationActivityItem, IntegrationActivityKey } from '../shared/integrationActivity';
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { CloseRequest } from '../shared/closeChoice';
+import type { Glance } from '../shared/glance';
 import type { JobChange } from '../shared/jobs';
 import type { AttachWant } from '../shared/attachDialog';
 import type { AgentProvider } from '../shared/agentProvider';
@@ -1427,6 +1428,8 @@ const api = {
     ipcRenderer.on('app:closeRequested', listener);
     return () => ipcRenderer.removeListener('app:closeRequested', listener);
   },
+  /** How the office is doing, for the tray icon. */
+  glance: (now: Glance): void => { ipcRenderer.send('office:glance', now); },
   /** Stop everyone and quit. False when the person went back for unsaved files. */
   confirmClose: (): Promise<boolean> => ipcRenderer.invoke('app:confirmClose'),
   /** Hide the window and keep the agents working. `always`: don't ask again. */
