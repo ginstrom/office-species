@@ -108,7 +108,7 @@ The text was brought forward, so that a release offers English and Japanese. The
 
 ## Upkeep
 
-CI has only Linux, and it isn't getting a Mac. Run the same checks on a Mac before merging a milestone and before a release: `npm run typecheck`, `npm run check:locales`, `npm run check:voices`, `npm run build`, `npm run test:focused`, `node tools/smoke.cjs`, `node tools/walk-locale.cjs` alone and with `ja` and `en`, `node tools/demo-jobs.cjs`, `node tools/demo-sound.cjs`, `node tools/demo-corner.cjs`, `node tools/demo-cast.cjs`, `node tools/demo-jokes.cjs`, `node tools/demo-endings.cjs`, `node tools/demo-souvenirs.cjs`, `node tools/demo-closing.cjs`, and `node tools/demo-stopped.cjs`.
+CI has only Linux, and it isn't getting a Mac. Run the same checks on a Mac before merging a milestone and before a release: `npm run typecheck`, `npm run check:locales`, `npm run check:voices`, `npm run build`, `npm run test:focused`, `node tools/smoke.cjs`, `node tools/walk-locale.cjs` alone and with `ja` and `en`, `node tools/demo-jobs.cjs`, `node tools/demo-sound.cjs`, `node tools/demo-corner.cjs`, `node tools/demo-cast.cjs`, `node tools/demo-jokes.cjs`, `node tools/demo-endings.cjs`, `node tools/demo-souvenirs.cjs`, `node tools/demo-closing.cjs`, and `node tools/demo-stopped.cjs` alone and with `--refused`.
 
 Fix sprite-tool's rough edges in sprite-tool, not here. Each fix is a tagged release, and this repo moves its pin.
 

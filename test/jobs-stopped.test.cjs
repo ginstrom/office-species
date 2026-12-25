@@ -92,6 +92,36 @@ test('the bear waits too, if it was cut off in the middle of his turn', (t) => {
   assert.equal(o.job().stopped, undefined);
 });
 
+test('a session the CLI then refuses puts the work back to waiting', (t) => {
+  const o = busy(t);
+  o.start();
+  o.jobs.carryOn('job-1');
+  assert.equal(o.jobs.holdAgain('pig'), true);
+  assert.deepEqual(o.job().stopped, ['pig']);
+  assert.equal(o.jobs.holds('pig'), true);
+  assert.equal(o.jobs.holdAgain('kangaroo'), false);
+  assert.equal(o.jobs.carryOn('job-1', new Set(['pig'])), true);
+  assert.match(o.told.at(-1).body, /new session/);
+});
+
+test('where the files stood is saved at once, however recently a step was', (t) => {
+  const o = office(t);
+  let commit = 'a';
+  const start = o.start;
+  o.start = () => { start(); o.jobs.deps.place = () => ({ path: '/work', commit }); };
+  o.start();
+  o.ask('Fix the login page');
+  const mail = o.give('pig', 'Fix the form', 'job-1');
+  o.stop();
+  o.read('pig', mail);
+  o.jobs.onHook('pig', 'PostToolUse', undefined, undefined, 'Edit');
+  commit = 'b';
+  o.jobs.onHook('pig', 'PostToolUse', undefined, undefined, 'Bash');
+  o.start();
+  assert.deepEqual(o.jobs.begun('job-1'), [{ agent: 'pig', place: { path: '/work', commit: 'b' } }]);
+  assert.equal(o.jobs.begun('job-2'), null);
+});
+
 test('typing to them yourself is as good as the button', (t) => {
   const o = busy(t);
   o.start();

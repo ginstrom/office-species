@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- If the app closes in the middle of a job, the job waits for you when you open it again. You can see how far it got, and nobody carries on until you say so
+- If the app closes in the middle of a job, the job waits for you when you open it again. You can see how far it got, and nobody carries on until you say so. If their folder has changed or their session is gone, you're asked before anybody starts over
 - Close the window and the agents can keep working. On a Mac, click the Dock icon to see them again. On Linux, open the app again. An icon beside the clock shows who's working and who needs you. Quitting still stops everyone, and always asks first
 - Settings → Prerequisites shows what the Claude Code and Codex you have installed can do, and what to set up for the rest
 - The same answers are there when you hire somebody and when you pick who gets a job. The bear sees them too

@@ -1172,7 +1172,7 @@ export const useStore = create<State>((set, get) => ({
       // Queue first: the message survives while the office starts its recipient.
       // A missing bridge or a synchronous wake failure must not abort the queue update.
       try {
-        if (typeof window !== 'undefined') void window.cth?.wakeAgent?.(agentId).catch(() => {});
+        if (typeof window !== 'undefined') void window.cth?.wakeAgent?.(agentId, !!(meta?.fromHuman || meta?.person || meta?.slack)).catch(() => {});
       } catch { /* the durable queue retries delivery when the bridge is ready */ }
       // Only a PERSON's send is recorded. Everything else that reaches this
       // door — the context trigger's /compact, the inbox nudge, a work order

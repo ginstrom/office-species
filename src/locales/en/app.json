@@ -1987,7 +1987,19 @@
       "goOnAll": "Go on with all {{count}}",
       "toast_one": "{{count}} job was cut off when the app closed.",
       "toast_other": "{{count}} jobs were cut off when the app closed.",
-      "see": "See jobs"
+      "see": "See jobs",
+      "going": "Checking...",
+      "again": "Try again",
+      "choose": "Choose a folder",
+      "fresh": "Start a new session",
+      "freshSure": "Start a new session for {{who}}? They'll only know what's in their notes and the files. The old conversation is kept.",
+      "problem": {
+        "running": "An earlier copy of {{who}} may still be at work (process {{pid}}). Stop it, then try again.",
+        "gone": "{{who}}'s folder isn't there any more: {{path}}",
+        "changed": "{{who}}'s files have changed since. They were at {{was}} and they're now at {{now}}, in {{path}}. If that's fine, choose that folder, or start a new session in it.",
+        "session": "{{who}}'s last session can't be opened again.",
+        "failed": "{{who}} couldn't start: {{why}}"
+      }
     }
   },
   "kanban": {

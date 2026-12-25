@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { stageOf, type JobStage } from '@shared/jobShow';
-import { unfinished, type Job, type JobPiece } from '@shared/jobs';
+import { unfinished, type GoOnHow, type GoOnProblem, type Job, type JobPiece } from '@shared/jobs';
 import { useJobs } from '@/store/jobs';
+import { useStore } from '@/store/store';
 import { PixelButton } from './PixelButton';
 import { JobLink, usePeople } from './ResultsCard';
 import { CoverSheet } from './Signs';
@@ -22,6 +23,15 @@ export function JobsTab() {
   const { t } = useTranslation();
   const jobs = useJobs();
   const [all, setAll] = useState(false);
+  const [going, setGoing] = useState<ReadonlySet<string>>(new Set());
+  const [problems, setProblems] = useState<Record<string, GoOnProblem[]>>({});
+  const goOn = async (id: string, how?: GoOnHow): Promise<void> => {
+    setGoing((now) => new Set(now).add(id));
+    try {
+      const answer = await window.cth.jobsCarryOn(id, how);
+      setProblems((now) => ({ ...now, [id]: answer.problems }));
+    } finally { setGoing((now) => new Set([...now].filter((j) => j !== id))); }
+  };
   const newest = [...jobs].reverse();
   const stopped = newest.filter((j) => j.state === 'open' && j.stopped);
   const open = [...stopped, ...newest.filter((j) => j.state === 'open' && !j.stopped)];
@@ -31,9 +41,9 @@ export function JobsTab() {
   return (
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10, background: 'var(--cth-paper-200)' }}>
       <Heading>{t('jobs.open', { count: open.length })}</Heading>
-      {stopped.length > 1 && <div><PixelButton size="sm" onClick={() => { for (const j of stopped) void window.cth.jobsCarryOn(j.id); }}>{t('jobs.stopped.goOnAll', { count: stopped.length })}</PixelButton></div>}
+      {stopped.length > 1 && <div><PixelButton size="sm" onClick={() => { for (const j of stopped) void goOn(j.id); }}>{t('jobs.stopped.goOnAll', { count: stopped.length })}</PixelButton></div>}
       {open.length === 0 && <p style={{ margin: 0, fontSize: 13, color: 'var(--cth-ink-700)' }}>{t('jobs.none')}</p>}
-      {open.map((job) => <JobCard key={job.id} job={job} />)}
+      {open.map((job) => <JobCard key={job.id} job={job} stopped={job.stopped && <Stopped job={job} problems={problems[job.id] ?? NONE} busy={going.has(job.id)} goOn={(how) => void goOn(job.id, how)} />} />)}
       {shown.length > 0 && <Heading>{t('jobs.closed')}</Heading>}
       {shown.map((job) => <JobCard key={job.id} job={job} />)}
       {(hidden > 0 || all) && (
@@ -53,7 +63,10 @@ const Badge = ({ state, children }: { state: JobStage | JobPiece['state']; child
   </span>
 );
 
-function JobCard({ job }: { job: Job }) {
+const NONE: GoOnProblem[] = [];
+const clockIn = (language: string): Intl.DateTimeFormat => new Intl.DateTimeFormat(language === 'qps' ? 'en' : language, { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+function JobCard({ job, stopped }: { job: Job; stopped?: React.ReactNode }) {
   const { t, i18n } = useTranslation();
   const people = usePeople();
   const [history, setHistory] = useState(false);
@@ -61,14 +74,14 @@ function JobCard({ job }: { job: Job }) {
   const name = (id?: string): string => people.name(job, id);
   const stage = stageOf(job);
   const cutOff = (p: JobPiece): boolean => !!p.owner && !!job.stopped?.includes(p.owner) && unfinished(p);
-  const clock = new Intl.DateTimeFormat(i18n.language === 'qps' ? 'en' : i18n.language, { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const clock = clockIn(i18n.language);
   return (
     <section data-job={job.id} style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8, background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)' }}>
       <header style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
         <span style={{ flex: 1, minWidth: 0, fontSize: 14, lineHeight: '20px', fontWeight: 700, overflowWrap: 'anywhere' }}>{job.title || job.id}</span>
         <Badge state={job.stopped ? 'blocked' : stage}>{t(job.stopped ? 'jobs.stopped.badge' : `jobs.stage.${stage}`)}</Badge>
       </header>
-      {job.stopped && <Stopped job={job} name={name} clock={clock} />}
+      {stopped}
       {job.result && (job.state === 'failed' ? <p style={{ margin: 0, fontSize: 13, lineHeight: '20px', overflowWrap: 'anywhere' }}>{job.result}</p> : <CoverSheet><p style={{ margin: 0, fontSize: 13, lineHeight: '20px', overflowWrap: 'anywhere' }}>{job.result}</p></CoverSheet>)}
       {job.joined && <p style={{ margin: 0, fontSize: 12 }}>{t('jobs.joinedTo', { job: job.joined })}</p>}
       {job.pieces.map((piece) => (
@@ -101,16 +114,42 @@ function JobCard({ job }: { job: Job }) {
   );
 }
 
-/** Cut off when the app closed: how far it got, and the button to go on. */
-function Stopped({ job, name, clock }: { job: Job; name: (id?: string) => string; clock: Intl.DateTimeFormat }) {
-  const { t } = useTranslation();
+/** Cut off when the app closed: how far it got, the button to go on, and anything to settle first. */
+function Stopped({ job, problems, busy, goOn }: { job: Job; problems: GoOnProblem[]; busy: boolean; goOn: (how?: GoOnHow) => void }) {
+  const { t, i18n } = useTranslation();
+  const people = usePeople();
+  const updateAgent = useStore((s) => s.updateAgent);
+  const clock = clockIn(i18n.language);
+  const name = (id?: string): string => people.name(job, id);
   const steps = job.pieces.filter((p) => unfinished(p) && p.seen);
+  // It may be further down than the button that was pressed.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (problems.length) box.current?.scrollIntoView({ block: 'nearest' }); }, [problems]);
+  const choose = async (agent: string): Promise<void> => {
+    const picked = await window.cth.chooseFolder();
+    if (!picked.ok) return;
+    // Where they work from now on, so a later start doesn't go back to the old folder.
+    updateAgent(agent, { cwd: picked.path, worktreePath: undefined });
+    goOn({ folders: { [agent]: picked.path } });
+  };
+  const fresh = (agent: string): void => { if (window.confirm(t('jobs.stopped.freshSure', { who: name(agent) }))) goOn({ fresh: [agent] }); };
   return (
-    <div data-stopped={job.id} style={{ padding: 8, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12, lineHeight: '18px', background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)' }}>
+    <div ref={box} data-stopped={job.id} style={{ padding: 8, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12, lineHeight: '18px', background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)' }}>
       <span>{t('jobs.stopped.what')}</span>
       {steps.map((p) => <span key={p.id}>{t('jobs.stopped.step', { who: name(p.owner), tool: p.seen!.tool, when: clock.format(new Date(p.seen!.at)) })}</span>)}
-      <span>{t('jobs.stopped.next')}</span>
-      <div><PixelButton size="sm" onClick={() => { void window.cth.jobsCarryOn(job.id); }}>{t('jobs.stopped.goOn')}</PixelButton></div>
+      {!problems.length && <span>{t('jobs.stopped.next')}</span>}
+      {problems.map((p) => (
+        <div key={p.agent} role="alert" data-problem={p.kind} style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8, background: 'var(--cth-paper-100)', overflowWrap: 'anywhere' }}>
+          <span>{t(`jobs.stopped.problem.${p.kind}`, { ...p, who: name(p.agent) })}</span>
+          {(p.kind === 'gone' || p.kind === 'changed' || p.kind === 'session') && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {p.kind !== 'session' && <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => void choose(p.agent)}>{t('jobs.stopped.choose')}</PixelButton>}
+              {p.kind !== 'gone' && <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => fresh(p.agent)}>{t('jobs.stopped.fresh')}</PixelButton>}
+            </div>
+          )}
+        </div>
+      ))}
+      <div><PixelButton size="sm" disabled={busy} dataAttrs={{ 'data-go-on': job.id }} onClick={() => goOn()}>{t(busy ? 'jobs.stopped.going' : problems.length ? 'jobs.stopped.again' : 'jobs.stopped.goOn')}</PixelButton></div>
     </div>
   );
 }

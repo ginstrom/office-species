@@ -50,6 +50,10 @@ import { fanOutHookSink } from './hookSink';
 import { chooseHookTransport, claudeVersionOnce, httpHookAllowlistReason, type HookTransport } from './hookTransport';
 import { removeTreeFully } from './removeTree';
 import { PtySubmitter, TerminalProbes, nextNudgeAction, type NudgeState, type SubmitSource } from './ptySubmit';
+import { GoOn } from './goOn';
+import { placeOf } from '../core/workPlace';
+import { isAlive } from './procKill';
+import type { GoOnHow } from '../shared/jobs';
 import { BackgroundTray } from './backgroundTray';
 import { readGlance } from '../shared/glance';
 import { canHide, closeChoice, type CloseIntent, type CloseRequest } from '../shared/closeChoice';
@@ -1520,6 +1524,7 @@ const jobs = new JobHistory({
   seesPickup: (agent) => hookServer.proof.activitySeen(agent, 0),
   nameOf: (agent) => hive.registry().agents[agent]?.name,
   canWake: (agent) => { const a = hive.registry().agents[agent]; return !!a && !a.archived && a.role !== 'temp' && !isTempAgentId(agent); },
+  place: (agent) => { const pty = ptyForAgent(agent); const cwd = pty && ptyManager.list().find((p) => p.id === pty)?.cwd; return (cwd && placeOf(cwd)) || undefined; },
   notify: (subject, body, job, to = 'god') => { hive.send({ to, act: 'inform', subject, body, ...(job ? { job } : {}) }, 'system'); },
   announce: (change) => { for (const w of allLiveWebContents()) { try { w.send('jobs:changed', change); } catch { /* window gone */ } } },
   log: (event) => { hive.appendLog(event); }
@@ -1530,6 +1535,31 @@ hive.setJobObservers((msg, delivered) => {
   jobs.onMail(temp && msg.subject === temp.name ? { ...msg, subject: temp.job } : msg, delivered);
 }, () => jobs.tick(), (msg) => jobs.isDirect(msg));
 hookServer.setJobs((agentId, event, prompt, source, tool) => jobs.onHook(agentId, event, prompt, source, tool));
+/** Processes of an earlier run that the launch sweep couldn't show to be ours, by terminal. */
+let leftovers: Promise<Map<string, number>> = Promise.resolve(new Map());
+/** How the next start of an agent has to go, set while a job goes on. */
+const goOnStarts = new Map<string, { cwd?: string; fresh: boolean }>();
+/** Started to go on. If the CLI then refuses the session, the job waits again. */
+const wentOn = new Set<string>();
+const goOn = new GoOn({
+  begun: (job) => jobs.begun(job),
+  setPlace: (job, agent, place) => jobs.setPlace(job, agent, place),
+  carryOn: (job, fresh) => jobs.carryOn(job, fresh),
+  running: (agent) => !!ptyForAgent(agent),
+  leftover: async (agent) => { const pid = (await leftovers).get(`pty-${agent}`); return pid !== undefined && isAlive(pid) ? pid : null; },
+  placeOf,
+  start: async (agent, how) => {
+    goOnStarts.set(agent, how);
+    try {
+      await agentDemand.wake(agent);
+      if (how.fresh) wentOn.delete(agent); else wentOn.add(agent);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, noSession: e instanceof NoSession, error: e instanceof Error ? e.message : String(e) };
+    } finally { goOnStarts.delete(agent); }
+  }
+});
+class NoSession extends Error {}
 /** 0.5.8: this computer's inbound webhooks as an agent's list reads them
  *  (shared/integrationList.ts), field by field: never the secret. Who takes
  *  an endpoint's messages is its own choice, else the webhook default. */
@@ -2197,6 +2227,12 @@ ptyManager.setExitHandler((id, exitCode, info) => {
     const agentId = run.opts.hive?.id;
     if (agentId && run.resumedSession) {
       try { hive.refuseSession(agentId, run.resumedSession); } catch (e) { console.error('[resume] could not mark the refused session:', e); }
+    }
+    if (agentId && run.opts.requireResume && wentOn.delete(agentId) && jobs.holdAgain(agentId)) {
+      // They were to go on with that session or not at all, so the person is asked.
+      hive.setSleeping(agentId, true);
+      writeFleetSnapshot();
+      return;
     }
     const wc = (run.owner && !run.owner.isDestroyed()) ? run.owner : liveWebContents();
     // The terminal clears the refusal and says, in one quiet line, that it started fresh.
@@ -4875,14 +4911,23 @@ const agentDemand = new AgentDemand({
     const command = commandWithModel(card?.command ?? (a.isGod ? readConfig().godCommand : undefined) ?? fallback.command, card?.model ?? (a.isGod ? readConfig().godModel : undefined), provider);
     const [bin, ...args] = tokenizeCommand(command ?? '');
     if (!saved && !bin) throw new Error(`${id}: no saved start command`);
-    const opts: AgentSpawnOptions = saved ? { ...saved, resume: true, isolate: false } : {
+    const how = goOnStarts.get(id);
+    const opts: AgentSpawnOptions = saved ? { ...saved, resume: true, requireResume: false, isolate: false } : {
       id: card?.ptyId ?? `pty-${id}`, cwd: card?.worktreePath && existsSync(card.worktreePath) ? card.worktreePath : card?.cwd ?? a.cwd,
       command: bin, args, provider, hive: a, cols: 120, rows: 32, resume: true, isolate: false
     };
+    if (how) {
+      // Going on: that session in that folder, or nothing.
+      if (!how.cwd && card?.worktreePath && !existsSync(card.worktreePath)) throw new Error(`${card.worktreePath} is gone`);
+      if (how.cwd) { opts.cwd = how.cwd; if (opts.hive) opts.hive = { ...opts.hive, cwd: how.cwd }; }
+      opts.resume = !how.fresh;
+      opts.requireResume = !how.fresh;
+      if (how.fresh) { opts.args = withoutResume(opts.args ?? [], providerPreset(provider)); opts.resumeSessionId = undefined; }
+    }
     const recipeCommand = saved ? joinCommandLine([saved.command, ...(saved.args ?? [])]) : command;
     liveWebContents()?.send(`pty:relaunch:${opts.id}`);
     const result = await spawnAgentCore(opts, liveWebContents());
-    if (!result.ok) throw new Error(result.error ?? `${id} could not start`);
+    if (!result.ok) throw new (how && !how.fresh && !result.cliMissing && /could not be resumed/.test(result.error ?? '') ? NoSession : Error)(result.error ?? `${id} could not start`);
     liveWebContents()?.send('hive:agentSpawned', spawnedCard({ ...a, id, ptyId: opts.id, command: recipeCommand, args: opts.args, provider }));
   },
   stop: (id) => {
@@ -5834,15 +5879,25 @@ ipcMain.handle('hive:setAgentHold', (_evt, id: unknown, hold: unknown) => {
   if (typeof id !== 'string' || typeof hold !== 'boolean') return { ok: false, error: 'Invalid hold request' };
   return hive.setAgentHold(id, hold);
 });
-ipcMain.handle('hive:wake', async (_evt, id: unknown) => {
+ipcMain.handle('hive:wake', async (_evt, id: unknown, person: unknown) => {
   if (typeof id !== 'string' || !id) return { ok: false, error: 'invalid id' };
+  // The app queued something for them. What it queued waits with their work.
+  if (person !== true && !ptyForAgent(id) && jobs.holds(id)) return { ok: false, error: 'cut off when the app closed' };
   try { await agentDemand.wake(id); return { ok: true }; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 });
 ipcMain.handle('hive:board', () => hive.board());
 ipcMain.handle('hive:tasks', () => hive.tasks());
 ipcMain.handle('hive:tasksSince', (_evt, since: unknown) => hive.tasksSince(typeof since === 'string' ? since : ''));
 ipcMain.handle('jobs:since', (_evt, seq: unknown) => jobs.since(typeof seq === 'number' ? seq : 0));
-ipcMain.handle('jobs:carryOn', (_evt, id: unknown) => typeof id === 'string' && jobs.carryOn(id));
+ipcMain.handle('jobs:carryOn', (_evt, id: unknown, how: unknown) => {
+  if (typeof id !== 'string') return { ok: false, problems: [] };
+  const { folders, fresh } = (how ?? {}) as { folders?: unknown; fresh?: unknown };
+  const clean: GoOnHow = {
+    folders: Object.fromEntries(Object.entries(folders && typeof folders === 'object' ? folders : {}).filter((f): f is [string, string] => typeof f[1] === 'string' && isAbsolute(f[1]))),
+    fresh: Array.isArray(fresh) ? fresh.filter((a): a is string => typeof a === 'string') : []
+  };
+  return goOn.go(id, clean);
+});
 ipcMain.handle('jobs:dismiss', (_evt, id: unknown) => typeof id === 'string' && jobs.dismiss(id));
 ipcMain.handle('hive:ticketPrefix', () => hive.ticketMeta(hive.tasks()).prefix);
 ipcMain.handle('hive:tasksArchive', () => hive.tasksArchive());
@@ -8528,8 +8583,9 @@ app.whenReady().then(() => {
     const previousAgents = takePreviousLedger(agentLedgerPath);
     ptyManager.setLedger(new AgentLedger(agentLedgerPath));
     if (previousAgents.length) {
-      void sweepStaleAgents(previousAgents, (m, d) => console.log(m, d))
-        .catch((e) => console.error('[stale-agents] sweep failed:', e));
+      leftovers = sweepStaleAgents(previousAgents, (m, d) => console.log(m, d))
+        .then((swept) => new Map(swept.spared.map((s) => [s.id, s.pid])))
+        .catch((e) => { console.error('[stale-agents] sweep failed:', e); return new Map(previousAgents.map((s) => [s.id, s.pid])); });
     }
   } catch (e) { console.error('[stale-agents] ledger setup failed:', e); }
 
