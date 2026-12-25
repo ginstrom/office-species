@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Settings → Prerequisites shows what the Claude Code and Codex you have installed can do, and what to set up for the rest
+- Fixed: the update notice showed how to install the app, and not what's new
 
 ## 0.0.1
 
