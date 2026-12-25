@@ -44,7 +44,7 @@ This comes before the jokes, so they're written once, in the right place.
 - [x] Japanese fonts, bubble sizes and line breaks
 - [x] Test Japanese input on Linux (Ubuntu 24.04, X11) with fcitx5 and ibus
 - [x] Test Japanese input by hand on macOS
-- [ ] Test Japanese input by hand on Linux under Wayland
+- [x] Test Japanese input by hand on Linux under Wayland, on Omarchy with fcitx5
 - [x] Read all of the imported Japanese and fix what sounds translated
 
 **Done when:** a pseudo-locale walk finds no hardcoded text, and a fresh install is in Japanese from the first window to the quit dialog.
@@ -66,11 +66,10 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 - [x] Desk and break-room chatter, recorded in Japanese
 - [x] 稟議 and ハンコ, TPS報告書, the Bobs, the printer, and the basement (R2)
 - [x] Put the first three music tracks in the app: two for ordinary work, one for a busy office
-- [ ] Download the last three music tracks after Suno renews on 10 January 2027. All six are made: see [music](music.md)
 - [x] Every sound effect in the design (R12)
-- [ ] Work beside it for a day with the sound on (R12). The steps are in [releasing.md](releasing.md)
+- [x] Work beside it for a day with the sound on (R12). The steps are in [releasing.md](releasing.md)
 - [x] The big finish when the bear delivers a job ([#6](https://github.com/ginstrom/office-species/issues/6)): a victory sequence you can skip, a results card, and endings just as clear for failed, canceled and blocked jobs
-- [x] Stamps in the ledger and a souvenir shelf ([#7](https://github.com/ginstrom/office-species/issues/7)). The try-out with a new user is still to do
+- [x] Stamps in the ledger and a souvenir shelf ([#7](https://github.com/ginstrom/office-species/issues/7)). Someone new has tried it
 - [x] Settle the Japanese title: 「リストラ・ワン」
 
 **Done when:** no placeholder art is left and every joke in the design has a screenshot, and you can work beside it for a day with the sound on.
@@ -89,10 +88,10 @@ The text was brought forward, so that a release offers English and Japanese. The
 
 ## M5: First release, 0.0.1
 
-- [ ] Universal `.dmg`, AppImage and `.deb`
+- [x] Universal `.dmg`, AppImage and `.deb`
 - [x] Decide on Mac signing: yes
 - [x] Get the certificate, and sign and notarize the Mac app
-- [ ] Clean-machine installs on both systems (R6). The steps are in [releasing.md](releasing.md)
+- [x] Clean-machine installs on a Mac and on Omarchy (R6). The steps are in [releasing.md](releasing.md)
 - [x] Credits screen that names Munder Difflin and the-office first (R10), and README screenshots
 - [x] Sync with upstream once more. On 25 December 2026 there was nothing new for us
 
@@ -100,6 +99,7 @@ The text was brought forward, so that a release offers English and Japanese. The
 
 ## Later
 
+- [ ] Download the last three music tracks after Suno renews on 10 January 2027. All six are made: see [music](music.md)
 - [ ] **Windows.** Turn the build targets back on, add CI, and test ConPTY, installer and Japanese input
 - [ ] More languages, starting from upstream's nine drafts
 - [ ] An avatar editor that draws animals

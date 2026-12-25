@@ -23,6 +23,7 @@
     "dist": "npm run build && electron-builder",
     "dist:mac": "npm run build && electron-builder --mac",
     "dist:linux": "npm run build && electron-builder --linux",
+    "release:draft": "node tools/release.cjs",
     "check:locales": "node tools/check-locales.cjs",
     "check:licenses": "node tools/check-licenses.cjs",
     "check:art": "cd art && uvx --from git+https://github.com/ginstrom/sprite-tool@v0.9.1 sprite build --check",
