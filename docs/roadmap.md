@@ -44,7 +44,7 @@ This comes before the jokes, so they're written once, in the right place.
 - [x] Japanese fonts, bubble sizes and line breaks
 - [x] Test Japanese input on Linux (Ubuntu 24.04, X11) with fcitx5 and ibus
 - [x] Test Japanese input by hand on macOS
-- [ ] Test Japanese input by hand on Linux under Wayland
+- [ ] Test Japanese input by hand on Linux under Wayland, on Omarchy with fcitx5
 - [x] Read all of the imported Japanese and fix what sounds translated
 
 **Done when:** a pseudo-locale walk finds no hardcoded text, and a fresh install is in Japanese from the first window to the quit dialog.
@@ -92,7 +92,7 @@ The text was brought forward, so that a release offers English and Japanese. The
 - [ ] Universal `.dmg`, AppImage and `.deb`
 - [x] Decide on Mac signing: yes
 - [x] Get the certificate, and sign and notarize the Mac app
-- [ ] Clean-machine installs on both systems (R6). The steps are in [releasing.md](releasing.md)
+- [ ] Clean-machine installs on a Mac and on Omarchy (R6). The steps are in [releasing.md](releasing.md)
 - [x] Credits screen that names Munder Difflin and the-office first (R10), and README screenshots
 - [x] Sync with upstream once more. On 25 December 2026 there was nothing new for us
 

@@ -374,7 +374,7 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 |---|---|---|
 | Package | Universal `.dmg` | x64 AppImage and `.deb` |
 | CI | None. We don't have a Mac there | Typecheck, tests, build, and a launch under a virtual display |
-| Check by hand | Everything CI does on Linux, Japanese input, permission prompts, sleep and wake | Japanese input with fcitx5 and ibus, on X11 and Wayland, and saved keys with no keyring |
+| Check by hand | Everything CI does on Linux, Japanese input, permission prompts, sleep and wake | On Omarchy: the AppImage, Japanese input with fcitx5 on Wayland, sleep and wake, and saved keys with no keyring |
 
 **Windows, to do:** keep upstream's `win32` branches and tests as imported, remove the Windows packaging targets, and open an issue listing what's needed to turn them back on.
 
@@ -395,7 +395,7 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 | R2, R3 | Screenshot of each joke and character. A Japanese reader who hasn't seen the film reads the lines |
 | R4 | Pseudo-locale walk through every screen, dialog, menu and notification. The same walk in Japanese and in English fails on text in the other language |
 | R5 | A CI test adds a throwaway locale folder and expects it to be found and validated |
-| R6 | Install the packaged app on a clean Mac and a clean Linux machine |
+| R6 | Install the packaged app on a clean Mac and a clean Omarchy machine |
 | R7 | Upstream's Windows logic tests keep passing on Linux in CI, and on a Mac by hand |
 | R8 | `sprite build --check` confirms the exported art matches its sources. CI also compares asset folders with `LICENSES.json`, and rejects the known LimeZu files by hash |
 | R9 | Search the build for upstream hosts, then record the packaged app's network requests from launch through one task |
@@ -415,6 +415,6 @@ None of these block milestones 0 and 1.
 | Are Mac builds signed? | Yes, with a Developer ID certificate, and notarized. See [releasing](../releasing.md#signing-the-mac-app) | Settled |
 | Which engine speaks Japanese? | Qwen3-TTS or multilingual Chatterbox, after a listening test | M3, before recording |
 | Which Suno plan? | Pro. The free plan's terms don't fit a repo that anyone may reuse commercially | M3, before the first track is made |
-| Which Linux distribution do we test? | Ubuntu LTS | M2 |
+| Which Linux distribution do we test? | Omarchy (Arch, Hyprland on Wayland) by hand, with the AppImage. CI stays on Ubuntu, and installs and starts the `.deb` there | M5 |
 
 **Assumptions:** upstream stays MIT, and its theme seam stays roughly where it is. If either changes, we stop syncing and carry on from the last good import.

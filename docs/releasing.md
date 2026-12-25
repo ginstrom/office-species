@@ -58,22 +58,22 @@ Use a Mac, or a new user account on one, that has never run Office Species. It n
 4. Answer what they ask. You should see the finale and a results card, and the files should be there.
 5. Quit and open it again. The Jobs tab should still have the job, and the ledger one stamp.
 
-### A clean Ubuntu, 25 minutes
+### A clean Omarchy, 25 minutes
 
-Ubuntu 24.04, x64, on a real desktop.
+[Omarchy](https://omarchy.org) is Arch Linux with the Hyprland desktop. Use an x64 machine, or a new user account, that has never run Office Species.
 
-1. `sudo apt install ./Office-Species-*.deb`, then start it from the app menu.
+1. Download the AppImage from the draft with a browser. `chmod +x` it, then start it from a terminal, so you can see any error. If it asks for `libfuse.so.2`, run `sudo pacman -S fuse2`, try again, and note that it was needed.
 2. Do steps 2 to 5 of the Mac test.
-3. Start the AppImage too: `chmod +x`, then double-click. If nothing happens, note whether `sudo apt install libfuse2t64` helps.
 
-### Wayland, 10 minutes
+Nobody tests the `.deb` by hand. GitHub installs it on Ubuntu and starts it for every release, but doesn't run a job in it.
 
-On the same machine. `echo $XDG_SESSION_TYPE` should say `wayland`.
+### Japanese input and sleep on Omarchy, 10 minutes
 
-1. Type Japanese in the message box, with fcitx5 and then ibus. Enter should pick the kanji without sending.
-2. Hide the window during a job, and come back. You should see what finished.
-3. Close the lid for a minute and open it. The agents should still answer.
-4. Log in again with "Ubuntu on Xorg", and repeat step 1.
+On the same machine. `echo $XDG_SESSION_TYPE` should say `wayland`. Omarchy comes with fcitx5 but not a Japanese engine, so run `sudo pacman -S fcitx5-mozc fcitx5-configtool`, log in again, and add Mozc in `fcitx5-configtool`. Check that it works in another app first.
+
+1. Type Japanese in the message box. Enter should pick the kanji without sending. If fcitx5 does nothing, start the AppImage again with `--enable-wayland-ime`, and note whether that helps.
+2. Send the window to the scratchpad during a job (Super + Alt + S), and bring it back (Super + S). You should see what finished.
+3. Suspend from the system menu (Super + Escape) for a minute, then wake it. The agents should still answer.
 
 ### Someone who's never seen it, 15 minutes
 
