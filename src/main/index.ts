@@ -266,6 +266,12 @@ if (floorArgs) {
 // The data folder is final, so the settings can be read: everything main says from here on is in the chosen language.
 useSavedLanguage(readConfig().language, !app.isPackaged);
 app.commandLine.appendSwitch('lang', currentLanguage()); // Chromium's own few words, off the Mac
+// On Wayland, Chromium leaves the input method off unless asked, so nobody can type Japanese.
+// These are the two flags that worked on Omarchy with fcitx5. X11 ignores them.
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('enable-wayland-ime');
+  app.commandLine.appendSwitch('wayland-text-input-version', '3');
+}
 
 // Settings, Graphics: applied HERE, after the user data folder is final (the
 // mode is in its config.json) and before app ready (disableHardwareAcceleration

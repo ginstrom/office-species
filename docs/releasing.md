@@ -75,7 +75,7 @@ Nobody tests the `.deb` by hand. GitHub installs it on Ubuntu and starts it for 
 
 On the same machine. `echo $XDG_SESSION_TYPE` should say `wayland`. Omarchy comes with fcitx5 but not a Japanese engine, so run `sudo pacman -S fcitx5-mozc fcitx5-configtool`, log in again, and add Mozc in `fcitx5-configtool`. Check that it works in another app first.
 
-1. Type Japanese in the message box. Enter should pick the kanji without sending. If fcitx5 does nothing, start the AppImage again with `--enable-wayland-ime`, and note whether that helps.
+1. Type Japanese in the message box. Enter should pick the kanji without sending. The app turns on Wayland's input method itself, so start it without any flags.
 2. Send the window to the scratchpad during a job (Super + Alt + S), and bring it back (Super + S). You should see what finished.
 3. Suspend from the system menu (Super + Escape) for a minute, then wake it. The agents should still answer.
 

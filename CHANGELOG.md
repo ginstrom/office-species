@@ -21,6 +21,7 @@
 - Choose the language on the first setup screen, and switch at any time in the settings
 - Agents are asked to write to you in the language you chose
 - Fixed: in several text boxes, the Enter that picks a kanji also sent or saved what you were typing
+- On Linux, Japanese input works on Wayland too, without any extra flags
 - Setup suggests an engine you have installed, and the model it would pick itself. No model name is typed into the app's text any more
 - Fixed: choosing "CLI default" for the bear on Codex or another engine started it with a Claude model
 - English is finished, so releases offer it beside Japanese. The eight characters have their own lines in it
