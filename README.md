@@ -28,7 +28,7 @@ Finished jobs also fill the bear's ledger and a shelf of souvenirs in the break 
 
 ![A page of ten stamps, a full shelf, and a kangaroo explaining that the trophy is for taking part, and that taking part was mandatory](docs/media/souvenirs.png)
 
-**There's no music yet.** Everyone has a voice, in Japanese and in English.
+**There's music, and everyone has a voice,** in Japanese and in English. The music has two tracks for ordinary work and one for a busy office. Tunes for an idle office, for overtime and for the Bobs are on the way.
 
 **It's in Japanese or English,** from the first window to the quit dialog. It starts in Japanese. You can switch on the first setup screen, or at any time in the settings (設定 → 一般).
 
@@ -64,7 +64,7 @@ Our code is [MIT](LICENSE). What we borrow keeps its own copyright, and [LICENSE
 - **Munder Difflin** (MIT, copyright Chaitanya Giri): the harness and most of the app.
 - **[the-office](https://github.com/shahar061/the-office)** (ISC, copyright shahar061): parts of the office floor, which Munder Difflin ported from it.
 
-The music, once there is some, isn't covered by MIT. [LICENSE-ASSETS](LICENSE-ASSETS) says what you can do with it. The sound effects are ours, and they are.
+The music isn't covered by MIT. [LICENSE-ASSETS](LICENSE-ASSETS) says what you can do with it. The sound effects are ours, and they are.
 
 The art is ours. Munder Difflin's tilesets are by LimeZu, under a licence that doesn't let us pass them on, so they aren't here or in the history. [assets/LICENSES.json](assets/LICENSES.json) says where every asset came from.
 

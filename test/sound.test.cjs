@@ -149,6 +149,18 @@ test('the only track there is starts again when it ends', () => {
   assert.deepEqual(o.took().filter((x) => x.startsWith('music')), ['music work-1', 'music work-1']);
 });
 
+test('a mood with no tracks of its own leaves the ordinary one playing', () => {
+  const o = office();
+  o.player.settings(ON);
+  o.player.office('work');
+  o.player.office('audit');
+  o.clock += 3_000;
+  o.player.office('audit');
+  assert.deepEqual(o.took(), ['music work-1', 'go on']);
+  o.player.ended();
+  assert.deepEqual(o.took(), ['music work-2']);
+});
+
 test('a missing track is no trouble', () => {
   assert.equal(trackFor(['work-1'], 'audit', null), 'work-1');
   assert.equal(trackFor([], 'work', null), null);

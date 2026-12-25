@@ -4,7 +4,7 @@
  * it's given make the noise (webAudio.ts), or in a test write it down.
  */
 import {
-  CueGate, MoodKeeper, cueMayPlay, musicMayPlay, soundOf, trackFor,
+  CueGate, MoodKeeper, cueMayPlay, musicMayPlay, soundOf, trackFor, tracksFor,
   type Cue, type Mood, type Sound, type Surroundings
 } from '@shared/sound';
 import { Floor, mayTalk, type Occasion, type Utterance } from '@shared/speech';
@@ -96,10 +96,9 @@ export class SoundPlayer {
 
   private change(ended = false): void {
     if (!this.mood) return;
-    const next = trackFor(this.speakers.tracks, this.mood, this.track);
     // Two moods can share a track. It plays on, unless it has ended.
-    if (next === this.track && !ended) return;
-    this.track = next;
+    if (!ended && this.track !== null && tracksFor(this.speakers.tracks, this.mood).includes(this.track)) return;
+    this.track = trackFor(this.speakers.tracks, this.mood, this.track);
     this.started = false;
   }
 

@@ -40,6 +40,14 @@ const EAR = `(() => {
   const play = HTMLMediaElement.prototype.play, pause = HTMLMediaElement.prototype.pause;
   HTMLMediaElement.prototype.play = function () { window.heard.push({ music: this.src.split('/').pop() }); window.sounding.add(this); return play.call(this); };
   HTMLMediaElement.prototype.pause = function () { window.sounding.delete(this); return pause.call(this); };
+  // A file the page isn't allowed to read still "plays", as silence. So measure what comes out.
+  const tap = Real.prototype.createMediaElementSource;
+  Real.prototype.createMediaElementSource = function (audio) {
+    const source = tap.call(this, audio), meter = this.createAnalyser();
+    source.connect(meter);
+    window.deck = { audio, peak: () => { const a = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(a); return Math.max(...a.map(Math.abs)); } };
+    return source;
+  };
 })()`;
 const cueAt = ({ from }) => Object.entries(BANK).find(([, s]) => Math.abs(s.start - from) < 0.001)?.[0].replace(/^office\.(.*)#\d+$/, '$1') ?? `? at ${from}`;
 
@@ -63,7 +71,7 @@ async function firstRun() {
 }
 
 async function cues() {
-  const o = await office({ code, out: OUT, watch: notices, onPage: EAR, config: { sound: { on: true, chatter: 'off', music: 0.4, effects: listen ? 0.7 : 0.01 } } });
+  const o = await office({ code, out: OUT, watch: notices, onPage: EAR, config: { sound: { on: true, chatter: 'off', music: listen ? 0.4 : 0.01, effects: listen ? 0.7 : 0.01 } } });
   const triggered = new Set();
   const heard = async () => (await o.run('window.heard.splice(0)')).filter((h) => h.from !== undefined).map(cueAt);
   /** Do something, and hear exactly this. Clicks on the way don't count, unless asked for. */
@@ -87,6 +95,8 @@ async function cues() {
   const mute = () => o.run(`document.querySelector('[data-sound]').click()`);
   const sound = (state) => o.until(`the sound to be ${state}`, () => o.run(`document.querySelector('[data-sound]').dataset.sound === '${state}'`));
   try {
+    // The music began before EAR was in. Off and on again, and it's heard starting.
+    await mute(); await sound('off'); await mute(); await sound('on');
     await sleep(3000);
     await o.shot('floor');
     await hears('a tab', ['click'], () => o.press(text.commandCenter.tabs.jobs), { clicks: true, wait: 400 });
@@ -138,6 +148,20 @@ async function cues() {
     // Out of sight, only what calls for someone.
     const playing = () => o.run('window.sounding.size');
     if (TRACKS.length) assert.equal(await playing(), 1, 'no music');
+    // Skip to the end of each track, and hear the next. The first began before EAR
+    // could measure it, so its turn comes last, once round.
+    const work = TRACKS.map((f) => path.parse(f).name).filter((t) => t.startsWith('work-')).sort();
+    const NAME = `[...window.sounding].at(-1)?.src.match(/([a-z]+-\\d+)[^/]*$/)?.[1]`;
+    for (const _ of work) {
+      const last = work.indexOf(await o.run(NAME));
+      assert.notEqual(last, -1, 'ordinary work has other music on');
+      const next = work[(last + 1) % work.length];
+      await o.run('(() => { const a = [...window.sounding].at(-1); window.deck = null; a.currentTime = a.duration - 0.5; })()');
+      await o.until(`${next} to be heard`, () => o.run(`${NAME} === '${next}' && window.deck?.peak() > 0.01`));
+      await sleep(3000); // the old one is let go once it has faded
+      assert.equal(await playing(), 1, 'two tracks at once');
+      console.log(`  the track ends: ${next}`);
+    }
     fs.writeFileSync(o.at('minimised'), '');
     await sleep(1500);
     if (TRACKS.length) assert.equal(await playing(), 0, 'the music played to nobody');
