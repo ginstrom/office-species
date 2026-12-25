@@ -31,7 +31,7 @@ const SAME = new Set(`opus sonnet fable model Office Species Claude Code Codex G
   Esc Ctrl Shift Cmd HEAD Issue tok main px Aa ab sk xoxb xapp MY_API_TOKEN com example https http localhost Ollama Composer Auto`.split(/\s+/));
 
 // Text nodes and the attributes people read, in what can be seen. Terminals and
-// editors show the agents' own output, and a log its entries as they were written. A prompt to
+// editors show the agents' own output, and a log or release notes what was written. A prompt to
 // paste into another AI is in English.
 const COLLECT = `(() => {
   const found = [];
