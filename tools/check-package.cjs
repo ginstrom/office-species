@@ -8,6 +8,9 @@
 // terminal doesn't start, a request isn't written to the job history, or the app
 // contacts upstream (R6, R9, R10).
 //
+// With WAYLAND_DISPLAY set, it runs on Wayland, and also fails if it doesn't connect
+// to the desktop's input method. Without that, nobody can type Japanese (R4).
+//
 // A packaged app always opens your own office, whatever MD_USER_DATA says. So it
 // gets a home folder of its own here, with a stand-in for `claude`. On a Mac it
 // also runs in a sandbox that can't write to your real home or read your office's
@@ -57,13 +60,29 @@ async function main([program, ...before]) {
 
   const args = ['--use-mock-keychain', `--log-net-log=${at('net.json')}`, '--no-sandbox' /* one sandbox can't start inside another */];
   const fence = process.platform === 'darwin' ? ['/usr/bin/sandbox-exec', '-p', FENCE] : [];
+  const wayland = process.platform === 'linux' && process.env.WAYLAND_DISPLAY
+    ? { WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', WAYLAND_DEBUG: 'client' }
+    : null;
   const [command, ...first] = [...fence, ...before, program];
   const app = spawn(command, [...first, ...args], {
     cwd: home, detached: true,
-    env: { HOME: home, CFFIXED_USER_HOME: home, XDG_CONFIG_HOME: at('.config'), USER: 'package', PATH: `${at('bin')}:/usr/bin:/bin`, SHELL: '/bin/sh', LANG: 'en_US.UTF-8', TMPDIR: os.tmpdir(), DISPLAY: process.env.DISPLAY ?? '', XAUTHORITY: process.env.XAUTHORITY ?? '' }
+    env: { HOME: home, CFFIXED_USER_HOME: home, XDG_CONFIG_HOME: at('.config'), USER: 'package', PATH: `${at('bin')}:/usr/bin:/bin`, SHELL: '/bin/sh', LANG: 'en_US.UTF-8', TMPDIR: os.tmpdir(), DISPLAY: process.env.DISPLAY ?? '', XAUTHORITY: process.env.XAUTHORITY ?? '', ...wayland }
   });
   let log = '';
-  for (const stream of [app.stdout, app.stderr]) stream.on('data', (chunk) => { log += chunk; });
+  let connected = false; // to the input method
+  for (const stream of [app.stdout, app.stderr]) {
+    let rest = '';
+    stream.setEncoding('utf8').on('data', (chunk) => {
+      if (!wayland) { log += chunk; return; }
+      const lines = (rest + chunk).split('\n');
+      rest = lines.pop();
+      for (const line of lines) {
+        if (/text_input_manager_v\d[@#]\d+\.(create|get)_text_input/.test(line)) connected = true;
+        // WAYLAND_DEBUG prints everything the window says. Keep what's about typing.
+        if (!/^\[[\s\d.]+\]/.test(line) || /text_input/.test(line)) log += `${line}\n`;
+      }
+    });
+  }
   const deadline = Date.now() + 90_000;
   const until = async (what, probe) => {
     for (; Date.now() < deadline; await sleep(300)) {
@@ -82,6 +101,7 @@ async function main([program, ...before]) {
       c.on('error', () => resolve(false)).on('close', () => resolve(true)).resume();
     });
     await until('the bear is in a real terminal', async () => fs.existsSync(at('terminal')));
+    if (wayland) await until('it is connected to the input method', async () => connected);
     await until('a request is in the job history', async () => {
       const file = path.join(hive, 'jobs.json');
       if (fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('Tidy the break room')) return true;
