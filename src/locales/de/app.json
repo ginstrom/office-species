@@ -2345,7 +2345,6 @@
     "runningMany": "{{count}} AGENTEN LAUFEN NOCH",
     "killBody": "„Alle stoppen & beenden“ beendet sofort jede laufende Agentensitzung. Alles, was ein Agent im Arbeitsspeicher hatte und noch nicht gespeichert hat, geht verloren.",
     "killKeeps": "Alles bereits Gespeicherte bleibt: Aufgaben, Gedächtnis, Dateien und die Gesprächsprotokolle auf der Festplatte. Danach schließt sich die App.",
-    "keep": "weiterlaufen lassen",
     "killAll": "alle stoppen & beenden",
     "killing": "wird gestoppt..."
   },

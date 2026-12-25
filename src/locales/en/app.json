@@ -265,7 +265,9 @@
       "arabicTerminalDesc": "Renders terminals with the browser's text engine so Arabic joins and reads right-to-left (xterm has no bidi of its own). Off is the GPU renderer: faster, but RTL-blind. Applies to open terminals and new ones alike.",
       "arabicTerminalFollowsLanguage": "Following your app language. Switch it here to override that either way — the choice sticks even if you change language again.",
       "updateNotice": "Update notices",
-      "updateNoticeDesc": "Check GitHub releases every 6 hours and say when a newer version is out. Nothing is downloaded or installed."
+      "updateNoticeDesc": "Check GitHub releases every 6 hours and say when a newer version is out. Nothing is downloaded or installed.",
+      "keepWorking": "Keep working when I close the window",
+      "keepWorkingDesc": "The window goes away and the agents carry on. Off, closing the window asks first. Quitting always asks."
     },
     "agentsModels": {
       "defaultModel": "Default agent model",
@@ -2533,11 +2535,20 @@
     "title": "QUITTING NOW?",
     "runningOne": "1 AGENT STILL RUNNING",
     "runningMany": "{{count}} AGENTS STILL RUNNING",
-    "killBody": "Kill all & quit ends every running agent session at once. Anything an agent was holding in memory and had not yet saved is lost.",
+    "killBody": "Stopping ends every running agent session at once. Anything an agent was holding in memory and had not yet saved is lost.",
     "killKeeps": "Everything already saved stays: tasks, memory, files, and the conversation records on disk. The app then closes.",
-    "keep": "keep them running",
-    "killAll": "kill all & quit",
-    "killing": "killing..."
+    "killAll": "stop everyone & quit",
+    "killing": "stopping...",
+    "closeTitle": "CLOSING THE WINDOW?",
+    "closeBody": "They can keep working with the window closed.",
+    "backMac": "Click Office Species in the Dock to see them again.",
+    "backOther": "Open Office Species again to see them.",
+    "awake": "The app asks this computer to stay awake while agents run. If you close the lid or put it to sleep, they stop where they are and carry on when it wakes. Shutting down stops them.",
+    "screenOn": "The screen stays on too. You can change that in Settings.",
+    "floor": "This floor is a separate copy of the app, and it can't be reopened once its window is hidden. To keep these agents working, leave the window open or minimize it.",
+    "always": "Always keep working when I close the window",
+    "keepWorking": "keep working",
+    "cancel": "cancel"
   },
   "skillInstall": {
     "refused": {

@@ -2345,7 +2345,6 @@
     "runningMany": "{{count}} AGENTI ANCORA IN ESECUZIONE",
     "killBody": "Termina tutto ed esci chiude subito ogni sessione di agente in esecuzione. Tutto ciò che un agente aveva in memoria e non aveva ancora salvato va perso.",
     "killKeeps": "Tutto ciò che è già salvato resta: attività, memoria, file e registri delle conversazioni su disco. Poi l'app si chiude.",
-    "keep": "lasciali in esecuzione",
     "killAll": "termina tutto ed esci",
     "killing": "chiusura..."
   },

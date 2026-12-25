@@ -337,6 +337,8 @@ export interface HarnessConfig {
    *  resume" (see the powerMonitor 'resume' handler), not "stay awake". */
   agentIdleMinutes?: number;
   strongKeepalive?: boolean;
+  /** Closing the last window hides it and the agents keep working. Off: ask. */
+  keepWorkingOnClose?: boolean;
   /** Keep my agent order (0.5.3, founder 24 Sep): off by default. On, the
    *  sidebar draws `agentOrder` and rows can be dragged; off, it orders itself
    *  most recently used first and rows cannot move. Rules: shared/agentOrder.ts. */
@@ -580,6 +582,7 @@ const DEFAULTS: HarnessConfig = {
   notifications: false,
   agentIdleMinutes: 60,
   strongKeepalive: false,
+  keepWorkingOnClose: false,
   autoUpdate: true,
   telemetryEnabled: false,
   multiWindow: true,

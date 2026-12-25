@@ -2345,7 +2345,6 @@
     "runningMany": "{{count}} AGENTES AINDA RODANDO",
     "killBody": "Encerrar tudo e sair fecha de uma vez todas as sessões de agentes em execução. Tudo o que um agente tinha na memória e ainda não tinha salvado se perde.",
     "killKeeps": "Tudo o que já foi salvo fica: tarefas, memória, arquivos e os registros de conversa no disco. Depois o app fecha.",
-    "keep": "deixar rodando",
     "killAll": "encerrar tudo e sair",
     "killing": "encerrando..."
   },

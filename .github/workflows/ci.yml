@@ -69,6 +69,8 @@ jobs:
         run: xvfb-run -a node tools/demo-endings.cjs
       - name: From an empty shelf to a full one, and hiding it
         run: xvfb-run -a node tools/demo-souvenirs.cjs
+      - name: Close the window, open it again, and quit
+        run: xvfb-run -a node tools/demo-closing.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -83,4 +85,5 @@ jobs:
             out/souvenirs
             out/jokes
             out/endings
+            out/closing
           if-no-files-found: ignore

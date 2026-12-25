@@ -108,6 +108,8 @@ export interface HarnessConfig {
    *  resume. Mirrors the main-process field (src/main/config.ts). */
   agentIdleMinutes?: number;
   strongKeepalive?: boolean;
+  /** Closing the last window hides it and the agents keep working. Off: ask. */
+  keepWorkingOnClose?: boolean;
   /** Update notice from GitHub releases (default ON; Settings → General). */
   autoUpdate?: boolean;
   /** Anonymous product analytics (default ON, opt-out; see TELEMETRY.md).

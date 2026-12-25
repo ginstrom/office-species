@@ -1,5 +1,6 @@
 import type { IntegrationActivityItem, IntegrationActivityKey } from '../shared/integrationActivity';
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
+import type { CloseRequest } from '../shared/closeChoice';
 import type { JobChange } from '../shared/jobs';
 import type { AttachWant } from '../shared/attachDialog';
 import type { AgentProvider } from '../shared/agentProvider';
@@ -333,6 +334,8 @@ export interface HarnessConfig {
   /** Opt-in strong keep-alive (prevent-display-sleep). Mirrors main + renderer
    *  HarnessConfig so updateConfig({ strongKeepalive }) is typed across the bridge. */
   strongKeepalive?: boolean;
+  /** Closing the last window hides it and the agents keep working. Off: ask. */
+  keepWorkingOnClose?: boolean;
   /** Keep my agent order and the saved sidebar order. Mirrors src/main/config.ts. */
   keepAgentOrder?: boolean;
   agentOrder?: string[];
@@ -1419,12 +1422,15 @@ const api = {
    *  never the text (review finding 15). */
   ideDirty: (unsaved: number): void => { ipcRenderer.send('ide:dirty', unsaved); },
 
-  onCloseRequested: (cb: (info: { ptyCount: number }) => void): (() => void) => {
-    const listener = (_e: IpcRendererEvent, info: { ptyCount: number }) => cb(info);
+  onCloseRequested: (cb: (info: CloseRequest) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, info: CloseRequest) => cb(info);
     ipcRenderer.on('app:closeRequested', listener);
     return () => ipcRenderer.removeListener('app:closeRequested', listener);
   },
-  confirmClose: (): Promise<void> => ipcRenderer.invoke('app:confirmClose'),
+  /** Stop everyone and quit. False when the person went back for unsaved files. */
+  confirmClose: (): Promise<boolean> => ipcRenderer.invoke('app:confirmClose'),
+  /** Hide the window and keep the agents working. `always`: don't ask again. */
+  keepWorking: (always: boolean): Promise<void> => ipcRenderer.invoke('app:keepWorking', always),
   cancelClose: (): Promise<void> => ipcRenderer.invoke('app:cancelClose'),
 
   // ─── Power / wake (auto-revive wedged PTYs after sleep/lock) ────────────────

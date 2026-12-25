@@ -2345,7 +2345,6 @@
     "runningMany": "{{count}} AGENTS TOUJOURS EN COURS",
     "killBody": "« Tout arrêter & quitter » met fin d'un coup à toutes les sessions d'agent en cours. Tout ce qu'un agent gardait en mémoire sans l'avoir encore enregistré est perdu.",
     "killKeeps": "Tout ce qui est déjà enregistré est conservé : tâches, mémoire, fichiers et historiques de conversation sur le disque. L'application se ferme ensuite.",
-    "keep": "les laisser tourner",
     "killAll": "tout arrêter & quitter",
     "killing": "arrêt..."
   },
