@@ -1,9 +1,9 @@
 # Changelog
 
-## 0.0.1 (unreleased)
+## 0.0.1
 
 - The first import of Munder Difflin's harness, at 0.6.1, with its analytics, remote content and art left out
-- A placeholder office, drawn from scratch
+- An office of our own, drawn from scratch
 - The Japanese title is 「リストラ・ワン」. The setup's first screen says so, and welcomes you to 株式会社イヌテック
 - The staff are animals. A bear runs the place, and there are seven others to hire
 - Agents ask before they act, unless you turn on auto mode
