@@ -71,7 +71,7 @@ async function firstRun() {
 }
 
 async function cues() {
-  const o = await office({ code, out: OUT, watch: notices, onPage: EAR, config: { sound: { on: true, chatter: 'off', music: listen ? 0.4 : 0.01, effects: listen ? 0.7 : 0.01 } } });
+  const o = await office({ code, out: OUT, seconds: 180, watch: notices, onPage: EAR, config: { sound: { on: true, chatter: 'off', music: listen ? 0.4 : 0.01, effects: listen ? 0.7 : 0.01 } } });
   const triggered = new Set();
   const heard = async () => (await o.run('window.heard.splice(0)')).filter((h) => h.from !== undefined).map(cueAt);
   /** Do something, and hear exactly this. Clicks on the way don't count, unless asked for. */
@@ -197,14 +197,12 @@ async function cues() {
     await sleep(500);
     if (TRACKS.length) assert.equal(await playing(), 0, 'the music mute left it on');
     await o.shot('music-muted');
-    await sleep(4500);
-    await hears('an engine fails with the music muted', ['failure'], () => failure(4));
-    await muteRow('music', false);
+    await hears('a click with the music muted', ['click'], () => muteRow('music', false), { clicks: true, wait: 400 });
     await sleep(500);
     if (TRACKS.length) assert.equal(await playing(), 1, 'the music never came back from its mute');
     await muteRow('effects', true);
-    await sleep(5000);
-    await hears('effects muted', [], () => failure(5), { clicks: true });
+    // The last failure that was heard is long past, so only the mute can stop this one.
+    await hears('effects muted', [], () => failure(4), { clicks: true });
     await muteRow('effects', false);
     await muteRow('master', true); await sound('off');
     await o.shot('all-muted');

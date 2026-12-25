@@ -17,13 +17,13 @@ const { shortHookSockPath, hookSockTooLong } = loadTs('src/core/hookSockPlace.ts
  * Start the app, and return the parts an agent would play. `home` is an earlier
  * run's folder, to start again in. `out` is where the pictures go. `config` adds
  * settings, and `onPage` is run in the window before anybody sits down. `workers` are
- * species, and each one's species is its agent ID.
+ * species, and each one's species is its agent ID. `seconds` is for the whole run.
  */
-async function office({ code, out, home, still = false, config: more = {}, watch: also = () => '', onPage, workers = ['pig', 'frog'] }) {
+async function office({ code, out, home, still = false, config: more = {}, watch: also = () => '', onPage, workers = ['pig', 'frog'], seconds = 100 }) {
   const text = words(code);
   const cast = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/locales', code, 'flavor.json'), 'utf8')).cast;
   const ui = await launch({
-    home, seconds: 100,
+    home, seconds,
     // Loaded in the main process: minimises the window while a file is there. CI's
     // display has no window manager, so nothing there can be minimised, only hidden.
     watch: (at) => `let down = false;
