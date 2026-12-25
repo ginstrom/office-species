@@ -2345,7 +2345,6 @@
     "runningMany": "{{count}} AGENTES SIGUEN EN MARCHA",
     "killBody": "Detener todo y salir cierra a la vez todas las sesiones de agentes en curso. Se pierde todo lo que un agente tenía en memoria y aún no había guardado.",
     "killKeeps": "Todo lo ya guardado se conserva: tareas, memoria, archivos y los registros de conversación en disco. Luego la app se cierra.",
-    "keep": "dejarlos en marcha",
     "killAll": "detener todo y salir",
     "killing": "deteniendo..."
   },

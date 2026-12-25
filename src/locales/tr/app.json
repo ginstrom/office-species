@@ -2345,7 +2345,6 @@
     "runningMany": "{{count}} AJAN HÂLÂ ÇALIŞIYOR",
     "killBody": "Hepsini sonlandır ve çık, çalışan tüm ajan oturumlarını bir anda sona erdirir. Bir ajanın bellekte tutup henüz kaydetmediği her şey kaybolur.",
     "killKeeps": "Kaydedilmiş her şey kalır: görevler, hafıza, dosyalar ve diskteki konuşma kayıtları. Ardından uygulama kapanır.",
-    "keep": "çalışır durumda bırak",
     "killAll": "hepsini sonlandır ve çık",
     "killing": "sonlandırılıyor..."
   },

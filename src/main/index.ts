@@ -50,6 +50,7 @@ import { fanOutHookSink } from './hookSink';
 import { chooseHookTransport, claudeVersionOnce, httpHookAllowlistReason, type HookTransport } from './hookTransport';
 import { removeTreeFully } from './removeTree';
 import { PtySubmitter, TerminalProbes, nextNudgeAction, type NudgeState, type SubmitSource } from './ptySubmit';
+import { canHide, closeChoice, type CloseIntent, type CloseRequest } from '../shared/closeChoice';
 import { initialWindowVisibility, nextWindowVisibility, windowHidden, type WindowVisibility, type WindowVisibilityEvent } from './windowVisibility';
 import { acquireFloorAtBoot, openFloorPicker, registerFloorIpc, setFloorSpawner, type FloorGateDeps } from './floorGate';
 import { parseFloorArgs, floorDataDirFor, floorSpawnPlan, floorSpawnEnv, seedFloorConfig } from './floorArgs';
@@ -1377,6 +1378,55 @@ function confirmLosingIdeEdits(win: BrowserWindow | null, unsaved: number): bool
   if (choice !== 1) return false;
   ideLossAcceptedAt = Date.now();
   return true;
+}
+
+/** Windows closed while the agents kept working. */
+const hiddenWindows = new Set<BrowserWindow>();
+
+/** Hide a window and leave everything in it running. */
+function hideWindow(win: BrowserWindow): void {
+  const hide = (): void => { if (!win.isDestroyed()) { hiddenWindows.add(win); win.hide(); } };
+  // Hiding a full screen window on a Mac leaves an empty black space behind.
+  if (process.platform === 'darwin' && win.isFullScreen()) {
+    win.once('leave-full-screen', hide);
+    win.setFullScreen(false);
+  } else hide();
+}
+
+/** Put a window in front of the person, wherever it went. */
+function bringBack(win: BrowserWindow): void {
+  if (win.isMinimized()) win.restore();
+  // One that hasn't been shown yet is still loading, and shows itself.
+  if (hiddenWindows.delete(win)) win.show();
+  win.focus();
+}
+
+/** The window to bring forward when somebody opens the app again. */
+function windowToShow(): BrowserWindow | null {
+  const hidden = [...hiddenWindows].find((w) => !w.isDestroyed());
+  if (hidden) return hidden;
+  if (mainWindow && !mainWindow.isDestroyed()) return mainWindow;
+  return [...allWindows].find((w) => !w.isDestroyed()) ?? null;
+}
+
+/** The last window is closing, or the app is quitting. True to let it. */
+function mayClose(win: BrowserWindow | null, intent: CloseIntent, where: string): boolean {
+  const running = ptyManager.list().length;
+  const hideable = canHide(process.platform, isFloorProcess());
+  const choice = closeChoice({
+    intent, running, canHide: hideable,
+    // With no renderer to draw the question, holding the app open leaves one
+    // that can never be closed. Let it go: the way out still stops the PTYs.
+    canAsk: running > 0 && logQuitPromptDecision(win, where),
+    always: readConfig().keepWorkingOnClose === true
+  });
+  // Unsaved IDE text only goes if the window does, so keeping it asks nothing.
+  if (choice === 'go' || !win) return confirmLosingIdeEdits(win, intent === 'quit' ? ideDirtyByWindow.total() : ideDirtyByWindow.get(win?.webContents.id ?? -1) ?? 0);
+  if (choice === 'hide') { hideWindow(win); return false; }
+  bringBack(win);
+  const ask: CloseRequest = { intent, ptyCount: running, canHide: hideable, screenOn: readConfig().strongKeepalive === true };
+  win.webContents.send('app:closeRequested', ask);
+  return false;
 }
 
 /** Agents spawned with `isolate: true` get a dedicated git worktree; this maps
@@ -4271,10 +4321,7 @@ if (!gotInstanceLock) {
 } else {
   app.on('second-instance', (_evt, argv) => {
     if (process.platform === 'darwin' && primaryWindow === null) createWindow();
-    else if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    else { const win = windowToShow(); if (win) bringBack(win); }
     const link = argv.find((a) => a.startsWith('officespecies://'));
     if (link) handleDeepLink(link);
   });
@@ -4508,12 +4555,12 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
   // A link that opens a new window (target=_blank, which the markdown renderer emits) goes to the
   // person's browser and never becomes a window of this app: navigationGuard.ts, on every contents.
 
-  // Close interception when live PTYs exist. The red-X destroys the window;
-  // intercept it the same way before-quit does so PTY users aren't surprised.
+  // Closing a window with agents in it asks first, or hides it (mayClose).
   win.on('close', (e) => {
     if (allowQuit) return;
+    const alone = isFloor || (process.platform === 'darwin' && allWindows.size > 1);
     // Closing a window unmounts its IDE and every unsaved buffer in it.
-    if (!confirmLosingIdeEdits(win, ideDirtyByWindow.get(wc.id) ?? 0)) { e.preventDefault(); return; }
+    if (alone && !confirmLosingIdeEdits(win, ideDirtyByWindow.get(wc.id) ?? 0)) { e.preventDefault(); return; }
     if (isFloor) {
       // A floor's close is NOT an app quit — confirm only its OWN terminals,
       // via a self-contained native dialog (no renderer modal). Confirming lets
@@ -4534,7 +4581,7 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
     }
     // Primary window, on the Mac, with another window of this app open: it closes
     // alone. Its terminals stop once it has closed, below, and only after asking.
-    if (process.platform === 'darwin' && allWindows.size > 1) {
+    if (alone) {
       const stopping = mainWindowTerminals(win).length;
       if (stopping > 0) {
         const choice = dialog.showMessageBoxSync(win, {
@@ -4549,15 +4596,7 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
       }
       return;
     }
-    // Primary window: the app-wide quit warning (renderer modal).
-    const count = ptyManager.list().length;
-    if (count === 0) return;
-    // Same wedge as before-quit: with no renderer to draw the warning, cancelling
-    // the close leaves a window that can never be closed. Let it go instead.
-    if (!logQuitPromptDecision(win, 'window-close')) return;
-    e.preventDefault();
-    win.focus();
-    wc.send('app:closeRequested', { ptyCount: count });
+    if (!mayClose(win, 'close', 'window-close')) e.preventDefault();
   });
 
   // The primary is the default PTY sink; floors route purely by per-PTY owner.
@@ -4581,6 +4620,7 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
 
   win.on('closed', () => {
     allWindows.delete(win);
+    hiddenWindows.delete(win);
     // Its unsaved IDE text went with it, so the next quit must not ask about it.
     ideDirtyByWindow.forget(wcId);
     // A closed floor must not leave its terminals running headless. (Natural
@@ -6313,8 +6353,16 @@ ipcMain.handle('window:getVisibility', (e) => {
   const state = windowVisibility.get(win) ?? initialWindowVisibility(win.isVisible(), win.isMinimized());
   return { hidden: windowHidden(state) };
 });
-ipcMain.handle('app:confirmClose', () => {
+ipcMain.handle('app:confirmClose', (e) => {
+  if (!confirmLosingIdeEdits(BrowserWindow.fromWebContents(e.sender), ideDirtyByWindow.total())) return false;
   teardownAndQuit();
+  return true;
+});
+ipcMain.handle('app:keepWorking', (e, always: unknown) => {
+  // The window goes either way. A setting that can't be saved is asked again next time.
+  try { if (always === true) writeConfig({ keepWorkingOnClose: true }); } catch (error) { console.error('[close] could not save the choice:', error); }
+  const win = BrowserWindow.fromWebContents(e.sender);
+  if (win) hideWindow(win);
 });
 ipcMain.handle('app:cancelClose', () => {
   // Nothing to do in main: the modal closes on the renderer side.
@@ -8563,10 +8611,8 @@ app.whenReady().then(() => {
   // a click during launch cannot show one early.
   app.on('activate', () => {
     if (allWindows.size === 0 || !primaryWindow) { createWindow(); return; }
-    const w = mainWindow && !mainWindow.isDestroyed() ? mainWindow : [...allWindows].find((x) => !x.isDestroyed()) ?? null;
-    if (!w) return;
-    if (w.isMinimized()) w.restore();
-    w.focus();
+    const w = windowToShow();
+    if (w) bringBack(w);
   });
 });
 
@@ -8574,21 +8620,7 @@ app.whenReady().then(() => {
 // the red close button. Both routes hit the same warning UX.
 app.on('before-quit', (e) => {
   if (allowQuit) return;
-  // Unsaved IDE text first: it is lost whichever way the terminal question below
-  // is answered, and with no terminals running that question is never asked.
-  const ideDirty = ideDirtyByWindow.total();
-  if (!confirmLosingIdeEdits(mainWindow, ideDirty)) { e.preventDefault(); return; }
-  const count = ptyManager.list().length;
-  if (count === 0) return;
-  // The confirmation is a RENDERER modal, so it can only be asked for when a
-  // renderer is alive to draw it. Cancelling the quit without one wedges the
-  // app for good: `app:closeRequested` goes nowhere, nothing ever sets
-  // allowQuit, and every later quit (a SIGTERM included) is swallowed the same
-  // way. With no one to ask, quit; the teardown path still stops the PTYs.
-  if (!logQuitPromptDecision(mainWindow, 'before-quit')) return;
-  e.preventDefault();
-  mainWindow.focus();
-  mainWindow.webContents.send('app:closeRequested', { ptyCount: count });
+  if (!mayClose(mainWindow, 'quit', 'before-quit')) e.preventDefault();
 });
 
 // Every window loads the config once at start-up, so tell them all when a

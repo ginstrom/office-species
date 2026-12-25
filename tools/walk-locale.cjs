@@ -98,7 +98,8 @@ const languageOnly = pseudo || code !== 'ja' ? { language: code } : null; // Jap
 
 /** Loaded before the app: writes down its menus, its windows' titles and its dialogs. */
 const watch = (at) => `
-const { app, dialog, Menu } = require('electron');
+const { app, BrowserWindow, dialog, Menu } = require('electron');
+process.on('SIGUSR2', () => BrowserWindow.getAllWindows()[0]?.close());
 const say = (what, text) => text && require('node:fs').appendFileSync(${JSON.stringify(at('native'))}, JSON.stringify([what, String(text)]) + '\\n');
 const items = (menu) => { for (const i of menu?.items ?? []) { say('menu', i.label); items(i.submenu); } };
 const setMenu = Menu.setApplicationMenu;
@@ -191,7 +192,11 @@ async function office() {
     await press(ui, 'commandCenter.tabs.terminal');
     await ui.run("document.querySelector('[data-ide-open], [aria-label*=\"IDE\"], [title*=\"IDE\"]')?.click()");
     await look(ui, 'ide');
-    // Quitting asks first, because an agent is running.
+    // Closing the window and quitting each ask first, because an agent is running.
+    process.kill(ui.app.pid, 'SIGUSR2');
+    await ui.until('the close dialog', () => ui.run(`document.body.textContent.includes(${JSON.stringify(say('quitWarning.closeTitle'))})`));
+    await look(ui, 'close-dialog');
+    await press(ui, 'quitWarning.cancel');
     ui.send('Browser.close').catch(() => {});
     await ui.until('the quit dialog', () => ui.run(`document.body.textContent.includes(${JSON.stringify(say('quitWarning.title'))})`));
     await look(ui, 'quit-dialog');

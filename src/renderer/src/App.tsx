@@ -1,4 +1,5 @@
 import { hideSouvenirs } from '@/store/souvenirs';
+import type { CloseRequest } from '@shared/closeChoice';
 import { setQuietJobs } from '@/store/jobs';
 import { useEffect, useLayoutEffect, useState, lazy, Suspense, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -197,7 +198,7 @@ export function App() {
   /** Which tab Settings opens on. Set by a `cth:open-settings` deep link, reset
    *  to undefined (→ General) whenever the modal is opened the normal way. */
   const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(undefined);
-  const [quitWarn, setQuitWarn] = useState<{ ptyCount: number } | null>(null);
+  const [quitWarn, setQuitWarn] = useState<CloseRequest | null>(null);
   const [vpWidth, setVpWidth] = useState<number>(window.innerWidth);
 
   // Deep link into Settings from anywhere in the tree. Settings' open state is
@@ -618,15 +619,16 @@ export function App() {
         />
       )}
 
-      {/* The quit dialog: keep them running, or kill all and quit. */}
+      {/* Closing the window, or quitting, with agents running. */}
       {quitWarn && (
         <QuitWarningModal
-          ptyCount={quitWarn.ptyCount}
+          request={quitWarn}
           onCancel={() => {
             window.cth.cancelClose();
             setQuitWarn(null);
           }}
-          onConfirm={async () => { await window.cth.confirmClose(); }}
+          onKeepWorking={async (always) => { await window.cth.keepWorking(always); setQuitWarn(null); }}
+          onQuit={async () => { if (!(await window.cth.confirmClose())) setQuitWarn(null); }}
         />
       )}
 

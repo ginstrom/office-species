@@ -141,7 +141,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
 
   // ─── v0.3.4 redesign: settings that were onboarding-trapped or UI-less ────
   const cfgX = config as HarnessConfig & {
-    strongKeepalive?: boolean; audience?: string; autoMode?: boolean;
+    strongKeepalive?: boolean; keepWorkingOnClose?: boolean; audience?: string; autoMode?: boolean;
     defaultModel?: string; maxTurns?: number; semanticMemory?: boolean;
   };
   /**
@@ -182,6 +182,13 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     const next = !keepAwake;
     setKeepAwake(next);
     stage({ strongKeepalive: next } as Partial<HarnessConfig>);
+  };
+  // On the draft, so a choice made in the close dialog while this is open isn't written back over.
+  const keepWorkingSaved = cfgX.keepWorkingOnClose === true;
+  const keepWorking = draft.value<boolean>('keepWorkingOnClose', keepWorkingSaved);
+  const toggleKeepWorking = () => {
+    if (!keepWorking === keepWorkingSaved) draft.unstage(['keepWorkingOnClose']);
+    else draft.stage({ keepWorkingOnClose: !keepWorking });
   };
   // Skip the launch picker (#605, issue #595): default OFF, on the same draft,
   // so it takes effect on Save.
@@ -668,6 +675,17 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             </div>
                             <PixelButton variant={keepAwake ? 'primary' : 'secondary'} size="sm" onClick={toggleKeepAwake}>
                               {keepAwake ? t('common.on') : t('common.off')}
+                            </PixelButton>
+                          </div>
+                          <div data-keep-working style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                              <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.general.keepWorking')}</span>
+                              <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                                {t('settings.general.keepWorkingDesc')}
+                              </span>
+                            </div>
+                            <PixelButton variant={keepWorking ? 'primary' : 'secondary'} size="sm" onClick={toggleKeepWorking}>
+                              {keepWorking ? t('common.on') : t('common.off')}
                             </PixelButton>
                           </div>
                           <label style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
