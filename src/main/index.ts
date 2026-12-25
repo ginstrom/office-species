@@ -50,6 +50,8 @@ import { fanOutHookSink } from './hookSink';
 import { chooseHookTransport, claudeVersionOnce, httpHookAllowlistReason, type HookTransport } from './hookTransport';
 import { removeTreeFully } from './removeTree';
 import { PtySubmitter, TerminalProbes, nextNudgeAction, type NudgeState, type SubmitSource } from './ptySubmit';
+import { BackgroundTray } from './backgroundTray';
+import { readGlance } from '../shared/glance';
 import { canHide, closeChoice, type CloseIntent, type CloseRequest } from '../shared/closeChoice';
 import { initialWindowVisibility, nextWindowVisibility, windowHidden, type WindowVisibility, type WindowVisibilityEvent } from './windowVisibility';
 import { acquireFloorAtBoot, openFloorPicker, registerFloorIpc, setFloorSpawner, type FloorGateDeps } from './floorGate';
@@ -1382,10 +1384,20 @@ function confirmLosingIdeEdits(win: BrowserWindow | null, unsaved: number): bool
 
 /** Windows closed while the agents kept working. */
 const hiddenWindows = new Set<BrowserWindow>();
+const tray = new BackgroundTray({
+  text: (key, values) => nativeText(key, values),
+  name: () => officeTitle(),
+  show: () => { const win = windowToShow(); if (win) bringBack(win); },
+  quit: () => app.quit()
+});
+ipcMain.on('office:glance', (e, now: unknown) => {
+  // The tray speaks for the window that hides, which is the main one.
+  if (primaryWindow && !primaryWindow.isDestroyed() && e.sender === primaryWindow.webContents) tray.glance(readGlance(now));
+});
 
 /** Hide a window and leave everything in it running. */
 function hideWindow(win: BrowserWindow): void {
-  const hide = (): void => { if (!win.isDestroyed()) { hiddenWindows.add(win); win.hide(); } };
+  const hide = (): void => { if (!win.isDestroyed()) { hiddenWindows.add(win); win.hide(); tray.set(true); } };
   // Hiding a full screen window on a Mac leaves an empty black space behind.
   if (process.platform === 'darwin' && win.isFullScreen()) {
     win.once('leave-full-screen', hide);
@@ -1397,7 +1409,7 @@ function hideWindow(win: BrowserWindow): void {
 function bringBack(win: BrowserWindow): void {
   if (win.isMinimized()) win.restore();
   // One that hasn't been shown yet is still loading, and shows itself.
-  if (hiddenWindows.delete(win)) win.show();
+  if (hiddenWindows.delete(win)) { win.show(); tray.set(hiddenWindows.size > 0); }
   win.focus();
 }
 
@@ -4620,7 +4632,7 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
 
   win.on('closed', () => {
     allWindows.delete(win);
-    hiddenWindows.delete(win);
+    if (hiddenWindows.delete(win)) tray.set(hiddenWindows.size > 0);
     // Its unsaved IDE text went with it, so the next quit must not ask about it.
     ideDirtyByWindow.forget(wcId);
     // A closed floor must not leave its terminals running headless. (Natural
@@ -8626,7 +8638,7 @@ app.on('before-quit', (e) => {
 // Every window loads the config once at start-up, so tell them all when a
 // setting is saved — a floor left out would keep showing what it opened with.
 onConfigWritten((config) => {
-  if (useSavedLanguage(config.language, !app.isPackaged) && app.isReady()) { installAppMenu(); applyOfficeLabel(); }
+  if (useSavedLanguage(config.language, !app.isPackaged) && app.isReady()) { installAppMenu(); applyOfficeLabel(); tray.draw(); }
   for (const w of allWindows) {
     if (w.isDestroyed() || w.webContents.isDestroyed()) continue;
     w.webContents.send('config:changed', config);
