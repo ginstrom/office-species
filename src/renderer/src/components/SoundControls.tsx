@@ -2,22 +2,27 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { soundOf, type Chatter, type SoundSettings as Saved } from '@shared/sound';
 import type { HarnessConfig } from '@/store/config';
-import { PixelButton } from './PixelButton';
 
 /** Saved at once, like the language: you set a volume by listening to it. */
-const save = (sound: Saved | undefined, change: Saved): void => { void window.cth.updateConfig({ sound: { ...sound, ...change } }); };
+const save = (sound: Saved): void => { void window.cth.updateConfig({ sound }); };
 
-/** The one control that mutes everything, for the title bar. */
+function Speaker({ on }: { on: boolean }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="square" aria-hidden="true" focusable="false">
+      <path d="M2 6h2.5L8 3v10L4.5 10H2z" />
+      {on ? <path d="M10.5 6a3 3 0 0 1 0 4M12.5 4a6 6 0 0 1 0 8" /> : <path d="M10.5 6l4 4M14.5 6l-4 4" />}
+    </svg>
+  );
+}
+
+/** Mutes everything, from the title bar. The master mute in the settings is the same switch. */
 export function MuteButton({ config, style }: { config: HarnessConfig; style: CSSProperties }) {
   const { t } = useTranslation();
   const { on } = soundOf(config.sound);
   const label = on ? t('sound.mute') : t('sound.unmute');
   return (
-    <button className="cth-titlebar-nodrag cth-tip" data-sound={on ? 'on' : 'off'} onClick={() => save(config.sound, { on: !on })} data-tip={label} aria-label={label} style={style}>
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="square" aria-hidden="true" focusable="false">
-        <path d="M2 6h2.5L8 3v10L4.5 10H2z" />
-        {on ? <path d="M10.5 6a3 3 0 0 1 0 4M12.5 4a6 6 0 0 1 0 8" /> : <path d="M10.5 6l4 4M14.5 6l-4 4" />}
-      </svg>
+    <button className="cth-titlebar-nodrag cth-tip" data-sound={on ? 'on' : 'off'} onClick={() => save({ on: !on })} data-tip={label} aria-label={label} style={style}>
+      <Speaker on={on} />
     </button>
   );
 }
@@ -33,23 +38,21 @@ export function SoundSettings({ config, head }: { config: HarnessConfig; head: C
     <div>
       <div style={head}>{t('sound.title')}</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={ROW}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <span style={LABEL}>{t('sound.play')}</span>
-            <span style={NOTE}>{t('sound.playDesc')}</span>
-          </div>
-          <PixelButton variant={sound.on ? 'primary' : 'secondary'} size="sm" onClick={() => save(config.sound, { on: !sound.on })}>
-            {sound.on ? t('common.on') : t('common.off')}
-          </PixelButton>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <Volume of="master" label={t('sound.master')} mute={t(sound.on ? 'sound.mute' : 'sound.unmute')} value={sound.master} muted={!sound.on}
+            onVolume={(master) => save({ master, on: true })} onMute={(muted) => save({ on: !muted })} />
+          <span style={NOTE}>{t('sound.masterDesc')}</span>
         </div>
-        <Volume label={t('sound.music')} value={sound.music} disabled={!sound.on} onChange={(music) => save(config.sound, { music })} />
-        <Volume label={t('sound.effects')} value={sound.effects} disabled={!sound.on} onChange={(effects) => save(config.sound, { effects })} />
+        <Volume of="effects" label={t('sound.effects')} mute={t(sound.effectsMuted ? 'sound.unmuteEffects' : 'sound.muteEffects')} value={sound.effects} muted={sound.effectsMuted} disabled={!sound.on}
+          onVolume={(effects) => save({ effects, effectsMuted: false })} onMute={(effectsMuted) => save({ effectsMuted })} />
+        <Volume of="music" label={t('sound.music')} mute={t(sound.musicMuted ? 'sound.unmuteMusic' : 'sound.muteMusic')} value={sound.music} muted={sound.musicMuted} disabled={!sound.on}
+          onVolume={(music) => save({ music, musicMuted: false })} onMute={(musicMuted) => save({ musicMuted })} />
         <label style={{ ...ROW, opacity: sound.on ? 1 : 0.5 }}>
           <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             <span style={LABEL}>{t('sound.chatter')}</span>
             <span style={NOTE}>{t('sound.chatterDesc')}</span>
           </span>
-          <select data-chatter value={sound.chatter} disabled={!sound.on} onChange={(e) => save(config.sound, { chatter: e.target.value as Chatter })}
+          <select data-chatter value={sound.chatter} disabled={!sound.on} onChange={(e) => save({ chatter: e.target.value as Chatter })}
             style={{ width: 160, padding: '4px 6px', fontSize: 13, color: 'var(--cth-ink-900)', background: 'var(--cth-paper-100)', border: '1px solid var(--cth-ink-300)' }}>
             {(['off', 'sometimes', 'often'] as const).map((c) => <option key={c} value={c}>{t(`sound.chatter_${c}`)}</option>)}
           </select>
@@ -59,25 +62,45 @@ export function SoundSettings({ config, head }: { config: HarnessConfig; head: C
   );
 }
 
-function Volume({ label, value, disabled, onChange }: { label: string; value: number; disabled: boolean; onChange: (v: number) => void }) {
+/**
+ * A mute, a name and a slider. You set a volume by ear, so a drag is heard as it
+ * goes, but saved only every so often. Moving the slider of something muted unmutes it.
+ */
+function Volume({ of, label, mute, value, muted, disabled = false, onVolume, onMute }: {
+  of: string; label: string; mute: string; value: number; muted: boolean; disabled?: boolean;
+  onVolume: (v: number) => void; onMute: (muted: boolean) => void;
+}) {
   const [shown, setShown] = useState(value);
-  useEffect(() => setShown(value), [value]);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const due = useRef<{ send: () => void; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const flush = (): void => {
+    const last = due.current;
+    due.current = null;
+    if (last) { clearTimeout(last.timer); last.send(); }
+  };
+  // What's saved is behind the slider until the drag has been sent.
+  useEffect(() => { if (!due.current) setShown(value); }, [value]);
+  useEffect(() => flush, []);
   return (
-    <label style={{ ...ROW, opacity: disabled ? 0.5 : 1 }}>
-      <span style={LABEL}>{label}</span>
+    <div data-volume={of} style={{ ...ROW, opacity: disabled ? 0.5 : 1 }}>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <button type="button" className="cth-tip cth-tip-left" data-muted={muted} disabled={disabled} data-tip={mute} aria-label={mute}
+          onClick={() => { flush(); onMute(!muted); }}
+          style={{ display: 'flex', padding: 4, border: 'none', background: 'none', cursor: disabled ? 'default' : 'pointer', color: muted ? 'var(--cth-ink-500)' : 'var(--cth-ink-900)' }}>
+          <Speaker on={!muted} />
+        </button>
+        <span style={LABEL}>{label}</span>
+      </span>
       <input
-        type="range" min={0} max={100} step={5} disabled={disabled} value={Math.round(shown * 100)} style={{ width: 160 }}
+        type="range" min={0} max={100} step={5} disabled={disabled} aria-label={label} value={Math.round(shown * 100)} style={{ width: 160, opacity: muted && !disabled ? 0.5 : 1 }}
         onChange={(e) => {
           const next = Number(e.target.value) / 100;
           setShown(next);
-          // A drag is one change to the file, not twenty.
-          clearTimeout(timer.current);
-          timer.current = setTimeout(() => onChange(next), 150);
+          const send = (): void => onVolume(next);
+          if (due.current) due.current.send = send;
+          else due.current = { send, timer: setTimeout(flush, 100) };
         }}
       />
-    </label>
+    </div>
   );
 }
 

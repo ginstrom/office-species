@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
 
 const { Audit, soundOf, moodOf, trackFor, MoodKeeper, CUES } = loadTs('src/shared/sound.ts');
+const { mayTalk } = loadTs('src/shared/speech.ts');
 const { SoundPlayer } = loadTs('src/renderer/src/sound/player.ts');
 
 function office(tracks = ['work-1', 'work-2', 'idle-1']) {
@@ -16,7 +17,7 @@ function office(tracks = ['work-1', 'work-2', 'idle-1']) {
     music: (t) => heard.push(`music ${t}`),
     hold: (h) => heard.push(h ? 'hold' : 'go on'),
     effect: (c) => heard.push(c),
-    volumes: () => {},
+    volumes: (music, effects) => { o.volumes = [music, effects]; },
     hush: () => heard.push('hush')
   }, () => o.clock);
   o.took = () => heard.splice(0);
@@ -35,8 +36,8 @@ test('nothing plays until someone has said yes', () => {
 });
 
 test('settings from the file are checked, and gaps are filled', () => {
-  assert.deepEqual(soundOf(null), { asked: false, on: false, music: 0.4, effects: 0.7, chatter: 'sometimes' });
-  assert.deepEqual(soundOf({ on: false, music: 7, effects: NaN, chatter: 'loud' }), { asked: true, on: false, music: 1, effects: 0.7, chatter: 'sometimes' });
+  assert.deepEqual(soundOf(null), { asked: false, on: false, master: 1, music: 0.4, effects: 0.7, musicMuted: false, effectsMuted: false, chatter: 'sometimes' });
+  assert.deepEqual(soundOf({ on: false, master: -1, music: 7, effects: NaN, musicMuted: 'yes', effectsMuted: true, chatter: 'loud' }), { asked: true, on: false, master: 0, music: 1, effects: 0.7, musicMuted: false, effectsMuted: true, chatter: 'sometimes' });
 });
 
 test('one mute stops everything at once, and unmuting carries on', () => {
@@ -60,6 +61,40 @@ test('music and effects are turned down separately', () => {
   o.player.settings({ on: true, music: 0.5, effects: 0 });
   o.player.cue('report');
   assert.deepEqual(o.took(), ['music work-1', 'go on']);
+});
+
+test('settings from before there was a master volume sound the same', () => {
+  const o = office();
+  o.player.settings({ on: true, music: 0.3, effects: 0.6 });
+  assert.deepEqual(o.volumes, [0.3, 0.6]);
+});
+
+test('the master volume scales the other two, and at nothing there is silence', () => {
+  const o = office();
+  o.player.settings({ on: true, master: 0.5, music: 0.5, effects: 1 });
+  o.player.office('work');
+  assert.deepEqual(o.volumes, [0.25, 0.5]);
+  o.took();
+  o.player.settings({ on: true, master: 0, music: 0.5, effects: 1 });
+  o.player.cue('finish');
+  assert.deepEqual(o.took(), ['hold']);
+});
+
+test('music and effects are muted separately, and keep their volumes', () => {
+  const o = office();
+  const sound = { on: true, music: 0.5, effects: 0.6 };
+  o.player.settings(sound);
+  o.player.office('work');
+  o.took();
+  o.player.settings({ ...sound, musicMuted: true });
+  o.player.cue('finish');
+  assert.deepEqual(o.took(), ['hold', 'finish']);
+  assert.deepEqual(o.volumes, [0, 0.6]);
+  o.player.settings({ ...sound, effectsMuted: true });
+  o.player.cue('report');
+  assert.deepEqual(o.took(), ['go on']);
+  assert.deepEqual(o.volumes, [0.5, 0]);
+  assert.deepEqual([soundOf({ ...sound, effectsMuted: true }).effects, mayTalk(soundOf({ ...sound, effectsMuted: true }), { hidden: false, microphone: false })], [0.6, false]);
 });
 
 test('with the window hidden, only the sounds that call for someone play', () => {

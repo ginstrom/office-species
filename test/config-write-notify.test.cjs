@@ -44,6 +44,13 @@ test('a config write notifies subscribers with the persisted config', () => {
   off();
 });
 
+test('changing one sound setting leaves the others as they are on disk', () => {
+  writeConfig({ sound: { on: true, music: 0.3 } });
+  writeConfig({ sound: { musicMuted: true } });
+  writeConfig({ sound: { master: 0.5 } });
+  assert.deepEqual(readConfig().sound, { on: true, music: 0.3, musicMuted: true, master: 0.5 });
+});
+
 // Token caps and the reset below each save by their own route. These two keep
 // the announcement where every route passes through it.
 test('a token-cap write notifies too, not just writeConfig', () => {

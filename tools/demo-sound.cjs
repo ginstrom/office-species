@@ -180,6 +180,45 @@ async function cues() {
     await mute(); await sound('on');
     assert.equal(JSON.parse(fs.readFileSync(o.at('data', 'config.json'), 'utf8')).sound.effects, listen ? 0.7 : 0.01, 'the mute lost the volumes');
     if (!TRACKS.length) assert.equal(await playing(), 0);
+
+    // The settings: a mute and a slider each for everything, the effects and the music.
+    const saved = () => JSON.parse(fs.readFileSync(o.at('data', 'config.json'), 'utf8')).sound;
+    const row = (of) => `document.querySelector('[data-volume=${of}]')`;
+    const muteRow = async (of, muted) => {
+      await o.run(`${row(of)}.querySelector('button').click()`);
+      await o.until(`${of} to be ${muted ? 'muted' : 'heard'}`, () => o.run(`${row(of)}.querySelector('button').dataset.muted === '${muted}'`));
+    };
+    const slide = (of, to) => o.run(`(() => { const e = ${row(of)}.querySelector('input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, '${to}'); e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const before = saved();
+    await o.run(`window.dispatchEvent(new CustomEvent('cth:open-settings'))`);
+    await o.until('the sound settings', () => o.run(`!!${row('master')}`));
+    await o.run(`${row('effects')}.scrollIntoView({ block: 'center' })`);
+    await muteRow('music', true);
+    await sleep(500);
+    if (TRACKS.length) assert.equal(await playing(), 0, 'the music mute left it on');
+    await o.shot('music-muted');
+    await sleep(4500);
+    await hears('an engine fails with the music muted', ['failure'], () => failure(4));
+    await muteRow('music', false);
+    await sleep(500);
+    if (TRACKS.length) assert.equal(await playing(), 1, 'the music never came back from its mute');
+    await muteRow('effects', true);
+    await sleep(5000);
+    await hears('effects muted', [], () => failure(5), { clicks: true });
+    await muteRow('effects', false);
+    await muteRow('master', true); await sound('off');
+    await o.shot('all-muted');
+    await mute(); await sound('on');
+    assert.equal(await o.run(`${row('master')}.querySelector('button').dataset.muted`), 'false', 'the title bar and the settings disagree');
+    assert.deepEqual([saved().music, saved().effects], [before.music, before.effects], 'a mute lost a volume');
+    // A slider and a mute, one straight after the other: neither undoes the other.
+    await slide('master', 50);
+    await muteRow('music', true);
+    await o.until('both to be saved', async () => saved().master === 0.5 && saved().musicMuted === true);
+    await slide('music', 0);
+    await o.until('moving the slider to unmute it', async () => saved().music === 0 && saved().musicMuted === false);
+    await o.shot('settings');
+    console.log('  the settings: every mute and slider');
     assert.deepEqual(o.errors, []);
     assert.ok(!/\[sound\]/.test(o.log()), 'a sound failed to load');
   } catch (error) {

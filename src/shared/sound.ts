@@ -8,13 +8,17 @@ export type Chatter = 'off' | 'sometimes' | 'often';
 export interface SoundSettings {
   /** Absent until someone has said. Nothing plays before that. */
   on?: boolean;
-  /** 0 to 1. */
+  /** 0 to 1. The master scales the other two. */
+  master?: number;
   music?: number;
   effects?: number;
+  /** A mute leaves the volume where it was. The master's is `on`. */
+  musicMuted?: boolean;
+  effectsMuted?: boolean;
   chatter?: Chatter;
 }
 
-export interface Sound { asked: boolean; on: boolean; music: number; effects: number; chatter: Chatter }
+export type Sound = Required<SoundSettings> & { asked: boolean };
 
 const CHATTER: readonly Chatter[] = ['off', 'sometimes', 'often'];
 const level = (v: unknown, or: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : or);
@@ -25,10 +29,19 @@ export function soundOf(raw: unknown): Sound {
   return {
     asked: typeof s.on === 'boolean',
     on: s.on === true,
+    master: level(s.master, 1),
     music: level(s.music, 0.4),
     effects: level(s.effects, 0.7),
+    musicMuted: s.musicMuted === true,
+    effectsMuted: s.effectsMuted === true,
     chatter: CHATTER.find((c) => c === s.chatter) ?? 'sometimes'
   };
+}
+
+/** How loud each one comes out, with the master volume and the mutes counted. */
+export function loudness(s: Sound): { music: number; effects: number } {
+  const master = s.on ? s.master : 0;
+  return { music: s.musicMuted ? 0 : master * s.music, effects: s.effectsMuted ? 0 : master * s.effects };
 }
 
 // ─── Music ──────────────────────────────────────────────────────────────────
@@ -127,9 +140,9 @@ export const CUES: Record<Cue, CueRule> = {
 
 export interface Surroundings { hidden: boolean; microphone: boolean }
 
-export const musicMayPlay = (s: Sound, { hidden, microphone }: Surroundings): boolean => s.on && s.music > 0 && !hidden && !microphone;
+export const musicMayPlay = (s: Sound, { hidden, microphone }: Surroundings): boolean => loudness(s).music > 0 && !hidden && !microphone;
 export const cueMayPlay = (cue: Cue, s: Sound, { hidden, microphone }: Surroundings): boolean =>
-  s.on && s.effects > 0 && !microphone && (!hidden || CUES[cue].away === true);
+  loudness(s).effects > 0 && !microphone && (!hidden || CUES[cue].away === true);
 
 /** Lets one of each cue through at a time. */
 export class CueGate {
