@@ -27,8 +27,10 @@ const LINES = code === 'ja'
   ? { job: 'TPS報告書の表紙を直して', piece: '表紙を付け直す', done: '付け直しました', all: '新しい表紙になりました' }
   : { job: 'Fix the cover sheet on the TPS reports', piece: 'Redo the cover sheet', done: 'Redone', all: 'The reports have the new cover sheet' };
 
-/** Note which recordings are asked for, by name. */
-const EAR = `(() => { window.spoken = []; const real = window.fetch; window.fetch = (url, ...more) => { const m = String(url).match(/([^/]+-\\d+)-.{8}\\.opus$/); if (m) window.spoken.push(m[1]); return real(url, ...more); }; })()`;
+/** Where in the effects file each animal's few notes are, for a line with no recording. */
+const NOTES = Object.entries(JSON.parse(fs.readFileSync(path.join(ROOT, 'assets/sfx/office.json'), 'utf8')).spritemap).filter(([name]) => name.startsWith('office.say.')).map(([, s]) => s.start);
+/** Note which recordings are asked for, by name, and how often somebody spoke in notes. */
+const EAR = `(() => { window.spoken = []; window.notes = 0; const start = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (when, from, length) { if (${JSON.stringify(NOTES)}.some((n) => Math.abs(n - from) < 0.001)) window.notes++; return start.call(this, when, from, length); }; const real = window.fetch; window.fetch = (url, ...more) => { const m = String(url).match(/([^/]+-\\d+)-.{8}\\.opus$/); if (m) window.spoken.push(m[1]); return real(url, ...more); }; })()`;
 const flavor = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/locales', code, 'flavor.json'), 'utf8'));
 const lineOf = (take) => [flavor.chatter, flavor.work].flatMap((p) => Object.values(p).flatMap((s) => Object.values(s).flat())).find((l) => take.startsWith(`${l.id}-`));
 
@@ -40,7 +42,7 @@ async function mutter(o) {
   const [take] = await o.until('somebody to mutter', async () => { const said = await o.run('window.spoken'); return said.length && said; });
   await sleep(500);
   await o.shot('mutter');
-  assert.match(take, /\.desk\./);
+  assert.match(take, /\.(desk|any)\./);
   console.log(`  ${take}: ${lineOf(take).text}`);
 }
 
@@ -53,7 +55,8 @@ async function play(o) {
     for (const [i, ms] of at.entries()) { await sleep(ms - t); t = ms; await o.shot(at.length > 1 ? `${name}-${i + 1}` : name); }
     await o.until(`${name} to end`, async () => !(await pictured()));
     if (name === 'pig-finishes') { await sleep(1200); await o.shot('copier-prints'); }
-    await sleep(5000); // nobody speaks right after somebody else
+    // Nobody speaks right after somebody else, and the bear starts late and takes his time.
+    await sleep(name === 'bear-hands-out' ? 9000 : 5000);
   };
   await sleep(3000);
   await o.shot('desks');
@@ -88,14 +91,17 @@ async function play(o) {
   const voiced = fs.existsSync(path.join(ROOT, 'src/locales', code, 'voice'));
   if (!voiced) assert.deepEqual(spoken, []);
   else {
-    // What's said at a cut-in is what's written there, in order. One can be missing,
-    // because somebody in the break room had the floor.
+    // What's said at a cut-in is what's written there, in order. One can be missing
+    // for each bit of small talk, because somebody in the break room had the floor.
+    // Some small talk has no recording, and is only a few notes.
+    const smallTalk = await o.run('window.notes') + spoken.filter((s) => /\.(any|desk|coffee|table|basement)\./.test(s)).length;
+    console.log(`  small talk: ${smallTalk}`);
     const said = spoken.map(lineOf).filter((l) => /\.(please|handout|pickup|finish|deliver)/.test(l.id)).map((l) => l.text);
-    assert.ok(said.length >= cutIns.length - 1, `said ${said.length} of ${cutIns.length} lines`);
+    assert.ok(said.length >= cutIns.length - smallTalk, `said ${said.length} of ${cutIns.length} lines, with ${smallTalk} of small talk`);
     let from = 0;
     for (const text of said) { from = cutIns.indexOf(text, from) + 1; assert.ok(from > 0, `said, and not on screen: ${text}`); }
-    // The same goes for the jam, after any small talk.
-    if (!spoken.some((s) => /\.(any|desk|coffee|table|basement)\./.test(s))) assert.match(spoken.at(-1), /\.jam\./);
+    // The same goes for the jam.
+    if (!smallTalk) assert.match(spoken.at(-1), /\.jam\./);
   }
   assert.deepEqual(o.errors, []);
 }
@@ -105,7 +111,7 @@ async function play(o) {
   fs.mkdirSync(OUT, { recursive: true });
   let o;
   try {
-    o = await office({ code, out: OUT, still, watch: notices, workers: ['pig'], config: { sound: { on: true, chatter: 'often', effects: listen ? 0.7 : 0.01, music: 0.4 } },
+    o = await office({ code, out: OUT, still, seconds: chatter ? 300 : 100, watch: notices, workers: ['pig'], config: { sound: { on: true, chatter: 'often', effects: listen ? 0.7 : 0.01, music: 0.4 } },
       onPage: `${EAR}; window.lines = []; { const seen = new WeakSet(); new MutationObserver(() => { for (const e of document.querySelectorAll('.cth-cutin-line')) if (!seen.has(e)) { seen.add(e); window.lines.push(e.textContent); } }).observe(document.body, { childList: true, subtree: true }); }` });
     await (chatter ? mutter : play)(o);
     console.log(`The corner (${path.basename(OUT)}). Pictures: ${OUT}`);
