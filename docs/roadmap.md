@@ -59,7 +59,7 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 - [x] Sound player: volumes, mutes, pause rules, and music that follows the office
 - [x] Give each job a history ([#4](https://github.com/ginstrom/office-species/issues/4))
 - [x] Act out real work ([#5](https://github.com/ginstrom/office-species/issues/5)). Everyone has their own pictures, lines and voice for it
-- [ ] One corner, complete with art, lines, animation, spoken lines, one music track and its sound effects
+- [x] One corner, complete with art, lines, animation, spoken lines, one music track and its sound effects
 - [x] Show it to a Japanese reader who hasn't seen the film. They gave it 5 out of 5, laughed at 15 of the 24 lines, and understood all of them. The stapler and cake jokes had been explained to them first, so those three laughs prove nothing
 - [x] Tiles for the whole floor, drawn in sprite-tool, and the map, drawn in Tiled
 - [x] The remaining eight characters (R3), each with a designed voice
@@ -67,10 +67,11 @@ Start with one finished corner: the bear, the pig, two desks and the printer. If
 - [x] 稟議 and ハンコ, TPS報告書, the Bobs, the printer, and the basement (R2)
 - [x] Put the first three music tracks in the app: two for ordinary work, one for a busy office
 - [ ] Download the last three music tracks after Suno renews on 10 January 2027. All six are made: see [music](music.md)
-- [ ] The rest of the music and sound effects (R12)
+- [x] Every sound effect in the design (R12)
+- [ ] Work beside it for a day with the sound on (R12). The steps are in [releasing.md](releasing.md)
 - [x] The big finish when the bear delivers a job ([#6](https://github.com/ginstrom/office-species/issues/6)): a victory sequence you can skip, a results card, and endings just as clear for failed, canceled and blocked jobs
 - [x] Stamps in the ledger and a souvenir shelf ([#7](https://github.com/ginstrom/office-species/issues/7)). The try-out with a new user is still to do
-- [ ] Settle the Japanese title
+- [x] Settle the Japanese title: 「リストラ・ワン」
 
 **Done when:** no placeholder art is left and every joke in the design has a screenshot, and you can work beside it for a day with the sound on.
 
@@ -89,10 +90,11 @@ The text was brought forward, so that a release offers English and Japanese. The
 ## M5: First release, 0.0.1
 
 - [ ] Universal `.dmg`, AppImage and `.deb`
-- [ ] Decide on Mac signing
+- [x] Decide on Mac signing: yes
+- [x] Get the certificate, and sign and notarize the Mac app
 - [ ] Clean-machine installs on both systems (R6). The steps are in [releasing.md](releasing.md)
 - [x] Credits screen that names Munder Difflin and the-office first (R10), and README screenshots
-- [ ] Sync with upstream once more
+- [x] Sync with upstream once more. On 25 December 2026 there was nothing new for us
 
 **Done when:** someone else can install it and finish the three-agent task without help.
 

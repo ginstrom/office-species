@@ -8,6 +8,7 @@
 //
 // Credentials (set whichever pair you use):
 //   App-specific password:  APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
+//   Keychain profile:       APPLE_KEYCHAIN_PROFILE, saved by `xcrun notarytool store-credentials`
 //   App Store Connect key:  APPLE_API_KEY (path to .p8), APPLE_API_KEY_ID, APPLE_API_ISSUER
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
@@ -18,12 +19,12 @@ exports.default = async function notarizing(context) {
 
   const {
     APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID,
-    APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER
+    APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER, APPLE_KEYCHAIN_PROFILE
   } = process.env;
 
   const hasPassword = !!(APPLE_ID && APPLE_APP_SPECIFIC_PASSWORD && APPLE_TEAM_ID);
   const hasApiKey = !!(APPLE_API_KEY && APPLE_API_KEY_ID && APPLE_API_ISSUER);
-  if (!hasPassword && !hasApiKey) {
+  if (!hasPassword && !hasApiKey && !APPLE_KEYCHAIN_PROFILE) {
     console.log('[notarize] no APPLE_* credentials in env — skipping notarization (build stays unsigned).');
     return;
   }
@@ -39,7 +40,7 @@ exports.default = async function notarizing(context) {
   const appName = context.packager.appInfo.productFilename;
   const appPath = path.join(appOutDir, `${appName}.app`);
 
-  const creds = hasApiKey
+  const creds = APPLE_KEYCHAIN_PROFILE ? { keychainProfile: APPLE_KEYCHAIN_PROFILE } : hasApiKey
     ? { appleApiKey: APPLE_API_KEY, appleApiKeyId: APPLE_API_KEY_ID, appleApiIssuer: APPLE_API_ISSUER }
     : { appleId: APPLE_ID, appleIdPassword: APPLE_APP_SPECIFIC_PASSWORD, teamId: APPLE_TEAM_ID };
 

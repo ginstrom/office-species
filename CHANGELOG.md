@@ -4,6 +4,7 @@
 
 - The first import of Munder Difflin's harness, at 0.6.1, with its analytics, remote content and art left out
 - A placeholder office, drawn from scratch
+- The Japanese title is 「リストラ・ワン」. The setup's first screen says so, and welcomes you to 株式会社イヌテック
 - The staff are animals. A bear runs the place, and there are seven others to hire
 - Agents ask before they act, unless you turn on auto mode
 - The avatar editor is gone, and so are upstream's lines from *The Office*
@@ -41,4 +42,5 @@
 - A results card says what you asked for, who did what, how it turned out and where to find it. One that failed, stopped, or needs your answer says what to do next. The Jobs tab keeps finished jobs
 - The bear can say a job couldn't be done, and why
 - Each delivered job gets a stamp in the ledger, and now and then a souvenir turns up on the break room's shelf. Click it and somebody explains. It counts jobs and nothing else, stays on your computer, and can be hidden in the settings
+- Fixed: a Mac package built after the demos had run carried their pictures
 - The settings have a credits page. Munder Difflin and the-office come first, with every licence in full

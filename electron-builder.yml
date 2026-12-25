@@ -25,7 +25,10 @@ directories:
   buildResources: build
 
 files:
-  - out/**
+  # Not all of out/: the demos keep their pictures there.
+  - out/main/**
+  - out/preload/**
+  - out/renderer/**
   - package.json
   # v0.3.4: shipped so the voice get_app_info tool can read release notes.
   - CHANGELOG.md
@@ -98,9 +101,6 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   gatekeeperAssess: false
-  # Not signed with anyone's certificate. Without this the builder would use
-  # whatever it found in the keychain. To sign, delete the line.
-  identity: null
   # Disable electron-builder's BUILT-IN notarization. It auto-triggers whenever the
   # APPLE_* env vars are present and runs inside signApp — a path our afterSign hook's
   # try/catch can't guard, so a bad-credential failure there hard-fails the whole

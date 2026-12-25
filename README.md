@@ -1,6 +1,8 @@
 # Office Species
 
-*株式会社イヌテック：AIエージェントが働く、動物だらけのオフィス。*
+**リストラ・ワン**
+
+*株式会社イヌテックへようこそ。AIエージェントが働く、動物だらけのオフィスです。*
 
 A desktop app that runs your AI coding agents as an office you can watch. The staff are animals, the boss is a bear, and somebody has taken the pig's stapler.
 

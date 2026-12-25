@@ -44,6 +44,7 @@ function checkNotices(program) {
 
 async function main([program, ...before]) {
   if (!program) throw new Error('which program?');
+  program = path.resolve(program); // it starts in another folder
   if (process.platform !== 'darwin' && process.platform !== 'linux') throw new Error('only for macOS and Linux');
   checkNotices(program);
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'office-package-')));
