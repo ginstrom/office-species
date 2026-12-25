@@ -37,6 +37,7 @@ function packagesIn(names, version) {
   });
 }
 
+/** The app shows people what's under "What's new" (src/shared/releaseNotes.ts), so keep that heading. */
 function notesFor(changelog, version, names) {
   const [dmg, appImage, deb] = packagesIn(names, version);
   return `| System | Download |
@@ -47,7 +48,7 @@ function notesFor(changelog, version, names) {
 
 You also need an agent CLI that's logged in, such as Claude Code or Codex.
 
-## Changes
+## What's new
 
 ${changesFor(changelog, version)}
 `;

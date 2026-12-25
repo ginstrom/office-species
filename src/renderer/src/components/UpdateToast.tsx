@@ -214,7 +214,7 @@ export function UpdateToast() {
           </div>
           {/* The digest is already capped at ~280 chars; the clamp is the second
               belt, for the day a release body defeats the parser. */}
-          <ul style={{
+          <ul data-log style={{
             listStyle: 'none', margin: 0, padding: '0 0 0 2px',
             maxHeight: 96, overflowY: 'auto',
             display: 'flex', flexDirection: 'column', gap: 4

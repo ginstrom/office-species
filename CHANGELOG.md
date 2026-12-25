@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: the update notice showed how to install the app, and not what's new
+
 ## 0.0.1
 
 - The first import of Munder Difflin's harness, at 0.6.1, with its analytics, remote content and art left out
