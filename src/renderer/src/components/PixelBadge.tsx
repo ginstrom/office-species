@@ -36,7 +36,7 @@ const colorByStatus: Record<StatusKind, string> = {
 // so it reads as "needs you"; sub-agents waiting on god/another agent are
 // "waiting", which is honest about who they're actually stalled on.
 export const labelKeyByStatus: Record<StatusKind, string> = {
-  sleeping: 'Sleeping',
+  sleeping: 'pro.status.sleeping',
   idle:     'badge.idle',
   thinking: 'badge.thinking',
   working:  'badge.working',

@@ -8,6 +8,7 @@ const path = require('node:path');
 const loadTs = require('./load-ts.cjs');
 
 const { readEngineFeatures, helpHasOption, helpHasCommand, ENGINE_FEATURES } = loadTs('src/shared/engineFeatures.ts');
+const { createEngineModels } = loadTs('src/core/engineModels.ts');
 const { probeEngineFeatures } = loadTs('src/main/engineFeatures.ts');
 const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures/engine-features', name), 'utf8');
 const mac = { signedIn: 'signed-in', platform: 'darwin', osVersion: '15.6' };
@@ -88,4 +89,36 @@ test('the probe asks real programs, and one that hangs or is missing hurts nobod
   assert.equal(first.installed, true);
   assert.equal(first.features.resume.state, 'unknown');
   assert.deepEqual(Object.keys(first.features), [...ENGINE_FEATURES]);
+});
+
+const models = (features, more = {}) => createEngineModels({
+  where: 'this computer', appVersion: '', command: () => '', installed: (program) => ['claude', 'codex'].includes(program),
+  signedIn: async () => 'unknown', features, ...more
+});
+const row = (answer, provider) => answer.engines.find((e) => e.provider === provider);
+const line = (answer, provider) => answer.text.split('\n').find((l) => l.includes(`"provider": "${provider}"`));
+
+test('md-models tells the bear what each engine can do, and what a person has to set up', async () => {
+  const answer = await models(async () => [readEngineFeatures('claude', claude), readEngineFeatures('codex', codex)]).read();
+  assert.equal(row(answer, 'claude').features.computer.state, 'needs-setup');
+  assert.match(line(answer, 'claude'), /Can: resume an earlier session, work without a window, .*Needs setup to: use the computer \(the human .*\/mcp\)\./);
+  assert.match(line(answer, 'codex'), /Not known if it can: work without a window \(.*\), use the computer/);
+  assert.equal(row(answer, 'grok').features, undefined);
+});
+
+test('md-models sees a new sign-in at once, and asks for it once', async () => {
+  let signedIn = 'signed-out';
+  const asked = [];
+  const reader = models(async () => [readEngineFeatures('claude', { ...claude, signedIn })], { signedIn: async (p) => { asked.push(p); return 'unknown'; } });
+  assert.equal(row(await reader.read(), 'claude').signedIn, 'signed-out');
+  signedIn = 'signed-in';
+  assert.equal(row(await reader.read(), 'claude').signedIn, 'signed-in');
+  assert.deepEqual(asked, ['codex']);
+});
+
+test('md-models still lists the engines when the features fail', async () => {
+  const answer = await models(async () => { throw new Error('no'); }).read();
+  assert.equal(row(answer, 'claude').installed, true);
+  assert.equal(row(answer, 'claude').features, undefined);
+  assert.doesNotMatch(answer.text, /Can: /);
 });

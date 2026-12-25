@@ -5006,7 +5006,8 @@ answers \`{"ids":[...]}\`, the connection ids you may call as \`$MD_BROKER_URL/i
 ## Engines and models: \`md-models\`
 \`md-models\` lists every engine with its models, and which engines are installed and signed in on this computer;
 \`md-models --json\` gives every model as JSON. Run it before you name a
-"provider" or a "model" in a hire request or a temp's spawn request, and pick an engine that is installed and signed in.
+"provider" or a "model" in a hire request or a temp's spawn request, pick an engine that is installed and signed in, and check
+that it can do what the job needs. If a feature needs setup, tell the human before the job goes out.
 
 ## Usage limits: \`md-limits\`
 \`md-limits\` prints each engine's usage limits, only the windows it reports (Claude Code, Codex, Antigravity, OpenCode):

@@ -1263,6 +1263,8 @@
     }
   },
   "engineFeatures": {
+    "title": "What it can do here",
+    "notReady": "Not ready in {{engine}}, or can't tell:",
     "feature": {
       "resume": "Picks up an earlier session",
       "background": "Keeps working without a window",

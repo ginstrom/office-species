@@ -1262,6 +1262,8 @@
     }
   },
   "engineFeatures": {
+    "title": "ここでできること",
+    "notReady": "{{engine}}で使えない、または確認できない機能：",
     "feature": {
       "resume": "前のセッションの続きから再開",
       "background": "ウィンドウなしで作業を継続",

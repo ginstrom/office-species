@@ -5,6 +5,7 @@ import { namedAgentId } from '@shared/tempAgent';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
 import { CharacterPicker } from './CharacterPicker';
+import { EngineFeatures } from './EngineFeatures';
 import { CodexFolderCard, useCodexCard, type CodexStartAnswer } from './CodexFolderCard';
 import { Icon } from './Icon';
 import { ProviderLogo } from './ProviderLogo';
@@ -34,6 +35,7 @@ import {
   isClaudeProvider
 } from '@/store/config';
 import { useRtl } from '@/i18n/useDirection';
+import { useEngineFeatures } from '@/hooks/useEngineFeatures';
 import { BooCopied, WebTick, settle, useKitOn } from './season/Kit';
 import { mainText } from '@/i18n';
 import { agentLanguage } from '@shared/language';
@@ -283,6 +285,8 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   const heldCard = useCodexCard(held?.ptyId);
   // Which config section the left sidebar index is showing.
   const [section, setSection] = useState<SectionKey>('identity');
+  const features = useEngineFeatures(true);
+  const engineReport = features.reportFor(provider);
   // "Generate a hire with AI" helper — reveals a copy-paste prompt (item 7).
   const [showHirePrompt, setShowHirePrompt] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
@@ -918,6 +922,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                           {tr('addAgent.resumeNote')}
                         </span>
                       )}
+                      {resuming && <EngineFeatures report={engineReport} only="resume" notReady />}
                     </Row>
                   </>
                 )}
@@ -959,6 +964,19 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                         })}
                       </div>
                     </Row>
+
+                    {/* Not a Row: that's a label, and a click on its text would press the button. */}
+                    {engineReport?.installed && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{ ...ossGroupHead, color: 'var(--cth-ink-700)', marginBottom: 0 }}>{tr('engineFeatures.title')}</span>
+                          <PixelButton variant="ghost" size="sm" disabled={features.busy} onClick={() => void features.recheck()}>
+                            {features.busy ? tr('setupPanel.checkingBtn') : tr('setupPanel.recheck')}
+                          </PixelButton>
+                        </div>
+                        <EngineFeatures report={engineReport} />
+                      </div>
+                    )}
 
                     {preset.supportsModel && <Row label={tr('addAgent.model')}>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

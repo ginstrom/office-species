@@ -14,6 +14,7 @@
  */
 import { AGENT_PROVIDER_PRESETS, type AgentProvider } from '../shared/agentProvider';
 import { ENGINE_NAME } from '../shared/engine';
+import { ENGINE_FEATURES, type EngineFeature, type EngineFeatureReport, type FeatureReason } from '../shared/engineFeatures';
 import bakedCatalog from '../shared/modelCatalog.json';
 import { mergeCatalogModels, offeredAtVersion, type CatalogModel, type ModelCatalog } from '../shared/modelCatalogPayload';
 
@@ -34,6 +35,8 @@ export interface EngineModelsRow {
   installed: boolean;
   signedIn: EngineSignIn;
   models: EngineModel[];
+  /** What it can do here (#8). Only Claude Code and Codex are asked. */
+  features?: EngineFeatureReport['features'];
 }
 
 export interface EngineModelsAnswer {
@@ -67,6 +70,29 @@ const modelWords = (r: EngineModelsRow): string => r.models.length === 0
   ? 'no models listed: leave "model" out'
   : r.models.map((m) => (m.id === null ? `default (leave "model" out)` : `${m.id} (${m.label})`)).join(', ');
 
+/** For agents, so in English. The person's own words are in the locale files. */
+const FEATURE_WORDS: Record<EngineFeature, string> = {
+  resume: 'resume an earlier session', background: 'work without a window', computer: 'use the computer',
+  approvals: 'ask the human for approval', stop: 'be paused and stopped from the app'
+};
+const REASON_WORDS: Record<FeatureReason, string> = {
+  'sign-in': 'the human signs it in first',
+  'claude-computer': 'the human signs in with a claude.ai plan and enables computer-use in /mcp',
+  os: 'not offered on this system', 'os-version': 'needs macOS 14 or later', 'not-offered': 'not in this version; an update may add it',
+  'turned-off': "turned off in the engine's settings", undocumented: "its documentation doesn't say", 'no-answer': "it didn't answer"
+};
+
+/** " Can: ... Needs setup: ..." for one engine, or nothing when it wasn't asked. */
+function featureWords(features: EngineFeatureReport['features'] | undefined): string {
+  if (!features) return '';
+  const heads = { available: 'Can', 'needs-setup': 'Needs setup to', unavailable: "Can't", unknown: 'Not known if it can' } as const;
+  return (Object.keys(heads) as (keyof typeof heads)[]).map((state) => {
+    const list = ENGINE_FEATURES.filter((f) => features[f].state === state)
+      .map((f) => FEATURE_WORDS[f] + (features[f].reason ? ` (${REASON_WORDS[features[f].reason!]})` : ''));
+    return list.length ? ` ${heads[state]}: ${list.join(', ')}.` : '';
+  }).join('');
+}
+
 /** The words `md-models` prints: the engines that can run here first, each with its models, then the rest by name. */
 export function engineModelsText(rows: EngineModelsRow[], where: string, readAt: number): string {
   const at = new Date(readAt).toISOString().slice(11, 16);
@@ -81,13 +107,14 @@ export function engineModelsText(rows: EngineModelsRow[], where: string, readAt:
     const group = sorted.filter((r) => standing(r) === k);
     if (!group.length) continue;
     out.push('', head[k]);
-    for (const r of group) out.push(`- ${r.name}, "provider": "${r.provider}". Models: ${modelWords(r)}.`);
+    for (const r of group) out.push(`- ${r.name}, "provider": "${r.provider}". Models: ${modelWords(r)}.${featureWords(r.features)}`);
   }
   const missing = sorted.filter((r) => standing(r) === 'missing');
   if (missing.length) out.push('', `Not installed here: ${missing.map((r) => `${r.name} ("${r.provider}")`).join(', ')}.`);
   out.push('',
     'In a hire request or a temp\'s spawn request, "provider" is the id in quotes and "model" one of its model ids;'
-    + ' leave "model" out for the engine\'s default. Pick an engine that is installed and signed in.'
+    + ' leave "model" out for the engine\'s default. Pick an engine that is installed and signed in,'
+    + ' and that can do what the job needs. If that takes setup, tell the human before you hand the job out.'
     + ' `md-models --json` gives every engine with its models as JSON.');
   return out.join('\n');
 }
@@ -105,6 +132,8 @@ export interface EngineModelsDeps {
   installed(program: string): boolean;
   /** Is this engine signed in here? Asked only for an installed engine. */
   signedIn(provider: AgentProvider, program: string): Promise<EngineSignIn>;
+  /** What the installed engines can do here, asked afresh. An engine it leaves out has no `features`. */
+  features?(): Promise<EngineFeatureReport[]>;
   now?(): number;
 }
 
@@ -123,13 +152,19 @@ export function createEngineModels(d: EngineModelsDeps): { read(): Promise<Engin
       let remote: ModelCatalog | null = null;
       try { remote = d.remote ? await d.remote() : null; } catch { remote = null; }
       const providers = catalogProvidersWith(remote);
+      const reports = (d.features?.() ?? Promise.resolve([])).catch((): EngineFeatureReport[] => []);
       const rows = await Promise.all(AGENT_PROVIDER_PRESETS.filter((p) => p.id !== 'custom').map(async (p): Promise<EngineModelsRow> => {
         const command = d.command(p.id).trim() || p.defaultCommand;
         const program = command.split(/\s+/)[0] ?? '';
         let installed = false;
         try { installed = program !== '' && d.installed(program); } catch { installed = false; }
-        const signedIn = installed ? await signIn(p.id, program) : 'unknown';
-        return { provider: p.id, name: ENGINE_NAME[p.id], command, installed, signedIn, models: modelsOf(p.id, providers, d.appVersion) };
+        const report = installed ? (await reports).find((r) => r.engine === p.id && r.installed) : undefined;
+        // The report has just asked, so there's no need to ask again or use a kept answer.
+        const signedIn = !installed ? 'unknown' : report ? report.signedIn : await signIn(p.id, program);
+        return {
+          provider: p.id, name: ENGINE_NAME[p.id], command, installed, signedIn, models: modelsOf(p.id, providers, d.appVersion),
+          ...(report ? { features: report.features } : {})
+        };
       }));
       const readAt = now();
       return { engines: rows, where: d.where, readAt, text: engineModelsText(rows, d.where, readAt) };
