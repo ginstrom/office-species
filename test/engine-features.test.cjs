@@ -1,0 +1,91 @@
+'use strict';
+// What each installed engine can do, read from what real versions print (#8).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const loadTs = require('./load-ts.cjs');
+
+const { readEngineFeatures, helpHasOption, helpHasCommand, ENGINE_FEATURES } = loadTs('src/shared/engineFeatures.ts');
+const { probeEngineFeatures } = loadTs('src/main/engineFeatures.ts');
+const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures/engine-features', name), 'utf8');
+const mac = { signedIn: 'signed-in', platform: 'darwin', osVersion: '15.6' };
+const claude = { ...mac, version: '2.1.358 (Claude Code)', help: fixture('claude-2.1.358-help.txt') };
+const codex = { ...mac, version: 'codex-cli 0.180.0', help: fixture('codex-0.180.0-help.txt'), flags: fixture('codex-0.180.0-features.txt') };
+const states = (engine, probe) => Object.fromEntries(Object.entries(readEngineFeatures(engine, probe).features).map(([k, v]) => [k, v.state]));
+
+test('the current Claude Code', () => {
+  assert.equal(readEngineFeatures('claude', claude).version, '2.1.358');
+  assert.deepEqual(states('claude', claude), { resume: 'available', background: 'available', computer: 'needs-setup', approvals: 'available', stop: 'available' });
+});
+
+test('the current Codex, with what nobody documents left unknown', () => {
+  assert.equal(readEngineFeatures('codex', codex).version, '0.180.0');
+  assert.deepEqual(states('codex', codex), { resume: 'available', background: 'unknown', computer: 'unknown', approvals: 'available', stop: 'available' });
+});
+
+test('an old Claude Code has no background sessions, even if its help mentions them', () => {
+  const help = 'Options:\n  -h, --help          Display help\n  -r, --resume [id]   Resume, but not with --background\n  --settings <file>   Settings\n';
+  assert.deepEqual(readEngineFeatures('claude', { ...claude, version: '2.0.1', help }).features.background, { state: 'unavailable', reason: 'not-offered' });
+  assert.equal(states('claude', { ...claude, help }).resume, 'available');
+});
+
+test('an unrecognized version, or no answer, is unknown and not unavailable', () => {
+  for (const help of [null, '', 'Welcome to the all-new thing!']) {
+    for (const [engine, probe] of [['claude', claude], ['codex', codex]]) {
+      const s = states(engine, { ...probe, version: null, help, flags: null });
+      for (const f of ['resume', 'background', 'approvals', 'stop']) assert.equal(s[f], 'unknown', `${engine} ${f}`);
+    }
+  }
+});
+
+test('signed out, it says to sign in', () => {
+  const { features } = readEngineFeatures('codex', { ...codex, signedIn: 'signed-out' });
+  assert.deepEqual(features.resume, { state: 'needs-setup', reason: 'sign-in' });
+  assert.equal(features.background.state, 'unknown');
+  assert.equal(states('claude', { ...claude, signedIn: 'unknown' }).resume, 'available');
+});
+
+test('computer use depends on the system, and on a flag Codex can turn off', () => {
+  assert.deepEqual(readEngineFeatures('claude', { ...claude, platform: 'linux' }).features.computer, { state: 'unavailable', reason: 'os' });
+  assert.deepEqual(readEngineFeatures('claude', { ...claude, osVersion: '13.7' }).features.computer, { state: 'unavailable', reason: 'os-version' });
+  assert.equal(states('claude', { ...claude, osVersion: undefined }).computer, 'unknown');
+  assert.equal(states('codex', { ...codex, platform: 'linux' }).computer, 'unavailable');
+  assert.deepEqual(readEngineFeatures('codex', { ...codex, flags: 'computer_use  stable  false\nhooks  removed  true\n' }).features, {
+    ...readEngineFeatures('codex', codex).features,
+    computer: { state: 'unavailable', reason: 'turned-off' },
+    approvals: { state: 'unknown', reason: 'no-answer' }, stop: { state: 'unknown', reason: 'no-answer' }
+  });
+});
+
+test('options and commands are read from where they are defined', () => {
+  assert.equal(helpHasOption(claude.help, '--bg'), true);
+  assert.equal(helpHasOption(claude.help, '--nonsense'), false);
+  assert.equal(helpHasCommand(claude.help, 'kill'), true);
+  assert.equal(helpHasCommand(codex.help, 'interactive'), false);
+});
+
+test('the probe asks real programs, and one that hangs or is missing hurts nobody', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-features-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const bin = path.join(dir, 'claude');
+  const write = (version, more) => fs.writeFileSync(bin, `#!/bin/sh\ncase "$1" in\n--version) echo "${version} (Claude Code)";;\n--help) ${more};;\nauth) exit 0;;\nesac\n`, { mode: 0o755 });
+  const ask = (timeoutMs = 10_000) => probeEngineFeatures({ find: (e) => (e === 'claude' ? bin : null), env: process.env, cwd: dir, platform: 'darwin', osVersion: '15.6', timeoutMs });
+
+  write('2.0.1', "printf '  -h, --help  Help\\n  --resume  Resume\\n'");
+  let [first, second] = await ask();
+  assert.equal(first.version, '2.0.1');
+  assert.equal(first.features.background.state, 'unavailable');
+  assert.equal(second.installed, false);
+
+  write('2.1.358', "printf '  -h, --help  Help\\n  --bg, --background  Go\\n'");
+  [first] = await ask();
+  assert.equal(first.features.background.state, 'available', 'an upgrade shows the next time');
+
+  write('2.1.358', 'exec sleep 30');
+  [first] = await ask(1500);
+  assert.equal(first.installed, true);
+  assert.equal(first.features.resume.state, 'unknown');
+  assert.deepEqual(Object.keys(first.features), [...ENGINE_FEATURES]);
+});

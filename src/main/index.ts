@@ -184,6 +184,7 @@ import { buildLoginScript, buildManualSetupScript } from './cliInstall';
 import { installerTail, type CliMissingState } from '../shared/cliMissing';
 import { installEndStillWanted, loginCommandLine, offerSignInAfterExit, providerLoginArgs, setupCanGoManual, setupCanStart, setupCanStartAnyway, type CliSetupState } from '../shared/cliSetup';
 import { checkSignedIn, hasSignInCheck } from './cliReadiness';
+import { probeEngineFeatures } from './engineFeatures';
 import { CliLoginWatcher, WORK_EVENTS } from './cliLoginWatcher';
 import { loginLinkToOpen, type LoginEvent } from '../shared/cliLogin';
 import { isFloorState, type FloorState } from '../shared/hivePicker';
@@ -5898,6 +5899,10 @@ ipcMain.handle('hive:agentDirectory', () => {
 });
 
 ipcMain.handle('tools:status', () => readToolsStatus(memory));
+ipcMain.handle('engines:features', () => probeEngineFeatures({
+  find: (engine) => ptyManager.commandPath(providerPreset(engine).defaultCommand),
+  env: ptyManager.childEnv(), cwd: homedir(), platform: process.platform, osVersion: process.getSystemVersion()
+}));
 ipcMain.handle('skills:local', (_evt, cwd: unknown): LocalSkill[] => {
   const cfg = readConfig();
   const cwds = [...(typeof cwd === 'string' && cwd ? [cwd] : []), ...(cfg.registeredRepos ?? [])];

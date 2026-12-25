@@ -1261,6 +1261,31 @@
       }
     }
   },
+  "engineFeatures": {
+    "feature": {
+      "resume": "前のセッションの続きから再開",
+      "background": "ウィンドウなしで作業を継続",
+      "computer": "パソコンの操作",
+      "approvals": "実行前に承認を求める",
+      "stop": "ここから一時停止・停止"
+    },
+    "state": {
+      "available": "使えます",
+      "needs-setup": "設定が必要",
+      "unavailable": "使えません",
+      "unknown": "確認できません"
+    },
+    "reason": {
+      "sign-in": "先にこのエンジンにサインインしてください",
+      "claude-computer": "claude.aiのプランでサインインし、ターミナルで/mcpと入力してcomputer-useを有効にしてください",
+      "os": "このOSには対応していません",
+      "os-version": "macOS 14以降が必要です",
+      "not-offered": "このバージョンにはありません。更新してみてください",
+      "turned-off": "このエンジンの設定でオフになっています",
+      "undocumented": "ここで使えるかどうか、公式ドキュメントに記載がありません",
+      "no-answer": "エンジンから回答がありませんでした。ターミナルは使えます"
+    }
+  },
   "aiEngines": {
     "providers": "AIエンジンのプロバイダー（BYOK）",
     "providersDesc": "OpenCode、Crush、pi.dev、Qwenの各エンジンのローカルエンドポイントとデフォルトモデルです。APIキーは「連携」の「キーとシークレット」にあります。Claude CodeとCodexは独自のサインインを使います。",

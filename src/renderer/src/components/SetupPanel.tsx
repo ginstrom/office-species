@@ -20,6 +20,8 @@ import { useTranslation } from 'react-i18next';
 import { Icon } from './Icon';
 import { useStore } from '@/store/store';
 import { setupPrompt, type ToolStatus, type ToolKind } from '../../../shared/toolCatalog';
+import type { EngineFeatureReport } from '../../../shared/engineFeatures';
+import { EngineFeatures } from './EngineFeatures';
 import { PixelButton } from './PixelButton';
 import { ToolVersionNotice } from './ToolVersionNotice';
 import { BooCopied } from './season/Kit';
@@ -46,7 +48,7 @@ function StatusChip({ tool }: { tool: ToolStatus }) {
   );
 }
 
-function ToolRow({ tool }: { tool: ToolStatus }) {
+function ToolRow({ tool, features }: { tool: ToolStatus; features?: EngineFeatureReport }) {
   const { t } = useTranslation();
   const say = (part: 'label' | 'why' | 'note') => t(`setupTool.${tool.id}.${part}`, '');
   const [copied, setCopied] = useState(false);
@@ -79,11 +81,12 @@ function ToolRow({ tool }: { tool: ToolStatus }) {
           fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)',
           wordBreak: 'break-all'
         }}>
-          {tool.path}{tool.detail ? ` · ${tool.detail}` : ''}
+          {tool.path}{tool.detail ? ` · ${tool.detail}` : ''}{features?.version ? ` · ${features.version}` : ''}
         </div>
       )}
 
       <ToolVersionNotice tool={tool} />
+      {tool.found && <EngineFeatures report={features} />}
 
       {/* Missing WITH a scripted install: the exact command, one click to copy. */}
       {!tool.found && tool.installCommand && (
@@ -124,15 +127,19 @@ function ToolRow({ tool }: { tool: ToolStatus }) {
 export function SetupPanel({ onDone }: { onDone?: () => void } = {}) {
   const { t } = useTranslation();
   const [tools, setTools] = useState<ToolStatus[] | null>(null);
+  const [features, setFeatures] = useState<EngineFeatureReport[]>([]);
   const [busy, setBusy] = useState(false);
   const requestDispatchSeed = useStore((s) => s.requestDispatchSeed);
   const requestCommandCenterTab = useStore((s) => s.requestCommandCenterTab);
 
   const refresh = useCallback(async () => {
     setBusy(true);
-    try { setTools(await window.cth.toolsStatus()); }
-    catch { setTools([]); }
-    finally { setBusy(false); }
+    try {
+      // The engines take longer to answer, and the list doesn't wait for them.
+      const asked = window.cth.engineFeatures().then(setFeatures, () => setFeatures([]));
+      await window.cth.toolsStatus().then(setTools, () => setTools([]));
+      await asked;
+    } finally { setBusy(false); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -199,7 +206,7 @@ export function SetupPanel({ onDone }: { onDone?: () => void } = {}) {
             }}>{t(section.titleKey)}</div>
             <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', marginTop: -2 }}>{t(section.blurbKey)}</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {rows.map((t) => <ToolRow key={t.id} tool={t} />)}
+              {rows.map((t) => <ToolRow key={t.id} tool={t} features={features.find((f) => t.id === `engine:${f.engine}`)} />)}
             </div>
           </div>
         );
