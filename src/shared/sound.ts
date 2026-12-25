@@ -84,13 +84,18 @@ export class MoodKeeper {
 }
 
 /**
- * Which track to play. Tracks are files named for a mood, `work-1`, `work-2`,
+ * The tracks a mood can play. Tracks are files named for a mood, `work-1`, `work-2`,
  * and any of them can be missing: a mood with none borrows the ordinary ones,
  * and an office with none is silent.
  */
-export function trackFor(tracks: readonly string[], mood: Mood, last: string | null): string | null {
+export function tracksFor(tracks: readonly string[], mood: Mood): string[] {
   const of = (m: Mood): string[] => tracks.filter((t) => t === m || t.startsWith(`${m}-`)).sort();
-  const choice = of(mood).length ? of(mood) : of('work');
+  return of(mood).length ? of(mood) : of('work');
+}
+
+/** The one after `last`, or the first. */
+export function trackFor(tracks: readonly string[], mood: Mood, last: string | null): string | null {
+  const choice = tracksFor(tracks, mood);
   if (!choice.length) return null;
   return choice[(choice.indexOf(last ?? '') + 1) % choice.length];
 }

@@ -23,6 +23,30 @@
       "text": "LICENSE"
     },
     {
+      "files": ["assets/music/work-1.opus"],
+      "what": "Music: ordinary work, first track",
+      "author": "Ryan Ginstrom, with Suno",
+      "license": "Not MIT. See LICENSE-ASSETS",
+      "text": "LICENSE-ASSETS",
+      "suno": { "url": "https://suno.com/song/bf001f80-3fc9-4468-971c-1707815a4ee3", "plan": "Pro", "made": "2026-12-25", "downloaded": "2026-12-25" }
+    },
+    {
+      "files": ["assets/music/work-2.opus"],
+      "what": "Music: ordinary work, second track",
+      "author": "Ryan Ginstrom, with Suno",
+      "license": "Not MIT. See LICENSE-ASSETS",
+      "text": "LICENSE-ASSETS",
+      "suno": { "url": "https://suno.com/song/c181fde2-8fc5-4c3b-b0ab-de7062efb65b", "plan": "Pro", "made": "2026-12-25", "downloaded": "2026-12-25" }
+    },
+    {
+      "files": ["assets/music/busy-1.opus"],
+      "what": "Music: four or more agents working",
+      "author": "Ryan Ginstrom, with Suno",
+      "license": "Not MIT. See LICENSE-ASSETS",
+      "text": "LICENSE-ASSETS",
+      "suno": { "url": "https://suno.com/song/32ab15f2-cc5f-4d4a-9cd3-40e53eda7433", "plan": "Pro", "made": "2026-12-25", "downloaded": "2026-12-25" }
+    },
+    {
       "files": ["audio/sources/voices/*"],
       "what": "The clip each character's voice starts from, designed from a written description with Qwen3-TTS. No real person's voice was used.",
       "author": "Ryan Ginstrom",

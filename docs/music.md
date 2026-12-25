@@ -4,7 +4,7 @@ Six tracks, made in Suno by hand. Only `work-1` is needed for the finished corne
 
 ## Where they are
 
-Six tracks for the states in [section 5 of the design](designs/office-species.md), made with Suno on the Pro plan. All six are made and chosen. Three are downloaded, and three are waiting for the plan to renew. None is in the app yet.
+Six tracks for the states in [section 5 of the design](designs/office-species.md), made with Suno on the Pro plan. All six are made and chosen. Three are in the app, and three are waiting for the plan to renew. Until those arrive, the office plays the `work` tracks in their place.
 
 | Track | Plays when | Length | Made | Downloaded | Suno link |
 |---|---|---|---|---|---|
@@ -25,13 +25,19 @@ The month's download credits ran out after busy-1. The plan renews on **10 Janua
 
 - [ ] Check that the account is still on Pro and has at least three download credits
 - [ ] Download idle-1, overtime-1 and audit-1 as WAV, and fill in their dates above
-- [ ] Convert all six, and add their entries to `assets/LICENSES.json`
+- [ ] Convert those three, and add their entries to `assets/LICENSES.json`
 
 **Stay on Pro until all three are downloaded.** Each track has to be made and downloaded on a paid plan.
 
 ### Originals
 
-The WAVs are kept as downloaded, outside the repo, in `~/Music/office-species-originals/` on Ryan's Mac. Convert copies, and leave these alone.
+The WAVs are kept as downloaded, outside the repo, in `~/Music/office-species-originals/` on Ryan's Mac. Convert copies, and leave these alone:
+
+```sh
+ffmpeg -i ~/Music/office-species-originals/work-1.wav -c:a libopus -b:a 96k assets/music/work-1.opus
+```
+
+That keeps Suno's note in the metadata, and changes neither the length nor the loudness. All three so far measure about -15.4 LUFS. A new one that's far off will stand out when the mood changes.
 
 | File | SHA-256 |
 |---|---|
