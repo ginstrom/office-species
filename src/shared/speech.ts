@@ -2,7 +2,7 @@
  * What the animals say aloud, and when they keep it to themselves. The rules
  * are in the design, section 5 ("Chatter"). Pure: the player does the speaking.
  */
-import type { Chatter, Sound, Surroundings } from './sound';
+import { loudness, type Chatter, type Sound, type Surroundings } from './sound';
 import type { SpeakerId } from './species';
 
 /** A line, and how to record it. One that's only text has no recording. */
@@ -44,7 +44,7 @@ const REST_MS: Record<Exclude<Chatter, 'off'>, Record<Occasion, number>> = {
 
 /** Whether anything said now would be heard, and welcome. */
 export const mayTalk = (sound: Sound, { hidden, microphone }: Surroundings): boolean =>
-  sound.on && sound.effects > 0 && sound.chatter !== 'off' && !hidden && !microphone;
+  loudness(sound).effects > 0 && sound.chatter !== 'off' && !hidden && !microphone;
 
 /** Lets one animal speak at a time, and not too often. */
 export class Floor {

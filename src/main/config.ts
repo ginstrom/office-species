@@ -1085,6 +1085,8 @@ export function writeConfig(patch: Partial<HarnessConfig>): HarnessConfig {
   if (patch.responseStyle !== undefined) {
     next.responseStyle = normalizeResponseStyle(patch.responseStyle);
   }
+  // Each sound control sends only what it changed, and two can be quick.
+  if (patch.sound) next.sound = { ...current.sound, ...patch.sound };
   // The sidebar order is a list of ids the renderer wrote: unique, trimmed, bounded.
   if (patch.agentOrder !== undefined) next.agentOrder = normalizeAgentOrder(patch.agentOrder);
   if (patch.projectOrder !== undefined) next.projectOrder = normalizeAgentOrder(patch.projectOrder);

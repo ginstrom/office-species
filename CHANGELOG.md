@@ -27,7 +27,7 @@
 - Everyone acts out taking work and finishing it in their own way, and a portrait crosses the floor to say who and what. If the window was hidden, you see what finished when you come back.
 - Agents no longer cheer because they were busy for a minute. Only recorded work counts
 - "Act out the work" in the settings turns all of that off, and it keeps still if your computer asks for less motion
-- The office has sound effects and music: two tracks that take turns for ordinary work, and a faster one when four or more are busy. Setup asks before anything plays, music and effects have their own volumes, and one button in the title bar mutes the lot
+- The office has sound effects and music: two tracks that take turns for ordinary work, and a faster one when four or more are busy. Setup asks before anything plays, there's a master volume, music and effects each have a volume and a mute of their own, and one button in the title bar mutes the lot
 - With the window hidden, only an approval or a failure makes a sound. Nothing does while your microphone is on
 - The bear and the pig have pictures of their own for handing out, taking and finishing work
 - There's a copier. It prints when work is finished, and jams for as long as something needs fixing

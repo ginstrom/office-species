@@ -4,7 +4,7 @@
  * it's given make the noise (webAudio.ts), or in a test write it down.
  */
 import {
-  CueGate, MoodKeeper, cueMayPlay, musicMayPlay, soundOf, trackFor, tracksFor,
+  CueGate, MoodKeeper, cueMayPlay, loudness, musicMayPlay, soundOf, trackFor, tracksFor,
   type Cue, type Mood, type Sound, type Surroundings
 } from '@shared/sound';
 import { Floor, mayTalk, type Occasion, type Utterance } from '@shared/speech';
@@ -44,7 +44,8 @@ export class SoundPlayer {
   settings(raw: unknown): void {
     const was = this.sound;
     this.sound = soundOf(raw);
-    this.speakers.volumes(this.sound.music, this.sound.effects);
+    const { music, effects } = loudness(this.sound);
+    this.speakers.volumes(music, effects);
     if (was.on && !this.sound.on) this.speakers.hush();
     this.follow();
   }

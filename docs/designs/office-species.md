@@ -25,7 +25,7 @@ Office Species keeps that harness and replaces the show. The joke is *Office Spa
 | R9 | Never contacts upstream's services | A packaged app makes no request to upstream's repo, site or analytics |
 | R10 | Says plainly what it borrowed and from whom | The README, the app's credits screen and the packaged licence files name Munder Difflin and the-office |
 | R11 | Looks like a cute JRPG: pixel art with an anime feel | Every character and tile follows the style rules in section 5 |
-| R12 | Has sound effects and background music, both easy to turn off | Every sound in section 5 plays in the app. Music and effects have separate volumes, and one control mutes both |
+| R12 | Has sound effects and background music, both easy to turn off | Every sound in section 5 plays in the app. Music and effects have separate volumes and mutes under a master volume, and one control mutes both |
 
 **Not in scope:** the paid Munder Difflin features (remote office, cloud office, teams), our own hosting, selectable themes, a landing page, and Windows builds.
 
@@ -296,7 +296,7 @@ The animals also talk out loud. See Chatter below.
 
 **Rules**
 
-- Music and effects have separate volumes, and one control in the main window mutes both. First-run setup asks about sound before playing any.
+- Music and effects have separate volumes and mutes. A master volume scales both, and one control in the main window mutes both: it and the master mute in the settings are the same switch. First-run setup asks about sound before playing any.
 - Music pauses when the window is hidden. The approval chime and failure sound still play, unless muted.
 - Everything stops while the microphone is in use.
 - Sound never carries information alone. Whatever a cue says is also on screen.
