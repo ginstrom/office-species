@@ -35,12 +35,12 @@ const loadTs = require('./load-ts.cjs');
 const { TelemetryCollector } = loadTs('src/main/telemetry.ts');
 const { projectDir, readAgentUsage } = loadTs('src/main/transcript.ts');
 
-function assistantRecord(sessionId, outputTokens) {
+function assistantRecord(sessionId, outputTokens, model = 'claude-sonnet-5') {
   return JSON.stringify({
     type: 'assistant',
     sessionId,
     message: {
-      model: 'claude-sonnet-5',
+      model,
       usage: {
         input_tokens: 100,
         output_tokens: outputTokens,
@@ -103,4 +103,11 @@ test('D11: a returned fallback sample keeps sessionId empty (preserves the #56 c
   });
   const sample = telemetry.getAgentUsage('worker-x');
   assert.equal(sample.sessionId, '', 'a transcript-fallback sample must never look like a live OTel session');
+});
+
+test('the transcript fallback says when the cost is unknown', () => {
+  const { cwd, dir } = makeSharedProject();
+  fs.writeFileSync(path.join(dir, 'new-model.jsonl'), `${assistantRecord('new-model', 10, 'claude-opus-9')}\n`);
+  const telemetry = new TelemetryCollector({ resolveCwd: () => cwd, resolveSessionId: () => 'new-model' });
+  assert.equal(telemetry.getAgentUsage('worker-x').usdUnknown, true);
 });

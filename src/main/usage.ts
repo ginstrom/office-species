@@ -50,6 +50,9 @@ export interface AgentUsageSample {
   /** Claude-precomputed cost (live path) / transcript-fallback estimate (interim).
    *  Never recomputed by a consumer. */
   usd: number;
+  /** Set by the transcript fallback when a model has no price: `usd` then
+   *  leaves those tokens out, and the UI shows the cost as unknown. */
+  usdUnknown?: boolean;
   /** Set when the counter restarts from zero under the same session id (a Qwen
    *  session resumed by a new process counts only its own requests): a new value
    *  is a new count. Absent for providers whose count runs on across a resume. */
@@ -101,7 +104,8 @@ export class StubUsageProvider implements UsageProvider {
       cacheRead: u.cacheReadTokens,
       cacheCreation: u.cacheWriteTokens,
       model: normalizeModel(info.model),
-      usd: u.estimatedCostUsd // interim fallback estimate; Oscar's provider supplies Claude-precomputed usd
+      usd: u.estimatedCostUsd, // interim fallback estimate; Oscar's provider supplies Claude-precomputed usd
+      usdUnknown: u.costUnknown
     };
   }
 }

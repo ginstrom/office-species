@@ -53,6 +53,8 @@ export interface AgentUsageSample {
   /** Normalized model id (`claude-opus-4-8`, no `[1m]` suffix). */
   model: string;
   usd: number;
+  /** `usd` leaves out a model with no price (transcript fallback only). */
+  usdUnknown?: boolean;
 }
 
 /** Breaker state, emitted by Lane A's policy on `control:breakerState` and
@@ -458,7 +460,8 @@ export class TelemetryCollector {
       cacheRead: u.cacheReadTokens,
       cacheCreation: u.cacheWriteTokens,
       model: u.model ?? '',
-      usd: u.estimatedCostUsd
+      usd: u.estimatedCostUsd,
+      usdUnknown: u.costUnknown
     };
   }
 

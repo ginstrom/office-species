@@ -122,6 +122,7 @@ test('model picker options stay provider-specific', () => {
     modelsForProvider('codex').map((model) => model.id),
     [
       undefined,
+      'gpt-6.3-astra',
       'gpt-6-astra',
       'gpt-6.1-sol',
       'gpt-5.6-sol',

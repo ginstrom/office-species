@@ -171,6 +171,7 @@
     "fresh": "novos {{tokens}}t",
     "cache": "em cache {{tokens}}t ({{pct}}%)",
     "total": "{{tokens}}t no total",
+    "costUnknown": "custo desconhecido",
     "noTelemetry": "ainda sem telemetria ao vivo: inicie ou reinicie este agente para instrumentá-lo",
     "empty": "Nenhuma chamada de ferramenta capturada ainda. Cada ferramenta que o agente executa aparece aqui com a duração real.",
     "barOk": "{{tool}} · {{ms}}ms · sucesso",

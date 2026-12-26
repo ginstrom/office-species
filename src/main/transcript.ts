@@ -167,6 +167,9 @@ export interface AgentUsage {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   estimatedCostUsd: number;
+  /** Set when some tokens came from a model with no price, so
+   *  `estimatedCostUsd` leaves them out and the real cost is unknown. */
+  costUnknown?: true;
   /** The most-recently-seen model id (normalized, e.g. `claude-opus-4-8`), or
    *  undefined if no priced record was found. Lets the UI label the row. */
   model?: string;
@@ -312,7 +315,8 @@ function parseUsageLine(trimmed: string, entry: FileUsageEntry): void {
     acc.outputTokens += rOut;
     acc.cacheWriteTokens += rCacheWrite;
     acc.cacheReadTokens += rCacheRead;
-    acc.estimatedCostUsd += cost;
+    if (cost !== null) acc.estimatedCostUsd += cost;
+    else if (rIn || rOut || rCacheRead || rCacheWrite) acc.costUnknown = true;
   }
 }
 
@@ -500,6 +504,7 @@ export function readAgentUsage(cwd: string, opts: ReadUsageOptions = {}): AgentU
       usage.cacheWriteTokens += totals.cacheWriteTokens;
       usage.cacheReadTokens += totals.cacheReadTokens;
       usage.estimatedCostUsd += totals.estimatedCostUsd;
+      if (totals.costUnknown) usage.costUnknown = true;
       if (totals.model) lastModel = totals.model;
     }
     pruneUsageCache(dir);

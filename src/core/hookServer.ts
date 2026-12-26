@@ -675,7 +675,7 @@ export class HookServer {
     // path, keyed by the synthesized session_id, then return early so cost stays
     // OUT of the Claude-only OTel/breaker/drain paths below. `usd` is the fallback
     // per-model estimate (a local model normally costs ~$0, but the row keeps the
-    // accounting schema uniform). Pure telemetry — never feeds the loop detector.
+    // accounting schema uniform; a model with no price adds 0). Pure telemetry — never feeds the loop detector.
     if (event === 'CostSample') {
       if (agentId && p.session_id) {
         const input = p.input ?? 0;
@@ -696,7 +696,7 @@ export class HookServer {
             outputTokens: output,
             cacheReadTokens: cacheRead,
             cacheWriteTokens: cacheCreation
-          })
+          }) ?? 0
         });
       }
       return {};
