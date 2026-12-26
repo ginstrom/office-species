@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.2 (unreleased)
+## 0.0.2
 
 - If the app closes in the middle of a job, the job waits for you when you open it again. You can see how far it got, and nobody carries on until you say so. If their folder has changed or their session is gone, you're asked before anybody starts over
 - Close the window and the agents can keep working. On a Mac, click the Dock icon to see them again. On Linux, open the app again. An icon beside the clock shows who's working and who needs you. Quitting still stops everyone, and always asks first

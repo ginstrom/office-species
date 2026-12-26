@@ -20,7 +20,7 @@ We decided to clone it rather than contribute a theme because we want to follow 
 
 ## Status
 
-**[0.0.1](https://github.com/ginstrom/office-species/releases/tag/v0.0.1) is the first release.** You can hire the animals, give the bear a job, and watch him hand it out. We've had a bear and two workers write and test a small tool with Claude Code, and again with Codex. The other engines are still there, but we haven't tested them.
+**[0.0.2](https://github.com/ginstrom/office-species/releases/tag/v0.0.2) is the latest release.** You can hire the animals, give the bear a job, and watch him hand it out. We've had a bear and two workers write and test a small tool with Claude Code, and again with Codex. The other engines are still there, but we haven't tested them.
 
 What the animals do comes from real work. A banner means somebody took a task or finished one. The finale means the bear delivered your job, and a card then says who did what and where to find it. If you'd rather have a quiet office, turn off 「仕事の様子を演出する」 in the settings.
 
