@@ -23,6 +23,8 @@ Steps marked **you** need a person. Nothing here tags or publishes by itself.
    gh release edit v0.0.1 --draft=false
    ```
 
+8. Update the Homebrew cask in [ginstrom/homebrew-tap](https://github.com/ginstrom/homebrew-tap): in `Casks/office-species.rb`, put in the new `version`, and the `.dmg`'s `sha256` from the release's `SHA256SUMS.txt`. Commit and push.
+
 `check-package.cjs` gives the app its own home folder. Don't start a packaged app from a script any other way: it always opens your real office, even with `MD_USER_DATA` set.
 
 ## Signing the Mac app

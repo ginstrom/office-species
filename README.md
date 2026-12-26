@@ -36,9 +36,25 @@ Finished jobs also fill the bear's ledger and a shelf of souvenirs in the break 
 
 ![Hiring: a gibbon, a pig, a shark, a colt, a kangaroo, a frog and a donkey to choose from](docs/media/hiring.png)
 
-To install it, get the package for your Mac or Linux machine from the [release page](https://github.com/ginstrom/office-species/releases/tag/v0.0.1). You also need a logged-in agent CLI, such as Claude Code or Codex.
+## Installing
 
-To run it from source instead, you need Node 22 and the same agent CLI:
+Get the [latest release](https://github.com/ginstrom/office-species/releases/latest), or use one of the commands below. You also need a logged-in agent CLI, such as Claude Code or Codex.
+
+**macOS** (Apple silicon and Intel), with [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask ginstrom/tap/office-species
+```
+
+**Linux** (x64):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ginstrom/office-species/main/scripts/install-linux.sh | bash
+```
+
+On Debian and Ubuntu, [the script](scripts/install-linux.sh) installs the `.deb`, and asks for your password. Elsewhere, it puts the AppImage in `~/.local/bin`. Run it again to update.
+
+**From source,** you need Node 22 and the same agent CLI:
 
 ```sh
 npm ci
