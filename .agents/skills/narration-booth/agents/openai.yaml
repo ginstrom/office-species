@@ -1,0 +1,4 @@
+interface:
+  display_name: "Narration Booth"
+  short_description: "Record and assemble devlog narration"
+  default_prompt: "Use $narration-booth to open the booth for the latest devlog script."
