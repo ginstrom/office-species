@@ -222,6 +222,9 @@ export class JobBook {
    *  the current turn's work. */
   private known: Set<string> | null = null;
   private fresh: JobEvent[] = [];
+  /** Who the person has let go on with something since the app started. The rest of
+   *  what they were cut off in still waits, so only its mail is held back. */
+  private going = new Set<string>();
 
   constructor(readonly data: JobData = emptyJobs(), private now: () => number = Date.now) {
     // An office from before there were stamps gets them for the jobs it still remembers.
@@ -253,18 +256,32 @@ export class JobBook {
     delete this.data.turn;
   }
 
-  /** Is this agent waiting for the person to say go on? */
+  /** Is this agent waiting for the person to say go on? One word about any of its jobs lets it work. */
   holds(agent: string, godId: string): boolean {
-    return this.open().some((j) => j.stopped?.includes(agent) && (agent === godId || j.pieces.some((p) => p.owner === agent && unfinished(p))));
+    return !this.going.has(agent) && this.open().some((j) => j.stopped?.includes(agent) && (agent === godId || j.pieces.some((p) => p.owner === agent && unfinished(p))));
   }
 
-  /** The person typed to them, which is as good as pressing the button. */
-  spoken(agent: string): void {
-    for (const job of this.open()) {
-      if (!job.stopped?.includes(agent)) continue;
-      job.stopped = job.stopped.filter((a) => a !== agent);
+  /** The jobs where this agent's work still waits for the person. */
+  waiting(agent: string): Job[] {
+    return this.open().filter((j) => j.stopped?.includes(agent) && j.pieces.some((p) => p.owner === agent && unfinished(p)));
+  }
+
+  /** Is this mail about work that still waits? */
+  mailWaits(agent: string, msg: { id?: string; job?: string }): boolean {
+    const jobs = this.waiting(agent);
+    return jobs.length > 0 && jobs.some((j) => j === (msg.job ? this.find(msg.job) : undefined)
+      || j.pieces.some((p) => p.owner === agent && unfinished(p) && !!msg.id && p.mail.includes(msg.id)));
+  }
+
+  /** The person typed to them, which is as good as pressing the button. Returns the work it let go on. */
+  spoken(agent: string): Job[] {
+    const jobs = this.open().filter((j) => j.stopped?.includes(agent));
+    for (const job of jobs) {
+      job.stopped = job.stopped!.filter((a) => a !== agent);
       if (!job.stopped.length) this.goOn(job);
     }
+    if (jobs.length) this.going.add(agent);
+    return jobs;
   }
 
   /** Go on with a job. Returns whose work was cut off, or null when none was. */
@@ -272,6 +289,7 @@ export class JobBook {
     const job = this.find(id);
     if (job?.state !== 'open' || !job.stopped) return null;
     const who = job.stopped;
+    for (const agent of who) this.going.add(agent);
     this.goOn(job);
     return { job, who };
   }
@@ -279,6 +297,7 @@ export class JobBook {
   /** They couldn't go on after all, so their work waits again. */
   holdAgain(agent: string): boolean {
     let any = false;
+    this.going.delete(agent);
     for (const job of this.open()) {
       if (!job.pieces.some((p) => p.owner === agent && unfinished(p))) continue;
       any = true;
@@ -300,7 +319,8 @@ export class JobBook {
     let any: 'moved' | 'same' | null = null;
     for (const { job, piece } of this.all()) {
       if (job.state !== 'open' || piece.owner !== agent || piece.state !== 'working') continue;
-      if (tool) piece.seen = { at: this.stamp(), tool: tool.slice(0, 80) };
+      // Where the files stand is the same for all their work. What they last did belongs to the work they're on.
+      if (tool && !job.stopped?.includes(agent)) piece.seen = { at: this.stamp(), tool: tool.slice(0, 80) };
       const moved = !!place && JSON.stringify(place) !== JSON.stringify(piece.place);
       if (moved) piece.place = place;
       if (moved || !any) any = moved ? 'moved' : 'same';
@@ -746,17 +766,25 @@ export function jobContext(book: JobBook, current: string | null): string | null
   return lines.length ? lines.join('\n') : null;
 }
 
-/** What an agent is told when the person says to go on with work that was cut off. */
-export function goOnText(job: Job, work: readonly JobPiece[], fresh = false): { subject: string; body: string } {
+const NEW_SESSION = 'This is a new session, not the one that work was done in. Read your memory and handoff files first.';
+
+/** Added to the prompt when a person's own words started work again, and in a new session. */
+export const newSessionContext = (jobs: readonly Job[]): string =>
+  `[NEW SESSION] ${NEW_SESSION} You were cut off in the middle of ${jobs.map((j) => `${j.id} "${j.title}"`).join(', ')} when the app closed.`
+  + ' Look at what is already there before you do any of it again, and before you repeat anything that sends, publishes, pays or deletes, check that it did not already happen.';
+
+/** What an agent is told when the person says to go on with work that was cut off. `waiting` is their other work that still can't. */
+export function goOnText(job: Job, work: readonly JobPiece[], fresh = false, waiting: readonly Job[] = []): { subject: string; body: string } {
   const seen = work.map((p) => p.seen).filter((x) => !!x).sort((a, b) => a!.at.localeCompare(b!.at)).at(-1);
   return {
     subject: `Go on with ${job.id} "${job.title}"`,
     body: `The app closed while you were on ${job.id}, and the human has said to go on.`
       + (work.length ? ` Your part: ${work.map((p) => `"${p.title}"`).join(', ')}.` : '')
       + (seen ? ` The last step the app saw you finish was ${seen.tool}, at ${seen.at}.` : '')
-      + (fresh ? ' This is a new session, because the old one could not be used. Read your memory and handoff files first.' : '')
+      + (fresh ? ` ${NEW_SESSION}` : '')
       + ' You may have done more than that, so look at what is already there before you do anything again.'
       + ' Before you repeat anything that sends, publishes, pays or deletes, check that it did not already happen.'
       + ' If you were waiting for an approval, ask for it again.'
+      + (waiting.length ? ` You also have work that was cut off on ${waiting.map((j) => j.id).join(', ')}. Leave that, and any mail about it, until the human says to go on with it.` : '')
   };
 }

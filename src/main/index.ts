@@ -23,6 +23,7 @@ import { writeFleet } from '../core/fleet';
 import { createElectronHost } from './electronHost';
 import { installWindowHealth, installProcessHealth, logQuitPromptDecision } from './rendererHealth';
 import { AgentLedger, sweepStaleAgents, takePreviousLedger } from './staleAgents';
+import { AgentCommands, type RecordedCodex } from './agentCommands';
 import { CodexDaemons } from './codexDaemons';
 import { resolveCommand as resolveCliCommand, isSafeCommandName, shellPathGeneration, shellPathReady } from './shellEnv';
 import { initUpdateNotice } from './updater';
@@ -50,7 +51,7 @@ import { fanOutHookSink } from './hookSink';
 import { chooseHookTransport, claudeVersionOnce, httpHookAllowlistReason, type HookTransport } from './hookTransport';
 import { removeTreeFully } from './removeTree';
 import { PtySubmitter, TerminalProbes, nextNudgeAction, type NudgeState, type SubmitSource } from './ptySubmit';
-import { GoOn } from './goOn';
+import { GoOn, type GoOnStart } from './goOn';
 import { placeOf } from '../core/workPlace';
 import { isAlive } from './procKill';
 import type { GoOnHow } from '../shared/jobs';
@@ -431,7 +432,7 @@ async function enableCodexRemoteForSpawn(
       // The real home is also the one the resume runs with, an owner home included.
       const alias = codexRemoteAliasPath(realHome, agentId);
       if (existsSync(join(realHome, CODEX_REMOTE_SOCKET_RELATIVE)) || existsSync(join(alias, CODEX_REMOTE_SOCKET_RELATIVE))) {
-        await codexDaemons.stop(agentId);
+        await codexDaemons.stop(agentId, true);
         opts.args = withoutCodexDaemon(opts.args ?? []);
         console.log('[codex-remote] the resume runs off the shared app-server (--no-daemon) for', agentId);
       }
@@ -924,6 +925,18 @@ const qwenUsage = new QwenUsageScheduler({
   },
   ingest: (sample) => engineUsage.ingest(sample)
 });
+/** What the agents have running (agentCommands.ts), read back at the next launch. */
+const agentCommands = new AgentCommands(join(app.getPath('userData'), 'agent-commands.json'), {
+  roots: () => {
+    const pids: Map<string, (number | RecordedCodex)[]> = new Map();
+    for (const [ptyId, agentId] of ptyToAgent) {
+      const pid = ptyManager.info(ptyId)?.pid;
+      if (pid) pids.set(agentId, [...(pids.get(agentId) ?? []), pid, ...codexDaemons.pids(agentId)]);
+    }
+    return pids;
+  },
+  log: (m, d) => console.log(m, d ?? '')
+});
 // HookServer needs BOTH: Oscar's control registry (HITL pause/gate/steer/halt via
 // hook returns) AND Jim's breaker (feed recordToolUse on each PostToolUse).
 const hookServer = new HookServer(
@@ -942,7 +955,7 @@ const hookServer = new HookServer(
   // always true).
   // 0.5.6: the same stream tells wakeFiling when a turn ends (Stop), which is
   // when the mail that turn's wake printed is filed.
-  (agentId, event, message, tool, source, notificationType) => { loginPastOnHook(agentId, event); if (agentId && event !== 'Status') agentDemand.touch(agentId); workerWake.noteHook(agentId, event, message, undefined, tool, notificationType); wakeFiling.noteHook(agentId, event, source); }
+  (agentId, event, message, tool, source, notificationType) => { loginPastOnHook(agentId, event); if (agentId && event !== 'Status') agentDemand.touch(agentId); workerWake.noteHook(agentId, event, message, undefined, tool, notificationType); wakeFiling.noteHook(agentId, event, source); agentCommands.noteHook(agentId, event); }
 );
 // The toast itself is Electron's; the hook server decides when.
 hookServer.setNotifier((title, body) => {
@@ -983,6 +996,14 @@ function switchLeftToWindow(agentId: string, mail: readonly HiveMessage[]): bool
   const times = mail.map((m) => Date.parse(m.created_at ?? '')).filter((t) => Number.isFinite(t));
   return switchClear.leftToWindow(agentId, switchFactsFor(agentId, mail), times.length ? Math.min(...times) : 0, WORKER_WAKE_STALL_MS);
 }
+/** The mail no wake has carried yet, without any about cut-off work the person hasn't said to go on with. */
+const readyMail = (agentId: string): HiveMessage[] => wakeFiling.pending(agentId, hive.inbox(agentId)).filter((m) => !jobs.mailWaits(agentId, m));
+/** Would waking this agent only be for work that waits for the person? */
+const onlyWaits = (agentId: string): boolean => {
+  if (jobs.holds(agentId)) return true;
+  const mail = hive.inbox(agentId);
+  return mail.length > 0 && mail.every((m) => jobs.mailWaits(agentId, m));
+};
 /** The wake for one agent, written when it is typed: every pending message no
  *  earlier wake has carried, notes included. Null when there is none.
  *  0.5.6: when the wake is for other work than the agent is on, and its
@@ -990,7 +1011,7 @@ function switchLeftToWindow(agentId: string, mail: readonly HiveMessage[]): bool
  *  first wake after the clear opens with one line saying so. */
 function inboxWakeFor(agentId: string): string | null {
   if (jobs.holds(agentId)) return null;
-  const mail = wakeFiling.pending(agentId, hive.inbox(agentId));
+  const mail = readyMail(agentId);
   if (!mail.length) return null;
   const provider = inferAgentProvider(undefined, hive.registry().agents[agentId]?.provider);
   const step = switchClear.wakeStep(agentId, switchFactsFor(agentId, mail));
@@ -1524,6 +1545,7 @@ const jobs = new JobHistory({
   seesPickup: (agent) => hookServer.proof.activitySeen(agent, 0),
   nameOf: (agent) => hive.registry().agents[agent]?.name,
   canWake: (agent) => { const a = hive.registry().agents[agent]; return !!a && !a.archived && a.role !== 'temp' && !isTempAgentId(agent); },
+  newSession: (agent) => newSince.has(agent),
   place: (agent) => { const pty = ptyForAgent(agent); const cwd = pty && ptyManager.list().find((p) => p.id === pty)?.cwd; return (cwd && placeOf(cwd)) || undefined; },
   notify: (subject, body, job, to = 'god') => { hive.send({ to, act: 'inform', subject, body, ...(job ? { job } : {}) }, 'system'); },
   announce: (change) => { for (const w of allLiveWebContents()) { try { w.send('jobs:changed', change); } catch { /* window gone */ } } },
@@ -1537,22 +1559,30 @@ hive.setJobObservers((msg, delivered) => {
 hookServer.setJobs((agentId, event, prompt, source, tool) => jobs.onHook(agentId, event, prompt, source, tool));
 /** Processes of an earlier run that the launch sweep couldn't show to be ours, by terminal. */
 let leftovers: Promise<Map<string, number>> = Promise.resolve(new Map());
-/** How the next start of an agent has to go, set while a job goes on. */
-const goOnStarts = new Map<string, { cwd?: string; fresh: boolean }>();
+/** Agents that got a new session since the app started, so they weren't there for what was cut off. */
+const newSince = new Set<string>();
+/** How the next start of an agent whose work was cut off has to go. */
+const goOnStarts = new Map<string, GoOnStart>();
 /** Started to go on. If the CLI then refuses the session, the job waits again. */
 const wentOn = new Set<string>();
 const goOn = new GoOn({
   begun: (job) => jobs.begun(job),
+  begunBy: (agent) => jobs.begunBy(agent),
   setPlace: (job, agent, place) => jobs.setPlace(job, agent, place),
   carryOn: (job, fresh) => jobs.carryOn(job, fresh),
   running: (agent) => !!ptyForAgent(agent),
-  leftover: async (agent) => { const pid = (await leftovers).get(`pty-${agent}`); return pid !== undefined && isAlive(pid) ? pid : null; },
+  leftover: async (agent) => {
+    const pid = (await leftovers).get(`pty-${agent}`);
+    if (pid !== undefined && isAlive(pid)) return pid;
+    await codexDaemons.settled(15_000);
+    return codexDaemons.leftover(agent) ?? agentCommands.leftover(agent);
+  },
   placeOf,
   start: async (agent, how) => {
     goOnStarts.set(agent, how);
     try {
       await agentDemand.wake(agent);
-      if (how.fresh) wentOn.delete(agent); else wentOn.add(agent);
+      if (how.fresh || how.unbegun) wentOn.delete(agent); else wentOn.add(agent);
       return { ok: true };
     } catch (e) {
       return { ok: false, noSession: e instanceof NoSession, error: e instanceof Error ? e.message : String(e) };
@@ -1702,6 +1732,7 @@ function teardownPty(id: string, reason: TeardownReason): void {
   const agentId = ptyToAgent.get(id);
   if (agentId) {
     ptyToAgent.delete(id);
+    agentCommands.look();
     // Only an ending of its own is kept for a reload; any other ending is a person's or a restart.
     if (reason !== 'exit') endedAgents.delete(agentId);
     // Its Codex daemon goes with it, unless the same agent comes
@@ -2223,17 +2254,19 @@ ptyManager.setExitHandler((id, exitCode, info) => {
   }
   if (freshResume && run) {
     const refusal = resumeRefusal(info?.tail);
-    console.warn(`[resume] ${id}: the ${run.provider} resume was refused (code ${exitCode ?? 'unknown'}${refusal ? `, ${refusal}` : ''}); starting a fresh session in the same folder`);
+    console.warn(`[resume] ${id}: the ${run.provider} resume was refused (code ${exitCode ?? 'unknown'}${refusal ? `, ${refusal}` : ''})`);
     const agentId = run.opts.hive?.id;
     if (agentId && run.resumedSession) {
       try { hive.refuseSession(agentId, run.resumedSession); } catch (e) { console.error('[resume] could not mark the refused session:', e); }
     }
     if (agentId && run.opts.requireResume && wentOn.delete(agentId) && jobs.holdAgain(agentId)) {
       // They were to go on with that session or not at all, so the person is asked.
+      console.warn(`[resume] ${id}: nothing was started; the work of ${agentId} waits for the person again`);
       hive.setSleeping(agentId, true);
       writeFleetSnapshot();
       return;
     }
+    console.warn(`[resume] ${id}: starting a fresh session in the same folder`);
     const wc = (run.owner && !run.owner.isDestroyed()) ? run.owner : liveWebContents();
     // The terminal clears the refusal and says, in one quiet line, that it started fresh.
     try { wc?.send(`pty:relaunch:${id}`, { startedFresh: true }); } catch { /* window gone */ }
@@ -4912,11 +4945,13 @@ const agentDemand = new AgentDemand({
     const [bin, ...args] = tokenizeCommand(command ?? '');
     if (!saved && !bin) throw new Error(`${id}: no saved start command`);
     const how = goOnStarts.get(id);
+    // Whatever asked for it, somebody who was cut off is only started once GoOn has checked.
+    if (!how && !a.isGod && jobs.holds(id)) throw new Error(`${id}: cut off when the app closed, and waiting for the person`);
     const opts: AgentSpawnOptions = saved ? { ...saved, resume: true, requireResume: false, isolate: false } : {
       id: card?.ptyId ?? `pty-${id}`, cwd: card?.worktreePath && existsSync(card.worktreePath) ? card.worktreePath : card?.cwd ?? a.cwd,
       command: bin, args, provider, hive: a, cols: 120, rows: 32, resume: true, isolate: false
     };
-    if (how) {
+    if (how && !how.unbegun) {
       // Going on: that session in that folder, or nothing.
       if (!how.cwd && card?.worktreePath && !existsSync(card.worktreePath)) throw new Error(`${card.worktreePath} is gone`);
       if (how.cwd) { opts.cwd = how.cwd; if (opts.hive) opts.hive = { ...opts.hive, cwd: how.cwd }; }
@@ -4927,7 +4962,9 @@ const agentDemand = new AgentDemand({
     const recipeCommand = saved ? joinCommandLine([saved.command, ...(saved.args ?? [])]) : command;
     liveWebContents()?.send(`pty:relaunch:${opts.id}`);
     const result = await spawnAgentCore(opts, liveWebContents());
-    if (!result.ok) throw new (how && !how.fresh && !result.cliMissing && /could not be resumed/.test(result.error ?? '') ? NoSession : Error)(result.error ?? `${id} could not start`);
+    // Preparing the start marked them awake. They're still asleep, and can still be woken.
+    if (!result.ok && how) { hive.setSleeping(id, true); writeFleetSnapshot(); }
+    if (!result.ok) throw new (how && !how.fresh && !how.unbegun && !result.cliMissing && /could not be resumed/.test(result.error ?? '') ? NoSession : Error)(result.error ?? `${id} could not start`);
     liveWebContents()?.send('hive:agentSpawned', spawnedCard({ ...a, id, ptyId: opts.id, command: recipeCommand, args: opts.args, provider }));
   },
   stop: (id) => {
@@ -4946,7 +4983,7 @@ const agentDemand = new AgentDemand({
 });
 function wakeDemand(id: string): void {
   // Cut off when the app closed: the mail waits until the person says to go on.
-  if (jobs.holds(id)) return;
+  if (onlyWaits(id)) return;
   const reg = hive.registry();
   if (!localDemandAllowed(id, reg.agents[id], roster.read(), reg.godId)) return;
   void agentDemand.wake(id).catch((e) => console.warn('[agent-demand]', id, String(e)));
@@ -4991,7 +5028,11 @@ function startAgent(opts: AgentSpawnOptions, owner: Electron.WebContents | null)
     },
     startedWithSkillsOff: (agentId, folders) => { skillsOffAtLaunch.set(agentId, folders); }
   });
-  return boundSpawnAgent(opts, owner);
+  const agentId = opts.hive?.id;
+  return boundSpawnAgent(opts, owner).then((result) => {
+    if (agentId && result.ok && !result.resumed && !result.cliMissing) newSince.add(agentId);
+    return result;
+  });
 }
 /** I2: the card's one button. Install and Try again run the rung the card
  *  named, in this terminal; Check again (manual rung, or a CLI installed by
@@ -5879,10 +5920,16 @@ ipcMain.handle('hive:setAgentHold', (_evt, id: unknown, hold: unknown) => {
   if (typeof id !== 'string' || typeof hold !== 'boolean') return { ok: false, error: 'Invalid hold request' };
   return hive.setAgentHold(id, hold);
 });
-ipcMain.handle('hive:wake', async (_evt, id: unknown, person: unknown) => {
+ipcMain.handle('hive:wake', async (_evt, id: unknown, person: unknown, fresh: unknown) => {
   if (typeof id !== 'string' || !id) return { ok: false, error: 'invalid id' };
-  // The app queued something for them. What it queued waits with their work.
-  if (person !== true && !ptyForAgent(id) && jobs.holds(id)) return { ok: false, error: 'cut off when the app closed' };
+  if (!ptyForAgent(id)) {
+    // The app queued something for them. What it queued waits with their work.
+    if (person !== true && onlyWaits(id)) return { ok: false, error: 'cut off when the app closed' };
+    if (jobs.holds(id) && !hive.registry().agents[id]?.isGod) {
+      const { ok, problems: [problem] } = await goOn.wake(id, fresh === true);
+      return ok ? { ok } : { ok, error: problem?.kind ?? 'not started', problem };
+    }
+  }
   try { await agentDemand.wake(id); return { ok: true }; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 });
 ipcMain.handle('hive:board', () => hive.board());
@@ -6413,6 +6460,8 @@ function teardownAndQuit(): void {
   try { stopCodexSessionPrune(); } catch (e) { console.error('[quit] stopCodexSessionPrune:', e); }
   try { persist.close(); } catch (e) { console.error('[quit] persist.close:', e); }
   try { hive.stopAllProxyBridges(); } catch (e) { console.error('[quit] stopAllProxyBridges:', e); }
+  // First: once an agent has gone, nothing leads to the commands it left.
+  try { commandsStopped = agentCommands.quit().catch((e) => console.error('[quit] commands:', e)); } catch (e) { console.error('[quit] commands:', e); }
   try { ptyManager.killAll(); } catch (e) { console.error('[quit] killAll:', e); }
   app.quit();
 }
@@ -8193,11 +8242,7 @@ function bootstrapHiveServices(): void {
   try {
     const root = hive.root();
     if (root) {
-      const cli = async (): Promise<{ executable: string; env: NodeJS.ProcessEnv }> => {
-        const PATH = await shellPathReady();
-        return { executable: resolveCliCommand('codex'), env: { ...process.env, PATH } };
-      };
-      void codexDaemons.sweep({ hiveRoot: root, live: new Set(ptyToAgent.values()), cli })
+      void codexDaemons.sweep({ hiveRoot: root, live: new Set(ptyToAgent.values()) })
         .catch((e) => console.error('[codex-daemon] launch sweep failed:', e));
     }
   } catch (e) { console.error('[codex-daemon] launch sweep failed:', e); }
@@ -8381,7 +8426,7 @@ function runWorkerWakeBeat(): void {
     // 0.5.6: the mail that wakes. Not what an earlier wake already carried
     // (the turn end files it), and not one of the app's notes about a temp
     // still inside its 30 minutes: that rides the next wake (wakesReceiver).
-    const mail = wakeFiling.pending(agentId, hive.inbox(agentId)).filter((m) => wakesReceiver(m, now));
+    const mail = readyMail(agentId).filter((m) => wakesReceiver(m, now));
     // Oldest pending message: the stall rule (#455) measures how long the
     // worker has ignored its mail, and telemetry says whether it has done ANY
     // turn since.
@@ -8421,7 +8466,7 @@ function runWorkerWakeBeat(): void {
     // drained the mail during the beat, and a nudge naming ids it already filed
     // is the exact staleness #187 exists to stop. 0.5.6: the wake carries every
     // pending message no earlier wake has, waiting notes included.
-    const pending = wakeFiling.pending(agentId, hive.inbox(agentId)).filter((m) => m.id);
+    const pending = readyMail(agentId).filter((m) => m.id);
     if (!pending.length) { console.log(`[worker-wake] ${agentId} drained before delivery, skipping`); continue; }
     // 0.5.6: a wake that starts a clear on a switch of work, or one that would
     // cut a held clear short, is the window's (switchLeftToWindow).
@@ -8587,6 +8632,8 @@ app.whenReady().then(() => {
         .then((swept) => new Map(swept.spared.map((s) => [s.id, s.pid])))
         .catch((e) => { console.error('[stale-agents] sweep failed:', e); return new Map(previousAgents.map((s) => [s.id, s.pid])); });
     }
+    // And the commands of the ones that did go with the app.
+    void agentCommands.sweep().catch((e) => console.error('[agent-commands] sweep failed:', e));
   } catch (e) { console.error('[stale-agents] ledger setup failed:', e); }
 
   // Realtime Michael mic-gate hygiene (rt-8 / Pam rt-10 nit): the voice session
@@ -8729,6 +8776,8 @@ app.on('window-all-closed', () => {
 // service) after every agents-running quit. By this point teardown has already
 // run and the flush has finished or timed out, so an unconditional exit is
 // exactly what's left to do.
+/** The commands the agents had running, being stopped. */
+let commandsStopped: Promise<void> = Promise.resolve();
 let analyticsFlushed = false;
 app.on('will-quit', (e) => {
   if (analyticsFlushed) return;
@@ -8750,6 +8799,8 @@ app.on('will-quit', (e) => {
       new Promise<void>((r) => setTimeout(r, 1200))
     ]),
     hiveDrained,
-    codexDaemons.stopAll(2_500)
+    codexDaemons.stopAll(2_500),
+    // What it hasn't got to by then is stopped at the next launch.
+    Promise.race([commandsStopped, new Promise<void>((r) => setTimeout(r, 2_500))])
   ]).then(finish, finish);
 });

@@ -1,21 +1,18 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useJobs } from '@/store/jobs';
-import { useStore } from '@/store/store';
 import { Icon } from './Icon';
 import { PixelButton } from './PixelButton';
+import { seeJobs } from './SleepOverlay';
 
 /** The app closed in the middle of some jobs, and they wait until the person says to go on. */
 export function StoppedToast(): JSX.Element | null {
   const { t } = useTranslation();
   const count = useJobs().filter((j) => j.state === 'open' && j.stopped).length;
-  const god = useStore((s) => s.agents.find((a) => a.isGod)?.id);
   const [closed, setClosed] = useState(false);
   if (!count || closed) return null;
   const see = (): void => {
-    const s = useStore.getState();
-    if (god) s.select(god);
-    s.requestCommandCenterTab('jobs');
+    seeJobs();
     setClosed(true);
   };
   return (

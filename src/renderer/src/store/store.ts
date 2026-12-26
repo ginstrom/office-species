@@ -19,6 +19,7 @@ import type { WebhookTrigger } from '@shared/triggers';
 import { isCompactionCommand } from '@shared/providerAutomation';
 import { preferredAgentRole } from '@shared/agentRole';
 import { isInboxNudge } from '@shared/hiveNudge';
+import type { GoOnProblem } from '@shared/jobs';
 import type { SendStatus, SentEntry } from '@shared/inboxThread';
 import { refocusAfterRemoval, focusOnLoad, restoreFocus } from './focusMode';
 import { chooseRosterSource } from './rosterSource';
@@ -286,6 +287,9 @@ interface State {
    *  Lets the user keep "talking" to a busy agent: messages park here and are
    *  drained to the terminal one-by-one once the agent is free. */
   messageQueues: Record<string, QueuedMessage[]>;
+  /** Agents whose work was cut off and who couldn't be woken, and why (agent id → problem). */
+  wakeProblems: Record<string, GoOnProblem>;
+  noteWake: (agentId: string, problem?: GoOnProblem) => void;
   /** Per-agent record of what the PERSON sent, and where it got to (v0.4.9
    *  phase 3, founder 3 Sep 2026: "a message typed in the queue is not visible
    *  in the inbox immediately and vanishes").
@@ -896,6 +900,17 @@ export const useStore = create<State>((set, get) => ({
   sidebarTab: initialSidebarTab,
   godStatus: 'booting',
   messageQueues: initialQueues,
+  wakeProblems: {},
+  noteWake: (agentId, problem) =>
+    set((s) => {
+      if (!problem && !s.wakeProblems[agentId]) return s;
+      const { [agentId]: _, ...others } = s.wakeProblems;
+      return {
+        wakeProblems: problem ? { ...others, [agentId]: problem } : others,
+        // Not started, so it isn't waking up either.
+        agents: problem ? s.agents.map((a) => (a.id === agentId && a.waking ? { ...a, waking: false } : a)) : s.agents
+      };
+    }),
   // The sent log is not the roster's: it is settled against the queues as
   // stored, or every waiting row would be read as failed.
   sentLog: loadPersistedSentLog(initialQueues),
@@ -1172,7 +1187,10 @@ export const useStore = create<State>((set, get) => ({
       // Queue first: the message survives while the office starts its recipient.
       // A missing bridge or a synchronous wake failure must not abort the queue update.
       try {
-        if (typeof window !== 'undefined') void window.cth?.wakeAgent?.(agentId, !!(meta?.fromHuman || meta?.person || meta?.slack)).catch(() => {});
+        if (typeof window !== 'undefined') {
+          const person = !!(meta?.fromHuman || meta?.person || meta?.slack);
+          void window.cth?.wakeAgent?.(agentId, person).then((r) => { if (person) get().noteWake(agentId, r?.problem); }).catch(() => {});
+        }
       } catch { /* the durable queue retries delivery when the bridge is ready */ }
       // Only a PERSON's send is recorded. Everything else that reaches this
       // door — the context trigger's /compact, the inbox nudge, a work order

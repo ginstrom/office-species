@@ -51,7 +51,7 @@ async function floor(t, { isolate = false, killResult = { ok: true }, killThrows
     roster: { read: () => null }, recordWorkerTeardown: () => {}, noteCloneSource: () => {},
     memory: { active: () => false }, knowledge: { active: () => false, env: () => ({}) },
     plainCloneFolders: new Map(), inboundTemps: new Set(), worktreeBases: new Map(), worktreeFinalizing: new Map(),
-    ptyOwners: new Map(), endedAgents: new Map(), codexDaemons: { stop: async () => {} },
+    ptyOwners: new Map(), endedAgents: new Map(), codexDaemons: { stop: async () => {} }, agentCommands: { look: () => {} },
     loginWatcher: tracker, wakeFiling: tracker, switchClear: tracker, codexSize: tracker, askedClear: tracker, askedCompact: tracker,
     clearHistory: tracker, engineUsage: tracker, codexUsage: tracker, agyUsage: tracker, qwenUsage: tracker, liveCount: tracker,
     ledgerGate: tracker,

@@ -25,13 +25,13 @@
  *
  * 0.5.5 perf rule: nothing here blocks the main process on `ps`. A spawn only
  * notes the pid; the identity is read by one async `ps` a moment later (once
- * the child has exec'd its real binary), and the boot sweep reads every
- * survivor's identity in ONE async `ps` call.
+ * the child has exec'd its real binary), and the boot sweep's are async too.
  */
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { hardKillTree, isAlive } from './procKill';
+import { stopProcesses, theProcesses, type Processes } from './agentCommands';
+import { isAlive } from './procKill';
 
 /** One PTY we started, in enough detail to recognise it again after a restart. */
 export interface LedgerEntry {
@@ -186,7 +186,7 @@ export class AgentLedger {
 export interface SweepReport {
   /** Entries that were still the process we started, and were killed. */
   killed: LedgerEntry[];
-  /** Entries whose pid was alive but is no longer ours: deliberately spared. */
+  /** Entries whose pid was alive but is no longer ours, deliberately spared, or that wouldn't stop. */
   spared: LedgerEntry[];
 }
 
@@ -203,8 +203,15 @@ export function takePreviousLedger(ledgerPath: string): LedgerEntry[] {
 }
 
 /**
- * Kill whatever a previous run left behind. One async `ps` for every survivor,
- * then a group kill for each one that is provably still ours.
+ * Kill whatever a previous run left behind. One async `ps` says which survivors
+ * are provably still ours, and each of those is stopped with everything below
+ * it (a Codex command isn't in its group).
+ *
+ * Stopping one takes a while, so the next one's number may have changed hands by
+ * its turn. `then` is read BEFORE the check, so what it says of a process that
+ * passes is about ours, and stopProcesses compares that with a new `ps` right
+ * before it stops anything. (The ledger's own times can't be compared there:
+ * they are in the machine's locale.)
  *
  * Windows takes the same path: readIdentities is empty there (no `ps`), so
  * nothing is killed rather than something wrong being killed. Windows quits
@@ -213,11 +220,13 @@ export function takePreviousLedger(ledgerPath: string): LedgerEntry[] {
 export async function sweepStaleAgents(
   rows: LedgerEntry[],
   log: (msg: string, detail?: unknown) => void = () => {},
-  identify: (pids: number[]) => Promise<Map<number, ProcessIdentity>> = readIdentities
+  identify: (pids: number[]) => Promise<Map<number, ProcessIdentity>> = readIdentities,
+  sys: Processes = theProcesses
 ): Promise<SweepReport> {
   const report: SweepReport = { killed: [], spared: [] };
   const alive = rows.filter((e) => isAlive(e.pid));        // the rest exited on their own
   if (!alive.length) return report;
+  const then = await sys.read();
   const ids = await identify(alive.map((e) => e.pid));
   for (const entry of alive) {
     if (!isSameProcess(entry, ids.get(entry.pid))) {
@@ -226,8 +235,9 @@ export async function sweepStaleAgents(
       report.spared.push(entry);
       continue;
     }
-    hardKillTree(entry.pid);
-    report.killed.push(entry);
+    const ours = then?.find((p) => p.pid === entry.pid);
+    const stopped = ours ? (await stopProcesses([ours], sys)).stopped : [];
+    (stopped.includes(entry.pid) ? report.killed : report.spared).push(entry);
   }
   if (report.killed.length || report.spared.length) {
     log('[stale-agents] swept a previous run', {
