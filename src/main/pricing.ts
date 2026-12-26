@@ -10,11 +10,13 @@
  *
  * It supersedes the old hard-coded Sonnet-for-everyone constants that lived in
  * `transcript.ts` (cost bug #1 — Opus undercosted ~5×, Haiku overcosted). Prices
- * are now matched per model family. This is the ONE place per-model pricing
+ * are matched by model VERSION, since a family's price changes between releases
+ * and old transcripts name old models. A model that isn't listed has no price:
+ * its cost is unknown, never guessed. This is the ONE place per-model pricing
  * lives; both the transcript backend and the collector's fallback import it.
  */
 
-/** USD per million tokens for one model family. */
+/** USD per million tokens for one model. */
 export interface ModelPrice {
   inputPerM: number;
   outputPerM: number;
@@ -22,49 +24,100 @@ export interface ModelPrice {
   cacheWritePerM: number;
 }
 
-// Anthropic list prices, USD per million tokens. Approximate, fallback-only —
-// the live path uses Claude's own per-model cost, so drift here is harmless.
-const OPUS: ModelPrice = { inputPerM: 15, outputPerM: 75, cacheReadPerM: 1.5, cacheWritePerM: 18.75 };
-const SONNET: ModelPrice = { inputPerM: 3, outputPerM: 15, cacheReadPerM: 0.3, cacheWritePerM: 3.75 };
-const HAIKU: ModelPrice = { inputPerM: 0.8, outputPerM: 4, cacheReadPerM: 0.08, cacheWritePerM: 1.0 };
-// Sonnet 5.5 (28 Sep 2026) is priced below the Sonnet family row, so it gets
-// its own. $2 in, $10 out (platform.claude.com models overview); the $0.20
-// cache read is Claude Code 2.1.284's own costUSD for a live call, and the
-// cache write is the usual 1.25 times input.
-const SONNET_5_5: ModelPrice = { inputPerM: 2, outputPerM: 10, cacheReadPerM: 0.2, cacheWritePerM: 2.5 };
-// Fable 5.2 (10 Nov 2026): $8 in, $40 out, $0.20 cache read (0.025 times
-// input), $10 for a 5 minute cache write (platform.claude.com pricing). Like
-// the rows above, the one cache write rate is the 5 minute one (1.25 times
-// input); a 1 hour write lists at $16.
-const FABLE_5_2: ModelPrice = { inputPerM: 8, outputPerM: 40, cacheReadPerM: 0.2, cacheWritePerM: 10 };
-// GPT-6.1 Sol (OpenAI, Codex; 10 Nov 2026): $2 in, $0.10 cached input, $10
-// out (developers.openai.com model page). OpenAI charges no extra to write a
-// cache, so a cache write is priced as plain input.
-const GPT_6_1_SOL: ModelPrice = { inputPerM: 2, outputPerM: 10, cacheReadPerM: 0.1, cacheWritePerM: 2 };
+// List prices, USD per million tokens, read on 26 Dec 2026 from
+// platform.claude.com/docs/en/about-claude/pricing and
+// developers.openai.com/api/docs/pricing. Claude's cache write is the 5 minute
+// rate (a 1 hour write lists higher). OpenAI models that list no cache write
+// rate price a write as plain input.
+const row = (inputPerM: number, outputPerM: number, cacheReadPerM: number, cacheWritePerM: number): ModelPrice =>
+  ({ inputPerM, outputPerM, cacheReadPerM, cacheWritePerM });
 
-/** When the model id is unknown, assume Sonnet (the historical default). */
-const DEFAULT_PRICE: ModelPrice = SONNET;
+/** Keyed by `<family>-<major>[-<minor>]` for Claude, by model id for OpenAI. */
+const PRICES: Record<string, ModelPrice> = {
+  'fable-5-2': row(8, 40, 0.2, 10),
+  'mythos-5-2': row(8, 40, 0.2, 10),
+  'fable-5-1': row(10, 50, 0.25, 12.5),
+  'mythos-5-1': row(10, 50, 0.25, 12.5),
+  'fable-5': row(10, 50, 1, 12.5),
+  'mythos-5': row(10, 50, 1, 12.5),
+  'opus-5-6': row(4, 20, 0.2, 5),
+  'opus-5-5': row(4, 20, 0.2, 5),
+  'opus-5': row(5, 25, 0.5, 6.25),
+  'opus-4-8': row(5, 25, 0.5, 6.25),
+  'opus-4-7': row(5, 25, 0.5, 6.25),
+  'opus-4-6': row(5, 25, 0.5, 6.25),
+  'opus-4-5': row(5, 25, 0.5, 6.25),
+  'opus-4-1': row(15, 75, 1.5, 18.75),
+  'opus-4': row(15, 75, 1.5, 18.75),
+  'sonnet-5-6': row(2, 10, 0.1, 2.5),
+  'sonnet-5-5': row(2, 10, 0.1, 2.5),
+  'sonnet-5': row(2, 10, 0.2, 2.5),
+  'sonnet-4-6': row(3, 15, 0.3, 3.75),
+  'sonnet-4-5': row(3, 15, 0.3, 3.75),
+  'sonnet-4': row(3, 15, 0.3, 3.75),
+  'haiku-5-5': row(0.1, 0.5, 0.01, 0.125),
+  'haiku-4-5': row(1, 5, 0.1, 1.25),
+  'gpt-6.3-astra': row(8, 40, 0.4, 10),
+  'gpt-6.2-astra': row(8, 40, 0.4, 10),
+  'gpt-6.2-sol': row(2, 10, 0.1, 2.5),
+  'gpt-6.1-sol': row(2, 10, 0.1, 2.5),
+  'gpt-6.1-terra': row(1, 5, 0.05, 1.25),
+  'gpt-6-astra': row(10, 50, 1, 12.5),
+  'gpt-6-sol': row(2, 10, 0.2, 2.5),
+  'gpt-6-luna': row(0.1, 0.5, 0.01, 0.125),
+  'gpt-5.6-sol': row(5, 30, 0.5, 6.25),
+  'gpt-5.6-terra': row(2, 12, 0.2, 2.5),
+  'gpt-5.6-luna': row(0.2, 1.2, 0.02, 0.25),
+  'gpt-5.5': row(5, 30, 0.5, 5),
+  'gpt-5.4': row(2.5, 15, 0.25, 2.5),
+  'gpt-5.4-mini': row(0.75, 4.5, 0.075, 0.75),
+  'gpt-5.4-nano': row(0.2, 1.25, 0.02, 0.2),
+  'gpt-5.2': row(1.75, 14, 0.175, 1.75),
+  'gpt-5.1': row(1.25, 10, 0.125, 1.25),
+  'gpt-4.1': row(2, 8, 0.5, 2),
+  'gpt-4.1-mini': row(0.4, 1.6, 0.1, 0.4),
+  'gpt-4o': row(2.5, 10, 1.25, 2.5),
+  'gpt-4o-mini': row(0.15, 0.6, 0.075, 0.15)
+};
+
+/** A request whose prompt is over `above` tokens pays `price` for all of it. */
+interface LongContext { above: number; price: ModelPrice }
+
+// OpenAI: over 272K, input and cache rates double and output is half again.
+const openAiLong = (key: string): [string, LongContext] => {
+  const p = PRICES[key];
+  return [key, { above: 272_000, price: row(p.inputPerM * 2, p.outputPerM * 1.5, p.cacheReadPerM * 2, p.cacheWritePerM * 2) }];
+};
+
+const LONG: Record<string, LongContext> = {
+  'haiku-5-5': { above: 100_000, price: row(0.5, 2.5, 0.05, 0.625) },
+  ...Object.fromEntries(Object.keys(PRICES).filter((k) => /^gpt-(6|5\.[456](-(sol|terra|luna))?$)/.test(k)).map(openAiLong))
+};
 
 /**
  * Strip Claude Code's variant suffix so `claude-opus-4-8[1m]` (the form the
  * `token.usage` metric carries) and `claude-opus-4-8` (the base id the
- * `api_request` log carries) resolve to the same family. Case is preserved;
- * matching is done case-insensitively in `priceFor`.
+ * `api_request` log carries) resolve to the same model. Case is preserved;
+ * matching is done case-insensitively in `priceKey`.
  */
 export function normalizeModel(model: string | undefined | null): string {
   return (model ?? '').trim().replace(/\[[^\]]*\]\s*$/, '');
 }
 
-/** Resolve a model id to its price row by family, falling back to Sonnet. */
-export function priceFor(model: string | undefined | null): ModelPrice {
+// A date suffix is eight digits, so it never reads as a minor version.
+const CLAUDE_ID = /(fable|mythos|opus|sonnet|haiku)[-.](\d{1,2}(?!\d)(?:[-.]\d{1,2}(?!\d))?)/;
+const OPENAI_ID = /gpt-\d+(?:\.\d+)?o?(?:-[a-z]+)*/;
+
+function priceKey(model: string | undefined | null): string {
   const m = normalizeModel(model).toLowerCase();
-  if (m.includes('opus')) return OPUS;
-  if (m.includes('haiku')) return HAIKU;
-  if (/sonnet-5-5(?![0-9])/.test(m)) return SONNET_5_5;
-  if (/fable-5-2(?![0-9])/.test(m)) return FABLE_5_2;
-  if (/gpt-6\.1-sol(?![0-9])/.test(m)) return GPT_6_1_SOL;
-  if (m.includes('sonnet')) return SONNET;
-  return DEFAULT_PRICE;
+  const claude = CLAUDE_ID.exec(m);
+  if (claude) return `${claude[1]}-${claude[2].replace('.', '-')}`;
+  return OPENAI_ID.exec(m)?.[0] ?? '';
+}
+
+/** A model's price row, or null when it isn't listed. */
+export function priceFor(model: string | undefined | null): ModelPrice | null {
+  return PRICES[priceKey(model)] ?? null;
 }
 
 /** Token split used by the cost estimator (matches `AgentUsage` token fields). */
@@ -76,11 +129,16 @@ export interface TokenSplit {
 }
 
 /**
- * Estimate USD cost for a token split using the model's fallback price row.
- * Used only by the transcript reconciler; the live path trusts Claude's cost.
+ * Estimate USD cost for ONE request's token split (the long context rates apply
+ * per request), or null when the model has no price. Used only by the transcript
+ * reconciler and the proxy bridge; the live path trusts Claude's cost.
  */
-export function estimateCostUsd(model: string | undefined | null, tokens: TokenSplit): number {
-  const p = priceFor(model);
+export function estimateCostUsd(model: string | undefined | null, tokens: TokenSplit): number | null {
+  const base = priceFor(model);
+  if (!base) return null;
+  const long = LONG[priceKey(model)];
+  const prompt = tokens.inputTokens + tokens.cacheReadTokens + tokens.cacheWriteTokens;
+  const p = long && prompt > long.above ? long.price : base;
   return (
     (tokens.inputTokens / 1_000_000) * p.inputPerM +
     (tokens.outputTokens / 1_000_000) * p.outputPerM +

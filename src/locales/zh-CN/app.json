@@ -171,6 +171,7 @@
     "fresh": "新计 {{tokens}}t",
     "cache": "缓存 {{tokens}}t（{{pct}}%）",
     "total": "共 {{tokens}}t",
+    "costUnknown": "费用未知",
     "noTelemetry": "尚无实时遥测——生成/重新生成该智能体以接入",
     "empty": "尚未捕获到工具调用。智能体运行的每个工具都会以真实耗时显示在这里。",
     "barOk": "{{tool}} · {{ms}}ms · 成功",

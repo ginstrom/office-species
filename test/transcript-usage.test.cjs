@@ -194,4 +194,22 @@ test('missing project dir yields zeros', () => {
   assert.equal(u.estimatedCostUsd, 0);
 });
 
+test('a model with no price marks the cost unknown, for its session and the total', () => {
+  const { cwd, dir } = makeProject();
+  fs.writeFileSync(path.join(dir, 's1.jsonl'), rec(100) + '\n');
+  fs.writeFileSync(path.join(dir, 's2.jsonl'), rec(100, { sessionId: 's2', model: 'claude-opus-9' }) + '\n');
+  assert.equal(readAgentUsage(cwd, { sessionId: 's1' }).costUnknown, undefined);
+  assert.equal(readAgentUsage(cwd, { sessionId: 's2' }).costUnknown, true);
+  assert.equal(readAgentUsage(cwd).costUnknown, true);
+  // It stays unknown when later records are priced.
+  fs.appendFileSync(path.join(dir, 's2.jsonl'), rec(5, { sessionId: 's2' }) + '\n');
+  assert.equal(readAgentUsage(cwd, { sessionId: 's2' }).costUnknown, true);
+});
+
+test('a record that used no tokens does not make the cost unknown', () => {
+  const { cwd, dir } = makeProject();
+  fs.writeFileSync(path.join(dir, 'a.jsonl'), rec(100) + '\n' + rec(0, { model: '<synthetic>', input: 0 }) + '\n');
+  assert.equal(readAgentUsage(cwd).costUnknown, undefined);
+});
+
 process.exit(failures ? 1 : 0);

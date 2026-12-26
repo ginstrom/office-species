@@ -171,6 +171,7 @@
     "fresh": "frais {{tokens}}t",
     "cache": "cache {{tokens}}t ({{pct}} %)",
     "total": "{{tokens}}t au total",
+    "costUnknown": "coût inconnu",
     "noTelemetry": "pas encore de télémétrie en direct : lancez ou relancez cet agent pour l'instrumenter",
     "empty": "Aucun appel d'outil capturé pour l'instant. Chaque outil exécuté par l'agent apparaît ici avec sa durée réelle.",
     "barOk": "{{tool}} · {{ms}} ms · ok",

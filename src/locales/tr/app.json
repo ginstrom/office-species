@@ -171,6 +171,7 @@
     "fresh": "yeni {{tokens}}t",
     "cache": "önbellek {{tokens}}t (%{{pct}})",
     "total": "toplam {{tokens}}t",
+    "costUnknown": "maliyet bilinmiyor",
     "noTelemetry": "henüz canlı telemetri yok: ölçüm için bu ajanı başlatın veya yeniden başlatın",
     "empty": "Henüz kaydedilen araç çağrısı yok. Ajanın çalıştırdığı her araç gerçek süresiyle burada görünür.",
     "barOk": "{{tool}} · {{ms}}ms · tamam",

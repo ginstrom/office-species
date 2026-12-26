@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- You can pick Opus 5.6, Sonnet 5.6 and GPT-6.3 Astra
+- Fixed: estimated costs used out-of-date prices, with Opus far too high. A model with no known price now shows its cost as unknown, not a guess. Codex, Antigravity and Qwen agents have no estimate, and now say so in place of $0.00
+
 ## 0.0.2
 
 - If the app closes in the middle of a job, the job waits for you when you open it again. You can see how far it got, and nobody carries on until you say so. If their folder has changed or their session is gone, you're asked before anybody starts over
