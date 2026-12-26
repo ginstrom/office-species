@@ -23,6 +23,8 @@ export interface AgentUsageSample {
   cacheCreation: number;
   model: string;
   usd: number;
+  /** `usd` leaves out a model with no price: show the cost as unknown. */
+  usdUnknown?: boolean;
   /** When the engine's count began (Qwen: its session's started_at); a new one is a new count. */
   runStart?: number;
 }

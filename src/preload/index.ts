@@ -545,6 +545,8 @@ export interface AgentUsage {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   estimatedCostUsd: number;
+  /** Some tokens came from a model with no price. */
+  costUnknown?: true;
   /** Most-recently-seen model id (normalized), if any priced record was found. */
   model?: string;
 }
@@ -561,6 +563,8 @@ export interface AgentUsageSample {
   cacheCreation: number;
   model: string;
   usd: number;
+  /** `usd` leaves out a model with no price. */
+  usdUnknown?: boolean;
 }
 
 /** One tool invocation for the per-agent span waterfall (#7B.2). Ephemeral. */

@@ -30,8 +30,14 @@ export function ToolWaterfall({ agentId }: { agentId: string }) {
       }}>
         {sample ? (
           <>
-            <span><strong>${sample.usd.toFixed(2)}</strong></span>
-            <Fraction usd={sample.usd} />
+            {sample.usdUnknown ? (
+              <span style={{ color: 'var(--cth-ink-500)' }}>{t('toolWaterfall.costUnknown')}</span>
+            ) : (
+              <>
+                <span><strong>${sample.usd.toFixed(2)}</strong></span>
+                <Fraction usd={sample.usd} />
+              </>
+            )}
             <span style={{ color: 'var(--cth-ink-700)' }}>
               {t('toolWaterfall.fresh', { tokens: fmtTokens(sample.input + sample.cacheCreation) })}
             </span>

@@ -367,7 +367,7 @@ test('the scheduler ingests the sample, one read at a time, and drops a read the
   await s.poll('andy'); // still busy: no second read
   release();
   await first;
-  assert.deepEqual(seen, [{ agentId: 'andy', sessionId: SID_A, runStart: 7000, model: 'm', usd: 0, input: 1, output: 2, cacheRead: 3, cacheCreation: 0, ts: 9 }]);
+  assert.deepEqual(seen, [{ agentId: 'andy', sessionId: SID_A, runStart: 7000, model: 'm', usd: 0, usdUnknown: true, input: 1, output: 2, cacheRead: 3, cacheCreation: 0, ts: 9 }]);
   const second = s.poll('andy');
   s.forget('andy');
   release();

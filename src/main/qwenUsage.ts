@@ -70,6 +70,8 @@ export interface QwenUsageSample extends QwenUsageTotals {
   sessionId: string;
   model: string;
   usd: number;
+  /** Set: an engine's totals carry no price, so the cost is unknown, not $0. */
+  usdUnknown: true;
   /** When this count started from zero (the session's started_at): a resumed session keeps its id but counts again. */
   runStart: number;
 }
@@ -536,7 +538,7 @@ export class QwenUsageScheduler {
         const usage = await this.reader.read(agentId, target);
         // Forgotten while the read was in flight: this is the dead run's total.
         if (!usage || this.epochOf(agentId) !== epoch) return;
-        this.deps.ingest({ agentId, sessionId: usage.sessionId, runStart: usage.startedAt, model: usage.model, usd: 0, ...usage.totals });
+        this.deps.ingest({ agentId, sessionId: usage.sessionId, runStart: usage.startedAt, model: usage.model, usd: 0, usdUnknown: true, ...usage.totals });
       } catch { /* usage must never affect the beat */ } finally {
         this.busy.delete(agentId);
       }

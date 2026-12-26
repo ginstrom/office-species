@@ -172,6 +172,7 @@
     "fresh": "fresh {{tokens}}t",
     "cache": "cache {{tokens}}t ({{pct}}%)",
     "total": "{{tokens}}t total",
+    "costUnknown": "cost unknown",
     "noTelemetry": "no live telemetry yet — spawn / respawn this agent to instrument it",
     "empty": "No tool calls captured yet. Each tool the agent runs appears here with its real duration.",
     "barOk": "{{tool}} · {{ms}}ms · ok",
