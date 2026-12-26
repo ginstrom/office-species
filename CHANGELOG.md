@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: going on with one of an agent's cut-off jobs did nothing if it had another. It works on that one now, and leaves the others until you say so
+- Fixed: Wake, and sending a message, could give an agent a new session without asking. They check the same things as Go on now, and an agent in a new session is always told
+- Fixed: when the app was closed or killed, a command Codex was running could carry on, and finish after its job said "Cut off". It's stopped with the app, or the next time you open it. If it can't be, Go on tells you
+
 ## 0.0.2
 
 - If the app closes in the middle of a job, the job waits for you when you open it again. You can see how far it got, and nobody carries on until you say so. If their folder has changed or their session is gone, you're asked before anybody starts over

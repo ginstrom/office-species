@@ -31,7 +31,8 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { hardKillTree, isAlive } from './procKill';
+import { stopPids } from './agentCommands';
+import { isAlive } from './procKill';
 
 /** One PTY we started, in enough detail to recognise it again after a restart. */
 export interface LedgerEntry {
@@ -186,7 +187,7 @@ export class AgentLedger {
 export interface SweepReport {
   /** Entries that were still the process we started, and were killed. */
   killed: LedgerEntry[];
-  /** Entries whose pid was alive but is no longer ours: deliberately spared. */
+  /** Entries whose pid was alive but is no longer ours, deliberately spared, or that wouldn't stop. */
   spared: LedgerEntry[];
 }
 
@@ -204,7 +205,8 @@ export function takePreviousLedger(ledgerPath: string): LedgerEntry[] {
 
 /**
  * Kill whatever a previous run left behind. One async `ps` for every survivor,
- * then a group kill for each one that is provably still ours.
+ * then each one that is provably still ours is stopped with everything below it
+ * (a Codex command isn't in its group).
  *
  * Windows takes the same path: readIdentities is empty there (no `ps`), so
  * nothing is killed rather than something wrong being killed. Windows quits
@@ -226,8 +228,8 @@ export async function sweepStaleAgents(
       report.spared.push(entry);
       continue;
     }
-    hardKillTree(entry.pid);
-    report.killed.push(entry);
+    const { left } = await stopPids([entry.pid]);
+    (left.length ? report.spared : report.killed).push(entry);
   }
   if (report.killed.length || report.spared.length) {
     log('[stale-agents] swept a previous run', {

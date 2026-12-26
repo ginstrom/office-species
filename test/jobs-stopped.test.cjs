@@ -122,6 +122,85 @@ test('where the files stood is saved at once, however recently a step was', (t) 
   assert.equal(o.jobs.begun('job-2'), null);
 });
 
+/** The pig has started on two jobs, and the app was cut off in the middle of both. */
+function two(t) {
+  const o = office(t);
+  o.ask('Fix the login page');
+  const first = o.give('pig', 'Fix the form', 'job-1');
+  o.stop();
+  o.ask('Write the notes');
+  const second = o.give('pig', 'Draft the notes', 'job-2');
+  const third = o.give('frog', 'Check the notes', 'job-2');
+  o.stop();
+  o.read('pig', first); o.read('pig', second);
+  o.start();
+  return { ...o, first, second, third, o };
+}
+
+test('going on with one of two jobs lets them work on that one, and only its mail reaches them', (t) => {
+  const { o, first, second } = two(t);
+  o.jobs.carryOn('job-1');
+  assert.equal(o.jobs.holds('pig'), false, 'nothing would wake them for the job the person let go');
+  const waits = (m) => o.jobs.mailWaits('pig', m);
+  assert.deepEqual([waits({ id: first }), waits({ id: 'letter', job: 'job-1' }), waits({ id: 'other' })], [false, false, false]);
+  assert.deepEqual([waits({ id: second }), waits({ id: 'x', job: 'job-2' })], [true, true]);
+  assert.match(o.told.at(-1).body, /also have work that was cut off on job-2/);
+  assert.deepEqual(o.job('job-2').stopped, ['pig', 'frog']);
+  assert.equal(o.jobs.holds('frog'), true);
+  o.jobs.carryOn('job-2');
+  assert.equal(waits({ id: second }), false);
+  assert.doesNotMatch(o.told.at(-1).body, /also have work/);
+});
+
+test('one of two jobs waits again with the other, if the session is refused', (t) => {
+  const { o } = two(t);
+  o.jobs.carryOn('job-1');
+  o.jobs.holdAgain('pig');
+  assert.equal(o.jobs.holds('pig'), true);
+  assert.deepEqual(o.job('job-1').stopped, ['pig']);
+});
+
+test('what they do for one job moves where the other one stands, but not how far it got', (t) => {
+  const { o } = two(t);
+  o.jobs.onHook('pig', 'PostToolUse', undefined, undefined, 'Read');
+  o.jobs.carryOn('job-1');
+  o.jobs.deps.place = () => ({ path: '/work', commit: 'theirs' });
+  o.jobs.onHook('pig', 'PostToolUse', undefined, undefined, 'Edit');
+  assert.equal(o.job('job-2').pieces[0].place.commit, 'theirs', 'or their own commit looks like somebody else’s');
+  assert.equal(o.job('job-2').pieces[0].seen, undefined);
+  assert.equal(o.job('job-1').pieces[0].seen.tool, 'Edit');
+});
+
+test('somebody who had only started on another job is checked before mail can start them', (t) => {
+  const o = office(t);
+  o.ask('Fix the login page');
+  o.give('pig', 'Fix the form', 'job-1');
+  o.stop();
+  o.ask('Write the notes');
+  const second = o.give('pig', 'Draft the notes', 'job-2');
+  o.stop();
+  o.read('pig', second);
+  o.start();
+  assert.deepEqual(o.jobs.begun('job-1').map((b) => b.agent), ['pig']);
+  assert.deepEqual(o.jobs.begunBy('pig').length, 1);
+  o.jobs.carryOn('job-1');
+  assert.deepEqual(o.jobs.begun('job-1'), null);
+});
+
+test('a new session is told so, whoever started it', (t) => {
+  const o = busy(t);
+  o.start();
+  o.jobs.deps.newSession = (id) => id === 'pig';
+  o.jobs.carryOn('job-1');
+  assert.match(o.told[0].body, /new session/);
+
+  const p = busy(t);
+  p.start();
+  p.jobs.deps.newSession = () => true;
+  assert.match(p.jobs.onHook('pig', 'UserPromptSubmit', 'Carry on'), /new session[\s\S]*job-1/);
+  assert.doesNotMatch(p.jobs.onHook('pig', 'UserPromptSubmit', 'And then?') ?? '', /new session/);
+});
+
 test('typing to them yourself is as good as the button', (t) => {
   const o = busy(t);
   o.start();

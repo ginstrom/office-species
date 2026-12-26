@@ -1,7 +1,7 @@
 import type { IntegrationActivityItem, IntegrationActivityKey } from '../shared/integrationActivity';
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { CloseRequest } from '../shared/closeChoice';
-import type { GoOnAnswer, GoOnHow } from '../shared/jobs';
+import type { GoOnAnswer, GoOnHow, GoOnProblem } from '../shared/jobs';
 import type { Glance } from '../shared/glance';
 import type { JobChange } from '../shared/jobs';
 import type { AttachWant } from '../shared/attachDialog';
@@ -1089,8 +1089,9 @@ const api = {
     >,
 
   // ─── Hive (multi-agent coordination) ─────────────────────────────────────
-  /** `person`: somebody asked for it, so it goes ahead even if their work was cut off. */
-  wakeAgent: (id: string, person = false): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('hive:wake', id, person),
+  /** `person`: somebody asked for it. If the agent's work was cut off, only a person can wake it, and `problem`
+   *  says why it wasn't. `fresh`: start a new session, which the person has been asked about. */
+  wakeAgent: (id: string, person = false, fresh = false): Promise<{ ok: boolean; error?: string; problem?: GoOnProblem }> => ipcRenderer.invoke('hive:wake', id, person, fresh),
   hiveRegistry: (): Promise<HiveRegistry> => ipcRenderer.invoke('hive:registry'),
   /** Persist a hire/job role to hive registry.json + identity.md (no respawn). */
   hivePatchAgentRole: (id: string, role: string): Promise<{ ok: boolean; error?: string }> =>

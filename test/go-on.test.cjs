@@ -75,6 +75,26 @@ test('a lost session is only replaced when the person says so', async () => {
   assert.deepEqual(o.went, [['job-1', ['pig']]]);
 });
 
+test('waking them yourself is checked like going on, and starts nobody new unless you say so', async () => {
+  const asks = (over) => office({ begunBy: () => [{ ...was }], ...over });
+  let o = asks();
+  assert.deepEqual(await o.goOn.wake('pig'), { ok: true, problems: [] });
+  assert.deepEqual(o.started, [['pig', { cwd: '/work', fresh: false }]]);
+  assert.deepEqual(o.went, [], 'it wakes them, and the job still waits');
+  o = asks({ leftover: async () => 42 });
+  assert.deepEqual(kinds(await o.goOn.wake('pig', true)), ['running'], 'a new session is a second copy too');
+  assert.deepEqual(o.started, []);
+  o = asks({ placeOf: () => ({ ...was, commit: 'b'.repeat(40) }) });
+  assert.deepEqual(kinds(await o.goOn.wake('pig')), ['changed']);
+  o = asks({ start: async (_a, how) => (how.fresh ? { ok: true } : { ok: false, noSession: true, error: 'x' }) });
+  assert.deepEqual(kinds(await o.goOn.wake('pig')), ['session']);
+  assert.equal((await o.goOn.wake('pig', true)).ok, true);
+  // They had never started, so there's no session to lose.
+  o = asks({ begunBy: () => [] });
+  await o.goOn.wake('pig');
+  assert.deepEqual(o.started, [['pig', { fresh: false, unbegun: true }]]);
+});
+
 test('choosing a folder takes it as it is, but it has to be there', async () => {
   const o = office({ placeOf: (p) => (p === '/new' ? { path: '/new' } : null) });
   assert.deepEqual(kinds(await o.goOn.go('job-1', { folders: { pig: '/nowhere' } })), ['gone']);

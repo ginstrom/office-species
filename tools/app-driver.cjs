@@ -19,6 +19,7 @@ const words = (code) => JSON.parse(fs.readFileSync(path.join(ROOT, 'src/locales'
  * `config` is what is saved before the app starts: null for a fresh install.
  * `watch` is a script loaded before the app, given `at` for its files.
  * `env` is added to its environment.
+ * An executable `command-<agent>` in the home folder is run by that agent's stand-in, as a tool of its would be.
  * `home` is a folder from an earlier launch, closed with `close(true)`, to start again in.
  */
 async function launch({ config = null, seconds = 45, watch, args: more = () => [], env = {}, home: again } = {}) {
@@ -27,7 +28,7 @@ async function launch({ config = null, seconds = 45, watch, args: more = () => [
   const at = (...parts) => path.join(home, ...parts);
   for (const dir of ['bin', 'data', 'office']) fs.mkdirSync(at(dir), { recursive: true });
   for (const name of ['claude', 'codex']) {
-    fs.writeFileSync(at('bin', name), '#!/bin/sh\ncase "$1" in --version) echo "99.0.0"; exit 0;; esac\nprev=; for a in "$@"; do [ "$prev" = --resume ] && { echo "$a" >> "$HOME/resumed"; [ -f "$HOME/refuse" ] && echo "No conversation found with session ID: $a" && exit 1; }; prev=$a; done\necho "stand-in agent"\nexec sleep 600\n', { mode: 0o755 });
+    fs.writeFileSync(at('bin', name), '#!/bin/sh\ncase "$1" in --version) echo "99.0.0"; exit 0;; esac\nprev=; for a in "$@"; do [ "$prev" = --resume ] && { echo "$a" >> "$HOME/resumed"; [ -f "$HOME/refuse" ] && echo "No conversation found with session ID: $a" && exit 1; }; prev=$a; done\n[ -x "$HOME/command-$AGENT_ID" ] && "$HOME/command-$AGENT_ID" &\necho "stand-in agent"\nexec sleep 600\n', { mode: 0o755 });
   }
   fs.writeFileSync(at('.profile'), `PATH="${at('bin')}:/usr/bin:/bin"\n`);
   if (config) fs.writeFileSync(at('data', 'config.json'), JSON.stringify(typeof config === 'function' ? config(at) : config));

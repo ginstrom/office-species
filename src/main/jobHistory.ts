@@ -8,7 +8,7 @@
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { wakeIds } from '../shared/hiveNudge';
-import { emptyJobs, goOnText, isJobData, JobBook, directContext, jobContext, unfinished, type WorkPlace, type JobCard, type JobChange, type JobMail } from '../shared/jobs';
+import { emptyJobs, goOnText, isJobData, JobBook, directContext, jobContext, newSessionContext, unfinished, type WorkPlace, type JobCard, type JobChange, type JobMail } from '../shared/jobs';
 
 export interface JobHistoryDeps {
   root: () => string | null;
@@ -25,6 +25,8 @@ export interface JobHistoryDeps {
   canWake?: (agent: string) => boolean;
   /** Where this agent's files stand now. */
   place?: (agent: string) => WorkPlace | undefined;
+  /** Has this agent had a new session since the app started? Then it wasn't there for what was cut off. */
+  newSession?: (agent: string) => boolean;
   /** Tell the bear something. */
   notify: (subject: string, body: string, job: string | null, to?: string) => void;
   /** Tell the windows. */
@@ -91,12 +93,14 @@ export class JobHistory {
     const asked = !filed.length && !yours.length && !NOT_A_REQUEST.test(prompt) && !prompt.includes(BRIEF_MARK)
       // The app starts Claude's remote control under the agent's name, and that comes back as a prompt.
       && prompt.trim() !== this.deps.nameOf?.(agent) && this.deps.personTyped(agent);
+    const began = asked ? book.waiting(agent).filter((j) => j.pieces.some((p) => p.owner === agent && p.state === 'working')) : [];
     if (asked) book.spoken(agent);
     if (!god) {
       const job = asked && !this.deps.people().has(agent) ? book.direct(agent, prompt, this.turns.has(agent)) : null;
       if (job) this.turns.set(agent, job.id);
       this.save();
-      return job && directContext(book, job);
+      const lost = began.length > 0 && this.deps.newSession?.(agent) ? newSessionContext(began) : null;
+      return [lost, job && directContext(book, job)].filter(Boolean).join('\n') || null;
     }
 
     const busy = this.turnOpen;
@@ -156,13 +160,30 @@ export class JobHistory {
     return this.load()?.holds(agent, this.deps.godId()) ?? false;
   }
 
+  /** Is this mail about work that still waits, for somebody who has other work to go on with? */
+  mailWaits(agent: string, msg: { id?: string; job?: string }): boolean {
+    return this.load()?.mailWaits(agent, msg) ?? false;
+  }
+
   /** Everybody who can be woken and had started on a job that waits, and where their files stood. */
   begun(id: string): Array<{ agent: string; place?: WorkPlace }> | null {
     const job = this.load()?.find(id);
     if (job?.state !== 'open' || !job.stopped) return null;
     return job.stopped.flatMap((agent) => {
       const work = job.pieces.filter((p) => p.owner === agent && p.state === 'working');
-      return work.length && this.deps.canWake?.(agent) !== false ? [{ agent, place: work.find((p) => p.place)?.place }] : [];
+      if (this.deps.canWake?.(agent) === false) return [];
+      if (work.length) return [{ agent, place: work.find((p) => p.place)?.place }];
+      // They hadn't started on this, but they had on something else, and going on starts them.
+      const [place] = this.holds(agent) && job.pieces.some((p) => p.owner === agent && unfinished(p)) ? this.begunBy(agent) : [];
+      return place ? [{ agent, place: place.path ? { ...place, path: place.path } : undefined }] : [];
+    });
+  }
+
+  /** Where the files stood for each job this agent had started on and that waits. Empty when it had started on none. */
+  begunBy(agent: string): Array<Partial<WorkPlace>> {
+    return (this.load()?.waiting(agent) ?? []).flatMap((j) => {
+      const work = j.pieces.filter((p) => p.owner === agent && p.state === 'working');
+      return work.length ? [work.find((p) => p.place)?.place ?? {}] : [];
     });
   }
 
@@ -201,12 +222,12 @@ export class JobHistory {
         bear = true;
       } else if (work.some((p) => p.state === 'working' || !p.mail.length)) {
         // Work nobody had started is still in the mail, and that wakes them now.
-        const { subject, body } = goOnText(on.job, work, fresh.has(agent));
+        const { subject, body } = goOnText(on.job, work, work.some((p) => p.state === 'working') && (fresh.has(agent) || !!this.deps.newSession?.(agent)), book!.waiting(agent));
         this.deps.notify(subject, body, on.job.id, agent);
       }
     }
     if (bear) {
-      const { subject, body } = goOnText(on.job, []);
+      const { subject, body } = goOnText(on.job, [], !!this.deps.newSession?.(god));
       this.deps.notify(subject, body + (lost.length ? ` Whoever had this work has left, so find out how far it got and give it out again: ${lost.join(', ')}.` : ''), on.job.id);
     }
     return true;
