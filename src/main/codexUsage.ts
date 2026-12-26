@@ -131,6 +131,8 @@ export interface CodexUsageSample extends CodexUsageTail {
   sessionId: string;
   model: string;
   usd: number;
+  /** Set: an engine's totals carry no price, so the cost is unknown, not $0. */
+  usdUnknown: true;
 }
 
 export interface CodexUsageSchedulerDeps {
@@ -179,7 +181,7 @@ export class CodexUsageScheduler {
         const usage = await (this.deps.read ?? readCodexUsage)(transcriptPath, home);
         // Forgotten while the read was in flight: this is the dead run's total.
         if (this.epochOf(agentId) !== epoch) return;
-        if (usage) this.deps.ingest({ agentId, sessionId, model, usd: 0, ...usage });
+        if (usage) this.deps.ingest({ agentId, sessionId, model, usd: 0, usdUnknown: true, ...usage });
         if (!this.deps.limits) return;
         const limits = await (this.deps.readLimits ?? readCodexRateLimits)(transcriptPath, home);
         if (limits && this.epochOf(agentId) === epoch) this.deps.limits(agentId, limits);

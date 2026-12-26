@@ -3,7 +3,7 @@
 ## Unreleased
 
 - You can pick Opus 5.6, Sonnet 5.6 and GPT-6.3 Astra
-- Fixed: estimated costs used out-of-date prices, with Opus far too high. A model with no known price now shows its cost as unknown, not a guess
+- Fixed: estimated costs used out-of-date prices, with Opus far too high. A model with no known price now shows its cost as unknown, not a guess. Codex, Antigravity and Qwen agents have no estimate, and now say so in place of $0.00
 
 ## 0.0.2
 

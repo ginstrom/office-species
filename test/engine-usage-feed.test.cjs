@@ -232,3 +232,26 @@ test('ingest and snapshot never reach telemetry\'s file fallbacks; the seam stil
   assert.equal(feed.getAgentUsage('codex-1').input, 104);
   assert.ok(lookups > 0, 'the seam still asks the fallbacks');
 });
+
+test('an engine reports tokens and no price: its cost is unknown in the windows, not $0', async (t) => {
+  const { telemetry, feed } = await wired(t);
+  const { CodexUsageScheduler } = loadTs('src/main/codexUsage.ts');
+  const { AgyUsageScheduler } = loadTs('src/main/agyUsage.ts');
+  const { QwenUsageScheduler } = loadTs('src/main/qwenUsage.ts');
+  const totals = { input: 10, output: 20, cacheRead: 30, cacheCreation: 0, ts: 9 };
+  const ingest = (sample) => feed.ingest(sample);
+
+  new CodexUsageScheduler({ codexHomeFor: () => '/codex', ingest, delayMs: 0, read: async () => totals })
+    .schedule('codex-1', '/codex/rollout-1.jsonl', 's', 'gpt-6.1-sol');
+  new AgyUsageScheduler({ isAgy: () => true, ingest, delayMs: 0, reader: { read: async () => totals, forget: () => {} } })
+    .schedule('agy-1', '123e4567-e89b-12d3-a456-426614174000', 'm');
+  await new QwenUsageScheduler({
+    target: () => ({ root: '/r', pid: 1, startedAt: 0 }),
+    ingest,
+    reader: { read: async () => ({ sessionId: 's', startedAt: 1, model: 'qwen3-coder', totals }), forget: () => {} }
+  }).poll('qwen-1');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  const usage = feed.snapshot(telemetry.snapshot()).usage;
+  assert.deepEqual(usage.map((u) => [u.agentId, u.usdUnknown]).sort(), [['agy-1', true], ['codex-1', true], ['qwen-1', true]]);
+});

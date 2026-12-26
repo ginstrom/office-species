@@ -36,6 +36,8 @@ export interface AgyUsageSample extends AgyUsageTotals {
   sessionId: string;
   model: string;
   usd: number;
+  /** Set: an engine's totals carry no price, so the cost is unknown, not $0. */
+  usdUnknown: true;
 }
 
 /** agy's brain folder for the CLI, where every conversation keeps its logs. */
@@ -178,7 +180,7 @@ export class AgyUsageScheduler {
         const usage = await this.reader.read(agentId, sessionId);
         // Forgotten while the read was in flight: this is the dead run's total.
         if (!usage || this.epochOf(agentId) !== epoch) return;
-        this.deps.ingest({ agentId, sessionId, model, usd: 0, ...usage });
+        this.deps.ingest({ agentId, sessionId, model, usd: 0, usdUnknown: true, ...usage });
       })().catch(() => { /* usage telemetry must never affect hook handling */ });
     }, this.deps.delayMs ?? 2_000);
     this.pending.set(agentId, { timer, revision });
