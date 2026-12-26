@@ -42,7 +42,8 @@ function trackProblems({ suno: s, license }) {
 
 function checkAssets(repo) {
   const files = git(repo, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0')
-    .filter((file) => file && !NOT_ASSETS.has(file) && fs.existsSync(path.join(repo, file)))
+    // isFile: a linked folder is listed too, and what's in it is listed on its own.
+    .filter((file) => file && !NOT_ASSETS.has(file) && fs.statSync(path.join(repo, file), { throwIfNoEntry: false })?.isFile())
     .filter((file) => ASSET_FOLDERS.test(file) || isBinary(file, fs.readFileSync(path.join(repo, file))));
   const { entries } = JSON.parse(fs.readFileSync(path.join(repo, REGISTER), 'utf8'));
   const problems = [];

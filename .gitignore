@@ -18,3 +18,6 @@ dist/
 audio/bakeoff/
 audio/.audition/
 audio/voice.*.jobs.json
+
+# Python bytecode, from the narration booth
+__pycache__/
