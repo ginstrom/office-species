@@ -1,6 +1,6 @@
 {
   "name": "office-species",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "description": "Your AI coding agents, run as an office of animals you can watch.",
   "main": "out/main/index.js",
