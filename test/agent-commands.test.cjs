@@ -10,6 +10,7 @@ const { spawn } = require('node:child_process');
 const loadTs = require('./load-ts.cjs');
 const { AgentCommands, parseProcesses, readProcesses, stopProcesses, treeOf } = loadTs('src/main/agentCommands.ts');
 const { CodexDaemons, stopCodexDaemon } = loadTs('src/main/codexDaemons.ts');
+const { sweepStaleAgents } = loadTs('src/main/staleAgents.ts');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const unix = { skip: process.platform === 'win32' };
@@ -17,11 +18,25 @@ const P = (pid, ppid, over = {}) => ({ pid, ppid, pgid: pid, startedAt: `s${pid}
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const temp = (t) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'office-commands-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 
+/** Made-up processes, which end when they're killed. */
+function table(rows) {
+  const s = { rows, killed: [], read: async () => s.rows.filter((p) => !s.killed.includes(p.pid)), signal: (pid, sig) => { if (sig === 'SIGKILL') s.killed.push(pid); }, alive: () => true, wait: async () => {} };
+  return s;
+}
+
+/** A Codex home whose pid file names this process. */
+function codexHome(dir, pid, processStartTime) {
+  const home = path.join(dir, 'home');
+  fs.mkdirSync(path.join(home, 'app-server-daemon'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'app-server-daemon', 'daemon.pid'), JSON.stringify({ pid, processStartTime }));
+  return home;
+}
+
 /** A stand-in agent whose command runs in a process group of its own, as Codex's do. */
-async function agent(t, dir, command) {
+async function agent(t, dir, command, sh = '/bin/sh') {
   const out = path.join(dir, 'late.txt');
   const child = spawn(process.execPath, ['-e', `
-    const c = require('node:child_process').spawn('/bin/sh', ['-c', ${JSON.stringify(command(out))}], { detached: true, stdio: 'ignore' });
+    const c = require('node:child_process').spawn(${JSON.stringify(sh)}, ['-c', ${JSON.stringify(command(out))}], { detached: true, stdio: 'ignore' });
     console.log(c.pid); setInterval(() => {}, 1000);`], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
   const shell = Number(await new Promise((r) => child.stdout.once('data', (d) => r(String(d)))));
   t.after(() => { for (const pid of [-shell, -child.pid]) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } });
@@ -149,4 +164,108 @@ test('a daemon the launch sweep can’t stop is reported for its agent', async (
   const d = new CodexDaemons({ run: async () => ({ ok: true }), sys, platform: 'darwin' });
   await d.sweep({ hiveRoot: path.join(dir, 'hive'), live: new Set(), aliasRoot });
   assert.deepEqual([d.leftover('frog'), d.leftover('pig')], [4242, null]);
+});
+
+test('an old Codex pid file whose number is somebody else’s now leads to nothing', unix, async (t) => {
+  const dir = temp(t);
+  const a = await agent(t, dir, () => 'sleep 60; true');
+  const daemons = new CodexDaemons({ run: async () => ({ ok: true }) });
+  daemons.remember('frog', { home: codexHome(dir, a.pid, 'Mon Jan  5 01:01:01 2026'), executable: 'codex', env: {} });
+  const c = new AgentCommands(path.join(dir, 'c.json'), { roots: () => new Map([['frog', [...daemons.pids('frog')]]]) });
+  await c.scan();
+  assert.deepEqual(c.recorded(), []);
+  await c.quit();
+  assert.equal(alive(a.shell), true);
+});
+
+test('what a Codex daemon has running is recorded only while the number, the time and the name are the daemon’s', async (t) => {
+  const dir = temp(t);
+  const daemons = new CodexDaemons({ run: async () => ({ ok: true }) });
+  daemons.remember('frog', { home: codexHome(dir, 10, 'Mon Jan  5 01:01:01 2026'), executable: 'codex', env: {} });
+  const sys = table([]);
+  const c = new AgentCommands(path.join(dir, 'c.json'), { roots: () => new Map([['frog', daemons.pids('frog')]]), sys });
+  const daemon = { startedAt: 'Mon Jan 5 01:01:01 2026', command: '/usr/local/bin/codex' };
+  for (const [over, want] of [[{ command: '/bin/zsh' }, []], [{ startedAt: 'Mon Jan 5 01:01:02 2026' }, []], [{}, [11]]]) {
+    sys.rows = [P(10, 1, { ...daemon, ...over }), P(11, 10)];
+    await c.scan();
+    assert.deepEqual(c.recorded().map((r) => r.pid), want);
+  }
+});
+
+test('a shell that became its own last command is reported, and not stopped', unix, async (t) => {
+  const dir = temp(t);
+  const file = path.join(dir, 'c.json');
+  const a = await agent(t, dir, () => 'sleep 1; exec sleep 60');
+  const first = new AgentCommands(file, { roots: () => new Map([['pig', [a.pid]]]) });
+  await first.scan();
+  const was = first.recorded().find((r) => r.pid === a.shell).command;
+  process.kill(a.pid, 'SIGKILL');
+  for (let i = 0; i < 50 && (await readProcesses()).find((p) => p.pid === a.shell).command === was; i++) await sleep(100);
+  const next = new AgentCommands(file, { roots: () => new Map() });
+  await next.sweep();
+  assert.equal(alive(a.shell), true, 'its name isn’t the one that was recorded');
+  assert.equal(await next.leftover('pig'), a.shell);
+  assert.equal(await new AgentCommands(file, { roots: () => new Map() }).leftover('pig'), a.shell, 'and it’s still known at the launch after');
+});
+
+test('a look under way when the app quits doesn’t save the commands from being stopped', async (t) => {
+  const sys = table([P(900001, 1), P(900002, 900001)]);
+  let roots = new Map([['pig', [900001]]]);
+  const c = new AgentCommands(path.join(temp(t), 'c.json'), { roots: () => roots, sys, every: 1 });
+  await c.scan();
+  const read = sys.read;
+  let release;
+  sys.read = async () => { sys.read = read; await new Promise((r) => { release = r; }); return read(); };
+  const look = c.scan();
+  await sleep(5);
+  // quit() reads the real processes, where these aren't, so put back what it would have found.
+  const rows = c.recorded();
+  const quit = c.quit();
+  c.rows = rows;
+  roots = new Map(); // the agents are stopped at once after it
+  c.look();
+  c.noteHook('pig', 'PreToolUse');
+  release();
+  await Promise.all([look, quit]);
+  assert.deepEqual(sys.killed, [900002]);
+  let reads = 0;
+  sys.read = async () => { reads++; return []; };
+  await sleep(30);
+  assert.equal(reads, 0, 'nor is there another look');
+});
+
+test('quitting during the launch sweep still stops what the agents have running now', async (t) => {
+  const file = path.join(temp(t), 'c.json');
+  const row = (pid) => ({ agent: 'pig', root: 1000, pid, startedAt: `s${pid}`, command: 'x' });
+  fs.writeFileSync(file, JSON.stringify([row(900002)]));
+  const sys = table([P(900002, 1), P(900003, 1)]);
+  const c = new AgentCommands(file, { roots: () => new Map(), sys });
+  const read = sys.read;
+  let release;
+  sys.read = async () => { sys.read = read; await new Promise((r) => { release = r; }); return read(); };
+  const sweep = c.sweep();
+  await sleep(5);
+  const quit = c.quit();
+  c.rows = [row(900002), row(900003)]; // what quit() would have found
+  release();
+  await Promise.all([sweep, quit]);
+  assert.deepEqual(sys.killed, [900002, 900003]);
+});
+
+test('an agent left by an earlier run whose number changes hands before its turn comes is spared', unix, async (t) => {
+  // Both are ours when the sweep checks. By the time it has stopped the first, the second is a stranger's.
+  const pids = [];
+  for (let i = 0; i < 2; i++) {
+    const child = spawn('sleep', ['60'], { stdio: 'ignore' });
+    t.after(() => child.kill('SIGKILL'));
+    pids.push(child.pid);
+  }
+  const [a, b] = pids;
+  const sys = table([P(a, 1), P(b, 1)]);
+  const signal = sys.signal;
+  sys.signal = (pid, sig) => { signal(pid, sig); if (pid === a && sig === 'SIGKILL') sys.rows = [P(b, 1, { startedAt: 'later' }), P(77, b)]; };
+  const rows = pids.map((pid) => ({ id: `t${pid}`, pid, startedAt: 'then', command: 'codex' }));
+  const r = await sweepStaleAgents(rows, () => {}, async (ids) => new Map(ids.map((pid) => [pid, { startedAt: 'then', command: 'codex' }])), sys);
+  assert.deepEqual(sys.killed, [a]);
+  assert.deepEqual([r.killed.map((e) => e.pid), r.spared.map((e) => e.pid)], [[a], [b]]);
 });

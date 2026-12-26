@@ -13,7 +13,9 @@
  * holds: only a process with the number AND the start time AND the command we
  * recorded. A process whose agent had ended before the app did may have been
  * left on purpose, a dev server say, so that one is only reported
- * (`leftover`), and so is anything that couldn't be stopped or looked up.
+ * (`leftover`), and so is anything that couldn't be stopped or looked up. So is
+ * one that kept its number and start time but has another name: a shell that
+ * ran its last command in place of itself, almost always, but that isn't proof.
  *
  * A command that started less than FIRST_LOOK_MS (or, later in a turn,
  * LOOK_EVERY_MS) before the app was killed may not have been recorded.
@@ -30,7 +32,7 @@ export interface CommandRow extends Identity {
   agent: string;
   /** The process of the agent, or of its Codex daemon, that it was under. */
   root: number;
-  /** Its agent ended first, or it couldn't be stopped: tell the person, and leave it be. */
+  /** Its agent ended first, it changed its name, or it couldn't be stopped: tell the person, and leave it be. */
   left?: true;
 }
 
@@ -79,8 +81,20 @@ export const theProcesses: Processes = {
 };
 
 const same = (a: Identity, b: Identity | undefined): boolean => !!b && a.pid === b.pid && a.startedAt === b.startedAt && a.command === b.command;
-/** The number and the time only: a shell that runs its last command in place of itself changes its name. */
+/** The number and the time only. A shell that runs its last command in place of itself changes its name,
+ *  so this is enough to report a process, or to go on with one that is being stopped, but not to pick one to stop. */
 const started = (a: Identity, b: Identity | undefined): boolean => !!b && a.pid === b.pid && a.startedAt === b.startedAt;
+
+/** A process that a Codex pid file names. The file outlives the process, so its number may be anybody's. */
+export interface RecordedCodex { pid: number; startedAt: string }
+const squash = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+/** The same process Codex recorded: same start time, and still `codex`. */
+export function isRecordedCodex(rec: RecordedCodex, live: { startedAt: string; command: string } | undefined): boolean {
+  if (!live) return false;
+  const cmd = live.command.split(/[\\/]/).pop() ?? '';
+  return cmd === 'codex' && squash(live.startedAt) === squash(rec.startedAt);
+}
 
 /** These, everything below them, and the groups any of them leads. Parents come first. */
 export function treeOf(all: readonly Proc[], roots: readonly Proc[]): Proc[] {
@@ -95,17 +109,20 @@ export function treeOf(all: readonly Proc[], roots: readonly Proc[]): Proc[] {
 /**
  * Stop these processes and everything below them. Each is held still first:
  * killing only a shell's child lets the shell go on to its next command.
- * `left` is what is still there, or what couldn't be looked up.
+ * `left` is what is still there, what couldn't be looked up, and what has
+ * changed its name, which is left alone.
  */
 export async function stopProcesses(want: readonly Identity[], sys: Processes = theProcesses): Promise<{ stopped: number[]; left: Identity[] }> {
   if (!want.length) return { stopped: [], left: [] };
   const held = new Map<number, Proc>();
+  let renamed: Identity[] = [];
   for (let pass = 0; pass < 20; pass++) {
     const all = await sys.read();
     if (!all) {
       if (!pass) return { stopped: [], left: want.filter((p) => sys.alive(p.pid)) };
       break;
     }
+    if (!pass) renamed = want.filter((w) => all.some((p) => started(w, p) && !same(w, p)));
     const found = treeOf(all, all.filter((p) => want.some((w) => same(w, p)) || started(p, held.get(p.pid)))).filter((p) => !held.has(p.pid));
     if (!found.length) break;
     for (const p of found) { held.set(p.pid, p); sys.signal(p.pid, 'SIGSTOP'); }
@@ -118,14 +135,7 @@ export async function stopProcesses(want: readonly Identity[], sys: Processes = 
     left = left.filter((p) => started(p, now.get(p.pid)));
   }
   const still = new Set(left.map((p) => p.pid));
-  return { stopped: [...held.keys()].filter((pid) => !still.has(pid)), left };
-}
-
-/** Stop the processes that have these numbers right now. Only for a caller that has just shown they're ours. */
-export async function stopPids(pids: readonly number[], sys: Processes = theProcesses): Promise<{ stopped: number[]; left: Identity[] }> {
-  const all = await sys.read();
-  if (!all) return { stopped: [], left: pids.filter(sys.alive).map((pid) => ({ pid, startedAt: '', command: '' })) };
-  return stopProcesses(all.filter((p) => pids.includes(p.pid)), sys);
+  return { stopped: [...held.keys()].filter((pid) => !still.has(pid)), left: [...left, ...renamed.filter((p) => !held.has(p.pid))] };
 }
 
 const TURN_ENDS = new Set(['Stop', 'StopFailure', 'SessionEnd']);
@@ -137,10 +147,12 @@ export class AgentCommands {
   /** One thing at a time: a look must not write over what the launch sweep still has to stop. */
   private doing: Promise<unknown> = Promise.resolve();
   private saved = '';
+  /** Set by `quit`. From then on the agents are going, so a look would take their commands for left ones. */
+  private quitting = false;
 
   constructor(private readonly file: string, private readonly deps: {
-    /** The processes of each agent that is running: its CLI, and its Codex daemon. */
-    roots: () => Map<string, number[]>;
+    /** The processes of each agent that is running: its CLI, and what the pid files of its Codex daemon say. */
+    roots: () => Map<string, (number | RecordedCodex)[]>;
     sys?: Processes;
     log?: (msg: string, detail?: unknown) => void;
     every?: number;
@@ -166,7 +178,7 @@ export class AgentCommands {
   }
 
   private arm(ms: number): void {
-    if (this.timer) return;
+    if (this.timer || this.quitting) return;
     this.timer = setTimeout(() => {
       void this.scan().finally(() => {
         this.timer = null;
@@ -188,19 +200,21 @@ export class AgentCommands {
   scan(): Promise<void> {
     return this.next(async () => {
       const all = await this.sys.read();
-      if (all) this.note(all);
+      if (all && !this.quitting) this.note(all);
     });
   }
 
   private note(all: readonly Proc[]): void {
     const now = new Map(all.map((p) => [p.pid, p]));
     const rows: CommandRow[] = [];
-    const roots = this.deps.roots();
-    const live = new Set([...roots.values()].flat());
-    for (const [agent, pids] of roots) for (const root of pids) {
-      const top = now.get(root);
-      if (!top) continue;
-      for (const { pid, startedAt, command } of treeOf(all, [top])) if (!live.has(pid)) rows.push({ agent, root, pid, startedAt, command });
+    const tops: { agent: string; top: Proc }[] = [];
+    for (const [agent, roots] of this.deps.roots()) for (const root of roots) {
+      const top = now.get(typeof root === 'number' ? root : root.pid);
+      if (top && (typeof root === 'number' || isRecordedCodex(root, top))) tops.push({ agent, top });
+    }
+    const live = new Set(tops.map(({ top }) => top.pid));
+    for (const { agent, top } of tops) {
+      for (const { pid, startedAt, command } of treeOf(all, [top])) if (!live.has(pid)) rows.push({ agent, root: top.pid, pid, startedAt, command });
     }
     // No longer under an agent that is still here: it was set going on its own, and it isn't the agent's any more.
     // Under one that has ended: nobody can say, so it's kept to be reported.
@@ -218,20 +232,19 @@ export class AgentCommands {
     if (!ours.length) return;
     const { stopped, left } = await stopProcesses(ours, this.sys);
     const still = new Set(left.map((p) => p.pid));
-    this.rows = [
-      ...this.rows.filter((r) => r.left),
-      ...ours.filter((r) => still.has(r.pid)).map((r) => ({ ...r, left: true as const }))
-    ];
+    // `quit` may have written down more while this was going on.
+    this.rows = this.rows.flatMap((r) => (!ours.some((o) => started(o, r)) ? [r] : still.has(r.pid) ? [{ ...r, left: true as const }] : []));
     this.save();
     if (stopped.length || left.length) this.deps.log?.(`[agent-commands] ${when}`, { stopped, left: [...still] });
   }
 
   /**
    * At quit, called just BEFORE the agents are stopped: once they have gone,
-   * nothing leads to their commands. Whatever isn't stopped in time stays
-   * recorded for the next launch.
+   * nothing leads to their commands. What there's no time to try is stopped at
+   * the next launch. What was tried and wouldn't stop is only reported then.
    */
   quit(): Promise<void> {
+    this.quitting = true;
     if (this.timer) clearTimeout(this.timer);
     this.busy.clear();
     const all = this.rows.length || this.deps.roots().size ? readProcessesNow() : null;

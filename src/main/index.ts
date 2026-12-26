@@ -23,7 +23,7 @@ import { writeFleet } from '../core/fleet';
 import { createElectronHost } from './electronHost';
 import { installWindowHealth, installProcessHealth, logQuitPromptDecision } from './rendererHealth';
 import { AgentLedger, sweepStaleAgents, takePreviousLedger } from './staleAgents';
-import { AgentCommands } from './agentCommands';
+import { AgentCommands, type RecordedCodex } from './agentCommands';
 import { CodexDaemons } from './codexDaemons';
 import { resolveCommand as resolveCliCommand, isSafeCommandName, shellPathGeneration, shellPathReady } from './shellEnv';
 import { initUpdateNotice } from './updater';
@@ -928,7 +928,7 @@ const qwenUsage = new QwenUsageScheduler({
 /** What the agents have running (agentCommands.ts), read back at the next launch. */
 const agentCommands = new AgentCommands(join(app.getPath('userData'), 'agent-commands.json'), {
   roots: () => {
-    const pids = new Map<string, number[]>();
+    const pids: Map<string, (number | RecordedCodex)[]> = new Map();
     for (const [ptyId, agentId] of ptyToAgent) {
       const pid = ptyManager.info(ptyId)?.pid;
       if (pid) pids.set(agentId, [...(pids.get(agentId) ?? []), pid, ...codexDaemons.pids(agentId)]);
@@ -8800,7 +8800,7 @@ app.on('will-quit', (e) => {
     ]),
     hiveDrained,
     codexDaemons.stopAll(2_500),
-    // What isn't stopped by then is stopped at the next launch.
+    // What it hasn't got to by then is stopped at the next launch.
     Promise.race([commandsStopped, new Promise<void>((r) => setTimeout(r, 2_500))])
   ]).then(finish, finish);
 });

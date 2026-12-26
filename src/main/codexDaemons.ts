@@ -18,8 +18,8 @@
  * With the agent gone the daemon goes on with its turn, and each command it
  * runs is in a process group of its own. So at launch, at quit and before a
  * restart, the daemon isn't asked to stop: it is held still and killed with
- * everything below it (agentCommands.ts). What couldn't be stopped is kept for
- * `leftover`, and nobody goes on with that agent's work meanwhile.
+ * everything below it (agentCommands.ts). What the launch sweep couldn't stop
+ * is kept for `leftover`, and nobody goes on with that agent's work meanwhile.
  *
  * Windows: the app starts no daemon there (enableCodexRemoteForSpawn returns
  * at once), so every entry point here is a no op on win32.
@@ -28,7 +28,7 @@ import { execFile } from 'node:child_process';
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { codexRemoteAliasPath, CODEX_REMOTE_ALIAS_ROOT } from '../shared/codexRemote';
-import { stopProcesses, theProcesses, type Processes } from './agentCommands';
+import { isRecordedCodex, stopProcesses, theProcesses, type Processes, type RecordedCodex } from './agentCommands';
 import { parsePsIdentities, type ProcessIdentity } from './staleAgents';
 
 export const DAEMON_PID_FILE = join('app-server-daemon', 'daemon.pid');
@@ -48,10 +48,8 @@ export interface CodexDaemonDeps {
   sys?: Processes;
 }
 
-interface Recorded { pid: number; startedAt: string }
-
 /** A Codex pid file: {"pid":29082,"processStartTime":"Mon Nov  2 03:40:36 2026",...}. */
-export function readCodexPidFile(path: string): Recorded | null {
+export function readCodexPidFile(path: string): RecordedCodex | null {
   try {
     const j = JSON.parse(readFileSync(path, 'utf8')) as { pid?: unknown; processStartTime?: unknown };
     if (!Number.isInteger(j.pid) || (j.pid as number) <= 1) return null;
@@ -60,14 +58,7 @@ export function readCodexPidFile(path: string): Recorded | null {
   } catch { return null; }
 }
 
-const squash = (s: string): string => s.replace(/\s+/g, ' ').trim();
-
-/** The same process Codex recorded: same start time, and still `codex`. */
-export function isRecordedCodex(rec: Recorded, live: ProcessIdentity | undefined): boolean {
-  if (!live) return false;
-  const cmd = live.command.split(/[\\/]/).pop() ?? '';
-  return cmd === 'codex' && squash(live.startedAt) === squash(rec.startedAt);
-}
+export { isRecordedCodex };
 
 /** One `ps` in the C locale, which is how Codex writes processStartTime. */
 function psIdentities(pids: number[]): Promise<Map<number, ProcessIdentity>> {
@@ -81,10 +72,10 @@ function psIdentities(pids: number[]): Promise<Map<number, ProcessIdentity>> {
   });
 }
 
-function recordedPids(home: string): Recorded[] {
+function recordedPids(home: string): RecordedCodex[] {
   return [DAEMON_PID_FILE, UPDATER_PID_FILE]
     .map((f) => readCodexPidFile(join(home, f)))
-    .filter((r): r is Recorded => r !== null);
+    .filter((r): r is RecordedCodex => r !== null);
 }
 
 /** Stop one home's daemon and its helper. Returns the pids it killed by hand.
@@ -132,10 +123,11 @@ export class CodexDaemons {
 
   remember(agentId: string, ref: CodexDaemonRef): void { this.refs.set(agentId, ref); }
   has(agentId: string): boolean { return this.refs.has(agentId); }
-  /** The daemon this agent is served by, and its helper. */
-  pids(agentId: string): number[] {
+  /** What the pid files say of the daemon this agent is served by, and its helper. Codex doesn't always
+   *  remove them, so whoever uses a number has to check it first (isRecordedCodex). */
+  pids(agentId: string): RecordedCodex[] {
     const ref = this.refs.get(agentId);
-    return ref ? recordedPids(ref.home).map((r) => r.pid) : [];
+    return ref ? recordedPids(ref.home) : [];
   }
   /** A daemon or a command of this agent's from an earlier run that is still there, or null. */
   leftover(agentId: string): number | null {
