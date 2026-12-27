@@ -57,8 +57,14 @@ export interface ApprovalDesk {
   tick(now: number): void;
   onSettled(cb: (id: string, how: Settled) => void): () => void;
   onChange(cb: () => void): () => void;
-  /** A held request went back to its terminal because somebody came, or time ran out: the engine asks there now. */
+  /** A held request went back to its terminal because somebody came, or time ran out: the engine asks there now.
+   *  Not said of one that was dropped, since no terminal asks about it. */
   onReturned(cb: (held: Held) => void): () => void;
+  /** Requests that were dropped and that nothing has ended yet, the newest of each agent and helper. */
+  dropped(): Held[];
+  onDropped(cb: () => void): () => void;
+  /** The person has seen that one was dropped. */
+  forget(id: string): void;
   /** The app quits: everything held is let go, and nothing is held after. */
   close(): void;
 }
@@ -196,7 +202,13 @@ interface Mark { agent: string; helper?: string; engine: ApprovalEngine; match: 
 interface Waiting extends Mark { held: Held; request: HookRequest; idle?: boolean }
 interface Answered extends Mark { id: string; decision: 'allow' | 'deny'; writing: boolean; how?: Settled }
 /** `gone`: a key seems to have answered it. That's a guess, so only an event takes it off the list. */
-interface AtDesk { gone?: boolean; agent: string; helper?: string; engine?: ApprovalEngine; match?: string; why: DeskReason }
+interface AtDesk {
+  gone?: boolean; agent: string; helper?: string; engine?: ApprovalEngine; match?: string; why: DeskReason;
+  /** A dropped request: what it was, and whether a turn has begun since. */
+  held?: Held; again?: boolean;
+}
+/** Dropped requests have no prompt in any terminal. */
+const asks = (d: AtDesk): boolean => d.why !== 'dropped';
 
 export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
   const log = host.log ?? ((line: string) => console.error(line));
@@ -212,6 +224,8 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
   const settledListeners = new Set<(id: string, how: Settled) => void>();
   const changeListeners = new Set<() => void>();
   const returnedListeners = new Set<(held: Held) => void>();
+  const droppedListeners = new Set<() => void>();
+  let saidDropped = '';
   let closed = false;
 
   /** A part that fails means no: nothing is held on a guess. */
@@ -233,16 +247,24 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
     each([() => host.attention.setHeld([...waiting.values()].map(({ held: { id, agent, at } }) => ({ id, agent, at }))), ...changeListeners]);
   }
 
-  /** Tells who needs the person why each terminal waits: the newest reason of each agent. */
+  const dropped = (): Held[] => [...new Map(atDesk.flatMap((d) => (d.held && !d.gone ? [[JSON.stringify([d.agent, d.helper ?? '']), d.held] as const] : []))).values()];
+
+  /** Tells who needs the person why each terminal waits: the newest reason of each agent, and a prompt that is
+   *  still there before anything that was dropped. */
   function tellDesk(): void {
-    const now = new Map(atDesk.filter((d) => !d.gone).map((d) => [d.agent, d.why]));
+    const left = atDesk.filter((d) => !d.gone);
+    const now = new Map([...left.filter((d) => !asks(d)), ...left.filter(asks)].map((d) => [d.agent, d.why]));
     for (const agent of [...told.keys()]) if (!now.has(agent)) { told.delete(agent); each([() => host.attention.setDesk(agent, null)]); }
     for (const [agent, why] of now) if (told.get(agent) !== why) { told.set(agent, why); each([() => host.attention.setDesk(agent, why)]); }
+    const ids = dropped().map((h) => h.id).join();
+    if (ids === saidDropped) return;
+    saidDropped = ids;
+    each(droppedListeners);
   }
   function putAtDesk(...entries: AtDesk[]): void {
     for (const { agent } of entries) {
       const t = typed.get(agent);
-      if (!atDesk.some((d) => d.agent === agent)) typed.delete(agent);
+      if (!atDesk.some((d) => d.agent === agent && asks(d))) typed.delete(agent);
       else if (t) t.at = undefined;
     }
     atDesk = [...atDesk, ...entries].slice(-MAX_AT_DESK);
@@ -253,8 +275,8 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
     if (left.length === atDesk.length) return;
     // The answer to one that's gone doesn't count for the next.
     for (const [agent, t] of typed) {
-      t.answers = Math.max(0, t.answers - atDesk.filter((d) => d.agent === agent && !d.gone && which(d)).length);
-      if (!left.some((d) => d.agent === agent)) typed.delete(agent);
+      t.answers = Math.max(0, t.answers - atDesk.filter((d) => d.agent === agent && !d.gone && asks(d) && which(d)).length);
+      if (!left.some((d) => d.agent === agent && asks(d))) typed.delete(agent);
     }
     atDesk = left;
     tellDesk();
@@ -277,16 +299,15 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
       }
     }
     changed();
-    const back = gone.flatMap(({ held, idle }): Held[] => (idle ? [{ ...held, dropped: true }] : why === 'back' || why === 'timeout' ? [held] : []));
-    each(back.flatMap((held) => [...returnedListeners].map((cb) => () => cb(held))));
+    if (why === 'back' || why === 'timeout') each(gone.filter((w) => !w.idle).flatMap(({ held }) => [...returnedListeners].map((cb) => () => cb(held))));
     // The prompt is in the terminal now. After 'over' and 'closed' there's none.
     const reason: DeskReason | undefined = why === 'timeout' ? 'timed-out' : why === 'terminal' || why === 'back' ? 'at-desk'
       : why === 'off' ? 'not-held' : undefined;
-    const asks = gone.flatMap(({ agent, helper, engine, match, idle }) => {
-      const now = idle ? 'dropped' as const : reason;
-      return now ? [{ agent, helper, engine, match, why: now }] : [];
+    const entries = gone.flatMap(({ agent, helper, engine, match, idle, held }): AtDesk[] => {
+      if (idle) return [{ agent, helper, engine, match, why: 'dropped', held: { ...held, dropped: true } }];
+      return reason ? [{ agent, helper, engine, match, why: reason }] : [];
     });
-    if (asks.length && on()) putAtDesk(...asks);
+    if (entries.length && on()) putAtDesk(...entries);
   }
 
   /** Somebody's turn ended, or the whole session did. `keep`: what goes on waiting all the same. */
@@ -308,6 +329,9 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
     return new Set(list.filter((a) => a.decision === 'deny' && allowed.has(a.match)).map((a) => a.match));
   }
 
+  /** Of this agent: a helper's own, or with no helper, all of them, as its helpers can't ask again. */
+  const theirs = (agent: string, helper: string | undefined) => (d: AtDesk): boolean => d.agent === agent && (!helper || d.helper === helper);
+
   /** A tool ran. */
   function ran(agent: string, o: Parameters<ApprovalDesk['noteHook']>[2]): void {
     const same = (m: Mark | AtDesk): boolean => m.agent === agent && !!m.engine && m.match === matchOf(o, m.engine);
@@ -318,10 +342,19 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
     else if (allow) say(allow, 'applied');
     else if (got.length) for (const a of got) say(a, waits.length ? 'unconfirmed' : 'desk');
 
+    // It ran after all, so nothing is left to say about a dropped one.
+    dropAtDesk((d) => !asks(d) && same(d));
+
     if (waits.length > 1 || (waits.length && !allow)) {
-      letGo(waits, 'over');
+      const asking = waits.filter((w) => !w.idle);
+      // Idle ones have no prompt. When the allow explains the run they go on waiting. When nothing does, they are let
+      // go without a word: a match has just run, so "nothing ran" may not be true.
+      const gone = allow ? asking : waits;
+      for (const w of gone) w.idle = false;
+      const still = asking.slice(allow ? 0 : 1);
+      letGo(gone, 'over');
       // One of them ran. The others are asking in the terminal now.
-      if (on()) putAtDesk(...waits.slice(allow ? 0 : 1).map(({ helper, engine, match }) => ({ agent, helper, engine, match, why: 'not-held' as const })));
+      if (on()) putAtDesk(...still.map(({ helper, engine, match }) => ({ agent, helper, engine, match, why: 'not-held' as const })));
     } else if (!waits.length && !got.length) {
       const first = atDesk.find(same);
       dropAtDesk((d) => d === first);
@@ -331,6 +364,8 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
   return {
     request(r) {
       if (!on()) return undefined;
+      // A later request says more than that an earlier one was dropped.
+      dropAtDesk((d) => !asks(d) && theirs(r.agent, r.helper)(d));
       const now = host.now();
       askedAt.set(r.agent, now);
       let why: DeskReason | undefined;
@@ -386,7 +421,7 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
       if (!helper) each([() => host.attention.answered(agent)]);
       if (a.how) say(a, a.how);
       // No further end of turn comes to say it, and a denied command can't run.
-      else if (entry.idle && decision === 'deny') say(a, 'applied');
+      else if (entry.idle && decision === 'deny') say(a, mixedIn([...answered.values()].filter((x) => x.agent === agent)).has(match) ? 'unconfirmed' : 'applied');
       return 'handed';
     },
 
@@ -413,6 +448,10 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
         if (event === 'Stop' || event === 'SubagentStop') {
           for (const w of waiting.values()) if (own(w) && w.engine === 'codex') w.idle = true;
         }
+        // A turn begun since a request was dropped, and done with, ends what was said of it. The one under way when
+        // it was dropped doesn't count: it may be seconds long.
+        if (event === 'UserPromptSubmit') for (const d of atDesk) if (!asks(d) && theirs(agent, o.helper)(d)) d.again = true;
+        if (event === 'Stop') dropAtDesk((d) => !asks(d) && !!d.again && theirs(agent, o.helper)(d));
         return ended(own, true, (w) => event === 'Stop' && w.engine === 'codex');
       }
       if (RAN.has(event)) ran(agent, o);
@@ -429,22 +468,26 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
       if (!all.length) return;
       const closes = CLOSES.test(data);
       const mine = all.filter((d) => !d.gone);
+      const asking = mine.filter(asks);
       const answer = ANSWERS[all.at(-1)!.engine ?? 'claude'].test(data);
       // The terminal's own reports start with Esc too.
       if (!closes && !answer && (!data || data.startsWith('\x1b'))) return;
-      const answers = (typed.get(agent)?.answers ?? 0) + (answer && mine.length ? 1 : 0);
+      const answers = (typed.get(agent)?.answers ?? 0) + (answer && asking.length ? 1 : 0);
       // After a "No" neither engine sends a hook. With several prompts, each answer is only one's.
-      const gone = mine.length > 0 && (closes || answers >= mine.length);
-      typed.set(agent, { answers: gone ? 0 : answers, at: host.now() });
+      const gone = mine.length > 0 && (closes || (asking.length ? answers >= asking.length : answer));
+      // What was only dropped leaves no prompt to count answers for.
+      if (mine.length === asking.length || asking.length) typed.set(agent, { answers: gone ? 0 : answers, at: host.now() });
       if (!gone) return;
-      for (const d of mine) d.gone = true;
+      for (const d of asking) d.gone = true;
+      // Whoever answers at the terminal has seen what was dropped there too.
+      dropAtDesk((d) => d.agent === agent && !asks(d));
       tellDesk();
     },
 
     holdsInput(agent) {
       if ([...waiting.values()].some((w) => w.agent === agent)) return true;
       // A dropped request left no prompt.
-      if (!atDesk.some((d) => d.agent === agent && d.why !== 'dropped')) return false;
+      if (!atDesk.some((d) => d.agent === agent && asks(d))) return false;
       // One "No" may have ended several, so any key is enough for a look.
       const at = typed.get(agent)?.at;
       return at !== undefined && host.now() - at >= NEXT_PROMPT_MS ? 'look' : true;
@@ -465,6 +508,12 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
     onSettled(cb) { settledListeners.add(cb); return () => { settledListeners.delete(cb); }; },
     onChange(cb) { changeListeners.add(cb); return () => { changeListeners.delete(cb); }; },
     onReturned(cb) { returnedListeners.add(cb); return () => { returnedListeners.delete(cb); }; },
+    dropped,
+    onDropped(cb) { droppedListeners.add(cb); return () => { droppedListeners.delete(cb); }; },
+    forget(id) {
+      const one = atDesk.find((d) => d.held?.id === id);
+      if (one) dropAtDesk((d) => !asks(d) && d.agent === one.agent && d.helper === one.helper);
+    },
 
     close() {
       closed = true;

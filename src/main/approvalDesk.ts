@@ -19,7 +19,7 @@ export interface ApprovalSources {
   phone(): Phone['approvals'] | undefined;
   /** The lock and the idle time. A throw: this computer can't say. */
   idle(): DeskReading;
-  send(...message: ['approval:changed', Held[]] | ['approval:returned', Held]): void;
+  send(...message: ['approval:changed', Held[]] | ['approval:returned', Held] | ['approval:dropped', Held[]]): void;
   platform?: string;
   env?: Record<string, string | undefined>;
   /** Calls back once a second until it's stopped. */
@@ -68,11 +68,14 @@ export function startApprovals(from: ApprovalSources): MainApprovals {
     from.send('approval:changed', held);
   });
   desk.onReturned((held) => from.send('approval:returned', held));
+  desk.onDropped(() => from.send('approval:dropped', desk.dropped()));
   from.attention.onTerminalGone((agentId) => desk.noteTerminal(agentId, false));
   from.hookServer.setApprovals(createApprovalRoute({ desk, registry: from.registry }));
 
   const check = (event: IpcMainInvokeEvent): void => { if (!from.allowed(event)) throw new Error('not allowed'); };
   from.ipcMain.handle('approval:list', (event) => { check(event); return desk.list(); });
+  from.ipcMain.handle('approval:dropped', (event) => { check(event); return desk.dropped(); });
+  from.ipcMain.handle('approval:forget', (event, id: unknown) => { check(event); if (typeof id === 'string') desk.forget(id); });
   from.ipcMain.handle('approval:release', (event, id: unknown) => { check(event); if (typeof id === 'string') desk.release(id, 'terminal'); });
 
   return {

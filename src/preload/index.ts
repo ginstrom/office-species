@@ -1477,6 +1477,14 @@ const api = {
     ipcRenderer.on('approval:returned', listener);
     return () => ipcRenderer.removeListener('approval:returned', listener);
   },
+  /** Requests that were dropped: nothing ran and no terminal asks. The window can only dismiss one. */
+  approvalDropped: (): Promise<Held[]> => ipcRenderer.invoke('approval:dropped'),
+  approvalForget: (id: string): Promise<void> => ipcRenderer.invoke('approval:forget', id),
+  onApprovalsDropped: (cb: (held: Held[]) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, held: Held[]) => cb(held);
+    ipcRenderer.on('approval:dropped', listener);
+    return () => ipcRenderer.removeListener('approval:dropped', listener);
+  },
   /** Settings, スマホ (contract P13; main/phone/index.ts). */
   phoneState: (): Promise<PhoneState> => ipcRenderer.invoke('phone:state'),
   onPhoneChanged: (cb: (state: PhoneState) => void): (() => void) => {

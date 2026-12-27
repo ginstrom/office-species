@@ -266,7 +266,7 @@ The card has no "allow" button. The terminal is where you answer at the desk, an
 
 **How long: 9 minutes.** Both engines give the hook 10, and the spike saw a wait of nearly that long work in Claude Code and one of 6 minutes 41 in Codex. When it ends, the hook returns no decision.
 
-**Codex may end its turn first** (seen with 0.180.0 and `gpt-6-luna`, after 2 to 3 minutes): its model stops polling the command while the hook waits, and `Stop` fires. An allow sent after that still runs the command, so the request stays held. Codex shows no prompt for it any more, and with no decision nothing runs. So if it then ends unanswered (you come back, the time is up, new work reaches the agent), the desk and the phone say it was dropped.
+**Codex may end its turn first** (seen with 0.180.0 and `gpt-6-luna`, after 2 to 3 minutes): its model stops polling the command while the hook waits, and `Stop` fires. An allow sent after that still runs the command, so the request stays held. Codex shows no prompt for it any more, and with no decision nothing runs. So if it then ends unanswered (you come back, the time is up, new work reaches the agent), the desk and the phone say it was dropped. They say so until the agent asks again, what was asked runs after all, a later turn has begun and ended, or you deal with it (a key in its terminal, or closing the line on the computer). A helper's request is dropped when the helper ends, because an allow after that was never tried.
 
 **A silent end is never an allow.** A timeout, an error, a closed connection, a restart, or turning phone access off all return no decision, and the engine asks in the terminal.
 
@@ -506,6 +506,8 @@ export interface ApprovalDesk {
   answer(id: string, digest: string, decision: 'allow' | 'deny', device: string): Promise<'handed' | 'gone' | 'changed'>;
   release(id: string, why: 'terminal' | 'back' | 'timeout' | 'closed' | 'over' | 'off'): void;
   list(): Held[];
+  dropped(): Held[];
+  forget(id: string): void;
   onSettled(cb: (id: string, how: 'applied' | 'desk' | 'unconfirmed') => void): () => void;
 }
 ```
@@ -514,8 +516,8 @@ export interface ApprovalDesk {
 - The decision goes only to the connection that asked. It's `handed` when that write finishes, and `gone` if the connection had closed. Claude's main agent shows its own prompt meanwhile, and if somebody answered there, it ignores ours without an error.
 - An allow is exactly `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`. A deny adds a short `message`. `updatedInput`, `updatedPermissions` and `interrupt` are never sent.
 - Held requests are in memory only.
-- **A request is over** when its connection closes, when a matching `PostToolUse` or `PostToolUseFailure` arrives, or when the same agent's `Stop`, `UserPromptSubmit` or `SessionStart` arrives, its session ends or its terminal exits. A closed connection alone isn't enough: after a "Yes" in Claude's terminal, the hook keeps waiting until the tool has finished.
-- **Matching** is by session, sub agent, tool and input, because the engines send no call ID with the request. For Codex only `command` is compared. If more than one waiting request matches, all of them are released to the terminal.
+- **A request is over** when its connection closes, when a matching `PostToolUse` or `PostToolUseFailure` arrives, or when the same agent's `Stop` (not Codex's: see above), `UserPromptSubmit` or `SessionStart` arrives, its session ends or its terminal exits. A closed connection alone isn't enough: after a "Yes" in Claude's terminal, the hook keeps waiting until the tool has finished.
+- **Matching** is by session, sub agent, tool and input, because the engines send no call ID with the request. For Codex only `command` is compared. If more than one waiting request matches, all of them are released to the terminal. Codex requests whose turn has ended have no prompt there: they go on waiting when an allow explains the run, and are let go without a word when nothing does.
 - **What became of an answer:**
 
 | Answer | Then | Means |

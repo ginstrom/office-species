@@ -11,6 +11,6 @@ export interface Held {
   /** The agent's own words for why. */
   reason?: string;
   at: number; until: number;
-  /** Only on one that went back: its Codex turn had ended, so nothing ran and its terminal asks nothing. */
+  /** Only on one in the list of dropped ones: its Codex turn had ended, so nothing ran and its terminal asks nothing. */
   dropped?: true;
 }

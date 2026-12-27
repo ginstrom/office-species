@@ -77,10 +77,12 @@ export function HeldCard({ held, name, answer }: { held: Held; name: string; ans
 /** Of those that went back to their terminals, the agents' that have asked nothing new since. */
 export const stillAsking = (returned: Held[], held: Held[]): Held[] => returned.filter((r) => !held.some((h) => h.agent === r.agent));
 
-/** What main holds, as it changes. */
-function useHeld(): { held: Held[]; returned: Held[]; forget: (id: string) => void } {
+/** What main holds and has dropped, as it changes. */
+function useHeld(): { held: Held[]; returned: Held[]; dropped: Held[]; forget: (id: string) => void } {
   const [held, setHeld] = useState<Held[]>([]);
   const [returned, setReturned] = useState<Held[]>([]);
+  // Main's own list: a line stays until it's closed or its reason goes, and a reload gets it back.
+  const [dropped, setDropped] = useState<Held[]>([]);
   useEffect(() => {
     let told = false;
     const off = window.cth.onApprovalsChanged?.((list) => {
@@ -95,16 +97,19 @@ function useHeld(): { held: Held[]; returned: Held[]; forget: (id: string) => vo
       setReturned((list) => [...list.filter((h) => h.agent !== one.agent), one]);
       setTimeout(() => setReturned((list) => list.filter((h) => h.id !== one.id)), SAID_MS);
     });
-    return () => { off?.(); offReturned?.(); };
+    let toldDropped = false;
+    const offDropped = window.cth.onApprovalsDropped?.((list) => { toldDropped = true; setDropped(list); });
+    void window.cth.approvalDropped?.().then((list) => { if (!toldDropped) setDropped(list); }).catch(() => {});
+    return () => { off?.(); offReturned?.(); offDropped?.(); };
   }, []);
-  return { held, returned, forget: (id) => setReturned((list) => list.filter((h) => h.id !== id)) };
+  return { held, returned, dropped, forget: (id) => setReturned((list) => list.filter((h) => h.id !== id)) };
 }
 
 export function ApprovalCard(): JSX.Element | null {
   const { t } = useTranslation();
-  const { held, returned, forget } = useHeld();
+  const { held, returned, dropped, forget } = useHeld();
   const agents = useStore((s) => s.agents);
-  if (!held.length && !returned.length) return null;
+  if (!held.length && !returned.length && !dropped.length) return null;
   const nameOf = (id: string): string => agents.find((a) => a.id === id)?.name ?? id;
   const toTerminal = (one: Held): void => {
     void window.cth.approvalRelease(one.id);
@@ -120,8 +125,14 @@ export function ApprovalCard(): JSX.Element | null {
       {held.map((one) => <HeldCard key={one.id} held={one} name={nameOf(one.agent)} answer={() => toTerminal(one)} />)}
       {returned.map((one) => (
         <div key={one.id} data-approval-returned role="status" style={{ ...BOX, flexDirection: 'row', alignItems: 'center' }}>
-          <span style={{ flex: 1 }}>{t(one.dropped ? 'phone.approval.card.dropped' : 'phone.approval.card.returned', { agent: nameOf(one.agent) })}</span>
+          <span style={{ flex: 1 }}>{t('phone.approval.card.returned', { agent: nameOf(one.agent) })}</span>
           <PixelButton variant="ghost" size="sm" style={{ minWidth: 44, minHeight: 44 }} title={t('common.close')} onClick={() => forget(one.id)}>✕</PixelButton>
+        </div>
+      ))}
+      {dropped.map((one) => (
+        <div key={one.id} data-approval-dropped role="status" style={{ ...BOX, flexDirection: 'row', alignItems: 'center' }}>
+          <span style={{ flex: 1 }}>{t('phone.approval.card.dropped', { agent: nameOf(one.agent) })}</span>
+          <PixelButton variant="ghost" size="sm" style={{ minWidth: 44, minHeight: 44 }} title={t('common.close')} onClick={() => void window.cth.approvalForget(one.id)}>✕</PixelButton>
         </div>
       ))}
     </div>

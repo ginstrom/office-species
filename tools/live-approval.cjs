@@ -176,17 +176,22 @@ function standIn() {
     const input = name === 'claude' ? { file_path: file, content: 'ok' }
       : { command: `touch ${file}`, description: 'writes a marker', sandbox_permissions: 'require_escalated' };
     record();
+    // As the real Codex does: its model gives up, and the turn ends while the hook still waits. From then on there
+    // is no prompt, so no decision means that nothing happens.
+    let gaveUp = false;
     const answer = await new Promise((resolve) => {
       const child = spawn('/bin/sh', ['-c', hookLine()], { env: process.env, stdio: ['pipe', 'pipe', 'ignore'] });
       let out = '';
+      const patience = name === 'codex' && setTimeout(() => { gaveUp = true; said = 'still waiting for approval'; draw(); void tell('Stop'); }, 2000);
       child.stdout.on('data', (d) => { out += d; });
-      child.on('close', () => resolve(out));
+      child.on('close', () => { clearTimeout(patience); resolve(out); });
       child.stdin.end(JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: session, cwd, tool_name: tool, tool_input: input }));
     });
     if (answer.includes('"allow"')) {
       fs.writeFileSync(file, name === 'claude' ? 'ok' : '');
       await tell('PostToolUse', { tool_name: tool, tool_input: name === 'claude' ? input : { command: input.command }, tool_response: '' });
     } else if (!answer.includes('"deny"')) {
+      if (gaveUp) return;
       waitingAtPrompt = true;
       draw();
       return;
@@ -203,7 +208,8 @@ function standIn() {
     }
     said = 'DONE';
     draw();
-    await tell('Stop');
+    // One `Stop` for each turn.
+    if (!gaveUp) await tell('Stop');
   }
   process.stdin.setRawMode(true);
   process.stdin.on('data', (chunk) => {
@@ -681,7 +687,11 @@ async function ask(run, name) {
       }
       return null;
     }, 150_000);
-    if (got?.request) return { ...got, file, from };
+    if (got?.request) {
+      // The stand-in's turn ends while its request is held: nothing is answered before that.
+      if (DRY && name === 'codex') await must(run, 'the stand-in to end its turn', async () => gaveUp(name, from), 30_000);
+      return { ...got, file, from };
+    }
     if (!got) throw new Error(`${name} asked for nothing within 150 s`);
     // Somebody at the desk, or the model asked for something else first, or in a form a phone may not answer.
     result.notes.push(`${name}: a request stayed at the desk (${got.need.why}), attempt ${attempt}`);
@@ -714,6 +724,9 @@ async function answered(run, name, what, decision, before) {
   return request.id;
 }
 
+/** Has Codex given up on a request asked since `from`, and ended its turn? A stand-in names itself as `helper` does. */
+const gaveUp = (name, from) => name === 'codex' && timeline().some((e) => e.ev === 'hook' && e.name === 'Stop' && (e.agent ?? e.helper) === ENGINES[name].agent && Date.parse(e.t) >= from);
+
 /** Held, gone back to the terminal without an answer: how, and what is left there. */
 async function returned(run, name, what, held, why) {
   const { request, file, from, at } = held;
@@ -724,9 +737,9 @@ async function returned(run, name, what, held, why) {
   const seconds = Math.round((Date.now() - at) / 1000);
   const native = promptOnScreen(rows) || ENGINES[name].nativePrompt.test(terminal);
   // Codex may have given up and ended its turn: then no prompt is left, and the app has to say the request was dropped.
-  const gaveUp = name === 'codex' && timeline().some((e) => e.ev === 'hook' && e.name === 'Stop' && e.agent === ENGINES[name].agent && Date.parse(e.t) >= from);
-  const expect = gaveUp ? 'dropped' : why;
-  if (!native && !gaveUp) {
+  const over = gaveUp(name, from);
+  const expect = over ? 'dropped' : why;
+  if (!native && !over) {
     const file_ = `${REPORT.slice(0, -3)}-${name}-${why}.terminal.txt`;
     fs.writeFileSync(file_, terminal);
     result.notes.push(`${name}: no native prompt recognised; the terminal's end is in ${file_}`);
@@ -736,7 +749,7 @@ async function returned(run, name, what, held, why) {
     [`released because "${expect}"`]: need?.why === expect,
     'gone from the phone': !heldFor(run, name),
     'no marker was written': !fs.existsSync(file),
-    ...(gaveUp ? {} : { 'the engine asks in its terminal': native })
+    ...(over ? {} : { 'the engine asks in its terminal': native })
   }, { seconds, ID: request.id.slice(0, 6) });
   await press(run, name, '\x1b');
 }

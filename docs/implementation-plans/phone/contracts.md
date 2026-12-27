@@ -51,7 +51,7 @@ export type RefusedWhy = 'expired' | 'answered' | 'gone' | 'changed' | 'not-perm
 /** `handed`: an approval's answer reached the engine. The stage is still 'acknowledged'. */
 export interface OutcomeDetail { handed?: boolean; by?: 'desktop' | 'phone'; at?: string; problems?: GoOnProblem[] }
 
-export type DeskReason = 'needs-more' | 'cannot-show' | 'not-proven' | 'no-hook' | 'engine' | 'at-desk' | 'timed-out' | 'not-held';
+export type DeskReason = 'needs-more' | 'cannot-show' | 'not-proven' | 'no-hook' | 'engine' | 'at-desk' | 'timed-out' | 'not-held' | 'dropped';
 
 export interface PhoneSnapshot {
   office: { name: string; lang: string };
@@ -344,7 +344,8 @@ export function createCommandGate(deps: GateDeps): CommandGate;
 
 ```ts
 export interface Held { id: string; digest: string; agent: string; helper?: string; engine: 'claude' | 'codex';
-  cwd: string; tool: string; input: unknown; reason?: string; at: number; until: number }
+  cwd: string; tool: string; input: unknown; reason?: string; at: number; until: number;
+  dropped?: true }                                   // added: only in `dropped()`
 export interface HookRequest { agent: string; helper?: string; engine: 'claude' | 'codex'; session?: string; cwd: string; tool?: string; input?: unknown; reason?: string;
   reply(body: object | null): Promise<boolean>;      // true: written. null: no output, "no decision"
   onClosed(cb: () => void): void }
@@ -363,12 +364,15 @@ export interface ApprovalDesk {
   tick(now: number): void;
   onSettled(cb: (id: string, how: 'applied' | 'desk' | 'unconfirmed') => void): () => void;
   onChange(cb: () => void): () => void;
-  onReturned(cb: (held: Held) => void): () => void;  // added by 14: somebody came back, or time ran out
+  onReturned(cb: (held: Held) => void): () => void;  // added by 14: somebody came back, or time ran out, and the terminal asks. Never for a dropped one
+  dropped(): Held[];                                 // added: dropped and not yet ended, the newest of each agent and helper
+  onDropped(cb: () => void): () => void;
+  forget(id: string): void;                          // added: the person dismissed it
   close(): void;                                     // added: the app quits
 }
 ```
 
-IPC: `approval:list`, `approval:release`, and the events `approval:changed` and `approval:returned` (added by 14, one `Held`; `onApprovalReturned` in preload). The window can't allow or deny.
+IPC: `approval:list`, `approval:release`, `approval:dropped`, `approval:forget`, and the events `approval:changed`, `approval:returned` (added by 14, one `Held`; `onApprovalReturned` in preload) and `approval:dropped` (the whole list; `onApprovalsDropped`). The window can't allow or deny.
 
 // added, by phone-13:
 
@@ -379,6 +383,7 @@ IPC: `approval:list`, `approval:release`, and the events `approval:changed` and 
 - The reasons are tried in this order: `needs-more`, `not-proven`, `cannot-show`, `engine`, `not-held`, `at-desk`. A request let go because the last phone with `approve` is gone has `not-held`, and so do identical ones let go together.
 - A `terminal` need with its reason stays until a matching event, the end of that turn, Claude's next step, Esc or Ctrl+C, or as many answers typed there as prompts are open (each engine has its own keys). After a "No" the engines send nothing.
 - **A key is only a guess, so it clears the reason but never the hold on the app's typing.** Once somebody has typed there since the newest request, at least 2 s ago, `holdsInput` is `'look'`: the app types or presses Enter only if the same look at the screen shows the engine's own input box and no prompt. An unreadable screen counts as an open prompt. The hold itself ends with a hook event, the end of the turn or the terminal, or phone access off.
+- **`dropped`** is for Codex, whose turn can end while its hook waits (design 5.7). The reason stays until a later request from that agent, a matching tool that ran, a turn that began after the drop and ended, a key that answers or closes a prompt typed there, the dismissal, the end of the session or terminal, or phone access off. It never outranks the reason of a prompt that is there, and it doesn't hold the app's typing.
 - `tool` is the engine's own name for it, unchanged on the phone too. A name that `redactSecrets` would change, or over 256 bytes, is `cannot-show`.
 - A number in the input that JavaScript would change is `cannot-show`: a whole number past 9007199254740991, one too large or too small, `-0`, or a decimal with more digits than a double keeps (about 17). The hook script looks at the text itself and drops the input.
 - The hook script sends `hive_agent`, the agent's own ID. The office writes one line break as soon as it holds a request. Without it the script gives up after 5 s.

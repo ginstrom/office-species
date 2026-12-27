@@ -42,6 +42,65 @@ test('a sub agent\'s request says that it is a helper of the agent', () => {
   assert.match(html, /phone\.approval\.card\.title phone\.approval\.helperOf Pig/);
 });
 
+/** The card as the window keeps it, driven by what main sends. */
+function cardWindow(dropped) {
+  const state = [];
+  let at = 0;
+  let effects;
+  const told = {};
+  const forgotten = [];
+  const timers = [];
+  const window = { cth: {
+    onApprovalsChanged: (cb) => { told.held = cb; }, approvalList: async () => [],
+    onApprovalReturned: (cb) => { told.returned = cb; },
+    onApprovalsDropped: (cb) => { told.dropped = cb; }, approvalDropped: async () => dropped,
+    approvalForget: async (id) => { forgotten.push(id); }
+  } };
+  const { ApprovalCard } = loadTs('src/renderer/src/components/ApprovalCard.tsx', {
+    react: {
+      useState: (first) => { const i = at++; if (!(i in state)) state[i] = first; return [state[i], (next) => { state[i] = typeof next === 'function' ? next(state[i]) : next; }]; },
+      useEffect: (run) => { effects ??= run; }
+    },
+    'react-i18next': { useTranslation: () => words },
+    '@/store/store': { useStore: (pick) => pick({ agents: [{ id: 'pig', name: 'Pig' }] }) },
+    './PixelButton': { PixelButton: 'button' }
+  });
+  const all = (node) => (Array.isArray(node) ? node.flatMap(all) : node?.props ? [node, ...all(node.props.children)] : []);
+  const draw = () => { at = 0; global.window = window; return all(ApprovalCard()); };
+  draw();
+  const real = global.setTimeout;
+  return {
+    told, forgotten, draw, timers,
+    async start() { global.window = window; effects(); await new Promise((r) => real(r, 0)); },
+    lines: (mark) => draw().filter((n) => n.props[mark])
+  };
+}
+
+test('a dropped request is restored after a reload, stays, and is closed by hand or with its entry', async () => {
+  const gone = { ...held, dropped: true };
+  const later = [];
+  const real = global.setTimeout;
+  const before = global.window;
+  const card = cardWindow([gone]);
+  try {
+    await card.start();
+    global.setTimeout = (run) => later.push(run);
+    const line = card.lines('data-approval-dropped');
+    assert.equal(line.length, 1);
+    const inside = (n) => [n.props.children].flat(3);
+    assert.match(JSON.stringify(inside(line[0])[0].props.children), /phone\.approval\.card\.dropped Pig/);
+    for (const run of later) run();
+    assert.equal(card.lines('data-approval-dropped').length, 1, 'no timer takes it away');
+    inside(line[0]).find((n) => n.props.onClick).props.onClick();
+    assert.deepEqual(card.forgotten, [gone.id]);
+    card.told.dropped([]);
+    assert.equal(card.lines('data-approval-dropped').length, 0, 'its entry is gone');
+  } finally {
+    global.setTimeout = real;
+    global.window = before;
+  }
+});
+
 test('an agent with a new held request is no longer said to be asking in its terminal', () => {
   const back = [{ ...held, id: 'old-pig' }, { ...held, id: 'old-frog', agent: 'frog' }];
   assert.deepEqual(stillAsking(back, [{ ...held, id: 'new' }]).map((h) => h.id), ['old-frog']);
