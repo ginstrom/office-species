@@ -3061,10 +3061,10 @@ export class HiveManager {
    *  overwrote earlier mail, a path like id quarantined it unlogged, and `../`
    *  wrote outside the hive. Other callers (the UI) keep their id when it is a plain name; an unsafe
    *  one is replaced, never used as a path. */
-  private normalize(partial: Partial<HiveMessage>, from: string, opts: { harnessId?: boolean } = {}): HiveMessage {
+  private normalize(partial: Partial<HiveMessage>, from: string, opts: { harnessId?: string } = {}): HiveMessage {
     const act = (partial.act ?? 'inform') as MessageAct;
     return {
-      id: !opts.harnessId && isSafeMessageId(partial.id) ? partial.id : `${stamp()}-${shortRand()}`,
+      id: opts.harnessId ?? (isSafeMessageId(partial.id) ? partial.id : `${stamp()}-${shortRand()}`),
       conversation: partial.conversation ?? `conv-${shortRand()}`,
       in_reply_to: partial.in_reply_to ?? null,
       from: partial.from ?? from,
@@ -3108,9 +3108,32 @@ export class HiveManager {
     // normalize() guarantees this; the check keeps any future caller from
     // turning an id into a path.
     if (!isSafeMessageId(msg.id)) throw new Error(`hive: refusing an unsafe message id ${JSON.stringify(msg.id)}`);
+    if (msg.id === this.redelivering && [inbox, join(inbox, '.done')].some((dir) => existsSync(join(dir, `${msg.id}.json`)))) return true;
     this.atomicWriteJson(join(inbox, `${msg.id}.json`), msg);
     try { if (!isTempAgentId(toId) && this.registry().agents[toId]?.role !== 'temp') this.demandWake?.(toId); } catch { /* mail is durable; the demand beat retries */ }
     return true;
+  }
+
+  /** When this run began. An outbox file from before it may have been delivered by a run that died. */
+  private readonly began = Date.now();
+  /** The id of a message that some of its recipients may have had from a run that died. */
+  private redelivering: string | null = null;
+
+  /** The id of the message in this outbox file. It ends with a mark of the file itself, so that a run that finds the
+   *  file again after a crash finds what was delivered of it, and uses that id. */
+  private outboxId(agentsDir: string, from: string, name: string, file: string, raw: string): string {
+    const { ino, mtimeNs, mtimeMs } = statSync(file, { bigint: true });
+    const mark = createHash('sha256').update(JSON.stringify([from, name, String(ino), String(mtimeNs), raw])).digest('hex').slice(0, 12);
+    this.redelivering = null;
+    if (mtimeMs <= BigInt(this.began)) {
+      for (const agent of readdirSync(agentsDir)) {
+        for (const dir of [join(agentsDir, agent, 'inbox'), join(agentsDir, agent, 'inbox', '.done')]) {
+          const had = existsSync(dir) && readdirSync(dir).find((f) => f.endsWith(`-${mark}.json`));
+          if (had) return (this.redelivering = had.slice(0, -'.json'.length));
+        }
+      }
+    }
+    return `${stamp()}-${mark}`;
   }
 
   /** One harness bounce of `msg` to god: bump the hop counter, rewrite the
@@ -3436,7 +3459,7 @@ export class HiveManager {
               repair: 'literal-line-break'
             });
           }
-          const msg = this.normalize(partial, id, { harnessId: true });
+          const msg = this.normalize(partial, id, { harnessId: this.outboxId(agentsDir, id, f, full, raw) });
           msg.from = id; // sender is authoritative — the owning directory
           // 0.5.6 (founder, 17 Oct 2026): a temp works on one person's errand,
           // from Slack or from the app, so what it sends an agent is read now:
