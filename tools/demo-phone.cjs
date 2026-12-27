@@ -116,8 +116,9 @@ async function outside() {
     }
   }
   limit.at('the real app');
-  await realApp();
-  console.log(`every page of the phone app, in both languages, and the real app\n${OUT}`);
+  const ran = await realApp();
+  const done = [...(process.argv.includes('--app') ? [] : ['every page of the phone app, in both languages']), ran ? 'the real app' : 'NOT the real app, which was skipped'];
+  console.log(`${done.join(', and ')}\n${OUT}`);
 }
 
 // ── The real app, with a phone-sized window of its own beside it ─────────────
@@ -146,6 +147,7 @@ function startPhone(data) {
   return { tell, stop };
 }
 
+/** False if this computer can't run it. */
 async function realApp() {
   const net = require('node:net');
   const { words } = require('./app-driver.cjs');
@@ -450,7 +452,7 @@ async function realApp() {
     // A Linux without a keyring has nothing to seal with, and setup stops here.
     if (await ui.run(`!!document.querySelector('[data-phone-unsealed]')`)) {
       console.log('the real app: skipped, this computer cannot encrypt, so setup stops at step 1');
-      return;
+      return false;
     }
     await click('[data-phone-address="127.0.0.1"]');
     await click('[data-phone-use] button');
@@ -542,6 +544,7 @@ async function realApp() {
     assert.equal(JSON.parse(fs.readFileSync(ui.at('data', 'phone', 'office.json'), 'utf8')).on, false);
     assert.deepEqual(ui.errors, [], 'the app reported errors');
     console.log('the real app: done');
+    return true;
   } finally {
     await phone.stop();
     await ui.close();
