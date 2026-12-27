@@ -70,7 +70,7 @@ phone-14, both tracks at stage 4, and the cost plan's cost-15, all merged into o
 | `npm run dist:mac -- --publish never`, again after the overall review's fixes (3b5c3f4) | #1646 | the `.dmg` that replaces #1618's, same name; signed, not notarized |
 | `check-package.cjs` on it, Apple silicon and Intel (Rosetta) | #1647, #1648 | pass, phone access off and on |
 | The same in CI, and `check-package.cjs` on Linux | none | **not run**: nothing was pushed |
-| The live approval check | none | **not run**: not approved (below) |
+| The live approval check | `tools/live-approval.cjs` | run: see below |
 
 ### A1 to A21
 
@@ -88,8 +88,8 @@ phone-14, both tracks at stage 4, and the cost plan's cost-15, all merged into o
 | A10 | `phone-view` tests | |
 | A11 | `phone-commands` and `phone-view` tests | |
 | A12 | `phone-commands` tests; `demo-phone` on the real app | Rows 5 and 6 |
-| A13 | `demo-phone` with the engine's own hook script | **Live check not run.** Rows 7 and 8 |
-| A14 | `phone-approvals` tests; `demo-phone` | Live check. Row 9 |
+| A13 | `demo-phone` with the engine's own hook script | Live check above. Rows 7 and 8 |
+| A14 | `phone-approvals` tests; `demo-phone` | Live check above. Row 9 |
 | A15 | `phone-approvals`, `phone-show-action`, `phone-app-approval` tests | |
 | A16 | `demo-phone` (the record, and stop asks first) | |
 | A17 to A19 | `phone-commands` and `phone-app-commands` tests | |
@@ -98,13 +98,22 @@ phone-14, both tracks at stage 4, and the cost plan's cost-15, all merged into o
 
 ### The live approval check
 
-Not run. **Expected cost: under $0.50 at list price; ask for a cap of $1.** S3's two runs, with Claude Haiku 5.5 and GPT-6 Luna, were about $0.04 each. This one goes through the real app, where the bear and an animal carry the office's instructions, so each turn is larger: about five requests for each engine. It also needs a yes to two things besides the money: the engines run with the logins on this Mac, so they write sessions under the real `~/.claude` and `~/.codex`, and somebody has to lock the screen, or leave the computer for 2 minutes. Engines on this Mac weren't asked for their versions.
+Run on a Mac with Claude Code 2.1.358 (Haiku 5.5) and Codex 0.180.0 (GPT-6 Luna), the real app, and the script's client as the phone. About $0.10 at list price in all.
+
+| Case, each engine | With a person really away | With a pretended "away" |
+| --- | --- | --- |
+| Held, allowed once; asks again, denied | pass | not needed |
+| Runs out of time | interrupted by somebody at the desk | pass, the whole 9 minutes, after the fix below |
+| Coming back to the desk | **not run** | dry run only |
+
+- **Found:** Codex ends its turn after a few minutes while the request still waits, and the app dropped it without a word. A later allow still runs the command (probed), so it's now held, and a request dropped after that is said so. Fixed and reviewed.
+- **Still to try live:** allowing after Codex's `Stop` on the fixed build, and coming back to the desk before that `Stop`.
 
 ### Drafts of the issue comments (not posted)
 
 **#15:** Phone access is built and in the 0.1.0 branch. It's off by default. You turn it on in Settings → Phone, trust the computer's certificate on the phone, pair with a QR code, and see who's waiting, the jobs and the agents, with alerts if you want them. It runs over your own network (we document NetBird) with nothing hosted. Guide: `docs/phone.md`. Tried on an iPhone simulator and an Android emulator. Not yet on real phones, and no alert has been seen to arrive on an iPhone.
 
-**#16:** With permissions you grant on the computer, a paired phone can give the bear work, answer questions, send notes, pause, resume, stop and go on, and allow or deny what an agent asks to run while you're away. Each command says how far it got. Only a tap on "Allow once" is ever an allow. Under Wayland approvals stay at the desk. Tested with stand-in engines; the check with real engines is still to be run.
+**#16:** With permissions you grant on the computer, a paired phone can give the bear work, answer questions, send notes, pause, resume, stop and go on, and allow or deny what an agent asks to run while you're away. Each command says how far it got. Only a tap on "Allow once" is ever an allow. Under Wayland approvals stay at the desk. Tested with stand-in engines, and allow, deny and timeout with real Claude Code and Codex.
 
 | Round | Found | Fixed | Disputed (reason) |
 | --- | --- | --- | --- |
