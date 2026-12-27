@@ -21,13 +21,14 @@
 //   npm run build && node tools/demo-phone.cjs          all of it
 //   node tools/demo-phone.cjs --app                     only the real app
 //
-// The pictures go in out/phone-demo.
+// The pictures go in out/phone-demo. Every wait has a limit, and so has the whole run.
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { within, runLimit } = require('./limits.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'out', 'phone-demo');
@@ -35,20 +36,44 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ── Outside Electron: the fixture, the camera's picture, and the window ──────
 
+/** The whole of it takes about 5 minutes. CI's limit for the job leaves room for this one (ci.yml). */
+const LIMIT = 12 * 60_000;
+let limit;
+
+/** What this script started and hasn't stopped. It outlives the script otherwise, however the script ends. */
+const started = new Set();
+process.on('exit', () => { for (const child of started) child.kill('SIGKILL'); });
+/** `exit` is its exit code, or the signal that ended it. `stop` asks first, and then doesn't. */
+function start(command, args, options) {
+  const child = spawn(command, args, options);
+  started.add(child);
+  const exit = new Promise((resolve) => child.on('exit', (code, signal) => { started.delete(child); resolve(code ?? signal); }));
+  const stop = () => {
+    child.kill();
+    return within('it to stop', exit, 5000).catch(() => { child.kill('SIGKILL'); return exit; });
+  };
+  return { child, exit, stop };
+}
+/** This script again, in Electron. */
+function startElectron(env, stdio) {
+  const all = { ...process.env, PHONE_DEMO: JSON.stringify(env) };
+  delete all.ELECTRON_RUN_AS_NODE;
+  return start(require('electron'), [__filename, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], { env: all, stdio });
+}
+
 async function startFixture(lang, pushTo) {
   // Always --push-to: nothing is ever sent to Apple or Google from here.
-  const child = spawn(process.execPath, [path.join(__dirname, 'phone-fixture/serve.cjs'), '--address', '127.0.0.1', '--port', '0', '--control', '0', '--lang', lang, '--push-to', pushTo],
+  const { child, exit, stop } = start(process.execPath, [path.join(__dirname, 'phone-fixture/serve.cjs'), '--address', '127.0.0.1', '--port', '0', '--control', '0', '--lang', lang, '--push-to', pushTo],
     { stdio: ['ignore', 'pipe', 'inherit', 'ipc'] });
-  const exit = new Promise((resolve) => child.on('exit', resolve));
-  const line = await new Promise((resolve, reject) => {
+  const line = await within('the fixture to start', new Promise((resolve, reject) => {
     let out = '';
     child.stdout.on('data', (d) => {
       out += d;
       if (out.includes('\n')) resolve(out.split('\n')[0]);
     });
     exit.then(() => reject(new Error('the fixture stopped')));
-  });
-  return { ...JSON.parse(line), stop: () => { child.kill('SIGTERM'); return exit; } };
+  }));
+  return { ...JSON.parse(line), stop };
 }
 
 /** One frame of video that shows this text as a QR code, as Chromium's fake camera reads it. */
@@ -69,8 +94,12 @@ function video(text, file) {
 
 async function outside() {
   assert.ok(fs.existsSync(path.join(ROOT, 'out/phone/index.html')), 'build the app first: npm run build');
+  // It turns a signal into an exit, so that what was started is stopped.
+  require('./app-driver.cjs');
+  limit = runLimit('demo-phone', LIMIT);
   fs.rmSync(OUT, { recursive: true, force: true });
   for (const lang of process.argv.includes('--app') ? [] : ['ja', 'en']) {
+    limit.at(`the fixture, in ${lang}`);
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-demo-'));
     const pushes = path.join(temp, 'pushes.json');
     const service = await require('./phone-fixture/push.cjs').createPushService({ onPush: (all) => fs.writeFileSync(pushes, JSON.stringify(all)) });
@@ -78,11 +107,7 @@ async function outside() {
     try {
       const camera = path.join(temp, 'camera.y4m');
       video(`${fixture.url}/#/pair/${fixture.code}`, camera);
-      const env = { ...process.env, PHONE_DEMO: JSON.stringify({ lang, url: fixture.url, control: fixture.control, camera, data: temp, pushes, subscription: service.subscription() }) };
-      delete env.ELECTRON_RUN_AS_NODE;
-      const args = [__filename, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])];
-      const app = spawn(require('electron'), args, { env, stdio: 'inherit' });
-      const code = await new Promise((resolve) => app.on('exit', (status, signal) => resolve(status ?? signal)));
+      const code = await startElectron({ lang, url: fixture.url, control: fixture.control, camera, data: temp, pushes, subscription: service.subscription() }, 'inherit').exit;
       assert.equal(code, 0, `the ${lang} run failed`);
     } finally {
       await fixture.stop();
@@ -90,6 +115,7 @@ async function outside() {
       fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }
+  limit.at('the real app');
   await realApp();
   console.log(`every page of the phone app, in both languages, and the real app\n${OUT}`);
 }
@@ -98,11 +124,7 @@ async function outside() {
 
 /** The phone, in a process of its own, told what to do over the channel between them. */
 function startPhone(data) {
-  const env = { ...process.env, PHONE_DEMO: JSON.stringify({ lang: 'ja', app: true, data }) };
-  delete env.ELECTRON_RUN_AS_NODE;
-  const args = [__filename, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])];
-  const child = spawn(require('electron'), args, { env, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
-  const exit = new Promise((resolve) => child.on('exit', resolve));
+  const { child, exit, stop } = startElectron({ lang: 'ja', app: true, data }, ['ignore', 'inherit', 'inherit', 'ipc']);
   const waiting = new Map();
   let id = 0;
   child.on('message', ({ id: of, value, error }) => {
@@ -112,11 +134,16 @@ function startPhone(data) {
     else answer?.resolve(value);
   });
   exit.then((code) => { for (const { reject } of waiting.values()) reject(new Error(`the phone quit with ${code}`)); });
-  const tell = (what, args = {}) => new Promise((resolve, reject) => {
-    waiting.set(++id, { resolve, reject });
-    child.send({ id, what, ...args });
-  });
-  return { tell, stop: () => { child.kill(); return exit; } };
+  const tell = (what, args = {}) => {
+    const step = `the phone: ${[what, ...Object.values(args)].join(' ').slice(0, 200)}`;
+    limit.at(step);
+    // Each wait inside has a limit of its own, and says more.
+    return within(step, new Promise((resolve, reject) => {
+      waiting.set(++id, { resolve, reject });
+      child.send({ id, what, ...args });
+    }), 90_000);
+  };
+  return { tell, stop };
 }
 
 async function realApp() {
@@ -151,6 +178,7 @@ async function realApp() {
   };
   let ui = await office(setup);
   const phone = startPhone(temp);
+  const hook = (id, event, more) => within(`the app to answer ${id}'s ${event}`, ui.hook(id, event, more));
   const listening = (port) => new Promise((resolve) => {
     const socket = net.connect(port, '127.0.0.1', () => { socket.destroy(); resolve(true); });
     socket.on('error', () => resolve(false));
@@ -188,7 +216,7 @@ async function realApp() {
     await phone.tell('press', { text: command.steer.send });
     await phone.tell('says', { text: command.nextTurn });
     await phone.tell('look', { name: 'steer-waiting' });
-    await ui.until('the note to land', async () => (await ui.hook('pig', 'PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: '' })).includes(SAID.steer));
+    await ui.until('the note to land', async () => (await hook('pig', 'PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: '' })).includes(SAID.steer));
     await gone(command.nextTurn);
 
     // A stop asks first.
@@ -198,7 +226,7 @@ async function realApp() {
     await phone.tell('press', { text: command.stopYes });
     await phone.tell('says', { text: command.nextTurn });
     await phone.tell('look', { name: 'stop-waiting' });
-    await ui.hook('pig', 'PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: '' });
+    await hook('pig', 'PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: '' });
     await gone(command.nextTurn);
     await phone.tell('look', { name: 'stopped' });
     await phone.tell('press', { text: command.resume });
@@ -261,13 +289,15 @@ async function realApp() {
     const child = spawn('/bin/sh', ['-c', hookLine()], { env: { PATH: process.env.PATH, HOME: ui.at(), AGENT_ID: 'pig', HIVE_SOCK: ui.sock }, stdio: ['pipe', 'pipe', 'inherit'] });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
-    const printed = new Promise((resolve, reject) => child.on('close', (code, signal) => (code === 0 || signal === 'SIGKILL' ? resolve(out) : reject(new Error(`the hook ended with ${code}`)))));
+    const ended = new Promise((resolve, reject) => child.on('close', (code, signal) => (code === 0 || signal === 'SIGKILL' ? resolve(out) : reject(new Error(`the hook ended with ${code}`)))));
     child.stdin.end(JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'demo-pig', cwd: ui.at('office'), tool_name: 'Bash', tool_input: input }));
-    return { input, printed, kill: () => child.kill('SIGKILL') };
+    return { input, printed: () => within(`the hook to end for “${command}”`, ended, 30_000), kill: () => child.kill('SIGKILL') };
   }
-  const ran = (asked) => ui.hook('pig', 'PostToolUse', { tool_name: 'Bash', tool_input: asked.input, tool_response: '' });
-  const turnOver = () => ui.hook('pig', 'Stop');
+  const ran = (asked) => hook('pig', 'PostToolUse', { tool_name: 'Bash', tool_input: asked.input, tool_response: '' });
+  const turnOver = () => hook('pig', 'Stop');
   const cards = () => ui.run(`document.querySelectorAll('[data-approval-card]').length`);
+  /** The desktop hears of it on its own, so its card can go a moment after the phone has moved on. */
+  const cardGone = () => ui.until('the card to go', async () => (await cards()) === 0);
   const approval = text.phone.approval;
   const buttonsGone = () => phone.tell('until', { waiting: 'no buttons', code: `!document.querySelector('[data-allow], [data-deny]')` });
   /** From home to the new request's page, and on to where "Allow once" can be pressed. */
@@ -309,9 +339,9 @@ async function realApp() {
     await read(asked);
     await phone.tell('look', { name: 'approval' });
     await phone.tell('press', { text: approval.allow });
-    assert.equal(await asked.printed, ALLOW);
+    assert.equal(await asked.printed(), ALLOW);
     await phone.tell('says', { text: approval.handed });
-    assert.equal(await cards(), 0);
+    await cardGone();
     await ran(asked);
     await phone.tell('says', { text: approval.applied.allow });
     await phone.tell('has', { selector: '.stamp' });
@@ -321,7 +351,7 @@ async function realApp() {
     asked = ask('npm run build && git push origin reports');
     await read(asked);
     await phone.tell('press', { text: approval.deny });
-    const no = JSON.parse(await asked.printed).hookSpecificOutput;
+    const no = JSON.parse(await asked.printed()).hookSpecificOutput;
     assert.equal(no.decision.behavior, 'deny');
     await turnOver();
     await phone.tell('says', { text: approval.applied.deny });
@@ -332,7 +362,7 @@ async function realApp() {
     asked.kill();
     await buttonsGone();
     await phone.tell('says', { text: text.phone.gone });
-    assert.equal(await cards(), 0);
+    await cardGone();
     asked = ask('rm -rf ./dist');
     await here('[data-approval-card]');
     assert.equal(await phone.tell('js', { code: `!!document.querySelector('[data-allow]')` }), false, 'the new request showed on the old page');
@@ -340,12 +370,12 @@ async function realApp() {
     // Back at the desk, with the page open (A14).
     await read(asked);
     away(false);
-    assert.equal(await asked.printed, '');
+    assert.equal(await asked.printed(), '');
     await phone.tell('says', { text: approval.back });
     await buttonsGone();
     await phone.tell('look', { name: 'approval-back' });
     await here('[data-approval-returned]');
-    assert.equal(await cards(), 0);
+    await cardGone();
     await ui.shot('approval-returned');
     await turnOver();
 
@@ -354,14 +384,14 @@ async function realApp() {
     asked = ask('cat .env.example');
     await read(asked);
     await ran(asked);
-    assert.equal(await asked.printed, '');
+    assert.equal(await asked.printed(), '');
     await buttonsGone();
     await turnOver();
     // And the phone's no, when the tool turns out to have run anyway.
     asked = ask('git tag v1');
     await read(asked);
     await phone.tell('press', { text: approval.deny });
-    assert.match(await asked.printed, /"deny"/);
+    assert.match(await asked.printed(), /"deny"/);
     await ran(asked);
     await phone.tell('says', { text: text.phone.command.answeredDesktop.split('（')[0] });
     await turnOver();
@@ -379,8 +409,8 @@ async function realApp() {
     await pressNamed(text.settings.nav.phone);
     await here('[data-phone-section]');
     await click('[data-approval-card] button');
-    assert.equal(await asked.printed, '');
-    await ui.until('the card to go', async () => (await cards()) === 0);
+    assert.equal(await asked.printed(), '');
+    await cardGone();
     // The terminal is what's in front: nothing opened before it, such as Settings, is left over it.
     await ui.until('the terminal to be uncovered', () => ui.run(`!document.querySelector('[data-phone-section], [data-ide-panel]')`));
     await buttonsGone();
@@ -391,7 +421,7 @@ async function realApp() {
     asked = ask('sleep 1');
     await read(asked);
     fs.writeFileSync(ui.at('later'), '');
-    assert.equal(await asked.printed, '');
+    assert.equal(await asked.printed(), '');
     await buttonsGone();
     await phone.tell('says', { text: approval.why['timed-out'] });
     await phone.tell('look', { name: 'approval-timed-out' });
@@ -401,7 +431,7 @@ async function realApp() {
     // At the desk, nothing is held and no card appears.
     away(false);
     asked = ask('ls');
-    assert.equal(await asked.printed, '');
+    assert.equal(await asked.printed(), '');
     assert.equal(await cards(), 0);
     await phone.tell('go', { to: '#/', selector: 'main section' });
     await phone.tell('says', { text: approval.why['at-desk'] });
@@ -450,7 +480,7 @@ async function realApp() {
 
     // The same job on both screens (A2).
     const title = 'ログインページの不具合を直して';
-    await ui.hook('god', 'UserPromptSubmit', { prompt: title });
+    await hook('god', 'UserPromptSubmit', { prompt: title });
     ui.mail('god', { to: 'pig', act: 'request', subject: 'ログインフォームを直す', job: 'job-1' });
     await ui.reaches('job-1', 'assigned');
     await phone.tell('says', { text: title });
@@ -466,8 +496,8 @@ async function realApp() {
     fs.writeFileSync(ui.at('close'), '');
     await ui.until('the window to close', async () => fs.readFileSync(ui.at('visible'), 'utf8') === 'false');
     const later = 'リリースノートを書いて';
-    await ui.hook('god', 'Stop');
-    await ui.hook('god', 'UserPromptSubmit', { prompt: later });
+    await hook('god', 'Stop');
+    await hook('god', 'UserPromptSubmit', { prompt: later });
     ui.mail('god', { to: 'pig', act: 'request', subject: '下書きを作る', job: 'job-2' });
     await phone.tell('says', { text: later });
     assert.equal(fs.readFileSync(ui.at('visible'), 'utf8'), 'false', 'the window came back');
@@ -507,7 +537,7 @@ async function realApp() {
     // Off, nothing is held however long nobody is there, and no card appears.
     away(true);
     const after = ask('ls');
-    assert.equal(await after.printed, '');
+    assert.equal(await after.printed(), '');
     assert.equal(await cards(), 0);
     assert.equal(JSON.parse(fs.readFileSync(ui.at('data', 'phone', 'office.json'), 'utf8')).on, false);
     assert.deepEqual(ui.errors, [], 'the app reported errors');
@@ -538,7 +568,7 @@ async function inside() {
   app.on('window-all-closed', () => {});
 
   const run = async (what, args = {}) => {
-    const answer = await (await fetch(control, { method: 'POST', body: JSON.stringify({ do: what, ...args }) })).json();
+    const answer = await (await fetch(control, { method: 'POST', body: JSON.stringify({ do: what, ...args }), signal: AbortSignal.timeout(20_000) })).json();
     assert.ok(answer.ok, `${what}: ${answer.error}`);
     return answer;
   };
@@ -550,19 +580,22 @@ async function inside() {
       width, height: 700, show: false,
       webPreferences: { partition, defaultFontSize: font, backgroundThrottling: false, contextIsolation: true }
     });
+    // Linux only draws a window that has been on screen: a picture of one that hasn't been, longer than the window, never comes.
+    if (process.platform === 'linux') window.showInactive();
     const page = window.webContents;
+    const send = (method, params) => within(`${method} at ${page.getURL()}`, page.debugger.sendCommand(method, params));
     page.on('console-message', (_, level, message) => {
       // A connection the fixture closed or refused is what some of this is for.
       if (level >= 3 && !/WebSocket|ERR_CONNECTION|Failed to load resource/.test(message)) errors.push(message);
     });
     page.on('render-process-gone', (_, details) => errors.push(`the page died: ${details.reason}`));
     // The debugger needs a page to be there.
-    await window.loadURL('about:blank');
+    await within('an empty page', window.loadURL('about:blank'));
     page.debugger.attach();
     // Alerts need a permission and a push service that this window hasn't got: both are stood in for.
     if (subscription) {
-      await page.debugger.sendCommand('Page.enable');
-      await page.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: `
+      await send('Page.enable');
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `
         const sub = { toJSON: () => (${JSON.stringify(subscription)}) };
         globalThis.Notification = { requestPermission: async () => 'granted' };
         globalThis.PushManager = function PushManager() {};
@@ -570,16 +603,16 @@ async function inside() {
           pushManager: { subscribe: async () => sub, getSubscription: async () => sub }, getNotifications: async () => []
         }) });` });
     }
-    await page.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: true });
-    await window.loadURL(`${url}/${hash}`);
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: true });
+    await within(`${url}/${hash} to load`, window.loadURL(`${url}/${hash}`));
 
-    const js = (code) => page.executeJavaScript(code, true);
+    const js = (code) => within(`the page to run ${code.trim().slice(0, 200)}`, page.executeJavaScript(code, true));
     const until = async (what, code, ms = 20_000) => {
       const end = Date.now() + ms;
       for (;;) {
         const got = await js(code).catch(() => null);
         if (got) return got;
-        if (Date.now() > end) throw new Error(`timed out waiting for ${what}. The page says:\n${await js('document.body.innerText')}`);
+        if (Date.now() > end) throw new Error(`timed out waiting for ${what}. The page says:\n${await js('document.body.innerText').catch((e) => e.message)}`);
         await sleep(100);
       }
     };
@@ -617,8 +650,8 @@ async function inside() {
         return found;
       })()`);
       assert.deepEqual(problems, [], `${name} at ${width} px, ${font} px text`);
-      const { cssContentSize } = await page.debugger.sendCommand('Page.getLayoutMetrics');
-      const shot = await page.debugger.sendCommand('Page.captureScreenshot', {
+      const { cssContentSize } = await send('Page.getLayoutMetrics');
+      const shot = await send('Page.captureScreenshot', {
         format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: Math.min(Math.ceil(cssContentSize.height), 4000), scale: 1 }
       });
       fs.writeFileSync(path.join(out, `${name}-${width}${font > 16 ? '-large' : ''}.png`), Buffer.from(shot.data, 'base64'));
@@ -633,9 +666,9 @@ async function inside() {
       await has(selector);
     };
     /** What a screen reader is given. */
-    const accessibility = async () => (await page.debugger.sendCommand('Accessibility.getFullAXTree')).nodes.filter((n) => !n.ignored);
+    const accessibility = async () => (await send('Accessibility.getFullAXTree')).nodes.filter((n) => !n.ignored);
     /** As a pinch does: only a part of the page is on screen. */
-    const zoom = (pageScaleFactor) => page.debugger.sendCommand('Emulation.setPageScaleFactor', { pageScaleFactor });
+    const zoom = (pageScaleFactor) => send('Emulation.setPageScaleFactor', { pageScaleFactor });
     return { js, until, has, says, press, type, look, go, accessibility, zoom, close: () => window.destroy() };
   }
 
