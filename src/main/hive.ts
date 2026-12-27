@@ -3178,7 +3178,8 @@ export class HiveManager {
       return;
     }
     // Under the message's own id it would take the place of god's own copy, or be taken for it after a crash.
-    const id = msg.to === 'broadcast' || this.has(godId, msg.id) ? `${stamp()}-${shortRand()}` : msg.id;
+    // A direct message has no such copy: what god has of it after a crash is this notice, which needn't come twice.
+    const id = msg.to === 'broadcast' || (msg.id !== this.redelivering && this.has(godId, msg.id)) ? `${stamp()}-${shortRand()}` : msg.id;
     this.deliver({ ...msg, id, hops, to: godId, subject }, godId);
   }
 

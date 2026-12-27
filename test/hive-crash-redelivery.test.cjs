@@ -142,6 +142,22 @@ test('the bear hears that a broadcast missed somebody, with a copy of its own fr
   }
 });
 
+test('the bear hears once of a direct message that reached nobody, also after a crash', async (t) => {
+  for (const to of ['nobody', 'by-hand']) {
+    const o = await floor(t);
+    o.emit = (channel) => channel !== 'hive:terminalHandoff';
+    o.restart();
+    await o.hive.ensureAgent({ id: 'by-hand', name: 'by-hand', provider: 'custom', cwd: o.dir('god-1') });
+    o.write({ to });
+    o.dieAfterDelivery();
+    assert.equal(o.given('god-1').length, 1, `${to}: told before the crash`);
+    o.hive.routeOnce();
+    const subjects = o.subjects('god-1');
+    assert.equal(subjects.length, 1, `${to}: ${subjects}`);
+    assert.ok(subjects[0].startsWith('[undeliverable'), subjects[0]);
+  }
+});
+
 test('a message written while the app was closed is delivered, and the same words said twice are two messages', async (t) => {
   const o = await floor(t);
   o.write();
