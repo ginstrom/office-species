@@ -88,12 +88,14 @@
         "engine": "Este motor no se puede responder desde el teléfono, así que responde en tu ordenador",
         "at-desk": "Estás en el ordenador, así que responde en la terminal",
         "timed-out": "Se acabó el tiempo. Responde en la terminal",
-        "not-held": "Cuando llegó no había ningún teléfono que pudiera responder, así que responde en tu ordenador"
+        "not-held": "Cuando llegó no había ningún teléfono que pudiera responder, así que responde en tu ordenador",
+        "dropped": "Codex dejó de esperar y no se ejecutó nada. Pídeselo otra vez"
       },
       "card": {
         "title": "{{agent}} espera una aprobación",
         "terminal": "Responder en la terminal",
-        "returned": "La terminal de {{agent}} está preguntando ahora"
+        "returned": "La terminal de {{agent}} está preguntando ahora",
+        "dropped": "{{agent}} dejó de esperar y no se ejecutó nada. Pídeselo otra vez."
       }
     },
     "earlier": "Respuestas anteriores",

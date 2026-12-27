@@ -120,7 +120,7 @@ export function ApprovalCard(): JSX.Element | null {
       {held.map((one) => <HeldCard key={one.id} held={one} name={nameOf(one.agent)} answer={() => toTerminal(one)} />)}
       {returned.map((one) => (
         <div key={one.id} data-approval-returned role="status" style={{ ...BOX, flexDirection: 'row', alignItems: 'center' }}>
-          <span style={{ flex: 1 }}>{t('phone.approval.card.returned', { agent: nameOf(one.agent) })}</span>
+          <span style={{ flex: 1 }}>{t(one.dropped ? 'phone.approval.card.dropped' : 'phone.approval.card.returned', { agent: nameOf(one.agent) })}</span>
           <PixelButton variant="ghost" size="sm" style={{ minWidth: 44, minHeight: 44 }} title={t('common.close')} onClick={() => forget(one.id)}>✕</PixelButton>
         </div>
       ))}

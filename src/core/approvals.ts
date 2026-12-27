@@ -192,7 +192,8 @@ const ANSWERS: Record<ApprovalEngine, RegExp> = {
 };
 
 interface Mark { agent: string; helper?: string; engine: ApprovalEngine; match: string }
-interface Waiting extends Mark { held: Held; request: HookRequest }
+/** `idle`: its Codex turn ended while its hook waited. An allow still runs it, but no prompt is left without one. */
+interface Waiting extends Mark { held: Held; request: HookRequest; idle?: boolean }
 interface Answered extends Mark { id: string; decision: 'allow' | 'deny'; writing: boolean; how?: Settled }
 /** `gone`: a key seems to have answered it. That's a guess, so only an event takes it off the list. */
 interface AtDesk { gone?: boolean; agent: string; helper?: string; engine?: ApprovalEngine; match?: string; why: DeskReason }
@@ -265,7 +266,8 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
     each([...settledListeners].map((cb) => () => cb(a.id, how)));
   }
 
-  /** Lets go of them: each hook ends with no output. `closed` ones have ended already. */
+  /** Lets go of them: each hook ends with no output. `closed` ones have ended already. An `idle` one is dropped:
+   *  nothing ran and no engine asks, so that is what's said of it. */
   function letGo(which: Waiting[], why: ReleaseWhy): void {
     const gone = which.filter((w) => waiting.delete(w.held.id));
     if (!gone.length) return;
@@ -275,20 +277,29 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
       }
     }
     changed();
-    if (why === 'back' || why === 'timeout') each(gone.flatMap(({ held }) => [...returnedListeners].map((cb) => () => cb(held))));
+    const back = gone.flatMap(({ held, idle }): Held[] => (idle ? [{ ...held, dropped: true }] : why === 'back' || why === 'timeout' ? [held] : []));
+    each(back.flatMap((held) => [...returnedListeners].map((cb) => () => cb(held))));
     // The prompt is in the terminal now. After 'over' and 'closed' there's none.
     const reason: DeskReason | undefined = why === 'timeout' ? 'timed-out' : why === 'terminal' || why === 'back' ? 'at-desk'
       : why === 'off' ? 'not-held' : undefined;
-    if (reason && on()) putAtDesk(...gone.map(({ agent, helper, engine, match }) => ({ agent, helper, engine, match, why: reason })));
+    const asks = gone.flatMap(({ agent, helper, engine, match, idle }) => {
+      const now = idle ? 'dropped' as const : reason;
+      return now ? [{ agent, helper, engine, match, why: now }] : [];
+    });
+    if (asks.length && on()) putAtDesk(...asks);
   }
 
-  /** Somebody's turn ended, or the whole session did. */
-  function ended(who: (m: { agent: string; helper?: string }) => boolean): void {
-    letGo([...waiting.values()].filter(who), 'over');
+  /** Somebody's turn ended, or the whole session did. `keep`: what goes on waiting all the same. */
+  function ended(who: (m: { agent: string; helper?: string }) => boolean, turn = false, keep: (w: Waiting) => boolean = () => false): void {
+    const theirsWaiting = [...waiting.values()].filter(who);
+    // With the session or its terminal gone, there is nobody to ask again.
+    if (!turn) for (const w of theirsWaiting) w.idle = false;
+    letGo(theirsWaiting.filter((w) => !keep(w)), 'over');
     const theirs = [...answered.values()].filter(who);
     const mixed = mixedIn(theirs);
     for (const a of theirs) say(a, a.decision === 'deny' && !mixed.has(a.match) ? 'applied' : 'unconfirmed');
-    dropAtDesk(who);
+    // That a request was dropped outlasts turns: the next one may be seconds away, and nothing else says it.
+    dropAtDesk((d) => who(d) && !(turn && d.why === 'dropped'));
   }
 
   /** What was allowed once and denied once, so nobody can say which of them ran. */
@@ -374,6 +385,8 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
       a.writing = false;
       if (!helper) each([() => host.attention.answered(agent)]);
       if (a.how) say(a, a.how);
+      // No further end of turn comes to say it, and a denied command can't run.
+      else if (entry.idle && decision === 'deny') say(a, 'applied');
       return 'handed';
     },
 
@@ -394,7 +407,14 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
         return;
       }
       if (event === 'SessionEnd' || (event === 'SessionStart' && o.source !== 'compact')) return ended(o.helper ? own : (m) => m.agent === agent);
-      if (TURN_ENDS.has(event) || (event === 'SubagentStop' && o.helper)) return ended(own);
+      if (TURN_ENDS.has(event) || (event === 'SubagentStop' && o.helper)) {
+        // Codex's model may end its turn while the hook still waits (seen with 0.180.0). After an agent's own `Stop`
+        // an allow was seen to run the command, so it stays held. A helper's was never tried: it is dropped.
+        if (event === 'Stop' || event === 'SubagentStop') {
+          for (const w of waiting.values()) if (own(w) && w.engine === 'codex') w.idle = true;
+        }
+        return ended(own, true, (w) => event === 'Stop' && w.engine === 'codex');
+      }
       if (RAN.has(event)) ran(agent, o);
       // Claude Code asks for one thing at a time, so its next step means that the prompt is gone.
       dropAtDesk((d) => own(d) && (d.why === 'no-hook' || (event === 'PreToolUse' && d.engine === 'claude')));
@@ -423,7 +443,8 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
 
     holdsInput(agent) {
       if ([...waiting.values()].some((w) => w.agent === agent)) return true;
-      if (!atDesk.some((d) => d.agent === agent)) return false;
+      // A dropped request left no prompt.
+      if (!atDesk.some((d) => d.agent === agent && d.why !== 'dropped')) return false;
       // One "No" may have ended several, so any key is enough for a look.
       const at = typed.get(agent)?.at;
       return at !== undefined && host.now() - at >= NEXT_PROMPT_MS ? 'look' : true;

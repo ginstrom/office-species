@@ -28,7 +28,7 @@
 
 Otherwise the hook ends at once with no output, and the engine prompts as it does today. `setDesk` then says why, if phone access is on.
 
-**A held request ends when** the phone answers; you come back (`back`); the desktop's button is pressed (`terminal`); 9 minutes pass (`timeout`); the connection closes (`closed`); the engine moved on (`over`): a matching `PostToolUse` or `PostToolUseFailure`, or `Stop`, `UserPromptSubmit`, `SessionStart`, `SessionEnd` or the terminal's exit for that agent; or phone access is turned off or the app quits (`off`). All but the first end the hook with no output.
+**A held request ends when** the phone answers; you come back (`back`); the desktop's button is pressed (`terminal`); 9 minutes pass (`timeout`); the connection closes (`closed`); the engine moved on (`over`): a matching `PostToolUse` or `PostToolUseFailure`, or `Stop`, `UserPromptSubmit`, `SessionStart`, `SessionEnd` or the terminal's exit for that agent; or phone access is turned off or the app quits (`off`). All but the first end the hook with no output. One exception, found by the live check: a Codex agent's own `Stop` leaves its requests held, and one that then ends unanswered leaves the reason `dropped` (design 5.7).
 
 **What became of an answer**
 

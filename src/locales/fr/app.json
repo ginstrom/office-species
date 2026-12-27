@@ -88,12 +88,14 @@
         "engine": "Ce moteur ne permet pas de répondre depuis le téléphone, répondez sur l’ordinateur",
         "at-desk": "Vous êtes devant l’ordinateur, répondez dans le terminal",
         "timed-out": "Le temps est écoulé. Répondez dans le terminal",
-        "not-held": "Aucun téléphone ne pouvait répondre à son arrivée, répondez sur l’ordinateur"
+        "not-held": "Aucun téléphone ne pouvait répondre à son arrivée, répondez sur l’ordinateur",
+        "dropped": "Codex n’attend plus et rien n’a été exécuté. Redemandez-le-lui"
       },
       "card": {
         "title": "{{agent}} attend une approbation",
         "terminal": "Répondre dans le terminal",
-        "returned": "Le terminal de {{agent}} pose la question maintenant"
+        "returned": "Le terminal de {{agent}} pose la question maintenant",
+        "dropped": "{{agent}} n’attend plus cette réponse et rien n’a été exécuté. Redemandez-le-lui."
       }
     },
     "earlier": "Réponses précédentes",

@@ -88,12 +88,14 @@
         "engine": "Bu motor telefondan yanıtlanamaz, bilgisayarda yanıtlayın",
         "at-desk": "Bilgisayar başındasınız, terminalde yanıtlayın",
         "timed-out": "Süre doldu. Terminalde yanıtlayın",
-        "not-held": "Geldiğinde yanıt verebilecek telefon yoktu, bilgisayarda yanıtlayın"
+        "not-held": "Geldiğinde yanıt verebilecek telefon yoktu, bilgisayarda yanıtlayın",
+        "dropped": "Codex beklemeyi bıraktı ve hiçbir şey çalıştırılmadı. Yeniden isteyin"
       },
       "card": {
         "title": "{{agent}} onay bekliyor",
         "terminal": "Terminalde yanıtla",
-        "returned": "{{agent}} terminali şimdi soruyor"
+        "returned": "{{agent}} terminali şimdi soruyor",
+        "dropped": "{{agent}} beklemeyi bıraktı ve hiçbir şey çalıştırılmadı. Yeniden isteyin."
       }
     },
     "earlier": "Önceki yanıtlar",

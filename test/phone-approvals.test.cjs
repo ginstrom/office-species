@@ -912,3 +912,107 @@ test('what went back to its terminal because somebody came, or time ran out, is 
   o.approvals.tick(o.at);
   assert.deepEqual(back, [first.id, second.id]);
 });
+
+// ── Codex ends its turn while its hook waits ─────────────────────────────────
+// Its model stops polling after a few minutes. The command still runs if the hook
+// gets an allow, but it shows no prompt, and with no answer nothing runs.
+
+const CODEX = { engine: 'codex', input: { command: 'touch /o/x' } };
+const PATCH_RAN = { tool: 'Bash', input: { command: 'touch /o/x' } };
+/** A Codex request whose turn has ended. `back` is what the desktop is told went back. */
+function stopped(over) {
+  const o = office(over);
+  o.back = [];
+  o.approvals.onReturned((held) => o.back.push(held));
+  const a = o.ask(CODEX);
+  o.hook('Stop');
+  return { o, a };
+}
+
+test('Codex: the end of its turn leaves the request held, and an allow is still written and settles', async () => {
+  const { o, a } = stopped();
+  assert.deepEqual(a.replies, []);
+  assert.deepEqual([o.waiting(), o.held.length, o.desk], [[a.id], 1, {}]);
+  assert.equal(o.approvals.holdsInput('pig'), true);
+  assert.equal(await a.answer('allow'), 'handed');
+  assert.equal(a.replies.filter(isAllow).length, 1);
+  o.ran(PATCH_RAN);
+  assert.deepEqual(o.settled, [[a.id, 'applied']]);
+});
+
+test('Codex: a deny after the end of its turn is applied at once, since no further end of turn comes', async () => {
+  const { o, a } = stopped();
+  assert.equal(await a.answer('deny'), 'handed');
+  assert.deepEqual(o.settled, [[a.id, 'applied']]);
+});
+
+const DROPS = [
+  ['the desktop’s button', (o, a) => o.approvals.release(a.id, 'terminal')],
+  ['coming back', (o) => { o.away = false; o.approvals.tick(o.at); }],
+  ['nine minutes', (o) => { o.later(9 * MINUTE); o.approvals.tick(o.at); }],
+  ['new work', (o) => o.hook('UserPromptSubmit')],
+  ['a closed connection', (o, a) => a.close(), 'closed'],
+  ['the last phone that could answer removed', (o) => { o.paired = false; o.approvals.tick(o.at); }]
+];
+for (const [name, end, closed] of DROPS) {
+  test(`Codex: after the end of its turn, ${name} drops the request, and says that it did`, async () => {
+    const { o, a } = stopped();
+    end(o, a);
+    assert.deepEqual(a.replies, closed ? [] : [null]);
+    assert.deepEqual([o.waiting(), o.desk], [[], { pig: 'dropped' }]);
+    assert.equal(await a.answer('allow'), 'gone');
+    assert.equal(a.replies.some(isAllow), false);
+    // There is no prompt, so the app may type.
+    assert.equal(o.approvals.holdsInput('pig'), false);
+    assert.deepEqual(o.back.map((h) => [h.id, h.dropped]), [[a.id, true]]);
+  });
+}
+
+test('Codex: that a request was dropped outlasts later turns, and goes with a key or the session', () => {
+  const clears = (clear) => {
+    const { o } = stopped();
+    o.later(9 * MINUTE);
+    o.approvals.tick(o.at);
+    o.hook('UserPromptSubmit');
+    o.hook('PreToolUse', PATCH_RAN);
+    o.hook('Stop');
+    assert.deepEqual(o.desk, { pig: 'dropped' });
+    clear(o);
+    return o.desk.pig;
+  };
+  assert.equal(clears((o) => o.approvals.noteKeys('pig', '\r')), undefined);
+  assert.equal(clears((o) => o.hook('SessionEnd')), undefined);
+  assert.equal(clears((o) => o.approvals.noteTerminal('pig', false)), undefined);
+});
+
+test('Codex: the session’s end or its terminal’s exit drops nothing that needs saying', () => {
+  for (const end of [(o) => o.hook('SessionEnd'), (o) => o.approvals.noteTerminal('pig', false)]) {
+    const { o, a } = stopped();
+    end(o);
+    assert.deepEqual([a.replies, o.waiting(), o.desk], [[null], [], {}]);
+  }
+});
+
+test('Codex: before the end of its turn, a timeout still sends it to the terminal', () => {
+  const o = office();
+  o.ask(CODEX);
+  o.later(9 * MINUTE);
+  o.approvals.tick(o.at);
+  assert.equal(o.desk.pig, 'timed-out');
+});
+
+test('Codex: a helper that ends its turn has its request dropped, and that is said', () => {
+  const o = office();
+  const a = o.ask({ ...CODEX, helper: 'h1' });
+  o.hook('SubagentStop', { helper: 'h1' });
+  assert.deepEqual([a.replies, o.waiting(), o.desk], [[null], [], { pig: 'dropped' }]);
+});
+
+test('Claude Code: the end of a turn still ends what is held, with nothing to say', () => {
+  for (const [more, event] of [[{}, 'Stop'], [{ helper: 'h1' }, 'SubagentStop']]) {
+    const o = office();
+    const a = o.ask(more);
+    o.hook(event, more);
+    assert.deepEqual([a.replies, o.waiting(), o.desk], [[null], [], {}]);
+  }
+});

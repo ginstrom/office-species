@@ -88,12 +88,14 @@
         "engine": "Este motor não pode ser respondido pelo celular, então responda no computador",
         "at-desk": "Você está no computador, então responda no terminal",
         "timed-out": "O tempo acabou. Responda no terminal",
-        "not-held": "Quando chegou, nenhum celular podia responder, então responda no computador"
+        "not-held": "Quando chegou, nenhum celular podia responder, então responda no computador",
+        "dropped": "O Codex parou de esperar e nada foi executado. Peça de novo"
       },
       "card": {
         "title": "{{agent}} aguarda aprovação",
         "terminal": "Responder no terminal",
-        "returned": "O terminal de {{agent}} está perguntando agora"
+        "returned": "O terminal de {{agent}} está perguntando agora",
+        "dropped": "{{agent}} parou de esperar e nada foi executado. Peça de novo."
       }
     },
     "earlier": "Respostas anteriores",

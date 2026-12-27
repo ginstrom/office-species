@@ -2,7 +2,7 @@
 import type { HumanQARef } from './humanAsk';
 
 /** Why a waiting request has to be answered at the desk (phone-13 gives it). */
-export type DeskReason = 'needs-more' | 'cannot-show' | 'not-proven' | 'no-hook' | 'engine' | 'at-desk' | 'timed-out' | 'not-held';
+export type DeskReason = 'needs-more' | 'cannot-show' | 'not-proven' | 'no-hook' | 'engine' | 'at-desk' | 'timed-out' | 'not-held' | 'dropped';
 
 /** `held`: the Bobs stopped the agent. */
 export type NeedKind = 'approval' | 'question' | 'terminal' | 'held';

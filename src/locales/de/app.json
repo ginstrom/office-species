@@ -88,12 +88,14 @@
         "engine": "Diese Engine lässt sich nicht vom Telefon beantworten, also antworte am Rechner",
         "at-desk": "Du bist am Rechner, also antworte im Terminal",
         "timed-out": "Die Zeit ist abgelaufen. Antworte im Terminal",
-        "not-held": "Als die Anfrage kam, konnte kein Telefon antworten, also antworte am Rechner"
+        "not-held": "Als die Anfrage kam, konnte kein Telefon antworten, also antworte am Rechner",
+        "dropped": "Codex wartet nicht mehr, und nichts wurde ausgeführt. Bitte erneut darum"
       },
       "card": {
         "title": "{{agent}} wartet auf eine Freigabe",
         "terminal": "Im Terminal antworten",
-        "returned": "Das Terminal von {{agent}} fragt jetzt"
+        "returned": "Das Terminal von {{agent}} fragt jetzt",
+        "dropped": "{{agent}} wartet nicht mehr darauf, und nichts wurde ausgeführt. Bitte erneut darum."
       }
     },
     "earlier": "Frühere Antworten",

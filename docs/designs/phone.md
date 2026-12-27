@@ -266,6 +266,8 @@ The card has no "allow" button. The terminal is where you answer at the desk, an
 
 **How long: 9 minutes.** Both engines give the hook 10, and the spike saw a wait of nearly that long work in Claude Code and one of 6 minutes 41 in Codex. When it ends, the hook returns no decision.
 
+**Codex may end its turn first** (seen with 0.180.0 and `gpt-6-luna`, after 2 to 3 minutes): its model stops polling the command while the hook waits, and `Stop` fires. An allow sent after that still runs the command, so the request stays held. Codex shows no prompt for it any more, and with no decision nothing runs. So if it then ends unanswered (you come back, the time is up, new work reaches the agent), the desk and the phone say it was dropped.
+
 **A silent end is never an allow.** A timeout, an error, a closed connection, a restart, or turning phone access off all return no decision, and the engine asks in the terminal.
 
 **The app types nothing into a terminal whose request is held,** or, while phone access is on, whose own prompt is still open. Codex would queue it as a chat message, and an Enter would answer the prompt.

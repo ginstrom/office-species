@@ -242,7 +242,7 @@ test('a request whose time has run out can\'t be allowed', () => {
   assert.deepEqual(buttons(html), []);
 });
 
-const REASONS = ['needs-more', 'cannot-show', 'not-proven', 'no-hook', 'engine', 'at-desk', 'timed-out', 'not-held'];
+const REASONS = ['needs-more', 'cannot-show', 'not-proven', 'no-hook', 'engine', 'at-desk', 'timed-out', 'not-held', 'dropped'];
 
 test('every reason the computer has to be used is listed, with its words and no buttons', () => {
   for (const why of REASONS) {

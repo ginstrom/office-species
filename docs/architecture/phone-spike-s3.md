@@ -136,6 +136,17 @@ The code's list (`TESTED` in `src/core/approvals.ts`) has the rows that say yes,
 | Let go, then "Yes" in Codex's terminal | The native prompt appeared, and `PostToolUse` cleared the reason |
 | The office's process killed while both were held | Both engines had their own prompt within 3 s. Nothing ran |
 
+### Found later: Codex ends its turn while the hook waits
+
+Seen with Codex 0.180.0 and `gpt-6-luna`: the model polls the waiting command, gives up after 2 to 3 minutes and ends the turn, with the hook still running and `Stop` already sent.
+
+| Then | Result |
+|---|---|
+| The hook allows | The command runs, and `PostToolUse` follows |
+| Esc at the idle prompt | Nothing: the hook goes on waiting, and a later allow still runs it |
+| A new prompt, the hook still waiting | The new turn runs, and a later allow still runs the old command |
+| The hook ends with no output, at any point after | No prompt appears and nothing runs. The screen may still list the command as run |
+
 ### Not tried
 
 Claude in `auto` or `acceptEdits` mode, Codex with automatic approval review or through its daemon, `ExitPlanMode`, an MCP server over HTTP, Windows.

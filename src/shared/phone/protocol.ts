@@ -185,7 +185,7 @@ const need = object<Need>({
   approval: optional(str),
   question: optional(object<{ taskId: string; ref: HumanQARef }>({ taskId: str, ref })),
   why: optional(oneOf<DeskReason>({
-    'needs-more': true, 'cannot-show': true, 'not-proven': true, 'no-hook': true, engine: true, 'at-desk': true, 'timed-out': true, 'not-held': true
+    'needs-more': true, 'cannot-show': true, 'not-proven': true, 'no-hook': true, engine: true, 'at-desk': true, 'timed-out': true, 'not-held': true, dropped: true
   }))
 });
 

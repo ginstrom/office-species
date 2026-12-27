@@ -89,12 +89,14 @@
         "engine": "This engine cannot be answered from a phone, so answer at your computer",
         "at-desk": "You are at your computer, so answer in the terminal",
         "timed-out": "Time ran out. Answer in the terminal",
-        "not-held": "No phone could answer when it came, so answer at your computer"
+        "not-held": "No phone could answer when it came, so answer at your computer",
+        "dropped": "Codex stopped waiting, and nothing ran. Ask it again"
       },
       "card": {
         "title": "{{agent}} is waiting for approval",
         "terminal": "Answer in the terminal",
-        "returned": "The terminal of {{agent}} is asking now"
+        "returned": "The terminal of {{agent}} is asking now",
+        "dropped": "{{agent}} stopped waiting for this, and nothing ran. Ask it again."
       }
     },
     "earlier": "Earlier answers",
