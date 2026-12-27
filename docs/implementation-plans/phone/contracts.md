@@ -358,7 +358,7 @@ export interface ApprovalDesk {
   list(): Held[];
   noteHook(agent: string, event: string, o: { helper?: string; session?: string; tool?: string; input?: unknown }): void;
   noteTerminal(agent: string, up: boolean): void;
-  noteKeys(agent: string, data: string): void;       // added: the person typed this into the terminal
+  noteKeys(agent: string, data: string, person?: boolean): void;  // added: typed into the terminal. person false: by the app
   holdsInput(agent: string): boolean | 'look';       // added: true: nothing may be typed there for the app. 'look': see below
   /** Call once a second while anything is held, when the screen is unlocked, and when phone access or a permission changes. */
   tick(now: number): void;
@@ -383,7 +383,7 @@ IPC: `approval:list`, `approval:release`, `approval:dropped`, `approval:forget`,
 - The reasons are tried in this order: `needs-more`, `not-proven`, `cannot-show`, `engine`, `not-held`, `at-desk`. A request let go because the last phone with `approve` is gone has `not-held`, and so do identical ones let go together.
 - A `terminal` need with its reason stays until a matching event, the end of that turn, Claude's next step, Esc or Ctrl+C, or as many answers typed there as prompts are open (each engine has its own keys). After a "No" the engines send nothing.
 - **A key is only a guess, so it clears the reason but never the hold on the app's typing.** Once somebody has typed there since the newest request, at least 2 s ago, `holdsInput` is `'look'`: the app types or presses Enter only if the same look at the screen shows the engine's own input box and no prompt. An unreadable screen counts as an open prompt. The hold itself ends with a hook event, the end of the turn or the terminal, or phone access off.
-- **`dropped`** is for Codex, whose turn can end while its hook waits (design 5.7). The reason stays until a later request from that agent, a matching tool that ran, a turn that began after the drop and ended, a key that answers or closes a prompt typed there, the dismissal, the end of the session or terminal, or phone access off. It never outranks the reason of a prompt that is there, and it doesn't hold the app's typing.
+- **`dropped`** is for Codex, whose turn can end while its hook waits (design 5.7). The reason stays until the same request is asked again or a matching tool runs, the person types a key there that answers or closes a prompt, the dismissal, the end of the session or terminal, or phone access off. Turns and other requests don't end it: they may be the app's own work, seen by nobody. It never outranks the reason of a prompt that is there, and it doesn't hold the app's typing.
 - `tool` is the engine's own name for it, unchanged on the phone too. A name that `redactSecrets` would change, or over 256 bytes, is `cannot-show`.
 - A number in the input that JavaScript would change is `cannot-show`: a whole number past 9007199254740991, one too large or too small, `-0`, or a decimal with more digits than a double keeps (about 17). The hook script looks at the text itself and drops the input.
 - The hook script sends `hive_agent`, the agent's own ID. The office writes one line break as soon as it holds a request. Without it the script gives up after 5 s.

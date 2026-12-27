@@ -1006,48 +1006,46 @@ function timedOut(more = {}) {
   return { o, a };
 }
 
-test('Codex: that a request was dropped outlasts the turn that dropped it, and ends with a later one', () => {
-  const { o } = stopped();
-  o.hook('UserPromptSubmit');
-  o.hook('PreToolUse', PATCH_RAN);
-  o.hook('Stop');
-  assert.deepEqual(o.desk, { pig: 'dropped' }, 'the turn that dropped it');
-  o.hook('Stop');
-  assert.deepEqual(o.desk, { pig: 'dropped' }, 'no turn has begun since');
-  o.hook('UserPromptSubmit');
+test('Codex: that a request was dropped outlasts turns and other requests, which may all be the app’s own work', async () => {
+  const { o } = timedOut();
+  const turn = () => { o.hook('UserPromptSubmit'); o.hook('PreToolUse', PATCH_RAN); o.hook('Stop'); };
+  turn();
+  turn();
   assert.deepEqual(o.desk, { pig: 'dropped' });
-  o.hook('Stop');
-  assert.deepEqual([o.desk, o.approvals.dropped()], [{}, []]);
+  const other = o.ask({ ...CODEX, input: { command: 'npm view x' } });
+  assert.equal(o.approvals.dropped().length, 1, 'held beside it');
+  await other.answer('allow');
+  o.ran({ tool: 'Bash', input: { command: 'npm view x' } });
+  turn();
+  o.ask({ ...CODEX, tool: 'nobody-knows' });
+  assert.deepEqual([o.desk, o.approvals.dropped().length], [{ pig: 'not-proven' }, 1], 'a prompt that is there is said first');
+  o.ask({ ...CODEX, agent: 'cat' });
+  assert.equal(o.approvals.dropped().length, 1);
 });
 
-test('Codex: a drop by time goes with the next completed turn, a key or the session', () => {
+test('Codex: that a request was dropped goes with a key the person types, or the session', () => {
   const clears = (clear) => {
     const { o } = timedOut();
-    assert.deepEqual(o.desk, { pig: 'dropped' });
     clear(o);
     assert.equal(o.approvals.dropped().length, o.desk.pig ? 1 : 0);
     return o.desk.pig;
   };
-  assert.equal(clears((o) => { o.hook('UserPromptSubmit'); o.hook('Stop'); }), undefined);
   assert.equal(clears((o) => o.approvals.noteKeys('pig', '\r')), undefined);
+  assert.equal(clears((o) => o.approvals.noteKeys('pig', '\x1b')), undefined);
+  assert.equal(clears((o) => o.approvals.noteKeys('pig', 'x')), 'dropped');
+  // The app presses Escape by itself to get a waiting compact in: nobody saw anything.
+  assert.equal(clears((o) => o.approvals.noteKeys('pig', '\x1b', false)), 'dropped');
   assert.equal(clears((o) => o.hook('SessionEnd')), undefined);
   assert.equal(clears((o) => o.approvals.noteTerminal('pig', false)), undefined);
 });
 
-test('Codex: a later request, held or left at the desk, ends what was said of a dropped one', async () => {
-  for (const [more, desk] of [[CODEX, {}], [{ ...CODEX, tool: 'nobody-knows' }, { pig: 'not-proven' }]]) {
+test('Codex: the same request asked again, held or left at the desk, ends what was said of the dropped one', () => {
+  for (const [away, desk] of [[true, {}], [false, { pig: 'at-desk' }]]) {
     const { o } = timedOut();
-    o.ask(more);
+    o.away = away;
+    o.ask(CODEX);
     assert.deepEqual([o.desk, o.approvals.dropped()], [desk, []]);
   }
-  // A helper's too: it has ended, so only its parent can ask again.
-  const { o } = timedOut({ helper: 'h1' });
-  o.ask(CODEX);
-  assert.deepEqual(o.approvals.dropped(), []);
-  // Another agent's says nothing.
-  const other = timedOut().o;
-  other.ask({ ...CODEX, agent: 'cat' });
-  assert.equal(other.desk.pig, 'dropped');
 });
 
 test('Codex: when what was dropped runs after all, it isn’t said that nothing ran', () => {
@@ -1097,6 +1095,36 @@ test('Codex: a deny after the end of its turn, beside an allow of the same, is u
   await a.answer('allow');
   await b.answer('deny');
   assert.deepEqual(o.settled, [[b.id, 'unconfirmed']]);
+});
+
+const BOTH = [['deny', 'allow'], ['allow', 'deny']];
+for (const [first, second] of BOTH) {
+  for (const stopFirst of [true, false]) {
+    test(`Codex: ${first} then ${second} of identical requests, ${stopFirst ? 'after' : 'around'} the end of the turn, are both unconfirmed`, async () => {
+      const o = office();
+      const a = o.ask(CODEX);
+      const b = o.ask(CODEX);
+      if (stopFirst) o.hook('Stop');
+      await a.answer(first);
+      if (!stopFirst) o.hook('Stop');
+      await b.answer(second);
+      o.ran(PATCH_RAN);
+      o.hook('UserPromptSubmit');
+      assert.deepEqual(o.settled.map(([, how]) => how), ['unconfirmed', 'unconfirmed']);
+    });
+  }
+}
+
+test('Codex: two denies of identical requests, one after the other, say nothing ran of the last', async () => {
+  const o = office();
+  const a = o.ask(CODEX);
+  o.hook('Stop');
+  await a.answer('deny');
+  o.hook('UserPromptSubmit');
+  const b = o.ask(CODEX);
+  o.hook('Stop');
+  await b.answer('deny');
+  assert.deepEqual(o.settled.map(([, how]) => how), ['applied', 'applied']);
 });
 
 test('Codex: an older drop doesn’t speak over a newer prompt, and one key answers for both', () => {

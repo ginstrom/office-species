@@ -1087,7 +1087,8 @@ export function useHive(config: HarnessConfig | null): void {
         || !isTerminalAutomationSafe(ptyId, now)
         || useStore.getState().messageQueues[a.id]?.[0]?.id !== head.id;
       if (held) { forced.delete(head.id); return; }
-      void window.cth.writePty(ptyId, '\x1b');
+      // Not a key of the person's (`wake`): the agent is at work, and nobody has seen its terminal.
+      void window.cth.writePty(ptyId, '\x1b', false);
     };
 
 

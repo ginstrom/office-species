@@ -5411,7 +5411,7 @@ ipcMain.handle('pty:write', async (_evt, id: string, data: string, wake = true) 
   if (/[\r\n]/.test(data)) loginWatcher.pastLogin(id);
   const agentId = ptyToAgent.get(id) ?? Object.values(hive.registry().agents).find((a) => a.id === id)?.id
     ?? (roster.read()?.agents as Array<{ id: string; ptyId?: string }> | undefined)?.find((a) => a.ptyId === id)?.id;
-  if (agentId) approvals.noteKeys(agentId, data);
+  if (agentId) approvals.noteKeys(agentId, data, wake !== false);
   if (agentId && data && wake) { await agentDemand.wake(agentId); agentDemand.touch(agentId); }
   return ptyManager.write(id, data);
 });
