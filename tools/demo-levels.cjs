@@ -58,10 +58,15 @@ const text = words('en');
       return fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
     });
     const option = (label) => `[...document.querySelectorAll('[role=radio]')].find((b) => b.textContent.startsWith(${JSON.stringify(label)}))`;
+    /** Press a tab of the bear's, and press the bear for as long as it isn't there: a window just opened may miss a click. */
+    const bearsTab = (what, matches) => o.until(what, () => o.run(`(() => {
+      const b = [...document.querySelectorAll('button, [role=tab]')].find((e) => (${matches})(e.textContent.trim().toLowerCase()));
+      (b ?? document.querySelector('[data-strip-entry="god"] [role=button], [data-strip-entry="god"] > *'))?.click();
+      return !!b;
+    })()`));
     /** Open Ask Me, pick an option of the question about this job, and send it. */
     const answer = async (id, label) => {
-      await o.run(`document.querySelector('[data-strip-entry="god"] [role=button], [data-strip-entry="god"] > *')?.click()`);
-      await o.until('the Ask Me tab', () => o.run(`(() => { const b = [...document.querySelectorAll('button, [role=tab]')].find((e) => e.textContent.trim().toLowerCase().startsWith(${JSON.stringify(text.commandCenter.tabs.human)})); b?.click(); return !!b; })()`));
+      await bearsTab('the Ask Me tab', `(t) => t.startsWith(${JSON.stringify(text.commandCenter.tabs.human.toLowerCase())})`);
       await o.until('the question', () => o.run(`document.body.textContent.includes('Job ${id}') && !!${option(label)}`));
       await o.shot(`asked-${id}`);
       await o.run(`${option(label)}.click()`);
@@ -125,22 +130,28 @@ const text = words('en');
     await o.until('the refusal', async () => filed('refused', '.failed'));
     await sleep(3000);
     assert.equal(argsOf('refused'), null);
-    // What a stuck temp does. Its own start has to be over, or its message is taken for an older one's.
+    // What a stuck temp does, once `begun` says so. Its own start has to be over, or its message is taken for an older one's.
     const getsStuck = (id, runs) => {
       const done = JSON.stringify({ to: 'god', act: 'done', stuck: true, subject: `Stuck on ${id}`, body: `Tried twice as ${id}.`, runs });
       const outbox = path.join(o.root, 'agents', `worker-${id}`, 'outbox');
-      fs.writeFileSync(path.join(home, `command-worker-${id}`), `#!/bin/sh\nsleep 3\nprintf '%s' '${done}' > "${outbox}/m.tmp" && mv "${outbox}/m.tmp" "${outbox}/m.json"\n`, { mode: 0o755 });
+      fs.writeFileSync(path.join(home, `command-worker-${id}`), `#!/bin/sh\nwhile [ ! -f "$HOME/begun-${id}" ]; do sleep 0.2; done\nprintf '%s' '${done}' > "${outbox}/m.tmp" && mv "${outbox}/m.tmp" "${outbox}/m.json"\n`, { mode: 0o755 });
+    };
+    const begun = async (id) => {
+      await o.until(`${id} to have started`, async () => o.log().includes(`[worker] spawned worker-${id} `));
+      fs.writeFileSync(path.join(home, `begun-${id}`), '');
     };
     const job = () => { try { return JSON.parse(fs.readFileSync(o.at('data', 'levels.json'), 'utf8')).chains.find((c) => c.id === 'climb'); } catch { return undefined; } };
     getsStuck('climb', [12]);
     getsStuck('climb-a2', [14]);
     request('climb', { level: 'routine' });
+    await begun('climb');
     await o.until('the first attempt to be stuck', async () => job()?.state === 'climbing');
     await o.close(true);
     assert.equal(argsOf('climb-a2'), null, 'the second attempt started before the first had ended');
     o = await office({ ...setup, workers: [], home });
     const second = await o.until('the second attempt', async () => argsOf('climb-a2'));
     assert.ok(!second.includes('haiku'), second.join(' '));
+    await begun('climb-a2');
     await o.until('the third to be asked about', async () => filed('climb-a3', '.asking'));
     const brief = ['', '.done'].flatMap((sub) => {
       const dir = path.join(o.root, 'agents', 'worker-climb-a2', 'inbox', sub);
@@ -169,15 +180,15 @@ const text = words('en');
     ];
     fs.appendFileSync(o.at('data', 'worker-history.jsonl'), past.map((r) => JSON.stringify(r)).join('\n') + '\n');
     const config = () => JSON.parse(fs.readFileSync(o.at('data', 'config.json'), 'utf8'));
+    /** Asked for until it's open: a window that is still being drawn doesn't hear it. */
+    const settingsSection = (what, name) => o.until(what, () => o.run(`(() => { const b = ${button(name.toLowerCase())}; if (b) b.click(); else window.dispatchEvent(new CustomEvent('cth:open-settings')); return !!b; })()`));
     const openSettings = async (words_) => {
-      await o.run(`window.dispatchEvent(new CustomEvent('cth:open-settings'))`);
-      await click('the budgets section', button(words_.settings.nav.autonomyBudgets.toLowerCase()));
+      await settingsSection('the budgets section', words_.settings.nav.autonomyBudgets);
       await o.until('the level table', () => o.run(`!!document.querySelector('[data-levels] [data-engine=claude] [data-model]')`));
       await o.run(`document.querySelector('[data-levels]').scrollIntoView()`);
     };
     const openTemps = async (words_) => {
-      await o.run(`document.querySelector('[data-strip-entry="god"] [role=button], [data-strip-entry="god"] > *')?.click()`);
-      await click('the Temps tab', `[...document.querySelectorAll('button, [role=tab]')].find((e) => e.textContent.trim().toLowerCase() === ${JSON.stringify(words_.commandCenter.tabs.workers.toLowerCase())})`);
+      await bearsTab('the Temps tab', `(t) => t === ${JSON.stringify(words_.commandCenter.tabs.workers.toLowerCase())}`);
       await o.until('the finished temps', () => o.run(`!!document.querySelector('[data-finished-row="worker-old"]')`));
     };
     const picture = async (name) => {
@@ -194,7 +205,8 @@ const text = words('en');
 
     // A model saved under a name the list doesn't use, for one that's changed in its effort alone.
     await o.run(`window.cth.updateConfig({ levels: { allowed: 'normal', claude: { hard: { model: 'opus[1m]', effort: 'xhigh' } } } }).then(() => true)`);
-    await o.run('location.reload()');
+    // Not at once, or the reload takes the answer to this with it.
+    await o.run('(setTimeout(() => location.reload(), 100), true)');
     await o.until('the office picker', () => o.press(text.hivePicker.open));
     await openSettings(text);
     // Every picker is a plain select, reached by the keyboard, with a name for a screen reader.
@@ -228,8 +240,7 @@ const text = words('en');
     let shown = words('ja');
     for (const code of ['ja', 'de', 'ar']) {
       if (code !== 'ja') {
-        await o.run(`window.dispatchEvent(new CustomEvent('cth:open-settings'))`);
-        await click('the general section', button(shown.settings.nav.general.toLowerCase()));
+        await settingsSection('the general section', shown.settings.nav.general);
         await o.until('the language picker', () => o.run(`!!document.querySelector('select option[value=${code}]')`));
         await set(`select[aria-label=${JSON.stringify(shown.settings.general.language)}]`, code);
         const theirs = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/locales', code, 'app.json'), 'utf8'));

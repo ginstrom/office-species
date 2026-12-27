@@ -46,7 +46,7 @@ async function launch({ config = null, seconds = 45, watch, args: more = () => [
   const at = (...parts) => path.join(home, ...parts);
   for (const dir of ['bin', 'data', 'office']) fs.mkdirSync(at(dir), { recursive: true });
   for (const name of real ? [] : ['claude', 'codex']) {
-    fs.writeFileSync(at('bin', name), '#!/bin/sh\ncase "$1" in --version) echo "99.0.0"; exit 0;; esac\n[ -n "$AGENT_ID" ] && printf "%s\\n" "$@" > "$HOME/args-$AGENT_ID"\nprev=; for a in "$@"; do [ "$prev" = --resume ] && { echo "$a" >> "$HOME/resumed"; [ -f "$HOME/refuse" ] && echo "No conversation found with session ID: $a" && exit 1; }; prev=$a; done\n[ -x "$HOME/command-$AGENT_ID" ] && "$HOME/command-$AGENT_ID" &\necho "stand-in agent"\nexec sleep 600\n', { mode: 0o755 });
+    fs.writeFileSync(at('bin', name), '#!/bin/sh\ncase "$1" in --version) echo "99.0.0"; exit 0;; esac\n[ -n "$AGENT_ID" ] && printf "%s\\n" "$@" > "$HOME/args-$AGENT_ID.tmp" && mv "$HOME/args-$AGENT_ID.tmp" "$HOME/args-$AGENT_ID"\nprev=; for a in "$@"; do [ "$prev" = --resume ] && { echo "$a" >> "$HOME/resumed"; [ -f "$HOME/refuse" ] && echo "No conversation found with session ID: $a" && exit 1; }; prev=$a; done\n[ -x "$HOME/command-$AGENT_ID" ] && "$HOME/command-$AGENT_ID" &\necho "stand-in agent"\nexec sleep 600\n', { mode: 0o755 });
   }
   if (!real) fs.writeFileSync(at('.profile'), `PATH="${at('bin')}:/usr/bin:/bin"\n`);
   if (config) fs.writeFileSync(at('data', 'config.json'), JSON.stringify(typeof config === 'function' ? config(at) : config));
@@ -117,8 +117,8 @@ async function attach(url, onEvent) {
     if (message.id) { waiting.get(message.id)?.(message.result); waiting.delete(message.id); } else onEvent(message);
   });
   return (method, params = {}) => new Promise((resolve, reject) => {
-    // A call is dropped without an answer when the page reloads under it.
-    setTimeout(() => reject(new Error(`${method} got no answer`)), 8000).unref();
+    // A call is dropped without an answer when the page reloads under it. A busy computer can take over 8 s to give one.
+    setTimeout(() => reject(new Error(`${method} got no answer in 30 s`)), 30_000).unref();
     waiting.set(++id, resolve);
     socket.send(JSON.stringify({ id, method, params }));
   });
