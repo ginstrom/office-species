@@ -2,10 +2,11 @@
 import { useTranslation } from 'react-i18next';
 import type { PhoneAgent, PhoneJob, PhoneSnapshot } from '../../shared/phone/protocol';
 import { Face } from '../faces';
-import { nameOf, questionOf } from '../model';
+import { jobHeld, nameOf, questionOf } from '../model';
 import { hrefOf } from '../routes';
 import { engineName, Said, useTime } from '../text';
 import { AgentControls, AnswerControls, AnswerLines, GoOnControls, useMayCommand, useSentFrom } from './Commands';
+import { HeldLine, heldTag } from './Held';
 
 /** The page's thing is over or was never here. */
 export function Gone() {
@@ -27,10 +28,17 @@ export function JobPage({ job, snapshot }: { job: PhoneJob; snapshot: PhoneSnaps
   const time = useTime();
   const name = (id?: string): string => nameOf(snapshot.agents, id, job);
   const cutOff = job.state === 'open' && job.stopped;
+  const held = jobHeld(job, snapshot);
   return (
     <article>
       <h1><Said>{job.title || job.id}</Said></h1>
-      <p><span className="tag">{t(cutOff ? 'jobs.stopped.badge' : `jobs.stage.${job.stage}`)}</span></p>
+      <p><span className="tag">{t(cutOff ? 'jobs.stopped.badge' : heldTag(held, job.stage))}</span></p>
+      {held && (
+        <p className="notice">
+          <HeldLine held={held} snapshot={snapshot} />
+          {held.approval && <a className="open" href={hrefOf('approval', held.approval)}>{t('phone.approval.open')}</a>}
+        </p>
+      )}
       {cutOff && <p>{t('jobs.stopped.what')}</p>}
       <GoOnControls job={job} snapshot={snapshot} />
       {job.result && <p className="result"><Said>{job.result}</Said></p>}

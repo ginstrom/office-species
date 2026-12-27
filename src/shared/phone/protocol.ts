@@ -75,6 +75,8 @@ export interface PhoneJob {
   stopped?: { agents: string[]; seq: number };
   /** This phone's own command ID, if it sent the job. */
   sent?: string;
+  /** The bear's current turn is about this one. */
+  turn?: boolean;
   pieces: { id: string; title: string; owner?: string; state: PieceState; attempt: number; question?: boolean }[];
   events: JobEvent[];
 }
@@ -227,6 +229,7 @@ const job = object<PhoneJob>({
   names: optional(map(str)),
   stopped: optional(object<NonNullable<PhoneJob['stopped']>>({ agents: list(str), seq: num })),
   sent: optional(str),
+  turn: optional(bool),
   pieces: list(object<PhoneJob['pieces'][number]>({
     id: str,
     title: str,

@@ -77,6 +77,16 @@ a.row, li.row, .option { background: var(--card); border: 1px solid var(--line);
 .tag { background: var(--mark); padding: 0 0.375rem; border-radius: 3px; }
 .quiet { color: var(--quiet); }
 .notice { border: 2px solid var(--ink); border-radius: 4px; padding: 0.5rem 0.75rem; background: var(--card); }
+/* Stays in sight however far the page is scrolled, and lies over the names without making the header taller. */
+.top.stays { position: sticky; top: env(safe-area-inset-top); z-index: 1; background: var(--paper); }
+.middle { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1 1 8rem; min-height: max(44px, 2.75rem); align-items: center; }
+.middle > * { grid-area: 1 / 1; }
+.names { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; }
+.middle:has(.held) .names { visibility: hidden; }
+.held { align-self: stretch; min-width: 0; margin: 0; }
+.held a { display: flex; flex-direction: column; justify-content: center; height: 100%; padding: 0 0.5rem; border-radius: 4px;
+  background: var(--mark); font-weight: bold; font-size: 0.875rem; line-height: 1.25; text-decoration: none; }
+.held span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .old .list, .old article { opacity: 0.75; }
 .clear { display: flex; align-items: center; gap: 0.75rem; font-size: 1.125rem; }
 .faces { display: flex; flex-wrap: wrap; gap: 0.5rem; }

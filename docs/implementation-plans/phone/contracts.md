@@ -65,6 +65,8 @@ export interface PhoneJob {
   result?: string; link?: string; joined?: string; by?: string; names?: Record<string, string>;
   stopped?: { agents: string[]; seq: number };
   sent?: string;                        // this phone's own command ID, if it sent the job
+  /** The bear's current turn is about this one (`JobHistory.turn()`, handed to the view as `turn()`). */
+  turn?: boolean;
   pieces: { id: string; title: string; owner?: string; state: PieceState; attempt: number; question?: boolean }[];
   events: JobEvent[];
 }
@@ -405,6 +407,7 @@ The push is JSON in the declarative format: `web_push: 8030`, `notification` wit
 - `createAlertOutbox(deps)` takes the store, `needs`, `jobs`, `approvals` (each with `until`), `people`, `front(device)`, `desk()` (`{ locked, idleMs }`; a throw means somebody is there; none means nobody is), `origin`, `lang`, `text`, `send` (web-push's `sendNotification`), `now` and `log`. Call `check()` then `tick(now)` once a second.
 - `takeAlertMessage({ store, outbox, log }, session, message)` handles `alerts` and `opened`. `pushEndpointAllowed` and `makePushKeys` are beside it.
 - An alert goes only while the person is away (`awayMs`, or a locked screen). phone-13's approval alerts follow the same rule.
+- While `front(device)` is true a decision's alert waits, and a finished job's is dropped. It waits 10 seconds more after `front` turns false, and a tried alert is dropped once the app has been in front since its first try.
 - A change to a phone's alerts sends it a new `welcome`. The phone's `front()` counts only for `staleMs` after it was last said, and the app says it again at each `beat`.
 - `PhoneHost` also takes `send` and `desk`. phone-13 asks `canReach` through `Phone.approvals.reach()`.
 - On the phone, `PhoneAlerts` (`src/phone/alerts.ts`) takes `unsubscribe`, which `main.tsx` gives as `dropSubscription` from `platform/browser.ts`. It isn't part of `PhonePlatform`. "Forget this office" calls `PhoneAlerts.forget()`, which waits at most 60 s for it and goes on if it fails. `dropSubscription` does nothing in a browser without web push, or with no subscription.

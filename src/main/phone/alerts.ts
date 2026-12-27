@@ -5,7 +5,8 @@
  * An alert is written to `<userData>/phone/alerts.json` before it is sent, so
  * that a restart can't send another. Before each try it is checked again: still
  * needed, the phone still paired and wanting it, its app not in front, and you
- * away from the computer. Nothing in the file or the message is anybody's words:
+ * away from the computer. A decision waits out the app being in front; a
+ * finished job's alert is dropped then. Nothing in the file or the message is anybody's words:
  * the text is one fixed sentence for each kind.
  *
  * The file isn't sealed. Nothing in it grants anything.
@@ -75,6 +76,8 @@ const DAY = 24 * HOUR;
 /** When the second and third tries are, counted from the first. */
 const TRIES_AT = [0, 30_000, 300_000];
 const SEND_TIMEOUT_MS = 10_000;
+/** A connection drops and is back within seconds, so an app just seen in front still counts for this long. */
+const FRONT_GRACE_MS = 10_000;
 
 /**
  * Apple's or Google's push service, over HTTPS. A phone names the address, so
@@ -163,6 +166,8 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
   /** What the file holds. */
   let saved = '';
   let deskUnknown = false;
+  /** When each phone's app was last seen in front. */
+  const seen = new Map<string, number>();
 
   function read(): Outbox {
     const empty: Outbox = { on: {}, rows: [] };
@@ -363,15 +368,21 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
   function due(events: Map<string, Event>, at: number): Row[][] {
     const state = load();
     const { away, lastInput } = desk();
+    for (const phone of deps.store.list()) if (deps.front(phone.id)) seen.set(phone.id, at);
     const groups = new Map<string, Row[]>();
     for (const row of state.rows) {
       if (row.state !== 'wait' || sending.has(row.id)) continue;
       const phone = deps.store.get(row.device);
       const wanted = phone && reachable(phone).includes(row.kind);
+      const front = deps.front(row.device);
+      const last = seen.get(row.device) ?? -Infinity;
       if (
-        !wanted || row.tries >= TRIES_AT.length || deps.front(row.device) || lifetime(row, at) <= 0 ||
-        // Somebody has been at the computer since the job ended: they have had their chance to see it.
-        (row.kind !== 'decision' && lastInput > row.made)
+        !wanted || row.tries >= TRIES_AT.length || lifetime(row, at) <= 0 ||
+        // Somebody has been at the computer since the job ended, or had the app in front: they have had their
+        // chance to see it.
+        (row.kind !== 'decision' && (front || lastInput > row.made)) ||
+        // The try may have arrived, and the app has been opened since.
+        (row.first !== undefined && last >= row.first)
       ) {
         row.state = 'done';
         continue;
@@ -381,7 +392,8 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
         if (row.tries > 0) row.state = 'done';
         continue;
       }
-      if (!away) continue;
+      // A decision shown in front may still be left unanswered: it waits, and goes once the app is left.
+      if (!away || front || at - last < FRONT_GRACE_MS) continue;
       // A time further off than it was set to be means the clock went back.
       if (row.next !== undefined && at < row.next && row.next - at <= (row.wait ?? 0)) continue;
       // Finished jobs that haven't been tried go together. What has been tried stays as it went.

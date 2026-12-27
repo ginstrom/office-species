@@ -38,6 +38,18 @@
     "gone": "Non c’è più. È finito o è stato rimosso.",
     "onComputer": "Questo file è sul computer",
     "atComputer": "Rispondi dal computer",
+    "held": {
+      "waiting": "in attesa",
+      "tag": {
+        "approval": "In attesa di approvazione",
+        "terminal": "In attesa al computer",
+        "queued": "In coda"
+      },
+      "approval": "{{agent}} aspetta un’approvazione",
+      "terminal": "{{agent}} aspetta una risposta al computer",
+      "queuedApproval": "{{agent}} aspetta un’approvazione per un altro lavoro. Questo viene dopo",
+      "queuedTerminal": "{{agent}} aspetta una risposta al computer per un altro lavoro. Questo viene dopo"
+    },
     "approval": {
       "title": "Approvazione",
       "open": "Apri l’approvazione",

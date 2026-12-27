@@ -350,15 +350,117 @@ test('a subscription for another host is never sent to', async (t) => {
   assert.equal(env.outbox.canReach(env.phones[0].id), false);
 });
 
-test('a phone with the app in front is not alerted, then or later', async (t) => {
+test('a phone with the app in front is not alerted while it is, and is once it is left and the thing still waits', async (t) => {
   const env = setup(t, { phones: 2 });
   env.front.add(env.phones[0].id);
   env.ask();
   await env.run();
+  await env.run(10 * SECOND);
+  assert.equal(service.received.length, 1);
+  assert.ok(env.phones[1].subscription.endpoint.endsWith(service.received[0].path));
+  env.front.clear();
+  await env.run(MINUTE);
+  await env.run(MINUTE);
+  assert.equal(service.received.length, 2, 'one for the phone that was left, and no more');
+  assert.ok(env.phones[0].subscription.endpoint.endsWith(service.received[1].path));
+});
+
+test('a held request that arrived with the app in front goes when the app is left, with the time it has left', async (t) => {
+  const env = setup(t);
+  const [phone] = env.phones;
+  env.front.add(phone.id);
+  env.locked = true;
+  env.approvals = [{ id: 'held-1', until: env.at + 9 * MINUTE }];
+  env.needs.push({ id: 'need-a-1', kind: 'approval', agent: 'god', approval: 'held-1', since: env.at });
+  await env.run();
+  await env.run(5 * MINUTE);
+  assert.equal(service.received.length, 0);
+  env.front.clear();
+  await env.run(20 * SECOND);
+  assert.equal(service.received.length, 1);
+  assert.equal(service.received[0].headers.ttl, String((4 * MINUTE - 20 * SECOND) / SECOND));
+});
+
+test('a connection lost for a moment while the app is read alerts nobody', async (t) => {
+  const env = setup(t);
+  const [phone] = env.phones;
+  env.front.add(phone.id);
+  await env.run();
+  env.ask();
+  await env.run(SECOND);
+  env.front.clear();
+  await env.run(SECOND);
+  await env.run(3 * SECOND);
+  env.front.add(phone.id);
+  await env.run(SECOND);
+  assert.equal(service.received.length, 0);
+});
+
+test('a send that may have arrived is not tried again once the app has been opened', async (t) => {
+  const env = setup(t);
+  const [phone] = env.phones;
+  env.send = () => Promise.reject(new Error('timed out'));
+  env.ask();
+  await env.run();
+  env.send = undefined;
+  env.front.add(phone.id);
+  await env.run(SECOND);
+  env.front.clear();
+  await env.run(MINUTE);
+  await env.run(10 * MINUTE);
+  assert.equal(service.received.length, 0);
+});
+
+test('a question left for hours with the app in front still goes when the app is left', async (t) => {
+  const env = setup(t);
+  env.front.add(env.phones[0].id);
+  env.ask();
+  await env.run();
+  await env.run(3 * HOUR);
   env.front.clear();
   await env.run(MINUTE);
   assert.equal(service.received.length, 1);
-  assert.ok(env.phones[1].subscription.endpoint.endsWith(service.received[0].path));
+  assert.equal(service.received[0].headers.ttl, '3600');
+});
+
+test('a question answered from the phone, locked just after, alerts nobody', async (t) => {
+  const env = setup(t);
+  env.front.add(env.phones[0].id);
+  const need = env.ask();
+  await env.run();
+  env.front.clear();
+  await env.run(3 * SECOND);
+  // The piece may still be listed as waiting, with nothing left to answer.
+  delete need.question;
+  await env.run(20 * SECOND);
+  env.needs = [];
+  await env.run(MINUTE);
+  assert.equal(service.received.length, 0);
+});
+
+test('answered while the app was in front: nothing is sent after', async (t) => {
+  const env = setup(t);
+  env.front.add(env.phones[0].id);
+  env.approvals = [{ id: 'held-1', until: env.at + 9 * MINUTE }];
+  env.needs.push({ id: 'need-a-1', kind: 'approval', agent: 'god', approval: 'held-1', since: env.at });
+  await env.run();
+  env.approvals = [];
+  env.needs = [];
+  await env.run(SECOND);
+  env.front.clear();
+  await env.run(MINUTE);
+  assert.equal(service.received.length, 0);
+});
+
+test('a finished job that arrived with the app in front was seen, and is not alerted later', async (t) => {
+  const env = setup(t);
+  env.front.add(env.phones[0].id);
+  env.job('delivered');
+  env.job('failed');
+  await env.run();
+  env.front.clear();
+  await env.run(MINUTE);
+  assert.equal(service.received.length, 0);
 });
 
 test('at the desk a question waits, and goes once you are away, if it is still asked', async (t) => {

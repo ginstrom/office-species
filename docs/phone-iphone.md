@@ -95,7 +95,8 @@ about: someone needs an answer, a job didn't work out, a job is delivered. iOS a
 <img src="media/phone-iphone/alerts-ask.jpg" width="270" alt="iOS asking whether Office Species may send notifications, in Japanese">
 
 An alert is sent while the computer's screen is locked, or nobody has touched it for 2 minutes, and not while the app is
-in front on your phone. It says only what kind of thing happened, with no names or details. Tapping it should open the
+in front on your phone: if somebody is still waiting for an answer when you leave the app, it comes then. It says only
+what kind of thing happened, with no names or details. Tapping it should open the
 app on the page it's about. The number on the app's icon is how many are waiting for you.
 
 **If you chose not to allow**, the app says notifications aren't allowed, and iOS won't ask again. Open the Settings

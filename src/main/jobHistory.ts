@@ -155,6 +155,14 @@ export class JobHistory {
     };
   }
 
+  /**
+   * The job the bear's turn is about, while it lasts and that is known. Asked again in the middle of it, the bear
+   * may be on either, so none is named. Not `data.turn`, which moves on: an interruption goes to the newest.
+   */
+  turn(): string | undefined {
+    return this.load() && this.turnOpen ? this.current ?? undefined : undefined;
+  }
+
   /** Every job, to read. Unlike `since` it copies nothing. */
   all(): readonly Job[] {
     return this.load()?.data.jobs ?? [];

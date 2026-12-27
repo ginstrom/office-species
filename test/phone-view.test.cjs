@@ -564,6 +564,17 @@ test('nothing that is left out gets into the JSON, wherever the hive keeps it', 
   assert.equal(snapshot.jobs[0].sent, 'command-0001');
 });
 
+test('the job the bear\'s turn is about is marked, and no other', () => {
+  let turn;
+  const o = office({ extra: { turn: () => turn } });
+  const first = o.book.request('first', 'req-turn-1');
+  o.book.request('second', 'req-turn-2');
+  const marked = () => welcome(o).snapshot.jobs.filter((j) => j.turn).map((j) => j.id);
+  assert.deepEqual(marked(), []);
+  turn = first.id;
+  assert.deepEqual(marked(), [first.id]);
+});
+
 test('the size of a snapshot with 100 full jobs', (t) => {
   const o = office();
   const words = (n) => 'ホーム画面を作り直して、電卓の結果を確かめてから納品してください。'.repeat(8).slice(0, n);

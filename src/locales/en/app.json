@@ -39,6 +39,18 @@
     "gone": "This isn't here any more. It finished or was removed.",
     "onComputer": "This file is on the computer",
     "atComputer": "Answer this at your computer",
+    "held": {
+      "waiting": "waiting",
+      "tag": {
+        "approval": "Waiting for approval",
+        "terminal": "Waiting at the computer",
+        "queued": "Queued"
+      },
+      "approval": "{{agent}} is waiting for approval",
+      "terminal": "{{agent}} is waiting for an answer at the computer",
+      "queuedApproval": "{{agent}} is waiting for approval on another job. This one comes after it",
+      "queuedTerminal": "{{agent}} is waiting for an answer at the computer on another job. This one comes after it"
+    },
     "approval": {
       "title": "Approval",
       "open": "Open the approval",

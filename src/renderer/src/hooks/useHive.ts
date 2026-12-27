@@ -1088,7 +1088,8 @@ export function useHive(config: HarnessConfig | null): void {
         || useStore.getState().messageQueues[a.id]?.[0]?.id !== head.id;
       if (held) { forced.delete(head.id); return; }
       // Not a key of the person's (`wake`): the agent is at work, and nobody has seen its terminal.
-      void window.cth.writePty(ptyId, '\x1b', false);
+      // Refused while a permission request waits there: unmarked, so a later pass tries again.
+      if (!(await window.cth.writePty(ptyId, '\x1b', false)).ok) forced.delete(head.id);
     };
 
 

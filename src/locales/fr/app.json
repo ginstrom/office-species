@@ -38,6 +38,18 @@
     "gone": "Cet élément n’existe plus. Il est terminé ou a été supprimé.",
     "onComputer": "Ce fichier est sur l’ordinateur",
     "atComputer": "Répondez sur l’ordinateur",
+    "held": {
+      "waiting": "en attente",
+      "tag": {
+        "approval": "En attente d’approbation",
+        "terminal": "En attente sur l’ordinateur",
+        "queued": "En file d’attente"
+      },
+      "approval": "{{agent}} attend une approbation",
+      "terminal": "{{agent}} attend une réponse sur l’ordinateur",
+      "queuedApproval": "{{agent}} attend une approbation sur une autre demande. Celle-ci passe après",
+      "queuedTerminal": "{{agent}} attend une réponse sur l’ordinateur pour une autre demande. Celle-ci passe après"
+    },
     "approval": {
       "title": "Approbation",
       "open": "Ouvrir l’approbation",

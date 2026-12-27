@@ -137,6 +137,25 @@ test('work with no job named belongs to the turn it was made in', async (t) => {
   assert.deepEqual(['job-2', 'job-3'].flatMap((id) => o.job(id).pieces), []);
 });
 
+test('which job the bear\'s turn is about, while it lasts', async (t) => {
+  const o = await office(t);
+  assert.equal(o.jobs.turn(), undefined);
+  o.ask('Fix the login page');
+  assert.equal(o.jobs.turn(), 'job-1');
+  o.stop();
+  assert.equal(o.jobs.turn(), undefined);
+});
+
+test('asked in the middle of a turn, the bear may be on either job: it names neither', async (t) => {
+  const o = await office(t);
+  o.ask('Fix the login page');
+  o.ask('Buy a domain');
+  assert.equal(o.jobs.turn(), undefined);
+  o.stop();
+  o.ask('Summarise the README');
+  assert.equal(o.jobs.turn(), 'job-3');
+});
+
 test('blocked, and waiting for an answer', async (t) => {
   const o = await office(t);
   o.ask('Buy a domain');

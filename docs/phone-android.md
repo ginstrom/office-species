@@ -87,7 +87,8 @@ Choose **Allow** both times.
 <img src="phone-android/alerts.png" width="270" alt="The three alert switches in the app's settings, in Japanese, all on">
 
 An alert arrives while the computer's screen is locked, or nobody has touched it for 2 minutes. It doesn't arrive
-while the app is in front on your phone. It says only what kind of thing happened, with no names or details. Tap it
+while the app is in front on your phone: if somebody is still waiting for an answer when you leave the app, it comes
+then. It says only what kind of thing happened, with no names or details. Tap it
 and the app opens on the page it's about. Opening the app clears its alerts.
 
 <img src="phone-android/alert-locked.png" width="270" alt="An alert on the locked screen, saying that a job didn't work out">

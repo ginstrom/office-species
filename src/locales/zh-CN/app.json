@@ -38,6 +38,18 @@
     "gone": "此项目已不存在。它已结束或被删除。",
     "onComputer": "此文件在电脑上",
     "atComputer": "请在电脑上回答",
+    "held": {
+      "waiting": "等待中",
+      "tag": {
+        "approval": "等待批准",
+        "terminal": "在电脑上等待回答",
+        "queued": "排队中"
+      },
+      "approval": "{{agent}}正在等待批准",
+      "terminal": "{{agent}}正在电脑上等待回答",
+      "queuedApproval": "{{agent}}正在另一项任务中等待批准。此任务排在其后",
+      "queuedTerminal": "{{agent}}正在另一项任务中等待电脑上的回答。此任务排在其后"
+    },
     "approval": {
       "title": "审批",
       "open": "打开审批页面",

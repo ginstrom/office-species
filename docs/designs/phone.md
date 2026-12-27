@@ -151,6 +151,8 @@ The phone uses the office's language and changes with it.
 - **Recent results** lists the last 10 that were delivered or failed, with the bear's one-line result. "Show all" gives the rest of the history.
 - **When nobody needs you,** the bear says so, in a line from `flavor.json`.
 
+**Whoever waits for an answer is said wherever you are.** While a request is held, every page but that request's own has a banner that stays in sight, with the way to it. While an agent is stopped at a held request or at a prompt on the computer, each job in their hands says they wait, in its row and on its page. The stage gives way to it only for a job that is known to be the one held, and a new job says it comes after only when it is known which one the bear is on. Asked again in the middle of a turn, the bear may be on either, so neither is said.
+
 **A job** shows its title, result, pieces with owner and state, and its history, in the words the desktop's Jobs tab uses. An `https` link opens in the browser. A file shows its path, with a note that it's on the computer.
 
 **An agent** shows their name, face, job title, engine, state and current work, and the controls from 4.4. There's no terminal text.
@@ -292,7 +294,7 @@ The text never has a name, title, path or command, because it shows on the lock 
 
 - **One event, one alert per phone.** It's saved before it's sent. A copy replaces the first on the phone and doesn't sound again.
 - **Nothing from before.** Turning a kind on, or setting alerts up again after they stopped, sends nothing for what is there already.
-- **None if you're looking.** Nothing is sent to a phone with the app open in front.
+- **None if you're looking.** Nothing is sent to a phone with the app open in front. A decision that's still waiting when the app is left is sent then. A finished job's alert is dropped: it was there to be seen.
 - **Only when you're away**, by the same rule as approvals: the screen is locked, or nobody has touched the computer for 2 minutes. Until then an alert waits. A decision goes once you're away, if it's still needed. A finished job's alert is dropped if anybody has touched the computer since the job ended. If the computer can't tell whether you're away, you're at the desk. (The user chose this; it replaces an earlier 60-second wait.)
 - **No old news.** Before each try, the office checks that it still matters. After a sleep, five finished jobs are one alert that opens Home.
 - **Answered elsewhere:** the next time the app opens, it closes its alerts, since it shows what still needs you itself. A web app can't take back an alert without showing another.
@@ -546,7 +548,7 @@ export interface ApprovalDesk {
 - Standard web push through `web-push`, with a key pair made when phone access is first turned on. After "remove everything" or a lost file of phones the key is new, and the app drops a subscription made with the old one. "Forget this office" drops it too. The address a subscription gives must be Apple's or Google's push service, over HTTPS. Anything else is refused, or a phone could make the office send requests elsewhere.
 - The message uses the [declarative format](https://webkit.org/blog/16535/meet-declarative-web-push/). It holds the text in the office's language, a tag, the count for the badge, and `https://<office>/#/open/<alert ID>`. The ID means nothing outside the office.
 - An outbox entry is keyed by phone, kind and event: the job's event `seq`, a question's card and question, or else the need's ID. The key makes duplicates impossible even after a restart. An entry not yet tried is kept while its event is missing from a look (a card half written, the window loading again), and a need back within a minute of the window loading again keeps its ID.
-- An alert goes only while you're away (4.7), and not to a phone whose app said it's in front within the last 30 seconds. The app says it again at each heartbeat.
+- An alert goes only while you're away (4.7), and not to a phone whose app said it's in front within the last 30 seconds. The app says it again at each heartbeat. It counts as in front for 10 seconds more, so that a connection lost for a moment alerts nobody. A send that failed isn't tried again once the app has been open.
 - Tries are at 0, 30 seconds and 5 minutes, or when the service says. `404` or `410` drops the subscription.
 - Lifetime at the push service: an approval's remaining hold, one hour for other decisions, and a day for the rest. Decisions are marked urgent.
 - The computer needs the internet to send. A phone needs the VPN only when you open the alert.

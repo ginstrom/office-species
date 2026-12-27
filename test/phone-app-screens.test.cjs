@@ -293,3 +293,133 @@ test('the worker with no copy waits for the office, and takes its answer when th
   assert.equal(await worker({ fetch: async () => page, copy: 'saved page' }).answer, page);
   assert.equal(await worker({ fetch: async () => { throw new Error('no'); }, copy: 'saved page' }).answer, 'saved page');
 });
+
+// ── Somebody waits: said wherever the person is ──────────────────────────────
+
+const { jobHeld } = loadTs('src/phone/model.ts');
+const bear = { id: 'god', name: 'Bear', character: 'bear', title: '', engine: 'claude', state: 'waiting', bear: true, start: 's0' };
+const newJob = (id, more = {}) => ({ id, title: id, state: 'open', stage: 'asked', openedAt: '2026-12-28T00:00:00Z', pieces: [], events: [], ...more });
+const held = { id: 'held-1', agent: 'god', engine: 'claude', tool: 'Bash', at: 0, until: 540_000 };
+const waiting = {
+  ...office, people: 1, agents: [bear, ...office.agents], questions: [], needs: [{ id: 'need-9', kind: 'approval', agent: 'god', approval: 'held-1', since: 0 }],
+  approvals: [held], jobs: [newJob('job-1', { turn: true }), newJob('job-2')]
+};
+const atTerminal = { ...waiting, approvals: [], needs: [{ id: 'need-9', kind: 'terminal', agent: 'god', since: 0, why: 'at-desk' }] };
+
+test('a held request is shown on every page, with the way to it, and not twice on its own page', () => {
+  for (const hash of [HOME, JOB, AGENT, QUESTION, '#/settings', '#/approval/another']) {
+    const { html } = page(hash, { snapshot: waiting });
+    assert.match(html, /class="held"[^>]*role="alert"[\s\S]*?href="#\/approval\/held-1"/, hash);
+  }
+  assert.doesNotMatch(page('#/approval/held-1', { snapshot: waiting }).html, /class="held"/);
+  assert.doesNotMatch(page(JOB).html, /class="held"/);
+  // What was last heard may be long over.
+  assert.doesNotMatch(page(JOB, { snapshot: waiting, link: 'offline' }).html, /class="held"/);
+});
+
+test('the banner is one link: who waits, and one short word for it', () => {
+  const [, banner] = page(HOME, { snapshot: waiting }).html.match(/<p class="held" role="alert">([\s\S]*?)<\/p>/);
+  assert.match(banner, /^<a href="#\/approval\/held-1"><span class="who">Bear<\/span> ?<span>phone\.held\.waiting<\/span><\/a>$/);
+  // Cut to a number of lines, a sentence loses its meaning.
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '..', 'src/phone/phone.css'), 'utf8'), /line-clamp/);
+  for (const lang of fs.readdirSync(path.join(__dirname, '..', 'src/locales'))) {
+    const file = path.join(__dirname, '..', 'src/locales', lang, 'app.json');
+    if (!fs.existsSync(file)) continue;
+    const { waiting: word } = JSON.parse(fs.readFileSync(file, 'utf8')).phone.held;
+    assert.ok(word && word.length <= 12, lang);
+  }
+});
+
+test('what is scrolled to for focus is kept below the header that stays', () => {
+  const { keepClear } = loadTs('src/phone/keepClear.ts');
+  const root = { style: {} };
+  let resized, off = false;
+  globalThis.ResizeObserver = class { constructor(cb) { resized = cb; } observe() {} disconnect() { off = true; } };
+  const header = { offsetHeight: 54 };
+  const stop = keepClear(header, root);
+  assert.equal(root.style.scrollPaddingTop, 'calc(54px + env(safe-area-inset-top))');
+  header.offsetHeight = 90;
+  resized();
+  assert.equal(root.style.scrollPaddingTop, 'calc(90px + env(safe-area-inset-top))');
+  stop();
+  assert.equal(root.style.scrollPaddingTop, '');
+  assert.equal(off, true);
+  delete globalThis.ResizeObserver;
+});
+
+test('the banner takes the header\'s own room, so nothing under it moves when it comes', () => {
+  for (const hash of [HOME, JOB, AGENT, QUESTION]) {
+    const [, header] = page(hash, { snapshot: waiting }).html.match(/<header([\s\S]*?)<\/header>/);
+    assert.match(header, /class="held"/, hash);
+    assert.doesNotMatch(page(hash, { snapshot: waiting }).html.split('</header>')[1], /class="held"/, hash);
+    // The header stays at the top with or without one, and keeps its own controls.
+    assert.match(header, /^ class="top stays"/, hash);
+    assert.match(header, hash === HOME ? /class="settings"/ : /class="back"/, hash);
+  }
+  // Nothing is laid over what is read before Allow.
+  assert.match(page('#/approval/held-1', { snapshot: waiting }).html, /<header class="top">/);
+});
+
+test('a job whose agent waits for an answer says so, and one behind it says it comes after', () => {
+  assert.deepEqual(jobHeld(atTerminal.jobs[0], atTerminal), { kind: 'terminal', agent: 'god', sure: true, queued: false });
+  assert.deepEqual(jobHeld(atTerminal.jobs[1], atTerminal), { kind: 'terminal', agent: 'god', sure: false, queued: true });
+  assert.deepEqual(jobHeld(waiting.jobs[0], waiting), { kind: 'approval', agent: 'god', approval: 'held-1', sure: true, queued: false });
+  assert.deepEqual(jobHeld(waiting.jobs[1], waiting), { kind: 'approval', agent: 'god', approval: 'held-1', sure: false, queued: true });
+  // Nothing says which job the bear is on: none is called queued.
+  const unknown = { ...atTerminal, jobs: [newJob('job-1'), newJob('job-2')] };
+  assert.equal(jobHeld(unknown.jobs[1], unknown).queued, false);
+});
+
+test('only what is known is said of a job: elsewhere it says that the agent waits, and keeps its stage', () => {
+  const piece = (job, owner, state) => ({ id: `${job}.${owner}`, title: 'p', owner, state, attempt: 1 });
+  const stopped = (agent, jobs) => ({ needs: [{ id: 'n', kind: 'terminal', agent, since: 0 }], agents: waiting.agents, jobs });
+  const sure = (jobs, agent = 'pig') => jobs.map((j) => jobHeld(j, stopped(agent, jobs))?.sure);
+  // The bear is stopped on a turn about no open job: nothing says any job is what waits.
+  assert.deepEqual(sure([newJob('job-1'), newJob('job-2')], 'god'), [false, false]);
+  const working = newJob('job-1', { stage: 'working', pieces: [piece('job-1', 'pig', 'working')] });
+  // A piece they haven't started isn't what they're stopped on.
+  assert.deepEqual(sure([working, newJob('job-2', { stage: 'working', pieces: [piece('job-2', 'pig', 'assigned')] })]), [true, false]);
+  // Two at once: which one they're on isn't known.
+  const two = newJob('job-2', { stage: 'working', pieces: [piece('job-2', 'pig', 'working')] });
+  assert.deepEqual(sure([working, two]), [false, false]);
+  assert.deepEqual(sure([newJob('job-1', { by: 'pig', stage: 'working' })]), [true]);
+  // One asked of them directly is theirs to finish, whatever the stage.
+  const finishing = newJob('job-1', { by: 'pig', stage: 'finishing' });
+  assert.equal(jobHeld(finishing, stopped('pig', [finishing])).agent, 'pig');
+  assert.equal(jobHeld(finishing, atTerminal), null);
+  // The row of a job nobody can place keeps its own stage.
+  const { html } = page(HOME, { snapshot: { ...atTerminal, jobs: [newJob('job-1')] } });
+  assert.match(html, /jobs\.stage\.asked/);
+  assert.doesNotMatch(html, /phone\.held\.tag/);
+  assert.match(html, /phone\.held\.terminal/);
+});
+
+test('a job waits on whoever holds it, and not on a stopped agent, a dropped request or somebody else', () => {
+  const piece = (owner, state) => ({ id: `job-1.${owner}`, title: 'p', owner, state, attempt: 1 });
+  const working = newJob('job-1', { stage: 'working', pieces: [piece('pig', 'working')] });
+  const pig = { needs: [{ id: 'n', kind: 'terminal', agent: 'pig', since: 0 }], agents: waiting.agents, jobs: [working] };
+  assert.equal(jobHeld(working, pig).agent, 'pig');
+  assert.equal(jobHeld(working, atTerminal), null, 'the bear has handed it out');
+  assert.equal(jobHeld(newJob('job-1', { stage: 'finishing', pieces: [piece('pig', 'finished')] }), atTerminal).agent, 'god');
+  assert.equal(jobHeld(newJob('job-1', { by: 'pig', stage: 'waiting' }), pig).agent, 'pig');
+  for (const need of [{ kind: 'held' }, { kind: 'terminal', why: 'dropped' }, { kind: 'question' }]) {
+    assert.equal(jobHeld(newJob('job-1'), { ...atTerminal, needs: [{ id: 'n', agent: 'god', since: 0, ...need }] }), null, need.kind);
+  }
+  assert.equal(jobHeld(newJob('job-1', { state: 'delivered', stage: 'delivered' }), atTerminal), null);
+  assert.equal(jobHeld(newJob('job-1', { stopped: { agents: ['god'], seq: 1 } }), atTerminal), null);
+});
+
+test('the job\'s row and its page say it waits at the computer, instead of only who has it', () => {
+  const home = page(HOME, { snapshot: atTerminal }).html;
+  assert.match(home, /phone\.held\.tag\.terminal/);
+  assert.match(home, /phone\.held\.terminal/);
+  assert.match(home, /phone\.held\.tag\.queued/);
+  assert.match(home, /phone\.held\.queuedTerminal/);
+  assert.doesNotMatch(home, /jobs\.stage\.asked/);
+  const first = page(JOB, { snapshot: atTerminal }).html;
+  assert.match(first, /phone\.held\.terminal/);
+  assert.doesNotMatch(first, /jobs\.stage\.asked/);
+  assert.match(page('#/job/job-2', { snapshot: atTerminal }).html, /phone\.held\.queuedTerminal/);
+  assert.match(page(JOB, { snapshot: waiting }).html, /phone\.held\.tag\.approval/);
+  assert.match(page('#/job/job-2', { snapshot: waiting }).html, /phone\.held\.queuedApproval/);
+});

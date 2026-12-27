@@ -1697,6 +1697,7 @@ const phone = createPhone({
   view: {
     office: () => ({ name: officeTitle(), lang: currentLanguage() }),
     jobs: () => jobs.all(),
+    turn: () => jobs.turn(),
     cards: () => { const cards = (hive.tasks() as { tasks?: unknown } | null)?.tasks; return Array.isArray(cards) ? cards : []; },
     registry: () => hive.registry(),
     card: (agentId) => savedCardOf(roster.read(), agentId),
@@ -5430,6 +5431,8 @@ ipcMain.handle('pty:write', async (_evt, id: string, data: string, wake = true) 
   if (/[\r\n]/.test(data)) loginWatcher.pastLogin(id);
   const agentId = ptyToAgent.get(id) ?? Object.values(hive.registry().agents).find((a) => a.id === id)?.id
     ?? (roster.read()?.agents as Array<{ id: string; ptyId?: string }> | undefined)?.find((a) => a.ptyId === id)?.id;
+  // Escape by itself would cancel a request held for a phone, or say No to the prompt it went back to.
+  if (agentId && wake === false && data === '\x1b' && approvals.holdsInput(agentId)) return { ok: false, error: 'held' };
   if (agentId) approvals.noteKeys(agentId, data, wake !== false);
   if (agentId && data && wake) { await agentDemand.wake(agentId); agentDemand.touch(agentId); }
   return ptyManager.write(id, data);

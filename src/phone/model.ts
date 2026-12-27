@@ -39,6 +39,44 @@ export function nameOf(agents: readonly PhoneAgent[], id: string | undefined, jo
   return agents.find((a) => a.id === id)?.name ?? job?.names?.[id] ?? id;
 }
 
+export interface JobHeld {
+  kind: 'approval' | 'terminal';
+  agent: string;
+  /** The held request, to be answered from a phone. */
+  approval?: string;
+  /** This job is what they're stopped on. false: they wait, and nothing says it's about this one. */
+  sure: boolean;
+  /** The bear is on another job, so this one comes after it. */
+  queued: boolean;
+}
+
+/** At it now, as far as the job says: asked of them, or a piece they've started. */
+const onIt = (job: PhoneJob, agent: string): boolean => job.state === 'open' && !job.stopped
+  && (job.by === agent || job.pieces.some((p) => p.owner === agent && (p.state === 'working' || p.state === 'blocked')));
+
+/**
+ * What an open job waits for when whoever holds it is stopped at a question of its own: a request held for a
+ * phone, or a prompt at the computer. A card's question is said by the job's stage already, a dropped request
+ * has no prompt left, and an agent the guardrails stopped isn't asking.
+ */
+export function jobHeld(job: PhoneJob, { needs, agents, jobs }: Pick<PhoneSnapshot, 'needs' | 'agents' | 'jobs'>): JobHeld | null {
+  if (job.state !== 'open' || job.stopped || job.stage === 'question') return null;
+  const bear = agents.find((a) => a.bear)?.id;
+  // One asked of an agent directly is theirs; otherwise whoever has a piece, or else the bear.
+  const working = job.by ? [job.by] : job.stage === 'asked' || job.stage === 'finishing' ? [] : atWork(job);
+  const hands = [...(working.length ? working : bear ? [bear] : []), ...(job.turn && bear ? [bear] : [])];
+  const theirs = needs.filter((n) => n.agent !== undefined && hands.includes(n.agent));
+  const need = theirs.find((n) => n.kind === 'approval' && n.approval) ?? theirs.find((n) => n.kind === 'terminal' && n.why !== 'dropped');
+  if (!need) return null;
+  const agent = need.agent!;
+  // Only the bear says which job its turn is about. Anybody else is placed by having just the one.
+  const sure = agent === bear ? !!job.turn : onIt(job, agent) && jobs.filter((j) => onIt(j, agent)).length === 1;
+  return {
+    kind: need.approval ? 'approval' : 'terminal', agent, ...(need.approval ? { approval: need.approval } : {}), sure,
+    queued: job.stage === 'asked' && !job.by && agent === bear && !job.turn && jobs.some((j) => j.turn && j.state === 'open')
+  };
+}
+
 export function questionOf(questions: readonly PhoneQuestion[], need: Need): PhoneQuestion | undefined {
   const wanted = need.question;
   if (!wanted) return undefined;

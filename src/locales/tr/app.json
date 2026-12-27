@@ -38,6 +38,18 @@
     "gone": "Bu artık yok. Bitti ya da kaldırıldı.",
     "onComputer": "Bu dosya bilgisayarda",
     "atComputer": "Bilgisayardan yanıtlayın",
+    "held": {
+      "waiting": "bekliyor",
+      "tag": {
+        "approval": "Onay bekliyor",
+        "terminal": "Bilgisayarda yanıt bekliyor",
+        "queued": "Sırada"
+      },
+      "approval": "{{agent}} onay bekliyor",
+      "terminal": "{{agent}} bilgisayarda yanıt bekliyor",
+      "queuedApproval": "{{agent}} başka bir iş için onay bekliyor. Bu iş ondan sonra",
+      "queuedTerminal": "{{agent}} başka bir iş için bilgisayarda yanıt bekliyor. Bu iş ondan sonra"
+    },
     "approval": {
       "title": "Onay",
       "open": "Onay sayfasını aç",

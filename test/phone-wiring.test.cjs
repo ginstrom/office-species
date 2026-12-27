@@ -525,6 +525,12 @@ test('starting over on a computer that never had phone access touches nothing', 
   assert.equal(asked, 0);
 });
 
+test('the app tells the phone which job the bear\'s turn is about', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
+  const phone = main.slice(main.indexOf('const phone = createPhone({'));
+  assert.match(phone.slice(0, phone.indexOf('act: {')), /turn: \(\) => jobs\.turn\(\)/);
+});
+
 test('the app\'s reset removes phone access before it starts again', () => {
   const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
   const reset = main.slice(main.indexOf("ipcMain.handle('app:resetAll'"));
@@ -769,7 +775,7 @@ test('a subscription for any other host is refused, and the phone is told alerts
   assert.equal(env.sent.length, 0);
 });
 
-test('a phone with the app in front gets no alert, and a removed phone gets none', async (t) => {
+test('a phone with the app in front gets no alert until it is left, and a removed phone gets none', async (t) => {
   const env = await alerting(t);
   const phone = env.connected;
   phone.say({ t: 'alerts', kinds: ['decision'], subscription: subscription() });
@@ -781,9 +787,25 @@ test('a phone with the app in front gets no alert, and a removed phone gets none
   await env.phone.tick();
   assert.equal(env.sent.length, 0);
 
+  // Left, with the thing still waiting.
+  phone.say({ t: 'front', visible: false });
+  phone.say({ t: 'opened', alert: 'unknown-alert' });
+  await phone.next('open');
+  env.time += 20_000;
+  await env.phone.tick();
+  assert.equal(env.sent.length, 1);
+  env.sent.length = 0;
+
   await env.call('phone:remove', { id: phone.id });
   env.needs = [{ id: 'need-1-2', kind: 'terminal', agent: 'pig', since: env.time }];
   await env.phone.tick();
   assert.equal(env.sent.length, 0);
   assert.ok(!fs.readFileSync(path.join(env.dir, 'alerts.json'), 'utf8').includes(phone.id));
+});
+
+// Escape cancels a request held for a phone, or answers No to the prompt it went back to (phone-spike-s3.md).
+test('the app\'s own Escape is not typed where a request waits, and is tried again later', () => {
+  const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+  assert.match(read('src/main/index.ts'), /if \(agentId && wake === false && data === '\\x1b' && approvals\.holdsInput\(agentId\)\) return \{ ok: false, error: 'held' \};\s+if \(agentId\) approvals\.noteKeys/);
+  assert.match(read('src/renderer/src/hooks/useHive.ts'), /if \(!\(await window\.cth\.writePty\(ptyId, '\\x1b', false\)\)\.ok\) forced\.delete\(head\.id\);/);
 });

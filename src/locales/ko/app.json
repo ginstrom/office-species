@@ -38,6 +38,18 @@
     "gone": "이 항목은 더 이상 없습니다. 끝났거나 삭제되었습니다.",
     "onComputer": "이 파일은 컴퓨터에 있습니다",
     "atComputer": "컴퓨터에서 답해 주세요",
+    "held": {
+      "waiting": "대기 중",
+      "tag": {
+        "approval": "승인 대기",
+        "terminal": "컴퓨터에서 답 대기",
+        "queued": "차례 대기"
+      },
+      "approval": "{{agent}}이(가) 승인을 기다립니다",
+      "terminal": "{{agent}}이(가) 컴퓨터에서 답을 기다립니다",
+      "queuedApproval": "{{agent}}이(가) 다른 작업의 승인을 기다립니다. 이 작업은 그다음입니다",
+      "queuedTerminal": "{{agent}}이(가) 다른 작업에서 컴퓨터의 답을 기다립니다. 이 작업은 그다음입니다"
+    },
     "approval": {
       "title": "승인",
       "open": "승인 페이지 열기",

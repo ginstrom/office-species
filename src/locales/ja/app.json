@@ -39,6 +39,18 @@
     "gone": "この項目はもうありません。終わったか、削除されました。",
     "onComputer": "このファイルはパソコンにあります",
     "atComputer": "パソコンで答えてください",
+    "held": {
+      "waiting": "承認待ち",
+      "tag": {
+        "approval": "承認待ち",
+        "terminal": "パソコンで返事待ち",
+        "queued": "順番待ち"
+      },
+      "approval": "{{agent}}が承認を待っています",
+      "terminal": "{{agent}}がパソコンで返事を待っています",
+      "queuedApproval": "{{agent}}が別の案件で承認を待っています。この案件はそのあとです",
+      "queuedTerminal": "{{agent}}が別の案件でパソコンの返事を待っています。この案件はそのあとです"
+    },
     "approval": {
       "title": "承認",
       "open": "承認のページを開く",

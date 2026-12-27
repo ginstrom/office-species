@@ -108,6 +108,10 @@ The phone takes over only while you're **away**.
   shows you the new rule, because agents can write that file too. The agent doesn't start, and its work waits, until you
   answer at the computer. The phone can't answer this one.
 
+While a request waits for the phone, every page of the app says so at the top, with a link to it. A job whose agent is
+waiting, for the phone or at the computer, says so. When the app knows that this job is what waits, it says it in place
+of how far it got, and a job asked after it says it comes next.
+
 Silence is never a yes. A timeout, an error, a lost connection, a restart or turning phone access off all leave the
 question in the terminal.
 
