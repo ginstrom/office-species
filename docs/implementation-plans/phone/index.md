@@ -32,7 +32,8 @@ Tier is the suggested model for the engineer, then the reviewer. "Shared files" 
 | phone-13 | [Holding approvals](13-approval-desk.md) | Requests are held while you're away, and never turn into an allow | 11, 12 | yes | opus / opus | done |
 | phone-14 | [Approval screens](14-approval-screens.md) | The phone's page and the desktop's card | 13 | yes | sonnet / opus | done |
 | phone-16 | [Hook scripts out of reach](16-private-files.md) | What the engines run and trust is where no sandboxed agent can write | 13 | yes | opus / opus | done |
-| phone-17 | [What a temp may run](16-private-files.md#requests-for-a-temp-phone-17) | A request for a temp names an engine, and other flags need a yes. | 16 | yes | opus / opus | done, reviewed |
+| phone-17 | [What a temp may run](16-private-files.md#requests-for-a-temp-phone-17) | A request for a temp names an engine, and other flags need a yes | 16 | yes | opus / opus | done, reviewed |
+| phone-18 | [What a lasting agent may run](16-private-files.md#what-a-lasting-agent-may-run-phone-18) | A command line, a folder and a project's own hooks run only when they're plain or a person allowed them | 17 | yes | opus / opus | done, review round 2 fixed |
 | phone-15 | [Guide and release checks](15-guide-and-release.md) | Docs, packaged app, live check, 0.1.0 ready | 14, both tracks, cost-15 | yes | sonnet / overall review | done |
 
 ### Tracks

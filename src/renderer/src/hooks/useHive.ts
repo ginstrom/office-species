@@ -1642,11 +1642,15 @@ export function useHive(config: HarnessConfig | null): void {
         // Soft-reset the pooled xterm in place (no-op if none): re-arm input and
         // clear the stale frame so the revived TUI paints clean — like the button.
         resetTerminal(deadId);
-        const provider = inferAgentProvider(a.command, a.provider);
+        // The orchestrator's line is in the settings, as at boot.
+        const god = a.id === GOD_ID;
+        const provider = god ? cfg.godProvider ?? 'claude' : inferAgentProvider(a.command, a.provider);
         // Prefer the agent's exact recorded command (same model/flags); fall back to
         // a rebuilt one only if it predates the persisted `command` field.
         // On the model last seen running (0.5.3 bug 2), same rule as the restore.
-        const command = commandWithModel(a.command, a.model, provider) || buildSpawnCommand(cfg, a.model, provider);
+        const command = god
+          ? effectiveGodCommand(cfg.godCommand, buildSpawnCommand(cfg, cfg.godModel, provider), provider)
+          : commandWithModel(a.command, a.model, provider) || buildSpawnCommand(cfg, a.model, provider);
         const [exe, ...args] = tokenizeCommand(command);
         const hive = a.isGod
           ? { id: a.id, name: a.name, cwd, provider, isGod: true, role: roleForHiveSpawn(a) }

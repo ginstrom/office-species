@@ -231,6 +231,10 @@ same as JSON, every model included.
 - A temp runs one of these engines and nothing else. A `"command"` that is a
   path, a script or a wrapper is refused. A flag other than the model and
   effort needs the human's yes, or is refused, so leave flags out.
+- A temp's `"cwd"` is a project the human has picked, or a folder in the office.
+  Any other folder waits for their yes in Settings, Agents & Models. So does one
+  whose own Claude Code or Codex files would run programs (hooks, MCP servers).
+  Tell the human, and send the request again under a new id once they allow it.
 - For a temp, give a `"level"` and a short `"why"` rather than a model:
   `routine` for a mechanical job with a clear check, `normal` (the default) for
   everything else, `hard` for diagnosis `normal` couldn't finish or a job the

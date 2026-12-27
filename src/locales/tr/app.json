@@ -398,7 +398,9 @@
       "empty": "Yok. Klasöründe kendi Codex ayarları bulunan bir Codex ajanı, başlamadan önce onayınızı bekler.",
       "waitingTitle": "Onayınız bekleniyor",
       "waitingDesc": "Bir geçici ajan veya sesle işe alınan bir ajan bu klasörlerde başlamayı denedi. Size soracağı bir ekranı olmadığı için başlamadı. Bir klasöre yalnızca deposuna güveniyorsanız izin verin.",
-      "allow": "izin ver"
+      "allow": "izin ver",
+      "startTitle": "Onayınızı bekleyen ajanlar",
+      "startDesc": "Size soracak bir terminal olmadığı için başlatılmadılar. İzin verirseniz onları yeniden başlatın."
     },
     "title": "AYARLAR",
     "changeHomeTitle": "ANA KLASÖRÜ DEĞİŞTİR",
@@ -1508,7 +1510,17 @@
     "allowAll": "bu klasörlere izin ver ve başlat",
     "trust": "Yalnızca bu depoya güveniyorsanız izin verin. İzni Ayarlar'daki Ajanlar ve Modeller bölümünden geri alabilirsiniz.",
     "allow": "bu klasöre izin ver ve başlat",
-    "notNow": "şimdi değil"
+    "notNow": "şimdi değil",
+    "start": {
+      "title": "{{agent}} başlamak için onayınızı bekliyor.",
+      "line": "Bu komut satırını kimse ayarlamadı. Bilgisayarınızda, ajanın korumalı alanının dışında çalışır:",
+      "folder": "Bu klasörü siz seçmediniz. Ajan içindeki her şeyi değiştirebilir:",
+      "files": "Claude Code bu dosyalardakileri ajanın korumalı alanının dışında çalıştırır:",
+      "trust": "Ajanlar ofisin ve projenin dosyalarını değiştirebilir. Yalnızca doğru olduğunu biliyorsanız izin verin. Değilse “şimdi değil”i seçin ve Düzenle’de ajanın motorunu yeniden seçin.",
+      "allow": "izin ver ve başlat",
+      "engine": "Program bu motor olarak başlar. Yalnızca Claude Code ve Codex korumalı alanda çalışır:",
+      "scroll": "İzin vermek için sona kadar kaydırın."
+    }
   },
   "history": {
     "prompt": "İSTEM",
@@ -2910,6 +2922,10 @@
         "delivery": "Bir iş teslim edildi"
       },
       "task": "Kullanıcıdan görev"
+    },
+    "notify": {
+      "startHeld": "Başlatılmadı. Terminalinde onayınızı bekliyor.",
+      "startHeldSettings": "Başlatılmadı. Ayarlar, Ajanlar ve Modeller bölümünde onayınızı bekliyor."
     }
   }
 }

@@ -398,7 +398,9 @@
       "empty": "Nessuna. Un agente Codex la cui cartella ha impostazioni Codex proprie aspetta il tuo OK prima di avviarsi.",
       "waitingTitle": "In attesa del tuo OK",
       "waitingDesc": "Un agente temporaneo, o un agente assunto a voce, ha provato ad avviarsi in queste cartelle. Non ha uno schermo su cui chiedertelo, quindi non è partito. Consenti una cartella solo se ti fidi del suo repository.",
-      "allow": "consenti"
+      "allow": "consenti",
+      "startTitle": "Agenti in attesa del tuo consenso",
+      "startDesc": "Non sono stati avviati perché non c’era un terminale dove chiederti. Se consenti, avviali di nuovo."
     },
     "title": "IMPOSTAZIONI",
     "changeHomeTitle": "CAMBIA CARTELLA HOME",
@@ -1508,7 +1510,17 @@
     "allowAll": "consenti queste cartelle e avvia",
     "trust": "Consentilo solo se ti fidi di questo repository. Puoi revocarlo in Impostazioni, Agenti e modelli.",
     "allow": "consenti questa cartella e avvia",
-    "notNow": "non ora"
+    "notNow": "non ora",
+    "start": {
+      "title": "{{agent}} attende il tuo consenso per avviarsi.",
+      "line": "Nessuno ha impostato questa riga di comando. Verrebbe eseguita sul tuo computer, fuori dalla sandbox dell’agente:",
+      "folder": "Non hai scelto questa cartella. L’agente potrebbe modificare tutto ciò che contiene:",
+      "files": "Claude Code eseguirebbe il contenuto di questi file, fuori dalla sandbox dell’agente:",
+      "trust": "Gli agenti possono scrivere nei file dell’ufficio e del progetto. Consenti solo se sai che è corretto. Altrimenti scegli «non ora» e scegli di nuovo il motore dell’agente in Modifica.",
+      "allow": "consenti e avvia",
+      "engine": "Il programma si avvia come questo motore. Solo Claude Code e Codex hanno una sandbox:",
+      "scroll": "Scorri fino alla fine per consentire."
+    }
   },
   "history": {
     "prompt": "PROMPT",
@@ -2910,6 +2922,10 @@
         "delivery": "Un lavoro è stato consegnato"
       },
       "task": "Attività dall'umano"
+    },
+    "notify": {
+      "startHeld": "Non avviato. Attende il tuo consenso nel suo terminale.",
+      "startHeldSettings": "Non avviato. Attende il tuo consenso in Impostazioni, Agenti e modelli."
     }
   }
 }

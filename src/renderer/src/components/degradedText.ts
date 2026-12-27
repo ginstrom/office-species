@@ -5,5 +5,7 @@ type T = (key: string) => string;
 export function degradedText(t: T, reason: string | undefined, message: string): string {
   if (reason === 'telemetry-off') return t('usageNotice.telemetryOff');
   if (reason === 'engine-not-counted') return t('usageNotice.engineNotCounted');
+  if (reason === 'start-held') return t('native.notify.startHeld');
+  if (reason === 'start-held-settings') return t('native.notify.startHeldSettings');
   return message;
 }

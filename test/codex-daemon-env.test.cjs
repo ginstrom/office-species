@@ -129,7 +129,7 @@ test('an agent has its broker grant before its Codex daemon is started', { skip 
   const nothing = () => {};
   const some = {
     launchEnvReady: async () => {},
-    worktreeFinalizing: new Map(), ptyToAgent: new Map(), ptyOwners: new Map(), pendingCliMissing: new Map(), pendingCliSetup: new Map(), pendingInstallRelaunch: new Map(), worktreePaths: new Map(),
+    startGate: undefined, worktreeFinalizing: new Map(), ptyToAgent: new Map(), ptyOwners: new Map(), pendingCliMissing: new Map(), pendingCliSetup: new Map(), pendingInstallRelaunch: new Map(), worktreePaths: new Map(),
     ptyManager: { isCommandAvailable: () => true, spawn: () => ({ ok: true }), commandPath: () => null },
     hive: { enabled: () => false },
     readConfig: () => ({}),
@@ -153,7 +153,7 @@ test('an agent whose sessions are still in the hive is not started, and the pers
   let started = 0;
   const some = {
     launchEnvReady: async () => {},
-    worktreeFinalizing: new Map(), ptyToAgent: new Map(), ptyOwners: new Map(), pendingCliMissing: new Map(), pendingCliSetup: new Map(), pendingInstallRelaunch: new Map(), worktreePaths: new Map(),
+    startGate: undefined, worktreeFinalizing: new Map(), ptyToAgent: new Map(), ptyOwners: new Map(), pendingCliMissing: new Map(), pendingCliSetup: new Map(), pendingInstallRelaunch: new Map(), worktreePaths: new Map(),
     ptyManager: { isCommandAvailable: () => true, spawn: () => { started += 1; return { ok: true }; }, commandPath: () => null },
     codexHold: undefined, memory: { active: () => false, bin: nothing, env: () => ({}) }, knowledge: { active: () => false, env: () => ({}) },
     hive: { enabled: () => true, ensureAgent: async () => { throw new EngineFilesNotMoved('Dev wasn’t started'); } },

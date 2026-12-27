@@ -398,7 +398,9 @@
       "empty": "Keine. Ein Codex-Agent, dessen Ordner eigene Codex-Einstellungen hat, wartet vor dem Start auf dein OK.",
       "waitingTitle": "Wartet auf dein OK",
       "waitingDesc": "Eine Aushilfe oder ein per Sprache eingestellter Agent wollte in diesen Ordnern starten. Ohne Bildschirm konnte er dich nicht fragen und ist deshalb nicht gestartet. Erlaube einen Ordner nur, wenn du seinem Repository vertraust.",
-      "allow": "erlauben"
+      "allow": "erlauben",
+      "startTitle": "Agenten, die auf dein OK warten",
+      "startDesc": "Sie wurden nicht gestartet, weil es kein Terminal gab, um dich zu fragen. Wenn du es erlaubst, starte sie danach erneut."
     },
     "title": "EINSTELLUNGEN",
     "changeHomeTitle": "STAMMORDNER ÄNDERN",
@@ -1508,7 +1510,17 @@
     "allowAll": "diese Ordner erlauben und starten",
     "trust": "Erlaube das nur, wenn du diesem Repository vertraust. Du kannst es unter Einstellungen, Agenten & Modelle widerrufen.",
     "allow": "diesen Ordner erlauben und starten",
-    "notNow": "nicht jetzt"
+    "notNow": "nicht jetzt",
+    "start": {
+      "title": "{{agent}} wartet auf dein OK zum Starten.",
+      "line": "Diese Befehlszeile hat niemand festgelegt. Sie würde auf deinem Computer außerhalb der Sandbox des Agenten laufen:",
+      "folder": "Diesen Ordner hast du nicht ausgewählt. Der Agent könnte alles darin ändern:",
+      "files": "Claude Code würde ausführen, was in diesen Dateien steht, außerhalb der Sandbox des Agenten:",
+      "trust": "Agenten können die Dateien des Büros und des Projekts ändern. Erlaube es nur, wenn du weißt, dass es stimmt. Sonst wähle „nicht jetzt“ und wähle die Engine des Agenten unter Bearbeiten neu.",
+      "allow": "erlauben und starten",
+      "engine": "Das Programm startet als diese Engine. Nur Claude Code und Codex bekommen eine Sandbox:",
+      "scroll": "Scrolle bis zum Ende, um es zu erlauben."
+    }
   },
   "history": {
     "prompt": "PROMPT",
@@ -2910,6 +2922,10 @@
         "delivery": "Ein Auftrag wurde geliefert"
       },
       "task": "Aufgabe vom Menschen"
+    },
+    "notify": {
+      "startHeld": "Nicht gestartet. Wartet im Terminal auf dein OK.",
+      "startHeldSettings": "Nicht gestartet. Wartet auf dein OK unter Einstellungen, Agenten & Modelle."
     }
   }
 }

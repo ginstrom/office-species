@@ -47,6 +47,10 @@ export function engineWords(words: readonly string[], provider: AgentProvider): 
   return at < 0 ? { bare: false, named: false, from: words.length } : { bare: false, named: true, from: at + 1 };
 }
 
+/** Is this program the engine itself? Only then may it be given a word such as `resume`, `login` or `stop`: a wrapper
+ *  such as python3 would run a file of that name. */
+export const runsEngine = (command: string, provider: AgentProvider): boolean => engineWords([command.trim()], provider).bare;
+
 /** Where the engine's flags end: at its `--`. On most wrappers a `--` may be the wrapper's, and a model that the app
  *  added comes after it, so there it's the end of the line. */
 export function engineEnd(words: readonly string[], e: EngineWords): number {

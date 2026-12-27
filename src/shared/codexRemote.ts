@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { engineWords } from './engineWords';
 
 export const CODEX_REMOTE_SOCKET_RELATIVE =
   'app-server-control/app-server-control.sock';
@@ -165,10 +166,27 @@ export function withoutCodexResume(args: readonly string[]): string[] {
  *  agent's. And a resume whose recorded folder differs from the terminal's stops on Codex's own
  *  "Working directory" question with nobody to answer it, which every session started under `--remote`
  *  does. `--cd` settles both (`codex --help` and `codex resume --help`, 0.164.0). */
-export function withCodexFolder(args: string[], cwd: string | undefined): string[] {
-  if (!cwd || args.includes('--cd') || args.includes('-C')) return args;
-  if (isCodexResumeArgs(args)) return [...args.slice(0, 2), '--cd', cwd, ...args.slice(2)];
-  return ['--cd', cwd, ...args];
+export function withCodexFolder(args: string[], cwd: string | undefined, command = 'codex'): string[] {
+  const at = codexStart(command, args);
+  if (at === null) return args;
+  const [before, own] = [args.slice(0, at), args.slice(at)];
+  if (!cwd || own.includes('--cd') || own.includes('-C')) return args;
+  if (isCodexResumeArgs(own)) return [...before, ...own.slice(0, 2), '--cd', cwd, ...own.slice(2)];
+  return [...before, '--cd', cwd, ...own];
+}
+
+/** Where Codex's own words start in `args`: 0 for Codex itself, after the name of its official package for a package
+ *  runner, and null for any other program. That one may be a wrapper, where `resume` is a file to run. */
+function codexStart(command: string, args: readonly string[]): number | null {
+  const e = engineWords([command, ...args], 'codex');
+  return e.bare || e.runner ? e.from - 1 : null;
+}
+
+/** `codex resume <id>` on this line, or null when the program isn't Codex and a new session has to do. The id comes
+ *  before the rest: `codex resume [OPTIONS] [SESSION_ID] [PROMPT]`. */
+export function withCodexResume(command: string, args: readonly string[], sid: string): string[] | null {
+  const at = codexStart(command, args);
+  return at === null ? null : [...args.slice(0, at), 'resume', sid, ...args.slice(at)];
 }
 
 /** Global options must precede `resume`, so prepend the endpoint in all cases.

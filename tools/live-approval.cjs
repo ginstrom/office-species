@@ -919,6 +919,8 @@ async function scenario() {
     execFileSync('git', ['init', '-q', cwd]);
     const pty = `pty-${agent}`;
     await ui.run(`(() => { const id = ${JSON.stringify(pty)}; window.raw[id] = []; window.cth.onPtyData(id, (d) => window.raw[id].push(d)); return true; })()`);
+    // The start runs a line with flags, and a folder, only when a person set them.
+    await ui.run(`window.cth.agentSetLaunch(${JSON.stringify(agent)}, ${JSON.stringify({ command: [command, ...args.map((a) => (/^[\w./:=@-]+$/.test(a) ? a : `'${a}'`))].join(' '), provider: name })}, { folder: ${JSON.stringify(cwd)} })`);
     const spawned = await ui.run(`window.cth.spawnPty(${JSON.stringify({ id: pty, cwd, command, provider: name, args, cols: 140, rows: 40, hive: { id: agent, name: agent, provider: name, cwd } })}).then((r) => r.ok || r.error)`);
     assert.equal(spawned, true, `${name} didn't start: ${spawned}`);
     say(`${name} started as ${agent}`);

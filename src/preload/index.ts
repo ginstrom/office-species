@@ -705,9 +705,9 @@ const api = {
   spawnPty: (opts: SpawnPtyOptions): Promise<{ ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean; resumed?: boolean; seedPrompt?: string; cliMissing?: CliMissingState; codexFolders?: string[] }> =>
     ipcRenderer.invoke('pty:spawn', opts),
   /** Allow the folders this pty's held Codex start named, and start
-   *  it. The result is the spawn's. */
-  codexAllowFolder: (id: string): Promise<{ ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean; resumed?: boolean; seedPrompt?: string; cliMissing?: CliMissingState; codexFolders?: string[] }> =>
-    ipcRenderer.invoke('codex:allowFolder', id),
+   *  it. `key` is the shown card's: a card that has changed since starts nothing. The result is the spawn's. */
+  codexAllowFolder: (id: string, key: string): Promise<{ ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean; resumed?: boolean; seedPrompt?: string; cliMissing?: CliMissingState; codexFolders?: string[] }> =>
+    ipcRenderer.invoke('codex:allowFolder', id, key),
   /** This pty's Codex start is held for these folders (the card over
    *  the terminal), or null once it is allowed, stopped or no longer needed. */
   onCodexHeld: (id: string, cb: (state: CodexHeldState | null) => void): (() => void) => {
@@ -1111,10 +1111,11 @@ const api = {
   /** Persist a hire/job role to hive registry.json + identity.md (no respawn). */
   hivePatchAgentRole: (id: string, role: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('hive:patchAgentRole', id, role),
-  /** A person hired this agent on this line, or changed it to that. Never call it with what a
+  /** A person hired this agent on this line, or changed it to that. Before the start, which runs only what is kept here
+   *  or is plain. `over`: the line it was typed over. `folder`: the one picked for a hire. Never call it with what a
    *  card already said: agents can write roster.json, and a clone starts unasked on what is kept here. */
-  agentSetLaunch: (id: string, launch: { command?: string; provider?: string; model?: string }): Promise<boolean> =>
-    ipcRenderer.invoke('agents:setLaunch', id, launch),
+  agentSetLaunch: (id: string, launch: { command?: string; provider?: string; model?: string }, more?: { over?: string; folder?: string }): Promise<boolean> =>
+    ipcRenderer.invoke('agents:setLaunch', id, launch, more),
   /** Rename an agent's display name. Its id, hive directory, and PTY are unchanged. */
   hiveRenameAgent: (id: string, name: string): Promise<{ ok: boolean; name?: string; error?: string }> =>
     ipcRenderer.invoke('hive:renameAgent', id, name),

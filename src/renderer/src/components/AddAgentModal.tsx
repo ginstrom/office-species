@@ -463,6 +463,8 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     // Quote-aware so an agy model label like "Gemini 3.1 Pro (High)" — or any
     // auto-mode flags appended to the command — stays one argument.
     const [exe, ...args] = tokenizeCommand(command.trim());
+    // Before the start: it runs only what a person set.
+    await window.cth.agentSetLaunch(id, { command: command.trim(), provider, model }, { folder: cwd }).catch(() => false);
     const spawnRes = await window.cth.spawnPty({
       id: ptyId,
       cwd,
@@ -546,7 +548,6 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
       recentTextTs: Date.now()
     };
     addAgent(agent);
-    void window.cth.agentSetLaunch(a.id, { command: a.command, provider: a.provider, model: a.model }).catch(() => false);
     playCue('hired');
     // Remember the folder for the next hire: promote it to the front of the
     // registeredRepos quick-picks (the modal's default cwd) so back-to-back

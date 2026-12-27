@@ -398,7 +398,9 @@
       "empty": "Aucun. Un agent Codex dont le dossier a ses propres paramètres Codex attend votre accord avant de démarrer.",
       "waitingTitle": "En attente de votre accord",
       "waitingDesc": "Un intérimaire, ou un agent embauché à la voix, a tenté de démarrer dans ces dossiers. Il n'a aucun écran pour vous demander, il n'a donc pas démarré. N'autorisez un dossier que si vous faites confiance à son dépôt.",
-      "allow": "autoriser"
+      "allow": "autoriser",
+      "startTitle": "Agents en attente de votre accord",
+      "startDesc": "Ils n’ont pas démarré, faute de terminal pour vous demander. Si vous autorisez, démarrez-les à nouveau."
     },
     "title": "PARAMÈTRES",
     "changeHomeTitle": "CHANGER DE DOSSIER PRINCIPAL",
@@ -1508,7 +1510,17 @@
     "allowAll": "autoriser ces dossiers et démarrer",
     "trust": "Autorisez-le seulement si vous faites confiance à ce dépôt. Vous pouvez retirer cette autorisation dans Paramètres, Agents et modèles.",
     "allow": "autoriser ce dossier et démarrer",
-    "notNow": "pas maintenant"
+    "notNow": "pas maintenant",
+    "start": {
+      "title": "{{agent}} attend votre accord pour démarrer.",
+      "line": "Personne n’a défini cette ligne de commande. Elle s’exécuterait sur votre ordinateur, hors du bac à sable de l’agent :",
+      "folder": "Vous n’avez pas choisi ce dossier. L’agent pourrait tout y modifier :",
+      "files": "Claude Code exécuterait le contenu de ces fichiers, hors du bac à sable de l’agent :",
+      "trust": "Les agents peuvent modifier les fichiers du bureau et du projet. N’autorisez que si vous savez que c’est correct. Sinon, choisissez « pas maintenant » et choisissez à nouveau le moteur de l’agent dans Modifier.",
+      "allow": "autoriser et démarrer",
+      "engine": "Le programme démarre avec ce moteur. Seuls Claude Code et Codex ont un bac à sable :",
+      "scroll": "Faites défiler jusqu’à la fin pour autoriser."
+    }
   },
   "history": {
     "prompt": "PROMPT",
@@ -2910,6 +2922,10 @@
         "delivery": "Une tâche a été livrée"
       },
       "task": "Tâche de l'humain"
+    },
+    "notify": {
+      "startHeld": "Pas démarré. Il attend votre accord dans son terminal.",
+      "startHeldSettings": "Pas démarré. Il attend votre accord dans Paramètres, Agents et modèles."
     }
   }
 }

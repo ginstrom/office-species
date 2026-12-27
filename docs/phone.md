@@ -104,6 +104,9 @@ The phone takes over only while you're **away**.
   run out or new work reaches the agent first, the request is dropped and nothing runs. The phone and the computer say
   so, and you ask the agent again. Codex's screen may list the command as run even so.
 - A "stopped waiting" notice can only be cleared from the computer, or by the agent asking the same thing again.
+- **"Always allow" at the terminal leads to one more question.** The next time an agent starts in that project, the app
+  shows you the new rule, because agents can write that file too. The agent doesn't start, and its work waits, until you
+  answer at the computer. The phone can't answer this one.
 
 Silence is never a yes. A timeout, an error, a lost connection, a restart or turning phone access off all leave the
 question in the terminal.

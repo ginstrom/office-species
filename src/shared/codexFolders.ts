@@ -12,10 +12,22 @@
  * Main sends the card on `pty:codex-folders:<ptyId>` and answers
  * `codex:heldFolders`.
  */
-export interface CodexFolderEntry { folder: string; files: string[]; more: number }
+export interface CodexFolderEntry { folder: string; files: string[]; more: number;
+  /** What each file would start, whole (main/claudeSettings.ts). Codex's files aren't read. */
+  runs?: Record<string, string[]> }
+
+/** Any engine's start can wait for more than Codex's folders (main/startGate.ts): a command line nobody set, or a folder
+ *  nobody picked. `folders` then lists Claude Code's files. */
+export interface StartQuestion { line?: string;
+  /** The engine the line starts as, which decides its sandbox. */
+  engine?: string;
+  folder?: string }
 
 export interface CodexHeldState {
+  /** What an Allow is for. It comes back with it, and a card that has changed since is not allowed. */
+  key: string;
   folders: CodexFolderEntry[];
+  start?: StartQuestion;
 }
 
 /** A folder waiting for the person's OK from a start with no card (a temp, a
@@ -24,4 +36,6 @@ export interface CodexHeldState {
 export interface CodexWaitingFolder {
   folder: string;
   loads: CodexFolderEntry[];
+  /** A start of startGate.ts: `folder` is only its key. */
+  start?: StartQuestion & { agent: string };
 }

@@ -398,7 +398,9 @@
       "empty": "Nenhuma. Um agente do Codex cuja pasta tem configurações próprias do Codex espera sua autorização antes de iniciar.",
       "waitingTitle": "Aguardando sua autorização",
       "waitingDesc": "Um agente temporário, ou um agente contratado por voz, tentou iniciar nestas pastas. Ele não tem uma tela para perguntar a você, então não iniciou. Só permita uma pasta se você confiar no repositório dela.",
-      "allow": "permitir"
+      "allow": "permitir",
+      "startTitle": "Agentes aguardando sua permissão",
+      "startDesc": "Não foram iniciados porque não havia um terminal para perguntar a você. Se permitir, inicie-os de novo."
     },
     "title": "CONFIGURAÇÕES",
     "changeHomeTitle": "ALTERAR PASTA PRINCIPAL",
@@ -1508,7 +1510,17 @@
     "allowAll": "permitir estas pastas e iniciar",
     "trust": "Só permita se você confia neste repositório. Você pode retirar a permissão em Configurações, Agentes e modelos.",
     "allow": "permitir esta pasta e iniciar",
-    "notNow": "agora não"
+    "notNow": "agora não",
+    "start": {
+      "title": "{{agent}} aguarda sua permissão para iniciar.",
+      "line": "Ninguém definiu esta linha de comando. Ela seria executada no seu computador, fora da sandbox do agente:",
+      "folder": "Você não escolheu esta pasta. O agente poderia alterar tudo nela:",
+      "files": "O Claude Code executaria o que está nestes arquivos, fora da sandbox do agente:",
+      "trust": "Os agentes podem alterar os arquivos do escritório e do projeto. Permita só se souber que está certo. Caso contrário, escolha “agora não” e escolha de novo o motor do agente em Editar.",
+      "allow": "permitir e iniciar",
+      "engine": "O programa inicia como este motor. Só o Claude Code e o Codex têm sandbox:",
+      "scroll": "Role até o fim para permitir."
+    }
   },
   "history": {
     "prompt": "PROMPT",
@@ -2910,6 +2922,10 @@
         "delivery": "Um trabalho foi entregue"
       },
       "task": "Tarefa do humano"
+    },
+    "notify": {
+      "startHeld": "Não iniciado. Aguarda sua permissão no terminal.",
+      "startHeldSettings": "Não iniciado. Aguarda sua permissão em Configurações, Agentes e modelos."
     }
   }
 }

@@ -40,6 +40,7 @@ import { codexFolderListing, codexFoldersNeedingOk, codexLayerLoads, codexLayers
 import { HistoryService } from './historyService';
 import { sessionTurnRead } from './sessionTurn';
 import { installSkill, listLocalSkills, loadCatalog, uninstallSkill, type LocalSkill } from './skills';
+import { runsEngine } from '../shared/engineWords';
 import type { CodexHeldState, CodexWaitingFolder } from '../shared/codexFolders';
 import type { GraphicsStatusView } from '../shared/graphicsMode';
 import { createMissionScheduler, mergeSavedMissions, startArmingWatch, type ArmingWatch } from './automationArming';
@@ -149,7 +150,9 @@ import { validateBaseUrl, buildAuthRequest, resolveUpstreamUrl, probePathFor, pr
 import { guardNavigation } from './navigationGuard';
 import { debugSwitch, devRendererUrl, floorFoldersAllowed, floorRefusedWords, floorRefusedTitle } from './packagedRoads';
 import { RosterStore } from './roster';
-import { AgentLaunches } from './agentLaunches';
+import { AgentLaunches, GOD_ID } from './agentLaunches';
+import { effectiveGodCommand } from '../shared/godCommand';
+import { othersTerminal, StartGate, visible, windowStart } from './startGate';
 import { buildWorkerLaunch, cloneAsOwn, cloneBrief, cloneEngine, ownEngine, savedCardOf } from './workerLaunch';
 import { plainName, vetTempRequest } from './tempRequest';
 import { LevelGate, resolveTempLevel, warmLevels, type PendingAsk, type TempLevel } from './levelGate';
@@ -665,7 +668,11 @@ function commitCodexHold(id: string, probe: CodexWaitingFolder[], held: AgentSpa
       codexFolders: folders
     };
   }
-  const state: CodexHeldState = { folders: probe.flatMap((p) => p.loads) };
+  if (othersTerminal(id, held.hive?.id)) return { ok: false, error: `${held.hive?.name} hasn't started. Its card names another agent's terminal.`, codexFolders: folders };
+  const state: CodexHeldState = {
+    key: `codex:${JSON.stringify(folders)}`,
+    folders: probe.flatMap((p) => p.loads).map((l) => ({ ...l, folder: visible(l.folder), files: l.files.map(visible) }))
+  };
   pendingCodexFolders.set(id, { opts: held, owner, folders, state });
   sendCodexHeld(id, owner, state);
   const which = folders.length === 1 ? 'this folder' : 'these folders';
@@ -713,7 +720,7 @@ function runLoginStep(id: string): void {
   if (!entry) return;
   const bin = entry.opts.command.trim().split(/\s+/)[0] || entry.opts.command;
   const binPath = ptyManager.commandPath(bin) ?? bin;
-  const loginArgs = providerLoginArgs(entry.state.provider);
+  const loginArgs = runsEngine(bin, entry.state.provider) ? providerLoginArgs(entry.state.provider) : null;
   // Marked running BEFORE the spawn: a login that exits at once must still
   // land in the exit handler's sign in branch, not in the agent teardown.
   if (loginArgs) {
@@ -4962,6 +4969,7 @@ function stopMainWindowTerminals(win: BrowserWindow): void {
       endCliSetup(id);
       agentRuns.delete(id);
       endCodexHold(id);
+      startGate.end(id);
     } catch (e) { console.error('[window] stop failed:', e); }
   }
 }
@@ -5085,7 +5093,7 @@ ipcMain.handle('pty:spawn', async (evt, opts: AgentSpawnOptions) => {
   // Record the spawning window as the PTY's owner so its output routes ONLY back
   // to that floor, then run the shared spawn core.
   const owner = BrowserWindow.fromWebContents(evt.sender)?.webContents ?? null;
-  return spawnAgentCore(opts, owner);
+  return spawnAgentCore(windowStart(opts), owner);
 });
 
 /** Does the Claude Code or Codex about to start take a permission request's answer from a hook? */
@@ -5160,7 +5168,8 @@ const agentDemand = new AgentDemand({
       { command?: string; cwd?: string; worktreePath?: string; model?: string; ptyId?: string } | undefined;
     const provider = inferAgentProvider(card?.command, a.provider);
     const fallback = buildWorkerLaunch({ requestProvider: provider, defaultCommand: readConfig().defaultCommand, autoMode: !!readConfig().autoMode });
-    const command = commandWithModel(card?.command ?? (a.isGod ? readConfig().godCommand : undefined) ?? fallback.command, card?.model ?? (a.isGod ? readConfig().godModel : undefined), provider);
+    // The orchestrator's own line is in the settings, and agents can write its card.
+    const command = commandWithModel(effectiveGodCommand(id === GOD_ID ? readConfig().godCommand : undefined, card?.command ?? fallback.command, provider), card?.model ?? (a.isGod ? readConfig().godModel : undefined), provider);
     const [bin, ...args] = tokenizeCommand(command ?? '');
     if (!saved && !bin) throw new Error(`${id}: no saved start command`);
     const how = goOnStarts.get(id);
@@ -5182,7 +5191,7 @@ const agentDemand = new AgentDemand({
     liveWebContents()?.send(`pty:relaunch:${opts.id}`);
     const result = await spawnAgentCore(opts, liveWebContents());
     // Preparing the start marked them awake. They're still asleep, and can still be woken.
-    if (!result.ok && how) { hive.setSleeping(id, true); writeFleetSnapshot(); }
+    if (!result.ok && (how || startGate.holds(id))) { hive.setSleeping(id, true); writeFleetSnapshot(); }
     if (!result.ok) throw new (how && !how.fresh && !how.unbegun && !result.cliMissing && /could not be resumed/.test(result.error ?? '') ? NoSession : Error)(result.error ?? `${id} could not start`);
     liveWebContents()?.send('hive:agentSpawned', spawnedCard({ ...a, id, ptyId: opts.id, command: recipeCommand, args: opts.args, provider }));
   },
@@ -5205,6 +5214,8 @@ function wakeDemand(id: string): void {
   if (onlyWaits(id)) return;
   const reg = hive.registry();
   if (!localDemandAllowed(id, reg.agents[id], roster.read(), reg.godId)) return;
+  // Asleep until a person has answered the card over its terminal. Its mail waits.
+  if (startGate.holds(id)) return;
   void agentDemand.wake(id).catch((e) => console.warn('[agent-demand]', id, String(e)));
 }
 function demandBeat(): void {
@@ -5233,6 +5244,7 @@ function startAgent(opts: AgentSpawnOptions, owner: Electron.WebContents | null)
       probe: probeCodexFolders,
       commit: (id, probe, held, holder, card) => commitCodexHold(id, probe as CodexWaitingFolder[], held, holder, card)
     },
+    startGate,
     noteSpawn: (agentId) => {
       switchClear.noteSpawn(agentId);
       attention.noteTerminal(agentId, true);
@@ -5339,8 +5351,13 @@ ipcMain.handle('pty:cliSetupStart', async (_evt, id: unknown, opts?: unknown) =>
  *  is kept (config codexLayerOptIns, and this run's memory) and the agent
  *  starts. Only the folders main found are recorded, never a path from the
  *  renderer. A config that cannot be written (R2) keeps the OK until a restart. */
-ipcMain.handle('codex:allowFolder', async (_evt, id: unknown) => {
+ipcMain.handle('codex:allowFolder', async (_evt, id: unknown, key: unknown) => {
   if (typeof id !== 'string') return { ok: false, error: 'invalid id' };
+  // `key` is the card the person pressed. Something else may be asked by now: nothing starts, and the card shows that.
+  const start = startGate.allow(id, key);
+  if (start) return spawnAgentCore(start.opts, start.owner);
+  const now = startGate.state(id) ?? pendingCodexFolders.get(id)?.state;
+  if (now && now.key !== key) return { ok: false, error: 'asked-again', codexFolders: [id] };
   const held = endCodexHold(id);
   if (!held) return { ok: false, error: 'nothing-to-start' };
   for (const f of held.folders) { codexFoldersAllowedThisRun.add(f); codexWaitingFolders.delete(f); }
@@ -5350,11 +5367,12 @@ ipcMain.handle('codex:allowFolder', async (_evt, id: unknown) => {
 });
 /** Settings, Codex folders: the folders a start with
  *  no card waits on, each with what the card would show. */
-ipcMain.handle('codex:waitingFolders', (): CodexWaitingFolder[] => codexWaitingList());
+ipcMain.handle('codex:waitingFolders', (): CodexWaitingFolder[] => [...startGate.waiting(), ...codexWaitingList()]);
 /** Allow one waiting folder, recorded like an Allow. Only a folder on the
  *  waiting list, by exact match: never another path from the window. It starts
  *  nothing; whoever asked starts the agent again. */
 ipcMain.handle('codex:allowWaitingFolder', (_evt, folder: unknown) => {
+  if (typeof folder === 'string' && startGate.allowWaiting(folder)) return { ok: true };
   if (typeof folder !== 'string' || !codexWaitingList().some((w) => w.folder === folder)) return { ok: false, error: 'not-waiting' };
   codexWaitingFolders.delete(folder);
   codexFoldersAllowedThisRun.add(folder);
@@ -5366,7 +5384,7 @@ ipcMain.handle('codex:allowWaitingFolder', (_evt, folder: unknown) => {
  *  (same reason as pty:cliMissingState). Null when nothing is held. */
 ipcMain.handle('codex:heldFolders', (_evt, id: unknown) => {
   if (typeof id !== 'string') return null;
-  return pendingCodexFolders.get(id)?.state ?? null;
+  return startGate.state(id) ?? pendingCodexFolders.get(id)?.state ?? null;
 });
 /** Settings, Agents & Models: the folders allowed so far, and a
  *  withdraw that applies from each agent's next start. */
@@ -5441,6 +5459,7 @@ ipcMain.handle('pty:kill', (_evt, id: string, why?: unknown) => {
   endCliSetup(id);
   agentRuns.delete(id);
   endCodexHold(id);
+  startGate.end(id);
   return res;
 });
 ipcMain.handle('pty:list', () => ptyManager.list());
@@ -8007,6 +8026,7 @@ async function processSpawnRequest(filePath: string, from: string, answered?: Pe
     // all: spawnAgentCore refuses before the engine runs, and that comes back
     // below as a failed spawn.
     ...(cloneCwd && !cloneFolder ? { ownWorktreeOnly: true } : {}),
+    vetted: true, // its line was checked above, or a person said yes to it
     installNow: true // a god dispatched worker has nobody at the card (I2)
   };
 
@@ -8177,7 +8197,29 @@ function retrySpawnRequest(filePath: string, from: string, raw: SpawnRequest): v
 /** What a person set each lasting agent to run on. Only the window's own
  *  "a person did this" call writes it. */
 const agentLaunches = new AgentLaunches({ file: () => join(app.getPath('userData'), 'agent-launches.json'), root: () => hive.root() });
-ipcMain.handle('agents:setLaunch', (_evt, id: unknown, launch: unknown) => agentLaunches.set(id, launch));
+/** `over`: the line it was typed over. When nobody has said yes to that one, what was typed may still have an agent's
+ *  words on it, so it isn't kept, and the start shows the whole of it. `folder`: the one picked for a hire. */
+ipcMain.handle('agents:setLaunch', (_evt, id: unknown, launch: unknown, more?: { over?: unknown; folder?: unknown }) => {
+  if (typeof id !== 'string') return false;
+  if (typeof more?.over === 'string' && more.over.trim() && !startGate.passes(id, more.over)) return false;
+  startGate.pickedFolder(typeof more?.folder === 'string' ? expandTilde(more.folder) : undefined);
+  startGate.endFor(id);
+  return agentLaunches.set(id, launch);
+});
+/** What has to be a person's before an agent starts. */
+const startGate = new StartGate<Electron.WebContents>({
+  file: () => join(app.getPath('userData'), 'start-oks.json'),
+  launches: agentLaunches, config: readConfig, home: homedir,
+  show: sendCodexHeld,
+  tell: (agentId, name, card) => {
+    // Somebody being hired in the window has the question in front of them.
+    if (card && !hive.registry().agents[agentId]) return;
+    const message = nativeText(card ? 'native.notify.startHeld' : 'native.notify.startHeldSettings');
+    try { hive.emitDegraded(agentId, name, card ? 'start-held' : 'start-held-settings', message); } catch { /* the toast below still says it */ }
+    breakerToast(`${name}: ${nativeText('native.notify.attention')}`, message);
+  },
+  log: (event) => { try { hive.appendLog(event); } catch { /* log only */ } }
+});
 
 /** Act on the questions a person has answered: refuse, or start from the app's
  *  own copy when there is a free slot, by the same rules as the queues. */

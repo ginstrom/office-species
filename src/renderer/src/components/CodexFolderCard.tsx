@@ -1,5 +1,8 @@
 // Ported from Prozzta/guppyos 02d0d50b (MIT).
 /**
+ * Also any start that waits for more than that (main/startGate.ts, `state.start`): its command line, its folder, or what
+ * Claude Code's own files there would run. Those are shown whole.
+ *
  * A hive Codex agent whose folder has its own Codex settings waits for the
  * person's OK before it starts. The card sits over the agent's terminal where CliMissingCard
  * sits, in both looks, and is built the same way. Main holds the start and
@@ -17,18 +20,19 @@
 import type { CSSProperties } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { CodexFolderEntry, CodexHeldState } from '@shared/codexFolders';
+import type { CodexFolderEntry, CodexHeldState, StartQuestion } from '@shared/codexFolders';
 import { PixelButton } from './PixelButton';
 import { mainText, caughtText } from '@/i18n';
 
 const overlay: CSSProperties = {
-  position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+  // Centred by the box's own margin: a box taller than this keeps its top in reach.
+  position: 'absolute', inset: 0, display: 'flex',
   padding: 16, background: 'var(--cth-paper-100)', fontFamily: 'var(--cth-font-ui)', color: 'var(--cth-ink-700)',
   // As CliMissingCard: pointer events said out loud, and above every xterm layer.
   pointerEvents: 'auto', cursor: 'default', zIndex: 20, overflowY: 'auto',
 };
 const box: CSSProperties = {
-  maxWidth: 560, width: '100%', display: 'flex', flexDirection: 'column', gap: 10, padding: 16,
+  maxWidth: 560, width: '100%', margin: 'auto', display: 'flex', flexDirection: 'column', gap: 10, padding: 16,
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', background: 'var(--cth-cream-50)',
 };
 const code: CSSProperties = { fontFamily: 'var(--cth-font-mono)', fontSize: 12, color: 'var(--cth-ink-900)', overflowWrap: 'anywhere' };
@@ -89,6 +93,7 @@ function EntryRows({ entry }: { entry: CodexFolderEntry }) {
   const { t } = useTranslation();
   const words: CSSProperties = { color: 'var(--cth-ink-500)', fontSize: 12 };
   const li: CSSProperties = { display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' };
+  if (entry.runs) return <StartFiles entry={entry} />;
   if (!entry.files.length) return <li style={li}><span style={{ ...words, color: 'var(--cth-ink-700)' }}>{t('codexLayer.unreadable')}</span></li>;
   const single = entry.files.filter((f) => !groupOf(f));
   return (
@@ -109,6 +114,42 @@ function EntryRows({ entry }: { entry: CodexFolderEntry }) {
         );
       })}
       {entry.more > 0 && <li style={li}><span style={{ ...words, color: 'var(--cth-ink-700)' }}>{t('codexLayer.more', { count: entry.more })}</span></li>}
+    </>
+  );
+}
+
+/** Text from a file an agent may have written: all of it, as it is, its spaces and lines too. */
+export const asWritten: CSSProperties = { ...code, whiteSpace: 'pre-wrap', wordBreak: 'break-word', unicodeBidi: 'isolate' };
+
+/** Claude Code's files, each with everything it would start. */
+export function StartFiles({ entry }: { entry: CodexFolderEntry }) {
+  return (
+    <>
+      {entry.files.map((f) => (
+        <li key={f} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span dir="ltr" style={{ ...code, fontWeight: 600 }}>{f}</span>
+          {(entry.runs?.[f] ?? []).map((run, i) => <code key={i} dir="ltr" style={{ ...asWritten, paddingInlineStart: 10 }}>{run}</code>)}
+        </li>
+      ))}
+    </>
+  );
+}
+
+/** What a start waits for besides files: its whole command line, and its folder. */
+export function StartAsks({ start }: { start: StartQuestion }) {
+  const { t } = useTranslation();
+  const asks: Array<[string, string]> = [];
+  if (start.line) asks.push([t('codexLayer.start.line'), start.line]);
+  if (start.engine) asks.push([t('codexLayer.start.engine'), start.engine]);
+  if (start.folder) asks.push([t('codexLayer.start.folder'), start.folder]);
+  return (
+    <>
+      {asks.map(([words, text]) => (
+        <div key={words} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span style={{ fontSize: 12.5, lineHeight: 1.45 }}>{words}</span>
+          <code dir="ltr" data-start-ask style={{ ...asWritten, padding: '8px 10px', background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)' }}>{text}</code>
+        </div>
+      ))}
     </>
   );
 }
@@ -137,16 +178,25 @@ export function CodexFolderCard({ ptyId, agentName, state, placement = 'pane', o
   const [closed, setClosed] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const buttonsRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  // Allow works once the end of the list has been on screen. Over a terminal the button is below it anyway.
+  const [readKey, setReadKey] = useState<string | null>(null);
+  const read = readKey === state.key;
+  const look = (): void => {
+    const el = listRef.current;
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 4) setReadKey(state.key);
+  };
+  useEffect(() => { if (listRef.current) listRef.current.scrollTop = 0; look(); }, [state.key]);
   const dialog = placement === 'dialog';
   // In a dialog that scrolls (Classic Add Agent), allow and not now come into view as the card shows.
   useEffect(() => { if (dialog) buttonsRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [dialog]);
-  if (closed || !state.folders.length) return null;
+  if (closed || (!state.folders.length && !state.start)) return null;
 
   const allow = async () => {
     if (busy) return;
     setBusy(true); setRefused(null); onAllow?.();
     try {
-      const r = await window.cth.codexAllowFolder(ptyId);
+      const r = await window.cth.codexAllowFolder(ptyId, state.key);
       if (r.ok) { onStarted?.(r); return; }
       // Held again (a worktree's own .codex): main pushes the new hold, which redraws the card.
       if (!r.codexFolders?.length) setRefused(r.error ? mainText(r.error) : t('common.noReason'));
@@ -167,11 +217,12 @@ export function CodexFolderCard({ ptyId, agentName, state, placement = 'pane', o
           <span style={classicTag}>
             {t('codexLayer.tag')}
           </span>
-          <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{t('codexLayer.title', { agent: agentName })}</span>
+          <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{t(state.start ? 'codexLayer.start.title' : 'codexLayer.title', { agent: agentName })}</span>
         </div>
-        <span style={{ fontSize: 12.5, lineHeight: 1.45 }}>{t('codexLayer.body', { agent: agentName })}</span>
         {/* In a dialog only the file list scrolls when it is long; the words and buttons always show. */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, ...(dialog ? { maxHeight: 'min(240px, 32vh)', overflowY: 'auto' } : {}) }}>
+        <div ref={listRef} onScroll={look} tabIndex={dialog ? 0 : undefined} style={{ display: 'flex', flexDirection: 'column', gap: 10, ...(dialog ? { maxHeight: 'min(240px, 32vh)', overflowY: 'auto' } : {}) }}>
+          {state.start && <StartAsks start={state.start} />}
+          {state.folders.length > 0 && <span style={{ fontSize: 12.5, lineHeight: 1.45 }}>{state.start ? t('codexLayer.start.files') : t('codexLayer.body', { agent: agentName })}</span>}
           {state.folders.map((g) => (
             // One box per .codex folder Codex loads from: in a linked worktree, the worktree's and the main checkout's.
             <div key={g.folder} style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 10px', background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)' }}>
@@ -182,10 +233,11 @@ export function CodexFolderCard({ ptyId, agentName, state, placement = 'pane', o
             </div>
           ))}
         </div>
-        <span style={{ fontSize: 12.5, lineHeight: 1.45 }}>{t('codexLayer.trust')}</span>
+        <span style={{ fontSize: 12.5, lineHeight: 1.45 }}>{t(state.start ? 'codexLayer.start.trust' : 'codexLayer.trust')}</span>
+        {!read && <span style={{ fontSize: 12 }}>{t('codexLayer.start.scroll')}</span>}
         {refused && <span style={{ fontSize: 12 }}>{refused}</span>}
         <div ref={buttonsRef} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <PixelButton variant="primary" size="sm" disabled={busy} onClick={() => void allow()} dataAttrs={{ 'data-codex-allow': 'true' }}>{t(state.folders.length > 1 ? 'codexLayer.allowAll' : 'codexLayer.allow')}</PixelButton>
+          <PixelButton variant="primary" size="sm" disabled={busy || !read} onClick={() => void allow()} dataAttrs={{ 'data-codex-allow': 'true' }}>{t(state.start ? 'codexLayer.start.allow' : state.folders.length > 1 ? 'codexLayer.allowAll' : 'codexLayer.allow')}</PixelButton>
           <PixelButton variant="ghost" size="sm" disabled={busy} onClick={() => { setClosed(true); onNotNow?.(); }}>{t('codexLayer.notNow')}</PixelButton>
         </div>
       </div>

@@ -508,6 +508,9 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
       const command = opts.command ?? buildSpawnCommand(cfg, model, provider);
       if (opts.command) updateAgent(a.id, { command: command.trim(), model });
       const [exe, ...args] = tokenizeCommand(command.trim());
+      // Before the start: it runs only what a person set, or a plain line.
+      const launch = opts.launch === 'picked' ? { command: command.trim(), provider, model } : opts.launch;
+      if (launch) await window.cth.agentSetLaunch(a.id, launch, opts.launch === 'picked' ? {} : { over: a.command }).catch(() => false);
       const hive = {
         id: a.id,
         name: a.name,
@@ -586,8 +589,6 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
               action: provider === previousProvider ? 'restarting…' : `switching to ${providerPreset(provider).label}…`
             };
         updateAgent(a.id, patch);
-        const launch = opts.launch === 'picked' ? { command: command.trim(), provider, model } : opts.launch;
-        if (launch) void window.cth.agentSetLaunch(a.id, launch).catch(() => false);
         dropDraft(a.id);
       }
     } catch (error) {

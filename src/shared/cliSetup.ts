@@ -29,6 +29,7 @@
  * Shared and dependency free so main, the renderer and the tests load it.
  */
 import type { AgentProvider } from './agentProvider';
+import { runsEngine } from './engineWords';
 
 export type CliSetupPhase = 'installing' | 'signin' | 'manual';
 
@@ -134,7 +135,7 @@ export function providerLoginArgs(provider: AgentProvider): string[] | null {
 /** The line shown to the person for the login step ("copilot login"). */
 export function loginCommandLine(bin: string, provider: AgentProvider): string | null {
   const args = providerLoginArgs(provider);
-  if (!args) return null;
+  if (!args || !runsEngine(bin, provider)) return null;
   const name = bin.split('/').pop() || bin;
   return [name, ...args].join(' ');
 }

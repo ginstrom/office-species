@@ -399,7 +399,9 @@
       "empty": "None. A Codex agent whose folder has its own Codex settings waits for your OK before it starts.",
       "waitingTitle": "Waiting for your OK",
       "waitingDesc": "A temp, or an agent hired by voice, tried to start in these folders. It has no screen to ask you on, so it did not start. Allow a folder only if you trust its repository.",
-      "allow": "allow"
+      "allow": "allow",
+      "startTitle": "Agents waiting for your OK",
+      "startDesc": "These haven’t started, because they had no terminal to ask you on. If you allow one, start it again or have it asked for again."
     },
     "title": "SETTINGS",
     "changeHomeTitle": "CHANGE HOME FOLDER",
@@ -1547,7 +1549,17 @@
     "allowAll": "allow these folders and start",
     "trust": "Allow it only if you trust this repository. You can withdraw it in Settings, Agents & Models.",
     "allow": "allow this folder and start",
-    "notNow": "not now"
+    "notNow": "not now",
+    "start": {
+      "title": "{{agent}} is waiting for your OK to start.",
+      "line": "Nobody has set this command line. It would run on your computer, outside the agent’s sandbox:",
+      "folder": "You haven’t picked this folder. The agent could change anything in it:",
+      "files": "Claude Code would run what’s in these files, outside the agent’s sandbox:",
+      "trust": "Agents can write the office’s files and the project’s. Allow it only if you know that this is right. If it isn’t, choose not now, and pick the agent’s engine again in Edit.",
+      "allow": "allow and start",
+      "engine": "The program starts as this engine. Only Claude Code and Codex get a sandbox:",
+      "scroll": "Scroll to the end to allow it."
+    }
   },
   "history": {
     "prompt": "PROMPT",
@@ -3156,7 +3168,9 @@
       "hooksDown": "Office hooks are down",
       "hooksDownBody": "Nothing is listening at {{socket}} ({{code}}). Every agent hook is being allowed and no cost is recorded until this recovers.",
       "noticeFailedSteer": "The agent may not have been told to change its approach. Check it before you do anything else.",
-      "noticeFailedConstrain": "The agent may not have been told to stop its work. Check it before you do anything else."
+      "noticeFailedConstrain": "The agent may not have been told to stop its work. Check it before you do anything else.",
+      "startHeld": "Hasn’t started. It’s waiting for your OK on its terminal.",
+      "startHeldSettings": "Hasn’t started. It’s waiting for your OK in Settings, Agents & Models."
     },
     "permission": {
       "NSDocumentsFolderUsageDescription": "Office Species runs your coding agents, which read and write files in the project folders you point them at.",
@@ -3286,7 +3300,9 @@
       "localModel": "Local · OpenAI-compatible (set base-URL)",
       "cheapModel": "{{model}} (cheap)",
       "noZdrModel": "{{model}} (no ZDR)",
-      "customEngine": "Custom"
+      "customEngine": "Custom",
+      "startHeld": "{{name}} hasn't started. It waits for your OK on its terminal.",
+      "agentSettings": "{{name}} wasn't started, because its settings couldn't be written: {{error}}"
     },
     "board": {
       "header": "# Office board\n\n_Shared plans live here. The orchestrator keeps it up to date._\n"

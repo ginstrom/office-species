@@ -398,7 +398,9 @@
       "empty": "Ninguna. Un agente de Codex cuya carpeta tiene su propia configuración de Codex espera tu visto bueno antes de iniciarse.",
       "waitingTitle": "Esperando tu visto bueno",
       "waitingDesc": "Un agente temporal, o un agente contratado por voz, intentó iniciarse en estas carpetas. No tiene una pantalla donde preguntarte, así que no se inició. Permite una carpeta solo si confías en su repositorio.",
-      "allow": "permitir"
+      "allow": "permitir",
+      "startTitle": "Agentes que esperan tu permiso",
+      "startDesc": "No se han iniciado porque no había un terminal donde preguntarte. Si lo permites, vuelve a iniciarlos."
     },
     "title": "AJUSTES",
     "changeHomeTitle": "CAMBIAR CARPETA PRINCIPAL",
@@ -1508,7 +1510,17 @@
     "allowAll": "permitir estas carpetas e iniciar",
     "trust": "Permítelo solo si confías en este repositorio. Puedes retirar el permiso en Ajustes, Agentes y modelos.",
     "allow": "permitir esta carpeta e iniciar",
-    "notNow": "ahora no"
+    "notNow": "ahora no",
+    "start": {
+      "title": "{{agent}} espera tu permiso para iniciarse.",
+      "line": "Nadie ha definido esta línea de comandos. Se ejecutaría en tu ordenador, fuera del entorno aislado del agente:",
+      "folder": "No has elegido esta carpeta. El agente podría cambiar todo lo que contiene:",
+      "files": "Claude Code ejecutaría lo que hay en estos archivos, fuera del entorno aislado del agente:",
+      "trust": "Los agentes pueden escribir en los archivos de la oficina y del proyecto. Permítelo solo si sabes que es correcto. Si no, elige «ahora no» y vuelve a elegir el motor del agente en Editar.",
+      "allow": "permitir e iniciar",
+      "engine": "El programa se inicia como este motor. Solo Claude Code y Codex tienen un entorno aislado:",
+      "scroll": "Desplázate hasta el final para permitirlo."
+    }
   },
   "history": {
     "prompt": "PROMPT",
@@ -2910,6 +2922,10 @@
         "delivery": "Se ha entregado un trabajo"
       },
       "task": "Tarea del humano"
+    },
+    "notify": {
+      "startHeld": "No se ha iniciado. Espera tu permiso en su terminal.",
+      "startHeldSettings": "No se ha iniciado. Espera tu permiso en Ajustes, Agentes y modelos."
     }
   }
 }

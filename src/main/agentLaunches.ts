@@ -4,7 +4,8 @@
  * A clone starts on its source's model with no question (levelGate.ts), and the
  * source's card is in roster.json, which agents can write. So a card counts
  * only while it says what is kept here. `set` is called when a person hires an
- * agent or changes its engine in the window, and from nowhere else: nothing is
+ * agent or changes its engine in the window, `approve` when they say yes to a
+ * line on the card over a held start, and nothing else writes here: nothing is
  * copied from roster.json, not even once for the agents of an older version.
  * Being in the file is what makes an agent a lasting one, whatever registry.json says.
  */
@@ -17,7 +18,7 @@ import type { SavedCard } from './workerLaunch';
 interface Kept extends AgentLaunch { root: string; id: string }
 
 /** The orchestrator's id. It can't be cloned. */
-const GOD_ID = 'god';
+export const GOD_ID = 'god';
 const TEXT_MAX = 16 * 1024;
 
 const isText = (v: unknown): boolean => v === undefined || (typeof v === 'string' && v.length <= TEXT_MAX);
@@ -43,8 +44,13 @@ export class AgentLaunches {
 
   /** A person hired this agent on `launch`, or changed it to that. */
   set(id: unknown, launch: unknown): boolean {
+    return typeof id === 'string' && id !== GOD_ID && !isTempAgentId(id) && this.approve(id, launch);
+  }
+
+  /** A person was shown this whole line and said yes to it for this agent, whoever that is (startGate.ts). */
+  approve(id: string, launch: unknown): boolean {
     const root = this.deps.root();
-    if (!root || typeof id !== 'string' || !id || id === GOD_ID || isTempAgentId(id) || !isLaunch(launch)) return false;
+    if (!root || !id || !isLaunch(launch)) return false;
     const { command, provider, model } = launch;
     const next = [...this.load().filter((k) => k.root !== root || k.id !== id), { root, id, command, provider, model }];
     const file = this.deps.file();
