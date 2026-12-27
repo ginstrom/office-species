@@ -34,7 +34,7 @@ jobs:
     # Linux only: there's no Mac in CI. macOS is checked by hand (docs/roadmap.md).
     name: App
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40 # it takes about 21; demo-phone.cjs stops itself after 12, so that it says where it hung
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
