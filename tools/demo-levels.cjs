@@ -86,16 +86,22 @@ const text = words('en');
     request('clone', { cloneOf: 'pig' });
     const cloned = await o.until('the clone', async () => argsOf('clone'));
     assert.equal(cloned[cloned.indexOf('--model') + 1], pig.model);
-    // As an agent could do it. The window's next save undoes it, so it is written until the question is there.
-    const roster = JSON.parse(fs.readFileSync(rosterFile, 'utf8'));
+    // As an agent could do it. The window's next save would undo it, and one that came just before the app looked did
+    // in CI: the temp then started on the pig's own model. A folder where a save writes first makes every save fail.
+    const block = `${rosterFile}.tmp`;
+    await o.until('the saves to be held back', async () => { fs.mkdirSync(block); return true; });
+    const own = fs.readFileSync(rosterFile, 'utf8');
+    const roster = JSON.parse(own);
     roster.agents.find((a) => a.id === 'pig').command = 'claude --model fable --effort xhigh';
-    const forge = () => fs.writeFileSync(rosterFile, JSON.stringify(roster));
-    forge();
+    fs.writeFileSync(rosterFile, JSON.stringify(roster));
+    assert.equal(await o.run(`window.cth.rosterWrite(${own}).then((r) => r.ok)`), false, 'a save got through');
     request('forged', { cloneOf: 'pig' });
-    await o.until('the forged one to be asked about', async () => { forge(); return filed('forged', '.asking'); });
+    await o.until('the forged one to be asked about', async () => filed('forged', '.asking'));
     await answer('forged', "Don't start it");
     await o.until('the forged one to be refused', async () => filed('forged', '.failed'));
     assert.equal(argsOf('forged'), null);
+    fs.writeFileSync(rosterFile, own);
+    fs.rmdirSync(block);
 
     request('costly', { level: 'hard', why: 'two tries at normal failed' });
     request('plain', { level: 'routine' });
