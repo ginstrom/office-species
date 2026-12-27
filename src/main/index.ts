@@ -192,6 +192,7 @@ import { handoffPathOf, lastSessionPathOf, saveLastSessionAt } from '../core/las
 import { stat as statFile } from 'node:fs/promises';
 import { resolveGodName } from '../shared/godIdentity';
 import { nativeText } from '../shared/language';
+import { phoneText } from './phone/text';
 import { knownText } from '../shared/knownText';
 import { currentLanguage, useSavedLanguage } from './localeFiles';
 import { fetchHireManifest, readHireManifestFiles } from './hire';
@@ -1692,7 +1693,7 @@ const phone = createPhone({
   cipher: () => ({ available: () => safeStorage.isEncryptionAvailable(), encrypt: (text) => safeStorage.encryptString(text), decrypt: (bytes) => safeStorage.decryptString(bytes) }),
   ...(process.platform === 'linux' ? { backend: () => safeStorage.getSelectedStorageBackend() } : {}),
   lang: currentLanguage,
-  text: (key) => nativeText(`phone.${key}`),
+  text: phoneText,
   view: {
     office: () => ({ name: officeTitle(), lang: currentLanguage() }),
     jobs: () => jobs.all(),
