@@ -1,0 +1,8 @@
+/* The Android track's own styles, under :root[data-platform='android']. */
+
+/* Japanese breaks between phrases, not inside a word, and no line starts with a small kana. Chrome 119 and later;
+   an older one ignores it. */
+:root[data-platform='android']:lang(ja) body {
+  word-break: auto-phrase;
+  line-break: strict;
+}

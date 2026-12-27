@@ -173,11 +173,19 @@ export interface AgentUsage {
   /** The most-recently-seen model id (normalized, e.g. `claude-opus-4-8`), or
    *  undefined if no priced record was found. Lets the UI label the row. */
   model?: string;
+  /** Set when one model made all the tokens. */
+  oneModel?: true;
+  /** The models that used tokens: the only one, or '' for more than one or an unnamed one. */
+  tokenModel?: string;
   /** When these totals last covered every byte of the files they came from
    *  (epoch ms). Now for an up to date read; earlier while a large append is
    *  still being read in the background, so a velocity diff against them is
    *  taken over the real elapsed time. */
   asOf?: number;
+}
+
+function noteTokenModel(acc: AgentUsage, model: string): void {
+  acc.tokenModel = acc.tokenModel === undefined || acc.tokenModel === model ? model : '';
 }
 
 function zero(): AgentUsage {
@@ -311,6 +319,7 @@ function parseUsageLine(trimmed: string, entry: FileUsageEntry): void {
   }
   for (const acc of targets) {
     if (model) acc.model = model;
+    if (rIn || rOut || rCacheRead || rCacheWrite) noteTokenModel(acc, model ?? '');
     acc.inputTokens += rIn;
     acc.outputTokens += rOut;
     acc.cacheWriteTokens += rCacheWrite;
@@ -506,10 +515,12 @@ export function readAgentUsage(cwd: string, opts: ReadUsageOptions = {}): AgentU
       usage.estimatedCostUsd += totals.estimatedCostUsd;
       if (totals.costUnknown) usage.costUnknown = true;
       if (totals.model) lastModel = totals.model;
+      if (totals.tokenModel !== undefined) noteTokenModel(usage, totals.tokenModel);
     }
     pruneUsageCache(dir);
     if (pending) return null;
     if (lastModel) usage.model = lastModel;
+    if (usage.tokenModel) usage.oneModel = true;
     usage.asOf = Number.isFinite(asOf) ? asOf : Date.now();
     return usage;
   } catch {

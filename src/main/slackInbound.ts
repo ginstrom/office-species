@@ -195,7 +195,7 @@ export function threadSoFarLines(rows: SlackThreadRow[]): string {
  *  retries, a mode switch) must not start a second temp. */
 function requestExists(dir: string, requestId: string): boolean {
   const file = `${requestId}.json`;
-  return existsSync(join(dir, file)) || existsSync(join(dir, '.done', file)) || existsSync(join(dir, '.failed', file));
+  return ['', '.done', '.failed', '.asking'].some((sub) => existsSync(join(dir, sub, file)));
 }
 
 export async function handleInboundSlack(m: SlackInbound, deps: SlackInboundDeps): Promise<SlackInboundOutcome> {

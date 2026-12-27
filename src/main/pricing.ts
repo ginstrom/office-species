@@ -120,6 +120,62 @@ export function priceFor(model: string | undefined | null): ModelPrice | null {
   return PRICES[priceKey(model)] ?? null;
 }
 
+/*
+ * The exact model IDs `knownPrice` answers for, each priced by its row above.
+ * A dated ID is listed only where the provider's page gives it.
+ */
+const KNOWN_IDS: Record<string, string> = {
+  // Claude: platform.claude.com/docs/en/about-claude/pricing and each model's
+  // page under /docs/en/models, checked 26 Dec 2026.
+  'claude-fable-5-2': 'fable-5-2',
+  'claude-mythos-5-2': 'mythos-5-2',
+  'claude-fable-5-1': 'fable-5-1',
+  'claude-mythos-5-1': 'mythos-5-1',
+  'claude-fable-5': 'fable-5',
+  'claude-mythos-5': 'mythos-5',
+  'claude-opus-5-6': 'opus-5-6',
+  'claude-opus-5-5': 'opus-5-5',
+  'claude-opus-5': 'opus-5',
+  'claude-opus-4-8': 'opus-4-8',
+  'claude-opus-4-7': 'opus-4-7',
+  'claude-opus-4-6': 'opus-4-6',
+  'claude-opus-4-5': 'opus-4-5',
+  'claude-opus-4-5-20251101': 'opus-4-5',
+  'claude-opus-4-1': 'opus-4-1',
+  'claude-opus-4-1-20250805': 'opus-4-1',
+  'claude-opus-4-20250514': 'opus-4',
+  'claude-sonnet-5-6': 'sonnet-5-6',
+  'claude-sonnet-5-5': 'sonnet-5-5',
+  'claude-sonnet-5': 'sonnet-5',
+  'claude-sonnet-4-6': 'sonnet-4-6',
+  'claude-sonnet-4-5': 'sonnet-4-5',
+  'claude-sonnet-4-5-20250929': 'sonnet-4-5',
+  'claude-sonnet-4-20250514': 'sonnet-4',
+  'claude-haiku-5-5': 'haiku-5-5',
+  'claude-haiku-4-5': 'haiku-4-5',
+  'claude-haiku-4-5-20251001': 'haiku-4-5',
+  // OpenAI: developers.openai.com/api/docs/pricing, checked 26 Dec 2026. The ID is the row's key.
+  ...Object.fromEntries(Object.keys(PRICES).filter((k) => k.startsWith('gpt-')).map((k) => [k, k]))
+};
+
+/**
+ * The price of exactly this model, or null: not listed, or priced by how long
+ * each prompt was, which a total over many calls cannot say. Claude's cache
+ * write is the 5 minute rate, as token totals don't say which write it was.
+ */
+export function knownPrice(model: string | null | undefined): ModelPrice | null {
+  const key = KNOWN_IDS[normalizeModel(model)];
+  if (!key || LONG[key]) return null;
+  return PRICES[key];
+}
+
+/** What one call cost at list price, or null when its ID isn't listed. The call's own
+ *  prompt length picks the rate, so a model priced that way has a figure here. */
+export function knownCallCost(model: string | null | undefined, tokens: TokenSplit): number | null {
+  const id = normalizeModel(model);
+  return Object.hasOwn(KNOWN_IDS, id) ? estimateCostUsd(id, tokens) : null;
+}
+
 /** Token split used by the cost estimator (matches `AgentUsage` token fields). */
 export interface TokenSplit {
   inputTokens: number;

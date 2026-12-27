@@ -1,0 +1,490 @@
+TAP version 13
+# Subtest: group
+    # Subtest: adds
+    not ok 1 - adds
+      ---
+      duration_ms: 1.936458
+      type: 'test'
+      location: '/work/sample/test/a.test.cjs:6:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly equal:
+        
+        1 !== 2
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 2
+      actual: 1
+      operator: 'strictEqual'
+      stack: |-
+        TestContext.<anonymous> (/work/sample/test/a.test.cjs:6:29)
+        Test.runInAsyncScope (node:async_hooks:226:14)
+        Test.run (node:internal/test_runner/test:1402:25)
+        Test.start (node:internal/test_runner/test:1262:17)
+        node:internal/test_runner/test:1903:71
+        node:internal/per_context/primordials:505:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:479:3)
+        node:internal/per_context/primordials:505:9
+        Array.map (<anonymous>)
+      ...
+    # Subtest: passes
+    ok 2 - passes
+      ---
+      duration_ms: 0.173667
+      type: 'test'
+      ...
+    # Subtest: inner
+        # Subtest: deep
+        not ok 1 - deep
+          ---
+          duration_ms: 0.157833
+          type: 'test'
+          location: '/work/sample/test/a.test.cjs:9:5'
+          failureType: 'testCodeFailure'
+          error: |-
+            boom
+            second line
+          code: 'ERR_TEST_FAILURE'
+          stack: |-
+            TestContext.<anonymous> (/work/sample/test/a.test.cjs:9:30)
+            Test.runInAsyncScope (node:async_hooks:226:14)
+            Test.run (node:internal/test_runner/test:1402:25)
+            Test.start (node:internal/test_runner/test:1262:17)
+            node:internal/test_runner/test:1903:71
+            node:internal/per_context/primordials:505:82
+            new Promise (<anonymous>)
+            new SafePromise (node:internal/per_context/primordials:479:3)
+            node:internal/per_context/primordials:505:9
+            Array.map (<anonymous>)
+          ...
+        1..1
+    not ok 3 - inner
+      ---
+      duration_ms: 0.348791
+      type: 'suite'
+      location: '/work/sample/test/a.test.cjs:8:3'
+      failureType: 'subtestsFailed'
+      error: '1 subtest failed'
+      code: 'ERR_TEST_FAILURE'
+      ...
+    1..3
+not ok 1 - group
+  ---
+  duration_ms: 3.866
+  type: 'suite'
+  location: '/work/sample/test/a.test.cjs:5:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: parent with passing children fails itself
+    # Subtest: child ok
+    ok 1 - child ok
+      ---
+      duration_ms: 0.22225
+      type: 'test'
+      ...
+    1..1
+not ok 2 - parent with passing children fails itself
+  ---
+  duration_ms: 1.171834
+  type: 'test'
+  location: '/work/sample/test/a.test.cjs:13:1'
+  failureType: 'testCodeFailure'
+  error: 'parent broke'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  operator: 'fail'
+  stack: |-
+    TestContext.<anonymous> (/work/sample/test/a.test.cjs:15:10)
+    async Test.run (node:internal/test_runner/test:1409:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: parent fails only through child
+    # Subtest: bad child
+    not ok 1 - bad child
+      ---
+      duration_ms: 0.297375
+      type: 'test'
+      location: '/work/sample/test/a.test.cjs:19:11'
+      failureType: 'testCodeFailure'
+      error: 'child broke'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        TestContext.<anonymous> (/work/sample/test/a.test.cjs:19:44)
+        Test.runInAsyncScope (node:async_hooks:226:14)
+        Test.run (node:internal/test_runner/test:1402:25)
+        Test.start (node:internal/test_runner/test:1262:17)
+        TestContext.test (node:internal/test_runner/test:400:20)
+        TestContext.<anonymous> (/work/sample/test/a.test.cjs:19:11)
+        Test.runInAsyncScope (node:async_hooks:226:14)
+        Test.run (node:internal/test_runner/test:1402:25)
+        Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+        Test.postRun (node:internal/test_runner/test:1542:19)
+      ...
+    1..1
+not ok 3 - parent fails only through child
+  ---
+  duration_ms: 0.596875
+  type: 'test'
+  location: '/work/sample/test/a.test.cjs:18:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: hooked
+    # Subtest: never one
+    not ok 1 - never one
+      ---
+      duration_ms: 0
+      type: 'test'
+      location: '/work/sample/test/a.test.cjs:24:3'
+      failureType: 'cancelledByParent'
+      error: 'test did not finish before its parent and was cancelled'
+      code: 'ERR_TEST_FAILURE'
+      ...
+    # Subtest: never two
+    not ok 2 - never two
+      ---
+      duration_ms: 0
+      type: 'test'
+      location: '/work/sample/test/a.test.cjs:25:3'
+      failureType: 'cancelledByParent'
+      error: 'test did not finish before its parent and was cancelled'
+      code: 'ERR_TEST_FAILURE'
+      ...
+    1..2
+not ok 4 - hooked
+  ---
+  duration_ms: 0.678125
+  type: 'suite'
+  location: '/work/sample/test/a.test.cjs:22:1'
+  failureType: 'hookFailed'
+  error: 'before hook broke'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    SuiteContext.<anonymous> (/work/sample/test/a.test.cjs:23:24)
+    TestHook.runInAsyncScope (node:async_hooks:226:14)
+    TestHook.run (node:internal/test_runner/test:1402:25)
+    TestHook.run (node:internal/test_runner/test:1757:18)
+    TestHook.run (node:internal/util:581:20)
+    Suite.runHook (node:internal/test_runner/test:1289:20)
+    Suite.run (node:internal/test_runner/test:1899:18)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: each hooked
+    # Subtest: victim
+    not ok 1 - victim
+      ---
+      duration_ms: 0.18525
+      type: 'test'
+      location: '/work/sample/test/a.test.cjs:30:3'
+      failureType: 'hookFailed'
+      error: 'beforeEach broke'
+      code: 'ERR_TEST_FAILURE'
+      stack: |-
+        TestContext.<anonymous> (/work/sample/test/a.test.cjs:29:28)
+        TestHook.runInAsyncScope (node:async_hooks:226:14)
+        TestHook.run (node:internal/test_runner/test:1402:25)
+        TestHook.run (node:internal/test_runner/test:1757:18)
+        Suite.runHook (node:internal/test_runner/test:1289:20)
+        Test.run (node:internal/test_runner/test:1362:27)
+        Test.start (node:internal/test_runner/test:1262:17)
+        node:internal/test_runner/test:1903:71
+        node:internal/per_context/primordials:505:82
+        new Promise (<anonymous>)
+      ...
+    1..1
+not ok 5 - each hooked
+  ---
+  duration_ms: 0.303042
+  type: 'suite'
+  location: '/work/sample/test/a.test.cjs:28:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: after hooked
+    # Subtest: fine
+    ok 1 - fine
+      ---
+      duration_ms: 0.118709
+      type: 'test'
+      ...
+    1..1
+not ok 6 - after hooked
+  ---
+  duration_ms: 1.702875
+  type: 'suite'
+  location: '/work/sample/test/a.test.cjs:33:1'
+  failureType: 'hookFailed'
+  error: 'after hook broke'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    SuiteContext.<anonymous> (/work/sample/test/a.test.cjs:34:23)
+    TestHook.runInAsyncScope (node:async_hooks:226:14)
+    TestHook.run (node:internal/test_runner/test:1402:25)
+    TestHook.run (node:internal/test_runner/test:1757:18)
+    TestHook.run (node:internal/util:581:20)
+    Suite.runHook (node:internal/test_runner/test:1289:20)
+    node:internal/test_runner/test:1883:38
+    node:internal/util:581:20
+    Suite.run (node:internal/test_runner/test:1906:13)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# not ok 99 - printed by a test
+# ✖ printed (1ms)
+# Subtest: slow
+not ok 7 - slow
+  ---
+  duration_ms: 51.203917
+  type: 'test'
+  location: '/work/sample/test/a.test.cjs:38:1'
+  failureType: 'testTimeoutFailure'
+  error: 'test timed out after 50ms'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: later
+not ok 8 - later # TODO
+  ---
+  duration_ms: 0.161334
+  type: 'test'
+  location: '/work/sample/test/a.test.cjs:39:1'
+  failureType: 'testCodeFailure'
+  error: 'todo'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  operator: 'fail'
+  stack: |-
+    TestContext.<anonymous> (/work/sample/test/a.test.cjs:39:46)
+    Test.runInAsyncScope (node:async_hooks:226:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: later with words
+not ok 9 - later with words # TODO not yet \# really
+  ---
+  duration_ms: 0.245625
+  type: 'test'
+  location: '/work/sample/test/a.test.cjs:40:1'
+  failureType: 'testCodeFailure'
+  error: 'todo'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  operator: 'fail'
+  stack: |-
+    TestContext.<anonymous> (/work/sample/test/a.test.cjs:40:71)
+    Test.runInAsyncScope (node:async_hooks:226:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: skipped
+ok 10 - skipped # SKIP
+  ---
+  duration_ms: 0.137583
+  type: 'test'
+  ...
+# Subtest: twin
+not ok 11 - twin
+  ---
+  duration_ms: 0.10125
+  type: 'test'
+  location: '/work/sample/test/a.test.cjs:42:1'
+  failureType: 'testCodeFailure'
+  error: 'first twin'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  operator: 'fail'
+  stack: |-
+    TestContext.<anonymous> (/work/sample/test/a.test.cjs:42:29)
+    Test.runInAsyncScope (node:async_hooks:226:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: twin
+not ok 12 - twin
+  ---
+  duration_ms: 0.072125
+  type: 'test'
+  location: '/work/sample/test/a.test.cjs:43:1'
+  failureType: 'testCodeFailure'
+  error: 'second twin'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  operator: 'fail'
+  stack: |-
+    TestContext.<anonymous> (/work/sample/test/a.test.cjs:43:29)
+    Test.runInAsyncScope (node:async_hooks:226:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: a > b \# c "q" 's' \\ 日本語
+not ok 13 - a > b \# c "q" 's' \\ 日本語
+  ---
+  duration_ms: 0.081416
+  type: 'test'
+  location: '/work/sample/test/a.test.cjs:44:1'
+  failureType: 'testCodeFailure'
+  error: 'odd name'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  operator: 'fail'
+  stack: |-
+    TestContext.<anonymous> (/work/sample/test/a.test.cjs:44:51)
+    Test.runInAsyncScope (node:async_hooks:226:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: not a todo \# TODO
+not ok 14 - not a todo \# TODO
+  ---
+  duration_ms: 0.0915
+  type: 'test'
+  location: '/work/sample/test/a.test.cjs:45:1'
+  failureType: 'testCodeFailure'
+  error: 'hash'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  operator: 'fail'
+  stack: |-
+    TestContext.<anonymous> (/work/sample/test/a.test.cjs:45:42)
+    Test.runInAsyncScope (node:async_hooks:226:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: coloured [31mred[0m
+not ok 15 - coloured [31mred[0m
+  ---
+  duration_ms: 0.084791
+  type: 'test'
+  location: '/work/sample/test/a.test.cjs:46:1'
+  failureType: 'testCodeFailure'
+  error: 'colour'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  operator: 'fail'
+  stack: |-
+    TestContext.<anonymous> (/work/sample/test/a.test.cjs:46:52)
+    Test.runInAsyncScope (node:async_hooks:226:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: logs
+ok 16 - logs
+  ---
+  duration_ms: 0.175208
+  type: 'test'
+  ...
+# Subtest: object diff
+not ok 17 - object diff
+  ---
+  duration_ms: 1.429125
+  type: 'test'
+  location: '/work/sample/test/a.test.cjs:48:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      {
+    +   a: 1,
+    -   a: 2,
+        b: [
+          1,
+    +     2
+    -     3
+        ]
+      }
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    a: 2
+    b:
+      0: 1
+      1: 3
+  actual:
+    a: 1
+    b:
+      0: 1
+      1: 2
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (/work/sample/test/a.test.cjs:48:36)
+    Test.runInAsyncScope (node:async_hooks:226:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# node:internal/modules/cjs/loader:1607
+#   throw err;
+#   ^
+# Error: Cannot find module 'nope-module'
+# Require stack:
+# - /work/sample/test/load.test.cjs
+#     at Module._resolveFilename (node:internal/modules/cjs/loader:1603:15)
+#     at wrapResolveFilename (node:internal/modules/cjs/loader:1145:27)
+#     at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1169:10)
+#     at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1196:12)
+#     at Module._load (node:internal/modules/cjs/loader:1370:5)
+#     at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+#     at Module.require (node:internal/modules/cjs/loader:1713:12)
+#     at require (node:internal/modules/helpers:318:16)
+#     at Object.<anonymous> (/work/sample/test/load.test.cjs:1:1)
+#     at Module._compile (node:internal/modules/cjs/loader:1968:14) {
+#   code: 'MODULE_NOT_FOUND',
+#   requireStack: [
+#     '/work/sample/test/load.test.cjs'
+#   ]
+# }
+# Node.js v26.13.0
+# Subtest: test/load.test.cjs
+not ok 2 - test/load.test.cjs
+  ---
+  duration_ms: 114.924334
+  type: 'test'
+  location: '/work/sample/test/load.test.cjs:1:1'
+  failureType: 'testCodeFailure'
+  exitCode: 1
+  signal: ~
+  error: 'test failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..18
+# tests 23
+# suites 5
+# pass 4
+# fail 13
+# cancelled 3
+# skipped 1
+# todo 2
+# duration_ms 659.097708

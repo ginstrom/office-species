@@ -42,8 +42,15 @@ export function AgentControlStrip({ agentId }: { agentId: string }) {
 
   useEffect(() => {
     let alive = true;
-    window.cth.controlSnapshot(agentId).then((s) => { if (alive && s) setSnap(s); }).catch(() => { /* none */ });
-    return () => { alive = false; };
+    let changed = false;
+    const off = window.cth.onControlChanged((e) => {
+      if (e.agentId !== agentId) return;
+      changed = true;
+      setSnap(e.snapshot);
+    });
+    // A change heard meanwhile is newer than this first read.
+    window.cth.controlSnapshot(agentId).then((s) => { if (alive && s && !changed) setSnap(s); }).catch(() => { /* none */ });
+    return () => { alive = false; off(); };
   }, [agentId]);
 
   const flash = (m: string) => {

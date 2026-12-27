@@ -10,7 +10,11 @@ import {
   inferAgentProvider,
   normalizeAgentProvider
 } from '../shared/agentProvider';
-import { joinCommandLine, tokenizeCommand } from '../shared/commandLine';
+import { ownBinary } from '../shared/agentLaunch';
+import { joinLaunchLine, tokenizeCommand } from '../shared/commandLine';
+import { engineWords } from '../shared/engineWords';
+import { commandWithModel } from '../shared/liveModel';
+import { readModelLine, withChoice, type LevelChoice } from '../shared/levels';
 
 /** What main can read of a lasting agent's launch (0.5.6, for a clone). The
  *  hive registry holds the provider alone; the line an agent starts on and the
@@ -52,7 +56,9 @@ export function savedCardOf(
  *  mixed in (a Claude model handed to a Codex line fails the temp at launch).
  *  A request that names only a `model` keeps the source's line and puts its
  *  model on it; the line's own `--model` is taken out first, because
- *  buildWorkerLaunch lets a model on the line win over the separate field. */
+ *  buildWorkerLaunch lets a model on the line win over the separate field.
+ *  Where the source's card names a model, that pin then wins over the request's
+ *  (levelGate.ts). */
 export function cloneEngine(
   request: { command?: unknown; provider?: unknown; model?: unknown },
   source: SavedCard | null
@@ -61,12 +67,35 @@ export function cloneEngine(
   if (!source || named(request.command) || named(request.provider)) return { command: request.command, provider: request.provider, model: request.model };
   if (!named(request.model)) return { command: source.command, provider: source.provider, model: source.model };
   const tokens = tokenizeCommand(source.command ?? '');
+  const engine = inferAgentProvider(source.command, source.provider);
+  // A wrapper keeps all its words, and the last model wins (engineWords.ts).
+  if (tokens.length && !engineWords(tokens, engine).bare) return { command: commandWithModel(source.command, request.model as string, engine), provider: source.provider, model: request.model };
   const kept: string[] = [];
   for (let i = 0; i < tokens.length; i++) {
     if (tokens[i] === '--model') { i++; continue; }
     if (!tokens[i].startsWith('--model=')) kept.push(tokens[i]);
   }
-  return { command: kept.length > 0 ? joinCommandLine(kept) : undefined, provider: source.provider, model: request.model };
+  return { command: kept.length > 0 ? joinLaunchLine(kept) ?? source.command : undefined, provider: source.provider, model: request.model };
+}
+
+/** A clone's request as one that names its engine itself: the source's line,
+ *  provider and model are put in it, unless it names its own. So a question
+ *  about it stays about what was shown, whatever the source's card says later. */
+export function cloneAsOwn<T extends { command?: unknown; provider?: unknown; model?: unknown }>(request: T, source: SavedCard | null): T {
+  const named = (v: unknown): boolean => typeof v === 'string' && v.trim().length > 0;
+  if (!source || named(request.command) || named(request.provider)) return request;
+  return { ...request, command: source.command, provider: source.provider, model: source.model ?? request.model };
+}
+
+/** A `provider` that contradicts a line which runs `claude` or `codex` itself
+ *  gives way to the line: the launch, the hive's setup and the job's level all
+ *  have to be for the engine that will run. For a wrapper the field still says
+ *  what it serves. */
+export function ownEngine<T extends { command?: unknown; provider?: unknown }>(engine: T, defaultCommand?: string): T {
+  const { command } = baseCommand(engine.command, engine.provider, defaultCommand);
+  const binary = ownBinary(command);
+  if (!binary) return engine;
+  return inferAgentProvider(command, engine.provider) === binary ? engine : { ...engine, provider: binary };
 }
 
 /** What a clone is told before its job: whose copy it is, where that agent's
@@ -107,6 +136,28 @@ export interface WorkerLaunch {
   command: string;
 }
 
+/** The command a temp starts on, before auto mode, and whether it is the
+ *  default command from Settings, whose model is a pin. */
+export function baseCommand(requestCommand: unknown, requestProvider: unknown, defaultCommand?: string): { command: string; isDefault: boolean } {
+  const asked = typeof requestCommand === 'string' && requestCommand.trim() ? requestCommand.trim() : '';
+  const provider = normalizeAgentProvider(requestProvider);
+  const fallback = defaultCommand?.trim() || 'claude';
+  // An explicit command may be a wrapper or shim and stays authoritative.
+  // Without one, a request that names a provider launches that provider's CLI
+  // (#499): `{provider:"codex"}` used to run the configured default, often
+  // claude, with codex flags. The configured command is still used when it
+  // serves the same provider (its own flags, or a Claude wrapper).
+  const command =
+    asked || (provider ? commandForExplicitProvider(provider, fallback) || fallback : fallback);
+  return { command, isDefault: !asked && command === fallback };
+}
+
+/** The floor's model for a Claude agent whose line names none: the
+ *  orchestrator's own, else `defaultModel`, then the role's (core/spawnAgent.ts). */
+export function floorModel(meta: { isGod?: boolean }, defaultModel: string | undefined, forRole: () => string | undefined): string | undefined {
+  return meta.isGod ? forRole() : defaultModel ?? forRole();
+}
+
 export function buildWorkerLaunch(opts: {
   /** `command` from the spawn request — god authors a full command LINE. */
   requestCommand?: unknown;
@@ -119,21 +170,13 @@ export function buildWorkerLaunch(opts: {
   defaultCommand?: string;
   /** The app's auto (skip-permissions) setting. */
   autoMode: boolean;
+  /** The model and effort the temp's level resolved to (shared/levels.ts). Each
+   *  is on the line once, and one that is absent comes off it: the engine's own.
+   *  Unset leaves the line as it is today. */
+  choice?: LevelChoice;
 }): WorkerLaunch {
-  const requestCommand =
-    typeof opts.requestCommand === 'string' && opts.requestCommand.trim()
-      ? opts.requestCommand.trim()
-      : '';
   const requestProvider = normalizeAgentProvider(opts.requestProvider);
-  const fallbackCommand = opts.defaultCommand?.trim() || 'claude';
-  // An explicit command may be a wrapper or shim and stays authoritative.
-  // Without one, a request that names a provider launches that provider's CLI
-  // (#499): `{provider:"codex"}` used to run the configured default, often
-  // claude, with codex flags. The configured command is still used when it
-  // serves the same provider (its own flags, or a Claude wrapper).
-  let command =
-    requestCommand ||
-    (requestProvider ? commandForExplicitProvider(requestProvider, fallbackCommand) || fallbackCommand : fallbackCommand);
+  let command = baseCommand(opts.requestCommand, opts.requestProvider, opts.defaultCommand).command;
   // Inherit the app's auto (skip-permissions) mode when the request takes no
   // stance of its own: a headless worker has no human to click through tool
   // prompts, so without the flag it stalls at the first ask until the idle
@@ -169,6 +212,16 @@ export function buildWorkerLaunch(opts: {
       : '';
   const model =
     typeof opts.requestModel === 'string' && opts.requestModel.trim() ? opts.requestModel.trim() : fallback;
-  const args = [...flags, ...(model && !flags.includes('--model') ? ['--model', model] : [])];
-  return { bin, args, command };
+  const engine = provider === 'claude' || provider === 'codex' ? provider : null;
+  // `--model x`, `--model=x`, and on these two engines `-m x` or a config key.
+  const named = flags.some((f) => f === '--model' || f.startsWith('--model='))
+    || (!!engine && readModelLine(flags, engine, bin).model !== undefined);
+  const args = [...flags, ...(model && !named ? ['--model', model] : [])];
+  const same = (a: string[], b: string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+  // Where the line already says what the level resolved to, it stays as it is.
+  if (!opts.choice || !engine || same(withChoice(args, engine, opts.choice, bin), args)) return { bin, args, command };
+  const chosen = withChoice(flags, engine, opts.choice, bin);
+  const line = same(chosen, flags) ? command : joinLaunchLine([bin, ...chosen]);
+  if (line === null) throw new Error("its command line can't be written, because one word has both kinds of quote");
+  return { bin, args: chosen, command: line };
 }

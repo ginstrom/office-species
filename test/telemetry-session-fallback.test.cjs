@@ -111,3 +111,18 @@ test('the transcript fallback says when the cost is unknown', () => {
   const telemetry = new TelemetryCollector({ resolveCwd: () => cwd, resolveSessionId: () => 'new-model' });
   assert.equal(telemetry.getAgentUsage('worker-x').usdUnknown, true);
 });
+
+test('the transcript read says whether one model made all the tokens', (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'md one model '));
+  const dir = projectDir(cwd);
+  t.after(() => { fs.rmSync(cwd, { recursive: true, force: true }); fs.rmSync(dir, { recursive: true, force: true }); });
+  fs.mkdirSync(dir, { recursive: true });
+  const record = (sessionId, model, tokens) => JSON.stringify({ type: 'assistant', sessionId, message: { model, usage: { input_tokens: tokens, output_tokens: tokens } } });
+  const read = (id, ...records) => {
+    fs.writeFileSync(path.join(dir, `${id}.jsonl`), records.join('\n') + '\n');
+    return readAgentUsage(cwd, { sessionId: id }).oneModel;
+  };
+  assert.equal(read('one', record('one', 'claude-opus-4-8', 5), record('one', '<synthetic>', 0), record('one', 'claude-opus-4-8', 5)), true);
+  assert.equal(read('two', record('two', 'claude-haiku-4-5', 5), record('two', 'claude-opus-4-8', 5)), undefined);
+  assert.equal(read('none', record('none', undefined, 5)), undefined);
+});

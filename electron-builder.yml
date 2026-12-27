@@ -29,6 +29,7 @@ files:
   - out/main/**
   - out/preload/**
   - out/renderer/**
+  - out/phone/**
   - package.json
   # v0.3.4: shipped so the voice get_app_info tool can read release notes.
   - CHANGELOG.md
@@ -56,6 +57,9 @@ extraResources:
   # after it started, through the integration broker, no restart.
   - from: resources/md-secret.cjs
     to: md-secret.cjs
+  # Runs an agent's command, keeps its log and prints a short receipt.
+  - from: resources/md-run.cjs
+    to: md-run.cjs
   # Knowledge Graph agent CLI + its pure-JS core. Agents invoke `node
   # <resources>/kg.cjs` out-of-process; kg-core.cjs ships beside it so the CLI's
   # `require('./kg-core.cjs')` resolves outside the asar.

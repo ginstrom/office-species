@@ -196,6 +196,8 @@ test('no Arabic string is left as its English source', () => {
     'webhooksSection.summary',               // "{{count}} · {{state}}" — same
     'pro.limits.resetShortOn',               // "{{day}} {{time}}" — same
     'avatars.picker.cast',                   // "Office Species", the product name
+    'settings.phone.kind.ios',               // "iPhone" and "Android", product names
+    'settings.phone.kind.android',
     // GitHub, Linear and Telegram: product names.
     ...['github', 'linear', 'telegram'].flatMap((app) => [
       `settings.conn.inbound.form.typeChoice.${app}`,

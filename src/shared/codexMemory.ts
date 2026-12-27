@@ -2,7 +2,7 @@
  * CODEX'S OWN MEMORIES IN SEARCH (opt in per agent, off by default).
  *
  * Every agent's memory.md is mined into MemPalace, Codex agents included. What Codex CLI remembers by itself is
- * not: it lives in the agent's own CODEX_HOME (`<agent dir>/.codex`, see installCodexHooks in main/hive.ts), and
+ * not: it lives in the agent's own CODEX_HOME (outside the hive, see main/hivePrivate.ts), and
  * that folder is kept out of mining and out of the hive's git history on purpose (transcripts, an 80 MB logs
  * database, the 7.5 GB history of 0.4.x; main/hive.ts above ensureMineIgnore).
  *

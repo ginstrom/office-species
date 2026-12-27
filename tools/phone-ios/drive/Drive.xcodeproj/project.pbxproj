@@ -1,0 +1,50 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		A10000000000000000000001 = {isa = PBXBuildFile; fileRef = A10000000000000000000002; };
+		A10000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Drive.swift; sourceTree = "<group>"; };
+		A10000000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = Drive.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000004 = {isa = PBXGroup; children = (A10000000000000000000002, A10000000000000000000005); sourceTree = "<group>"; };
+		A10000000000000000000005 = {isa = PBXGroup; children = (A10000000000000000000003); name = Products; sourceTree = "<group>"; };
+		A10000000000000000000006 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000007 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000009;
+			buildPhases = (A10000000000000000000006);
+			buildRules = ();
+			dependencies = ();
+			name = Drive;
+			productName = Drive;
+			productReference = A10000000000000000000003;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		A10000000000000000000008 = {
+			isa = PBXProject;
+			buildConfigurationList = A1000000000000000000000A;
+			compatibilityVersion = "Xcode 14.0";
+			mainGroup = A10000000000000000000004;
+			productRefGroup = A10000000000000000000005;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A10000000000000000000007);
+		};
+		A10000000000000000000009 = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000000B); defaultConfigurationName = Debug; };
+		A1000000000000000000000A = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000000C); defaultConfigurationName = Debug; };
+		A1000000000000000000000B = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+			CODE_SIGN_IDENTITY = "-";
+			GENERATE_INFOPLIST_FILE = YES;
+			PRODUCT_BUNDLE_IDENTIFIER = dev.office-species.drive;
+			PRODUCT_NAME = "$(TARGET_NAME)";
+			SWIFT_VERSION = 5.0;
+		}; };
+		A1000000000000000000000C = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+			IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+			SDKROOT = iphoneos;
+			SUPPORTED_PLATFORMS = "iphonesimulator iphoneos";
+		}; };
+	};
+	rootObject = A10000000000000000000008;
+}

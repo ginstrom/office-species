@@ -18,6 +18,201 @@
     "restarting": "riavvio…",
     "add": "aggiungi"
   },
+  "phone": {
+    "link": {
+      "connecting": "Connessione in corso",
+      "connected": "Connesso",
+      "offline": "Impossibile connettersi",
+      "lastContact": "Ultimo contatto {{time}}",
+      "quit": "Chiusa alle {{time}}",
+      "sleep": "In stop dalle {{time}}",
+      "off": "L’accesso dal telefono è stato disattivato alle {{time}}",
+      "replaced": "Aperto altrove",
+      "openHere": "Apri qui",
+      "removed": "Questo telefono è stato rimosso",
+      "outdated": "Aggiorna l’app sul computer"
+    },
+    "old": "Quello che vedi potrebbe non essere aggiornato.",
+    "forgetFailed": "Non è stato possibile eliminare i dati salvati. Riprova o cancella i dati di questo sito nelle impostazioni del browser.",
+    "storageRefused": "Questo browser non può salvare nulla. In una finestra privata, apri la pagina in una normale.",
+    "gone": "Non c’è più. È finito o è stato rimosso.",
+    "onComputer": "Questo file è sul computer",
+    "atComputer": "Rispondi dal computer",
+    "approval": {
+      "title": "Approvazione",
+      "open": "Apri l’approvazione",
+      "helperOf": "Un aiutante di {{agent}}",
+      "workspace": "Area di lavoro",
+      "action": "Cosa verrà eseguito",
+      "end": "Qui finisce ciò che verrà eseguito",
+      "meaning": "Cosa significa",
+      "agentSays": "Le parole dell’agente",
+      "timeLeft": "Il telefono può ancora rispondere per {{minutes}}:{{seconds}}",
+      "timeLeftMinutes": "Il telefono può ancora rispondere per circa {{minutes}} min",
+      "same": "Richieste identiche in attesa: {{count}}. Questa risposta vale per una sola",
+      "allow": "Consenti una volta",
+      "deny": "Nega",
+      "allowWaits": "Consenti si attiva dopo aver visto la fine, trascorso un secondo",
+      "handed": "Consegnato al motore",
+      "applied": {
+        "allow": "Il tuo consenso è stato applicato",
+        "deny": "Il tuo rifiuto è stato applicato"
+      },
+      "unknown": "Consegnato al motore, ma non si sa come sia andata",
+      "back": "Sei tornato al computer, quindi rispondi nel terminale",
+      "noPermission": "Qualcuno attende un’approvazione. Questo telefono non ha il permesso di vederla né di rispondere.",
+      "reconnect": "Connettiti per vedere la richiesta.",
+      "cannotShow": "Non è possibile mostrare tutta l’azione, quindi non si può consentire qui. Rispondi al computer.",
+      "literal": "Non è testo",
+      "empty": "(vuoto)",
+      "rtl": "Contiene caratteri scritti da destra a sinistra. È mostrato da sinistra a destra, nell’ordine in cui è scritto.",
+      "field": {
+        "command": "Comando",
+        "patch": "Patch",
+        "file": "File",
+        "oldText": "Testo precedente",
+        "newText": "Testo nuovo",
+        "content": "Contenuto"
+      },
+      "means": {
+        "command": "Esegue questo comando sul tuo computer, con i tuoi permessi",
+        "file": "Modifica questo file",
+        "mcp": "Usa {{tool}} di {{server}}. L’app non può sapere cosa succederà",
+        "other": "L’app non può sapere cosa succederà"
+      },
+      "why": {
+        "needs-more": "Non basta consentire o negare, quindi rispondi al computer",
+        "cannot-show": "Non è possibile mostrare tutta l’azione, quindi rispondi al computer",
+        "not-proven": "Non è dimostrato che si possa rispondere dal telefono, quindi rispondi al computer",
+        "no-hook": "Il telefono non può rispondere a questa richiesta, quindi rispondi al computer",
+        "engine": "Per questo motore non si può rispondere dal telefono, quindi rispondi al computer",
+        "at-desk": "Sei al computer, quindi rispondi nel terminale",
+        "timed-out": "Tempo scaduto. Rispondi nel terminale",
+        "not-held": "Quando è arrivata nessun telefono poteva rispondere, quindi rispondi al computer"
+      },
+      "card": {
+        "title": "{{agent}} attende un’approvazione",
+        "terminal": "Rispondi nel terminale",
+        "returned": "Ora chiede il terminale di {{agent}}"
+      }
+    },
+    "earlier": "Risposte precedenti",
+    "need": {
+      "approval": "Approvazione",
+      "question": "Domanda",
+      "terminal": "In attesa al terminale",
+      "held": "Fermato dai Bob"
+    },
+    "agent": {
+      "engine": "Motore",
+      "state": "Stato",
+      "work": "Lavora a",
+      "states": {
+        "working": "Al lavoro",
+        "idle": "Inattivo",
+        "waiting": "Aspetta te",
+        "asleep": "Dorme",
+        "gone": "Assente",
+        "unknown": "Sconosciuto"
+      },
+      "paused": "In pausa",
+      "stopping": "Si ferma dopo questo passaggio",
+      "steers": "Note in attesa: {{count}}"
+    },
+    "pair": {
+      "title": "Collega il computer",
+      "intro": "Sul computer apri Impostazioni, poi Telefono, e inquadra il codice QR.",
+      "scan": "Inquadra il codice QR",
+      "noCamera": "Impossibile usare la fotocamera. Scrivi il codice qui sotto.",
+      "otherCode": "Non è un codice di questo ufficio.",
+      "code": "Codice (8 cifre)",
+      "go": "Collega",
+      "connecting": "Collegamento…",
+      "compare": "Controlla che queste quattro cifre siano le stesse del computer, poi premi lì Abbina.",
+      "unsupported": "Questo browser non può essere usato con Office Species. Apri questa pagina in un altro browser.",
+      "installTitle": "Prima aggiungila alla schermata Home",
+      "install": "Se abbini qui, l’app sulla schermata Home non lo saprà. Aggiungila così, poi inquadra il codice nell’app.",
+      "failed": {
+        "code": "Il codice è sbagliato o scaduto. Creane uno nuovo sul computer.",
+        "auth": "Il computer non è riuscito a verificare il telefono. Riprova.",
+        "full": "Sono già abbinati cinque telefoni. Rimuovine uno sul computer.",
+        "declined": "Il computer ha rifiutato o ha creato un nuovo codice.",
+        "lost": "La connessione si è interrotta. Riprova.",
+        "storage": "Questo browser non può salvare la chiave, quindi non si può abbinare. Apri la pagina in una finestra normale."
+      }
+    },
+    "settings": {
+      "title": "Impostazioni",
+      "name": "Nome di questo telefono",
+      "can": "Cosa può fare questo telefono",
+      "read": "Vedere cosa succede",
+      "command": "Dare istruzioni",
+      "approve": "Rispondere alle approvazioni",
+      "setup": "Passaggi di configurazione",
+      "remove": "Come rimuoverla",
+      "forget": "Dimentica questo ufficio",
+      "forgetSure": "Cancella i dati salvati su questo telefono. Il computer lo tiene ancora in elenco: rimuovilo anche lì, in Impostazioni e Telefono.",
+      "forgetYes": "Dimentica"
+    },
+    "alerts": {
+      "title": "Avvisi",
+      "intro": "Arrivano quando lo schermo del computer è bloccato o nessuno lo tocca da 2 minuti. Non mostrano nomi né dettagli.",
+      "decision": "Quando qualcuno aspetta una risposta",
+      "failure": "Quando un lavoro non riesce",
+      "delivery": "Quando un lavoro viene consegnato",
+      "on": "Attivo",
+      "off": "Disattivato",
+      "busy": "Configurazione…",
+      "failed": "Non è stato possibile attivare gli avvisi. Riprova.",
+      "denied": "Le notifiche non sono consentite.",
+      "unsupported": "Questo browser non può ricevere avvisi.",
+      "stopped": "Gli avvisi si sono fermati. Tocca un interruttore per riattivarli.",
+      "androidOff": "Se non arriva nulla, controlla le notifiche di Chrome nelle Impostazioni di Android. Questa app non può sapere se lì sono disattivate."
+    },
+    "command": {
+      "tell": {
+        "title": "Chiedi al capo",
+        "label": "Di cosa deve occuparsi l'orso?",
+        "send": "Chiedi"
+      },
+      "answer": {
+        "note": "Altro, o una nota (facoltativa)",
+        "text": "La tua risposta",
+        "send": "Invia risposta"
+      },
+      "steer": {
+        "label": "Una nota per il prossimo passo",
+        "send": "Invia nota"
+      },
+      "pause": "Metti in pausa",
+      "resume": "Riprendi",
+      "stop": "Ferma",
+      "stopSure": "Si fermerà dopo il passo in corso. Fermare?",
+      "stopYes": "Sì, ferma",
+      "openJob": "Apri l'incarico",
+      "stage": {
+        "sending": "Invio…",
+        "acknowledged": "L'ufficio l'ha ricevuto",
+        "applied": "Fatto",
+        "unknown": "L'app si è chiusa a metà, quindi non si sa se è stato fatto"
+      },
+      "nextStep": "Avrà effetto al prossimo passo",
+      "nextTurn": "Arriverà al suo prossimo turno",
+      "answeredPhone": "Già risposto da questo telefono ({{time}})",
+      "answeredDesktop": "Già risposto al computer ({{time}})",
+      "refused": {
+        "expired": "Ci è voluto troppo e non è stato fatto. Riprova",
+        "gone": "Questo non c'è più",
+        "changed": "È cambiato e non è stato fatto. Controlla la pagina e riprova",
+        "not-permitted": "Questo telefono non può dare istruzioni",
+        "not-available": "Ora non si può fare",
+        "invalid": "L'ufficio non ha potuto accettarlo",
+        "problems": "Non è stato possibile continuare",
+        "failed": "L'ufficio non ha potuto salvarlo e non è stato fatto",
+        "never-arrived": "Non è arrivato all'ufficio. Invialo di nuovo"
+      }
+    }
+  },
   "commandBar": {
     "free": "libero",
     "skill": "/skill",
@@ -220,7 +415,8 @@
       "agentsModels": "Agenti e modelli",
       "autonomyBudgets": "Autonomia e budget",
       "voice": "Voce dell'orchestratore",
-      "memoryKnowledge": "Memoria e conoscenza"
+      "memoryKnowledge": "Memoria e conoscenza",
+      "phone": "Telefono"
     },
     "changeHome": {
       "newHome": "Nuova cartella home",
@@ -742,6 +938,138 @@
           "empty": "Dagli un nome."
         }
       }
+    },
+    "phone": {
+      "title": "Telefono",
+      "intro": "Guarda cosa succede in ufficio da un telefono abbinato. Usa la tua rete, senza nulla di ospitato.",
+      "asleep": "Mentre il computer è in stop, al telefono non arriva nulla.",
+      "keepAwake": "Apri l’impostazione contro lo stop",
+      "listening": "In ascolto su",
+      "waitingForAddress": "In attesa che l’indirizzo {{address}} sia disponibile.",
+      "stepsLabel": "Passaggi di configurazione",
+      "step": {
+        "address": "Indirizzo",
+        "trust": "Fiducia",
+        "pair": "Abbina",
+        "confirm": "Conferma"
+      },
+      "noAddress": "Non c’è nessun indirizzo privato. Collegati a una rete.",
+      "vpn": "VPN (consigliata: funziona a casa e fuori)",
+      "lan": "Rete locale",
+      "noVpn": "Con una VPN funziona anche fuori casa.",
+      "guide": "Leggi i passaggi per NetBird",
+      "own": {
+        "title": "Usa un mio certificato",
+        "note": "Indica il nome che useranno i telefoni, la catena di certificati e il file della chiave.",
+        "name": "Nome",
+        "chain": "File della catena di certificati",
+        "key": "File della chiave",
+        "using": "È in uso il tuo certificato per {{name}}.",
+        "drop": "Non usare più il mio certificato",
+        "half": "Indica il nome ed entrambi i file, oppure lascia tutto com’è."
+      },
+      "changeWarning": "Cambiando indirizzo, ogni telefono dovrà rifare la fiducia e l’abbinamento. I telefoni in elenco saranno rimossi.",
+      "useAddress": "Usa questo indirizzo",
+      "fingerprint": "Impronta del certificato (SHA-256)",
+      "trust": {
+        "own": "Si usa il tuo certificato per {{name}}: sul telefono non c’è nulla da configurare.",
+        "scan": "Inquadra questo codice QR con il telefono e segui i passaggi. Controlla che l’impronta coincida.",
+        "qr": "Codice QR della pagina di configurazione",
+        "show": "Mostra di nuovo il codice QR",
+        "moved": "La porta {{usual}} era occupata, quindi questa pagina è sulla porta {{port}}. Se la tua rete lascia passare solo alcune porte, consenti anche questa.",
+        "file": "Questo indirizzo non è in una VPN: salva il certificato in un file e invialo con AirDrop o via cavo.",
+        "saveIos": "Salva per iPhone",
+        "saveAndroid": "Salva per Android"
+      },
+      "pair": {
+        "scan": "Inquadra questo codice QR con il telefono. Su iPhone, aggiungi prima l’app alla schermata Home e inquadra da lì.",
+        "qr": "Codice QR di abbinamento",
+        "digits": "Se la fotocamera non si può usare, digita queste cifre.",
+        "renews": "Il codice si rinnova da solo.",
+        "newCode": "Nuovo codice"
+      },
+      "confirm": {
+        "waiting": "In attesa che un telefono invii il codice.",
+        "asks": "Un telefono ({{kind}}) chiede di abbinarsi.",
+        "match": "Controlla che queste quattro cifre coincidano con quelle sul telefono.",
+        "name": "Nome del telefono",
+        "pair": "Abbina",
+        "decline": "Non coincidono, annulla"
+      },
+      "phones": "Telefoni abbinati",
+      "kind": {
+        "ios": "iPhone",
+        "android": "Android",
+        "other": "Altro dispositivo"
+      },
+      "row": {
+        "connected": "Connesso",
+        "lastSeen": "Ultima connessione: {{time}}",
+        "never": "Mai connesso",
+        "alertsOn": "Avvisi attivi",
+        "alertsOff": "Avvisi disattivati",
+        "alertsStopped": "Gli avvisi si sono fermati",
+        "rename": "Rinomina",
+        "remove": "Rimuovi",
+        "removeAsk": "Rimuovere {{name}}? Un telefono offline conserva ciò che ha visto per ultimo finché non si ricollega o elimini l’app."
+      },
+      "permission": {
+        "command": "Può dare istruzioni",
+        "approve": "Può rispondere alle autorizzazioni",
+        "allow": "Consenti",
+        "commandAsk": "{{name}} potrà affidare lavoro all’orso, rispondere alle domande, dare indicazioni agli agenti, metterli in pausa e fermarli.",
+        "approveAsk": "{{name}} potrà consentire o negare quando un agente chiede per esempio di eseguire un comando. Ciò che consenti viene eseguito su questo computer."
+      },
+      "removeAll": "Rimuovi tutto",
+      "removeAllAsk": "Elimina tutti i telefoni abbinati, le chiavi, i certificati e il registro dei comandi dai telefoni e disattiva l’accesso.",
+      "error": {
+        "no-sealing": "Questo computer non può salvare le chiavi cifrate. Su Linux installa gnome-keyring o KWallet, sbloccalo e riavvia l’app.",
+        "damaged": "L’elenco dei telefoni era danneggiato. È stato messo da parte e l’accesso disattivato. Riattivalo e abbina di nuovo.",
+        "no-address": "Quell’indirizzo non si può usare.",
+        "port": "Impossibile aprire la porta. Controlla che non la usi un’altra app.",
+        "certificate": "Impossibile creare il certificato.",
+        "own-unreadable": "Il file del certificato o della chiave non è leggibile.",
+        "own-mismatch": "Certificato e chiave non corrispondono.",
+        "own-name": "Il certificato non è per quel nome.",
+        "own-expired": "Il certificato è scaduto.",
+        "not-saved": "Salvataggio non riuscito. Riprova.",
+        "floor": "Un piano aggiuntivo non ha l’accesso da telefono. Usa le impostazioni del primo ufficio.",
+        "failed": "Impossibile avviare l’accesso da telefono.",
+        "not-confirmed": "Così si rimuoverebbero i telefoni abbinati: serve la tua conferma."
+      },
+      "record": {
+        "title": "Comandi dai telefoni",
+        "none": "Ancora nessuno",
+        "what": {
+          "tell-bear": "Richiesta al capo",
+          "answer": "Risposta a una domanda",
+          "steer": "Nota",
+          "pause": "Pausa",
+          "resume": "Ripresa",
+          "stop": "Arresto",
+          "go-on": "Continua",
+          "approve": "Approvazione"
+        },
+        "stage": {
+          "acknowledged": "Ricevuto",
+          "applied": "Fatto",
+          "refused": "Non eseguito",
+          "unknown": "Sconosciuto"
+        },
+        "reason": {
+          "expired": "troppo tardi",
+          "answered": "già risposto",
+          "gone": "non c’è più",
+          "changed": "era cambiato",
+          "not-permitted": "non consentito",
+          "not-available": "non possibile",
+          "invalid": "non valido",
+          "problems": "c’era un ostacolo",
+          "failed": "non salvato",
+          "never-arrived": "mai arrivato"
+        }
+      },
+      "approvalsAtDesk": "Questo computer non può capire se sei via, quindi le approvazioni si gestiscono qui."
     }
   },
   "commandCenter": {
@@ -2447,5 +2775,139 @@
     "unsafeSegment": "il percorso codifica un separatore o ..",
     "loading": "caricamento",
     "decodeFailed": "impossibile decodificare"
+  },
+  "levels": {
+    "name": {
+      "routine": "Routine",
+      "normal": "Normale",
+      "hard": "Difficile"
+    },
+    "settings": {
+      "title": "Livelli dei temporanei",
+      "desc": "Quale modello e impegno riceve un temporaneo in base al livello del lavoro. Il livello lo sceglie l’agente che lo richiede.",
+      "allowed": "Usa senza chiedere",
+      "allowedHint": "Un temporaneo sopra questo livello attende la tua risposta in «Chiedimi». Attende anche se l’agente indica un modello, o un impegno maggiore, che non è nelle righe fino a questo livello, anche se il modello costa meno.",
+      "hardNote": "«Difficile» riguarda solo ciò che è in questa tabella. Un modello indicato da un agente può ancora richiedere conferma.",
+      "level": "Livello",
+      "model": "Modello",
+      "effort": "Impegno",
+      "modelFor": "Modello per {{engine}}, {{level}}",
+      "effortFor": "Impegno per {{engine}}, {{level}}",
+      "ownModel": "Modello proprio di {{engine}}",
+      "ownEffort": "Il suo impegno",
+      "sameAsNow": "Come ora ({{model}})",
+      "notListed": "{{model}} (non in elenco)",
+      "savedEffort": "Salvato: {{saved}}. Questo modello non lo accetta, quindi si usa {{used}}.",
+      "savedEffortNone": "Salvato: {{saved}}. Questo modello non lo accetta, quindi si usa il suo impegno.",
+      "reset": "Usa il predefinito",
+      "resetFor": "Usa il predefinito per {{engine}}, {{level}}",
+      "recheck": "Ricontrolla",
+      "checking": "Controllo…",
+      "unchecked": "Impossibile controllare {{engine}}, quindi non si sa quali impegni accetta. Puoi tenere quello salvato o usare il suo.",
+      "notInstalled": "{{engine}} non è installato.",
+      "pinsModel": "Scegliendo un impegno si salva anche il modello attuale per questo livello."
+    },
+    "temp": {
+      "ownModel": "modello proprio del motore",
+      "effort": "impegno {{effort}}",
+      "ownEffort": "impegno predefinito",
+      "why": "Motivo indicato: {{why}}",
+      "reason": {
+        "no-levels": "Questo motore non ha livelli",
+        "pinned": "Il suo modello è fisso",
+        "override": "La richiesta indica il modello o l’impegno",
+        "level": "Il livello richiesto",
+        "default": "Nessun livello richiesto, quindi Normale"
+      },
+      "note": {
+        "unlisted": "il motore non elenca questo modello",
+        "effort-lowered": "impegno ridotto a uno accettato dal modello",
+        "level-model-gone": "il modello del livello non c’è più, si usa quello di Normale",
+        "no-effort-flag": "impegno omesso perché questa versione di Claude Code non può impostarlo"
+      }
+    },
+    "finished": {
+      "title": "Terminati",
+      "intro": "Prima i più recenti. I tentativi dello stesso lavoro sono raggruppati.",
+      "estimated": "I costi sono stimati al prezzo di listino.",
+      "empty": "Ancora nessun temporaneo terminato.",
+      "more": "Mostra altri",
+      "asked": "richiesto {{value}}",
+      "took": "durata {{time}}",
+      "attempt": "Tentativo {{n}}",
+      "total": "Totale: {{cost}}",
+      "priceUnknown": "prezzo sconosciuto",
+      "underCent": "meno di {{amount}}",
+      "result": {
+        "done": "completato",
+        "stuck": "bloccato",
+        "tokenCap": "oltre il limite di token",
+        "idle": "inattivo",
+        "stopped": "fermato",
+        "exited": "terminato da solo"
+      },
+      "attempts_one": "{{count}} tentativo",
+      "attempts_other": "{{count}} tentativi",
+      "atLeast_one": "almeno {{amount}}, prezzo di un tentativo sconosciuto",
+      "atLeast_other": "almeno {{amount}}, prezzo di {{count}} tentativi sconosciuto",
+      "atLeastUnder_one": "meno di {{amount}} noto, prezzo di un tentativo sconosciuto",
+      "atLeastUnder_other": "meno di {{amount}} noto, prezzo di {{count}} tentativi sconosciuto"
+    }
+  },
+  "interval": {
+    "off": "disattivato",
+    "weekly": "settimanale",
+    "weeks": "{{n}} sett.",
+    "days": "{{n}} g",
+    "hours": "{{n}} h",
+    "minutes": "{{n}} min",
+    "seconds": "{{n}} s",
+    "months": "{{n}} mesi",
+    "now": "ora"
+  },
+  "native": {
+    "phone": {
+      "setup": {
+        "title": "Configura il telefono",
+        "download": "Scarica il certificato",
+        "fingerprint": "Impronta del certificato (SHA-256). Controlla che sia uguale a quella sul computer.",
+        "other": {
+          "ios": "Passaggi per iPhone",
+          "android": "Passaggi per Android"
+        }
+      },
+      "steps": {
+        "ios": {
+          "download": "Tocca «Scarica il certificato», poi «Consenti».",
+          "install": "Nell’app Impostazioni apri «Profilo scaricato» e installalo. Risulta «Non firmato», ed è previsto.",
+          "trust": "In Impostazioni, Generali, Info, Attendibilità certificati, attiva il certificato di Office Species. Senza, Safari dice «Questa connessione non è privata».",
+          "home": "In Safari tocca Condividi (su iOS più recenti, prima «…»), poi «Aggiungi alla schermata Home». Se non la vedi, tocca Mostra altro. Se c’è l’interruttore «Apri come app web», lascialo attivo.",
+          "open": "Apri Office Species dalla schermata Home.",
+          "scan": "Nell’app, inquadra il codice QR sul computer.",
+          "alerts": "Quando attivi le notifiche scegli «Consenti». Per cambiare, vai in Impostazioni, Notifiche, Office Species.",
+          "alertsOff": "In Impostazioni, Notifiche, Office Species, disattiva le notifiche.",
+          "removeApp": "Tieni premuto Office Species sulla schermata Home e tocca «Elimina segnalibro».",
+          "removeTrust": "In Impostazioni, Generali, VPN e gestione dispositivi, rimuovi il profilo di Office Species."
+        },
+        "android": {
+          "download": "Tocca «Scarica il certificato», poi «Conserva». Se Android mostra un messaggio sulle Impostazioni, chiudilo.",
+          "install": "In Impostazioni cerca «certificato CA» e installa il file salvato. Poi apri «Credenziali attendibili», «Utente», e controlla che l’impronta sia uguale a quella sul computer. Se è diversa, rimuovilo.",
+          "warning": "Android avviserà che i tuoi dati non saranno privati e, in seguito, che la rete potrebbe essere monitorata. È previsto per un certificato aggiunto da te. Questo vale solo per l’unico indirizzo del tuo computer.",
+          "open": "In Chrome apri la pagina del codice QR sul computer.",
+          "app": "Nel menu di Chrome scegli «Installa app», se c’è.",
+          "shortcut": "«Aggiungi a schermata Home», nel menu del browser, mette un’icona di Office Species sul telefono.",
+          "alerts": "Quando attivi le notifiche scegli «Consenti». Se hai rifiutato, tocca l’icona accanto all’indirizzo, poi «Autorizzazioni» e «Reimposta autorizzazioni». Se non basta, attiva le notifiche di Chrome nelle Impostazioni di Android, in «App».",
+          "alertsOff": "Disattiva le notifiche nelle impostazioni dell’app.",
+          "removeApp": "Disinstalla Office Species dalla schermata Home.",
+          "removeTrust": "In Impostazioni cerca «Credenziali attendibili» e rimuovi il certificato di Office Species in «Utente»."
+        }
+      },
+      "alerts": {
+        "decision": "Qualcuno aspetta una risposta",
+        "failure": "Un lavoro non è riuscito",
+        "delivery": "Un lavoro è stato consegnato"
+      },
+      "task": "Attività dall'umano"
+    }
   }
 }

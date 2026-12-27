@@ -97,6 +97,25 @@ The text was brought forward, so that a release offers English and Japanese. The
 
 **Done when:** someone else can install it and finish the three-agent task without help.
 
+## M6: Cost and context, 0.1.0
+
+The aim is that agents stop paying to read the same logs, poll for results and use a costly model for simple work ([design](designs/cost-and-context.md)). How far that holds is in the two results: the [replay with and without `md-run`](implementation-plans/cost-and-context/results-replay.md), which showed no saving, and the [comparison of levels](implementation-plans/cost-and-context/results-levels.md), where `routine` was cheaper on two small jobs.
+
+- [x] `md-run`: keep a test run's log, hand back a short receipt, and wake the agent once when a long run ends ([#13](https://github.com/ginstrom/office-species/issues/13))
+- [x] Levels for temps: a cheaper model for routine work, one step up when stuck, and a question above what's allowed ([#14](https://github.com/ginstrom/office-species/issues/14))
+- [x] Try both on a Mac with real engines
+- [ ] Try both on Linux with signed-in engines. The steps are in [releasing.md](releasing.md)
+
+## M7: Your phone, 0.1.0
+
+See what the office is doing from a phone, and answer from there, over your own network with nothing hosted ([design](designs/phone.md), [guide](phone.md)).
+
+- [x] Pair a phone, see who's waiting and the jobs, and get alerts ([#15](https://github.com/ginstrom/office-species/issues/15))
+- [x] Give instructions and answer approvals ([#16](https://github.com/ginstrom/office-species/issues/16))
+- [x] Try both on an iPhone simulator and an Android emulator
+- [ ] Try them on a real iPhone and a real Android phone over NetBird. The steps are in [the list](implementation-plans/phone/real-phones.md)
+- [ ] Approve from a phone with real engines. The steps are in [releasing.md](releasing.md)
+
 ## Later
 
 - [ ] Download the last three music tracks after Suno renews on 10 January 2027. All six are made: see [music](music.md)
@@ -108,7 +127,7 @@ The text was brought forward, so that a release offers English and Japanese. The
 
 ## Upkeep
 
-CI has only Linux, and it isn't getting a Mac. Run the same checks on a Mac before merging a milestone and before a release: `npm run typecheck`, `npm run check:locales`, `npm run check:voices`, `npm run build`, `npm run test:focused`, `node tools/smoke.cjs`, `node tools/walk-locale.cjs` alone and with `ja` and `en`, `node tools/demo-jobs.cjs`, `node tools/demo-sound.cjs`, `node tools/demo-corner.cjs`, `node tools/demo-cast.cjs`, `node tools/demo-jokes.cjs`, `node tools/demo-endings.cjs`, `node tools/demo-souvenirs.cjs`, `node tools/demo-closing.cjs`, and `node tools/demo-stopped.cjs` alone and with `--refused`.
+CI has only Linux, and it isn't getting a Mac. Run the same checks on a Mac before merging a milestone and before a release: `npm run typecheck`, `npm run check:locales`, `npm run check:voices`, `npm run build`, `npm run test:focused`, `node tools/smoke.cjs`, `node tools/walk-locale.cjs` alone and with `ja` and `en`, `node tools/demo-jobs.cjs`, `node tools/demo-sound.cjs`, `node tools/demo-corner.cjs`, `node tools/demo-cast.cjs`, `node tools/demo-jokes.cjs`, `node tools/demo-endings.cjs`, `node tools/demo-souvenirs.cjs`, `node tools/demo-closing.cjs`, `node tools/demo-stopped.cjs` alone and with `--refused`, `node tools/demo-phone.cjs`, `node tools/demo-runs.cjs`, and `node tools/demo-levels.cjs`.
 
 Fix sprite-tool's rough edges in sprite-tool, not here. Each fix is a tagged release, and this repo moves its pin.
 

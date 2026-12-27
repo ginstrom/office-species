@@ -21,6 +21,11 @@ export interface HumanAskLike {
   dismissedAt?: unknown;
 }
 
+/** Which Ask Me entry an answer is for: its question, its askedAt
+ *  when the card shown had one, else `nth` (how many earlier entries share that
+ *  q), and the option labels it showed (main/hive.ts answerQuestions). */
+export interface HumanQARef { q: string; askedAt?: string; nth?: number; labels?: string[] }
+
 /** A finished card: nothing on it can still be waiting on anyone. */
 export function isDoneCard(card: { status?: unknown } | null | undefined): boolean {
   return card?.status === 'done';

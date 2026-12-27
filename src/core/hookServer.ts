@@ -38,6 +38,7 @@ import type { HookFacts } from '../shared/switchClear';
 import { renderResponseStyle } from '../shared/responseStyle';
 import type { HookHttpEndpoint } from '../main/hookTransport';
 import { nativeText } from '../shared/language';
+import type { ApprovalRoute } from './permissionHook';
 
 /** Maximum JSON payload bytes in one newline-delimited hook frame. */
 const MAX_HOOK_FRAME_BYTES = 256 * 1024;
@@ -47,6 +48,8 @@ interface HookPayload {
   ping?: string;
   hook_event_name?: string;
   agent_id?: string | null;
+  /** The agent whose terminal ran the hook script, which `agent_id` isn't when a sub agent sent it. */
+  hive_agent?: string | null;
   session_id?: string;
   transcript_path?: string;
   /** Status-line payloads only: the session's live context accounting. */
@@ -124,6 +127,8 @@ export interface HookUsageEvent {
   agentId: string; event: string; transcriptPath: string; sessionId: string; model: string;
 }
 
+export interface Landed { agentId: string; what: 'steer' | 'stop'; text?: string; note?: number }
+
 export class HookServer {
   private server: Server | null = null;
   /** This process's identity, echoed back by the ownership ping so a probe can
@@ -182,7 +187,10 @@ export class HookServer {
   /** Identity is a session introduction, not context to append on every model step. */
   private deliveredIdentityByAgent = new Map<string, string | null>();
   /** The steer a hook's reply carries, until that reply is written. */
-  private steersOut = new WeakMap<HookPayload, { agentId: string; event: string; text: string }>();
+  private steersOut = new WeakMap<HookPayload, { agentId: string; event: string; text: string; note: number }>();
+  /** The stops an engine will honor, by the hook whose reply carries them, until written. */
+  private stopsOut = new WeakMap<HookPayload, string>();
+  private landedListeners = new Set<(e: Landed) => void>();
 
   constructor(
     private hive: HiveManager,
@@ -238,6 +246,15 @@ export class HookServer {
   setRateLimitsObserver(cb: ((agentId: string | undefined, rateLimits: unknown) => void) | undefined): void {
     this.onRateLimits = cb;
   }
+  /** Where permission requests wait for a phone, and what tells it how they went (core/permissionHook.ts). */
+  private approvals?: ApprovalRoute;
+  setApprovals(route: ApprovalRoute | undefined): void {
+    this.approvals = route;
+  }
+  private noteForApprovals(p: HookPayload, agent?: string): void {
+    try { this.approvals?.note(p, agent); } catch (e) { console.error(`[hooks] the approvals failed: ${(e as Error)?.name}`); }
+  }
+
   start(): void {
     this.stopped = false;
     void this.ensureListening();
@@ -410,11 +427,22 @@ export class HookServer {
       try { payload = JSON.parse(frame); } catch { /* ignore */ }
       if (!payload || typeof payload !== 'object') payload = {};
       if (typeof payload.ping === 'string') { conn.end(JSON.stringify({ pong: payload.ping, instance: this.instanceId })); return; }
+      // Before anything that could answer it: a stop's `continue: false` is no answer to a permission request.
+      if (payload.hook_event_name === 'PermissionRequest') {
+        if (this.approvals) this.approvals.take(payload, conn); else conn.end();
+        return;
+      }
+      // From the engines' own script only the approvals want this one. To the jobs it would end a turn that a
+      // closing CLI cut off, and it lands no stop.
+      const over = payload.hook_event_name === 'SessionEnd' && 'hive_agent' in payload;
       let res: unknown = {};
-      try { res = this.handle(payload); } catch { res = {}; }
+      try { res = over ? {} : this.handle(payload); } catch { res = {}; }
+      this.noteForApprovals(payload);
       const steered = this.steersOut.get(payload);
-      if (steered && conn.destroyed) { this.control?.returnSteer(steered.agentId, steered.text); return; }
-      conn.end(JSON.stringify(res ?? {}), () => { if (steered) this.steerLanded(steered); });
+      if (steered && conn.destroyed) { this.control?.returnSteer(steered.agentId, steered.text, steered.note); return; }
+      // A stop for an engine that hung up reached nobody.
+      if (conn.destroyed) this.stopsOut.delete(payload);
+      conn.end(JSON.stringify(res ?? {}), () => this.replyWritten(payload));
     });
     conn.on('error', () => { /* shim hung up — ignore */ });
   }
@@ -563,11 +591,15 @@ export class HookServer {
       // own sub agent id, today), and the URL id only fills a missing one.
       if (!payload.agent_id) payload.agent_id = urlId || null;
       let out: unknown = {};
-      try { out = this.handle(payload); } catch { out = {}; }
+      // A permission request waits only on the script's own connection. Here it gets no answer.
+      const asks = payload.hook_event_name === 'PermissionRequest';
+      try { out = asks ? {} : this.handle(payload); } catch { out = {}; }
+      if (!asks) this.noteForApprovals(payload, urlId || undefined);
       // The CLI gave up on this hook and hung up: the steer goes back for the next one, not into a closed socket.
       const steered = this.steersOut.get(payload);
-      if (steered && (res.destroyed || req.socket.destroyed)) { this.control?.returnSteer(steered.agentId, steered.text); return; }
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out ?? {}), () => { if (steered) this.steerLanded(steered); });
+      if (steered && (res.destroyed || req.socket.destroyed)) { this.control?.returnSteer(steered.agentId, steered.text, steered.note); return; }
+      if (res.destroyed || req.socket.destroyed) this.stopsOut.delete(payload);
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out ?? {}), () => this.replyWritten(payload));
     });
     req.on('error', () => { /* client hung up, ignore */ });
   }
@@ -662,6 +694,7 @@ export class HookServer {
     // drain below): stop the agent CLEANLY at this hook boundary rather than
     // killing the PTY. session_id is in the payload for a later --resume.
     if (agentId && this.control?.shouldHalt(agentId)) {
+      if (this.honorsStop(agentId, event)) this.stopsOut.set(p, agentId);
       this.emit(agentId, event, p);
       return { continue: false, stopReason: 'Halted by the operator from the floor.' };
     }
@@ -770,8 +803,9 @@ export class HookServer {
     // other (only ONE additionalContext can be returned per hook).
     let steer: string | null = null;
     if ((event === 'UserPromptSubmit' || event === 'PostToolUse') && agentId && this.control) {
-      steer = this.control.takeSteer(agentId) ?? null;
-      if (steer) this.steersOut.set(p, { agentId, event, text: steer });
+      const taken = this.control.takeNote(agentId);
+      steer = taken?.text ?? null;
+      if (taken) this.steersOut.set(p, { agentId, event, ...taken });
     }
 
     // Keep god's roster CURRENT. fleet.json is always fresh on disk, but god's
@@ -915,6 +949,37 @@ export class HookServer {
    *  (toast / control strip) — distinct from the avatar hook stream. */
   private emitControl(agentId: string, tool: string | undefined, reason: string | undefined): void {
     this.getWebContents()?.send('control:approvalRequest', { agentId, tool, reason });
+  }
+
+  /** Hear of a steer or a stop once the reply that carries it is written to
+   *  the CLI. Returns the unsubscribe. */
+  onLanded(cb: (e: Landed) => void): () => void {
+    this.landedListeners.add(cb);
+    return () => { this.landedListeners.delete(cb); };
+  }
+
+  /** Codex reports a PreToolUse hook answering `continue: false` as failed and
+   *  runs the tool anyway. CostSample is our own sidecar, not an engine hook. */
+  private honorsStop(agentId: string, event: string): boolean {
+    if (event === 'CostSample') return false;
+    if (event !== 'PreToolUse') return true;
+    try { return this.hive.registry().agents[agentId]?.provider !== 'codex'; } catch { return false; }
+  }
+
+  private replyWritten(p: HookPayload): void {
+    const steered = this.steersOut.get(p);
+    if (steered) {
+      this.steerLanded(steered);
+      this.landed({ agentId: steered.agentId, what: 'steer', text: steered.text, note: steered.note });
+    }
+    const stopped = this.stopsOut.get(p);
+    if (stopped) this.landed({ agentId: stopped, what: 'stop' });
+  }
+
+  private landed(e: Landed): void {
+    for (const cb of this.landedListeners) {
+      try { cb(e); } catch (err) { console.error('[hooks] a landed listener failed:', err); }
+    }
   }
 
   /** A steer's proof: the reply that carries it was written to the CLI. A steer is never typed, so this is its

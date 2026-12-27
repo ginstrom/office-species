@@ -51,6 +51,10 @@ export interface RetentionPolicy {
   readonly keepDailyDays?: number;
   /** Never delete anything younger than this. A safety floor, not a bound. */
   readonly minAgeMs?: number;
+  /** `runLogs` only: nothing older than this is kept. */
+  readonly maxAgeMs?: number;
+  /** `runLogs` only: the most all of them may take together, on top of `max`. */
+  readonly maxTotalBytes?: number;
 }
 
 /** A minute is long enough that no writer is still mid rename, and short enough
@@ -64,6 +68,15 @@ const FRESH_FLOOR_MS = 60_000;
  * `test/retention.test.cjs` asserts every policy carries one.
  */
 export const RETENTION_POLICIES = {
+  runLogs: {
+    id: 'runLogs',
+    label: 'Run logs',
+    kind: 'count',
+    max: 50,
+    maxAgeMs: 14 * 86_400_000,
+    maxTotalBytes: 500 * 1024 * 1024,
+    why: 'These are the logs md-run keeps, 50 to a workspace. They can hold secrets, so unlike the other stores they also have an age: 14 days, because they should not stay for ever on a quiet machine. A log can be large, so all of them together stay under 500 MB.'
+  },
   costLedger: {
     id: 'costLedger',
     label: 'Cost ledger',
@@ -262,6 +275,44 @@ export function planReap(
 
   if (files.length > 0 && keep.length === 0) return { keep: sorted.map((f) => f.name), drop: [] };
   return { keep, drop };
+}
+
+// ─── run logs ────────────────────────────────────────────────────────────────
+
+/** One run's folder, as far as the planner cares. */
+export interface RunCandidate {
+  readonly workspace: string;
+  readonly n: number;
+  /** When it ended, or else started. */
+  readonly at: number;
+  readonly bytes: number;
+  /** Still running, or watched: never removed. */
+  readonly running: boolean;
+}
+
+/**
+ * Which runs to remove: those past the age, then those past the count in their
+ * workspace, then the oldest of all while the rest are over the total size.
+ * Unlike planReap this may remove every run: nothing here is anybody's only copy.
+ */
+export function planRuns<T extends RunCandidate>(runs: readonly T[], policy: RetentionPolicy, nowMs: number): T[] {
+  const newestFirst = [...runs].sort((a, b) => (b.at - a.at) || (b.n - a.n));
+  const inWorkspace = new Map<string, number>();
+  const drop = new Set<T>();
+  let total = 0;
+  for (const run of newestFirst) {
+    const place = (inWorkspace.get(run.workspace) ?? 0) + 1;
+    inWorkspace.set(run.workspace, place);
+    if (!run.running && (place > policy.max || nowMs - run.at > (policy.maxAgeMs ?? Infinity))) drop.add(run);
+    else total += run.bytes;
+  }
+  for (let i = newestFirst.length - 1; i >= 0 && total > (policy.maxTotalBytes ?? Infinity); i--) {
+    const run = newestFirst[i];
+    if (run.running || drop.has(run)) continue;
+    drop.add(run);
+    total -= run.bytes;
+  }
+  return runs.filter((run) => drop.has(run));
 }
 
 // ─── the cost ledger's carry ─────────────────────────────────────────────────

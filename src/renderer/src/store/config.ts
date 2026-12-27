@@ -16,6 +16,7 @@ import type {
 } from '@shared/triggers';
 import type { TaskHygieneConfig } from '@shared/taskHygiene';
 import type { SlackMode, SlackTriage } from '@shared/slackMode';
+import type { LevelsConfig } from '@shared/levels';
 import { modelLabel } from '@shared/engine';
 import modelCatalog from '@shared/modelCatalog.json';
 import type { CatalogModel, ModelCatalog } from '@shared/modelCatalogPayload';
@@ -86,6 +87,8 @@ export interface HarnessConfig {
   /** Default model for orchestrator-started Claude temps; unset follows the
    *  usual precedence. Mirrors src/main/config.ts. */
   subAgentDefaultModel?: string;
+  /** The model and effort of each job level. Mirrors src/main/config.ts. */
+  levels?: LevelsConfig;
   /** Which provider+model powers the GOD orchestrator ("Michael"). Default
    *  'claude' / 'opus'. Mirrors src/main/config.ts. */
   godProvider?: AgentProvider;

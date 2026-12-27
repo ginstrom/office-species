@@ -8,6 +8,11 @@ Steps marked **you** need a person. Nothing here tags or publishes by itself.
    - Update both, then open Settings → Prerequisites. Does what it says match what they do?
    - Reread the pages in `FALLBACK_SOURCES` in `src/shared/engineFeatures.ts`. If a rule changed, fix it. Then put in the versions you tested.
    - Save the new help and flags in `test/fixtures/engine-features/`, and keep the old ones.
+   - Check that both still answer the question that lists their models: `initialize` for Claude Code, `model/list` for Codex (`askModels` in `src/main/engineCatalog.ts`). Settings → Temp levels says when an engine couldn't be checked. Save the new answers there as `<engine>-<version>-models.jsonl`, and point `test/engine-catalog.test.cjs` at them.
+   - Check that a rule that asks still wins over a saved approval. In ask-first mode, put `{"permissions":{"allow":["Bash(md-run *)"]}}` in the project's `.claude/settings.local.json`, and `prefix_rule(pattern=["md-run"], decision="allow")` in the Codex agent's `.codex/rules/default.rules`. Restart both agents. Each should still ask before `md-run -- ls`.
+   - **Approvals from a phone** ([design](designs/phone.md), section 5.7). If either engine changed, check again with each, in ask-first mode, with a phone paired and the screen locked: does Claude Code's main agent still show its own prompt while the hook waits, do Codex and Claude Code's background agents still show none, and does Codex still read exit code 2 as a deny? Then allow one request from the phone, deny one, see that the next asks again, let one time out, and come back to the desk with one waiting. This costs model time, so ask first. `src/core/approvals.ts` lists the tools a phone may answer: add none that wasn't seen to honor the answer.
+   - If Electron changed, check on Linux, with a keyring, that a paired phone is still there after the update. The app only trusts a phone list that seals back to the same bytes (`ownSealOnly` in `src/main/phone/devices.ts`). If Chromium ever seals differently each time, every start reads the list as damaged.
+   - Recheck the rows `knownPrice` reads, in `src/main/pricing.ts`, against both price pages.
 4. Put the version in `package.json`, and its changes under the same number in the changelog. Commit and push.
 5. Make the draft, on the Mac that has the [signing certificate](#signing-the-mac-app):
 
@@ -17,7 +22,7 @@ Steps marked **you** need a person. Nothing here tags or publishes by itself.
 
    It builds and notarizes the Mac app while GitHub builds the Linux packages from the same commit. It starts all of them, on Apple silicon and Intel for the Mac. Then it puts the `.dmg`, the AppImage, the `.deb`, their checksums and the changelog in a draft release. If anything fails, there's no draft. If you change something, run it again: it replaces the files in the draft.
 6. **You:** do the tests below, with the files from the draft. Only people who can write to the repo can see it, so log in to GitHub first.
-7. **You:** say go. Then take "(unreleased)" out of the changelog, change the README's "Status" to link to the release, merge, and make the draft again from `main`. Publish that one, which also makes the tag:
+7. **You:** say go. Then take "(unreleased)" out of the changelog, change the README's "Status" to link to the release, take "which isn't released yet" out of the README's "From your phone", merge, and make the draft again from `main`. Publish that one, which also makes the tag:
 
    ```sh
    gh release edit v0.0.1 --draft=false
@@ -54,6 +59,10 @@ To notarize with `dist:mac`, set `APPLE_KEYCHAIN_PROFILE=office-species`. Withou
 
 Write down what happened, even when it worked. The clean machines matter most: ours have everything installed already.
 
+### Real phones
+
+[The checks](implementation-plans/phone/real-phones.md) take two sittings: about 30 minutes for the test pages, then about 45 minutes with each phone. An emulator can't stand in for them, and 0.1.0 doesn't claim full phone support until they pass.
+
 ### A clean Mac, 20 minutes
 
 Use a Mac, or a new user account on one, that has never run Office Species. It needs Claude Code or Codex, logged in.
@@ -72,6 +81,36 @@ Use a Mac, or a new user account on one, that has never run Office Species. It n
 2. Do steps 2 to 5 of the Mac test.
 
 Nobody tests the `.deb` by hand. GitHub installs it on Ubuntu and starts it for every release, but doesn't run a job in it.
+
+### Long runs and temp levels on Linux, 30 minutes, about $2
+
+**Not done yet.** Our spike found that a command `md-run` leaves running dies with the sandbox on Linux, so `md-run` waits there. It was tried in a container, never in a signed-in session on real hardware ([results](implementation-plans/cost-and-context/spike-results.md)). Use the Omarchy machine, with Claude Code and Codex both signed in. Write down both versions. For less than $2, set cheaper models in Settings → Temp levels before you start.
+
+**The probe.** Install what it needs with `sudo pacman -S bubblewrap socat nodejs git`. Make an empty folder, `~/md-probe`, run `git init` in it, and save `probe.js` and `server.js` there from the end of the results file. In one terminal, leave `node server.js 47811` running.
+
+1. Codex:
+
+   ```sh
+   cd ~/md-probe
+   codex sandbox -c 'sandbox_mode="workspace-write"' -c sandbox_workspace_write.network_access=true -- node probe.js "$PWD/codex.txt" "$HOME/probe-outside" http://127.0.0.1:47811/
+   ```
+
+2. Claude Code: start `claude` in the folder, turn the sandbox on with `/sandbox`, and ask: `Run node probe.js "$PWD/claude.txt" "$HOME/probe-outside" http://127.0.0.1:47811/ and then stop.` Then quit with `/exit`.
+3. Wait 70 seconds after each, then read the log. A last line of `done` means `survives`. No `alive` lines means `killed`. We expect `killed` for both.
+
+**In the app.** In a new git repository, add `test/pass.test.js` with one test that passes, and `test/slow.test.js` with one that waits 2 minutes:
+
+```js
+require('node:test')('waits', () => new Promise((done) => setTimeout(done, 120_000)));
+```
+
+Hire a Claude Code animal and a Codex animal on that folder. Do 4 to 6 with each.
+
+4. Ask: `Run md-run -- node --test test/pass.test.js and show me what it printed.` It should print `run N: PASSED`. In ask-first mode it asks, and Codex may ask a second time to run it outside its sandbox.
+5. Ask the same with `test/slow.test.js`. It shouldn't say `still running`, and no message should arrive later. Claude Code may run it in its own background and be told when it ends. Count how often either one checks on it.
+6. Ask the bear: `Start a routine temp on this engine with exactly this job: "If your task has no note about an earlier attempt, do no work and report that you are stuck. If it has one, run md-run -- node --test test/pass.test.js, then report done and quote the note."` The Finished list should show two attempts, routine and then normal, and the second should quote the first. With the default `normal` this costs about $0.50 on Claude Code. Set a cheaper one in Settings → Temp levels to spend less.
+
+If the probe says `survives` for either engine, or step 5 says `still running` and no message comes, change the table of platforms in `src/shared/runHandOff.ts` to match, add the result to the results file, and fix the Linux line in the changelog.
 
 ### Japanese input and sleep on Omarchy, 10 minutes
 

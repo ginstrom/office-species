@@ -19,7 +19,7 @@ if (process.argv[2] === '--generate') {
   hive.ensureHive();
   hive.installAgyHooks();
   hive.installGrokHooks();
-  const agentDir = path.join(harness, 'hive', 'agents', 'deadline-agent');
+  const agentDir = path.join(harness, 'hive.private', 'agents', 'deadline-agent');
   const geminiSettings = hive.installGeminiHooks(agentDir);
   const codexHome = hive.installCodexHooks(agentDir, 'deadline-agent').home;
   process.stdout.write(JSON.stringify({ home, harness, agentDir, geminiSettings, codexHome }));
@@ -40,7 +40,7 @@ if (process.argv[2] === '--generate') {
     });
     assert.equal(generator.status, 0, generator.stderr);
     const paths = JSON.parse(generator.stdout);
-    const bin = path.join(paths.harness, 'hive', 'bin');
+    const bin = path.join(paths.harness, 'hive.private', 'bin');
     const shims = {
       claude: path.join(bin, 'cth-hook.cjs'),
       codex: path.join(bin, 'cth-hook.cjs'),
@@ -153,7 +153,7 @@ if (process.argv[2] === '--generate') {
     const fixture = makeFixture(t);
     const uniqueShims = [...new Set(Object.values(fixture.shims))];
     assert.equal(uniqueShims.length, 4);
-    const generatedFiles = [path.join(fixture.harness, 'hive', 'bin'), fixture.agentDir]
+    const generatedFiles = [path.join(fixture.harness, 'hive.private', 'bin'), fixture.agentDir]
       .flatMap(function walk(directory) {
         return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
           const filename = path.join(directory, entry.name);

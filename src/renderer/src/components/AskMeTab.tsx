@@ -7,7 +7,7 @@ import { type HiveTask, type HumanQA, openQuestion, waitsOnHuman } from './Tasks
 import { playCue } from '@/sound/cues';
 import { Hanko, RingiTag } from './Signs';
 import { compareByNewestAsk } from './askMeOrder';
-import { saveAnswer, saveDismissal, sendAnswerNotice, withDismissal } from './askMeActions';
+import { saveAnswer, saveDismissal, withDismissal } from './askMeActions';
 import { picksKey, recordAnswer } from './humanQuestion';
 import { AskClosed, AskNotSentRow, AskOptions, AskTags, AskText, askAnswerState, askButtonLabel, draftFor, failedOn, nextPicks, openAsksKey, settleNotSents, takeClosedUnsents, takeStrandedAnswers, waitingById, withClosedAsks, type AskNotSent } from './AskChoices';
 import { isComposingKey } from '@shared/imeGuard';
@@ -135,7 +135,8 @@ export function AskMeTab() {
     setSending(task.id);
     const empty = () => { setAnswerDraft(task.id, picksKey(open), ''); setAnswerPicks(task.id, picksKey(open), []); };
     try {
-      // 1) Document the answer ON the card (main changes that one entry).
+      // Main documents the answer ON the card (that one entry) and tells the
+      // agent that asked, so the card gets unblocked and work continues.
       const result = await saveAnswer(task, open, text, chosen);
       if (result.ok) { playCue('approval.given'); if (!jobsAreQuiet()) setStamped((n) => n + 1); }
       if (!result.ok) {
@@ -151,10 +152,6 @@ export function AskMeTab() {
       // still in it would read as unsent (takeStrandedAnswer).
       empty();
       setTasks(tasks.map((t) => (t.id === task.id ? { ...t, humanQA: recordAnswer(t.humanQA, open, { text, chosen }) } : t)));
-      // 2) Tell the agent that asked, so the card gets unblocked and work
-      // continues. The answer is on the card already, so a failed notice is
-      // only logged.
-      await sendAnswerNotice(task, open, text, chosen);
       markNotSent(task.id, null);
     } catch { markNotSent(task.id, failedOn(open)); }
     setSending(null);

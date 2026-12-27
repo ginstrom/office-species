@@ -19,6 +19,201 @@
     "add": "add",
     "noReason": "It didn't work, and no reason was given."
   },
+  "phone": {
+    "link": {
+      "connecting": "Connecting",
+      "connected": "Connected",
+      "offline": "Can't connect",
+      "lastContact": "Last contact {{time}}",
+      "quit": "Closed at {{time}}",
+      "sleep": "Went to sleep at {{time}}",
+      "off": "Phone access was turned off at {{time}}",
+      "replaced": "Open somewhere else",
+      "openHere": "Open here",
+      "removed": "This phone has been removed",
+      "outdated": "Update the app on your computer"
+    },
+    "old": "What you see may be out of date.",
+    "forgetFailed": "The saved data couldn't be deleted. Clear this site's data in the browser's settings, or try again.",
+    "storageRefused": "This browser can't save anything. In a private window, open the page in a normal one instead.",
+    "gone": "This isn't here any more. It finished or was removed.",
+    "onComputer": "This file is on the computer",
+    "atComputer": "Answer this at your computer",
+    "approval": {
+      "title": "Approval",
+      "open": "Open the approval",
+      "helperOf": "A helper of {{agent}}",
+      "workspace": "Workspace",
+      "action": "What will be done",
+      "end": "This is the end of what will be done",
+      "meaning": "What it means",
+      "agentSays": "The agent's words",
+      "timeLeft": "The phone can still answer for {{minutes}}:{{seconds}}",
+      "timeLeftMinutes": "About {{minutes}} min left to answer from the phone",
+      "same": "Identical requests waiting: {{count}}. This answers only one of them",
+      "allow": "Allow once",
+      "deny": "Deny",
+      "allowWaits": "Allow turns on once you have seen the end, after a second",
+      "handed": "Handed to the engine",
+      "applied": {
+        "allow": "Your Allow was applied",
+        "deny": "Your Deny was applied"
+      },
+      "unknown": "Handed to the engine, but what became of it is not known",
+      "back": "You are back at the desk, so answer in the terminal",
+      "noPermission": "Somebody is waiting for approval. This phone does not have permission to see and answer it.",
+      "reconnect": "Connect to see what is asked.",
+      "cannotShow": "The whole action cannot be shown, so it cannot be allowed here. Answer at your computer.",
+      "literal": "Not text",
+      "empty": "(empty)",
+      "rtl": "This has right-to-left characters. It is shown left to right, in the order it is written.",
+      "field": {
+        "command": "Command",
+        "patch": "Patch",
+        "file": "File",
+        "oldText": "Old text",
+        "newText": "New text",
+        "content": "Content"
+      },
+      "means": {
+        "command": "Runs this command on your computer, with your permissions",
+        "file": "Changes this file",
+        "mcp": "Uses {{tool}} from {{server}}. The app cannot tell what will happen",
+        "other": "The app cannot tell what will happen"
+      },
+      "why": {
+        "needs-more": "It needs more than allow or deny, so answer at your computer",
+        "cannot-show": "The whole action cannot be shown, so answer at your computer",
+        "not-proven": "Answering this from a phone is not proven to work, so answer at your computer",
+        "no-hook": "The phone cannot answer this prompt, so answer at your computer",
+        "engine": "This engine cannot be answered from a phone, so answer at your computer",
+        "at-desk": "You are at your computer, so answer in the terminal",
+        "timed-out": "Time ran out. Answer in the terminal",
+        "not-held": "No phone could answer when it came, so answer at your computer"
+      },
+      "card": {
+        "title": "{{agent}} is waiting for approval",
+        "terminal": "Answer in the terminal",
+        "returned": "The terminal of {{agent}} is asking now"
+      }
+    },
+    "earlier": "Earlier answers",
+    "need": {
+      "approval": "Approval",
+      "question": "Question",
+      "terminal": "Waiting at the terminal",
+      "held": "Stopped by the Bobs"
+    },
+    "agent": {
+      "engine": "Engine",
+      "state": "State",
+      "work": "Working on",
+      "states": {
+        "working": "Working",
+        "idle": "Idle",
+        "waiting": "Waiting for you",
+        "asleep": "Asleep",
+        "gone": "Gone",
+        "unknown": "Can't tell"
+      },
+      "paused": "Paused",
+      "stopping": "Stops after this step",
+      "steers": "Notes waiting: {{count}}"
+    },
+    "pair": {
+      "title": "Connect to your computer",
+      "intro": "On your computer, open Settings, then Phone, and scan the QR code shown there.",
+      "scan": "Scan the QR code",
+      "noCamera": "The camera can't be used. Type the code below.",
+      "otherCode": "That isn't a code for this office.",
+      "code": "Code (8 digits)",
+      "go": "Connect",
+      "connecting": "Connecting…",
+      "compare": "Check that these four digits match the ones on your computer, then press Pair there.",
+      "unsupported": "This browser can't be used with Office Species. Open this page in another browser.",
+      "installTitle": "Add it to the Home Screen first",
+      "install": "If you pair here, the Home Screen app won't know about it. Add it with these steps, then scan the code inside the app.",
+      "failed": {
+        "code": "That code is wrong or has expired. Make a new one on the computer.",
+        "auth": "The computer couldn't check this phone. Try again.",
+        "full": "Five phones are already paired. Remove one on the computer.",
+        "declined": "The computer declined, or made a new code.",
+        "lost": "The connection was lost. Try again.",
+        "storage": "This browser can't save the key, so it can't pair. Open the page in a normal window."
+      }
+    },
+    "settings": {
+      "title": "Settings",
+      "name": "This phone's name",
+      "can": "What this phone can do",
+      "read": "See what's happening",
+      "command": "Give instructions",
+      "approve": "Answer approvals",
+      "setup": "Setup steps",
+      "remove": "How to remove it",
+      "forget": "Forget this office",
+      "forgetSure": "This deletes what is saved on this phone. The computer still lists the phone, so remove it there too, under Settings, then Phone.",
+      "forgetYes": "Forget"
+    },
+    "alerts": {
+      "title": "Alerts",
+      "intro": "They arrive while the computer's screen is locked, or nobody has touched it for 2 minutes. No names or details are shown.",
+      "decision": "When someone needs an answer",
+      "failure": "When a job didn't work out",
+      "delivery": "When a job is delivered",
+      "on": "On",
+      "off": "Off",
+      "busy": "Setting up…",
+      "failed": "Alerts couldn't be turned on. Try again.",
+      "denied": "Notifications aren't allowed.",
+      "unsupported": "This browser can't get alerts.",
+      "stopped": "Alerts have stopped. Press a switch to turn them on again.",
+      "androidOff": "If nothing arrives, check Android's notification settings for Chrome. This app can't tell when they're turned off there."
+    },
+    "command": {
+      "tell": {
+        "title": "Ask the boss",
+        "label": "What should the bear take on?",
+        "send": "Ask"
+      },
+      "answer": {
+        "note": "Something else, or a note (optional)",
+        "text": "Your answer",
+        "send": "Send answer"
+      },
+      "steer": {
+        "label": "A note for their next step",
+        "send": "Send note"
+      },
+      "pause": "Pause",
+      "resume": "Resume",
+      "stop": "Stop",
+      "stopSure": "They stop after the current step. Stop them?",
+      "stopYes": "Stop them",
+      "openJob": "Open the job",
+      "stage": {
+        "sending": "Sending…",
+        "acknowledged": "The office has it",
+        "applied": "Done",
+        "unknown": "The app closed halfway, so we can't tell whether this was done"
+      },
+      "nextStep": "It takes effect at the next step",
+      "nextTurn": "It arrives with their next turn",
+      "answeredPhone": "Already answered from this phone ({{time}})",
+      "answeredDesktop": "Already answered at the computer ({{time}})",
+      "refused": {
+        "expired": "It took too long, so it was not done. Try again",
+        "gone": "This is no longer there",
+        "changed": "It changed, so this was not done. Check the page and try again",
+        "not-permitted": "This phone isn't allowed to give instructions",
+        "not-available": "This can't be done right now",
+        "invalid": "The office couldn't accept that",
+        "problems": "It couldn't go on",
+        "failed": "The office couldn't save it, so it was not done",
+        "never-arrived": "It never reached the office. Send it again"
+      }
+    }
+  },
   "commandBar": {
     "free": "free",
     "skill": "/skill",
@@ -223,7 +418,8 @@
       "voice": "Orchestrator's voice",
       "memoryKnowledge": "Memory & Knowledge",
       "mcpServers": "MCP servers",
-      "credits": "Credits"
+      "credits": "Credits",
+      "phone": "Phone"
     },
     "changeHome": {
       "newHome": "New home folder",
@@ -753,6 +949,138 @@
           "empty": "Give it a name."
         }
       }
+    },
+    "phone": {
+      "title": "Phone",
+      "intro": "See what the office is doing from a phone you have paired. It uses your own network, with nothing hosted.",
+      "asleep": "Nothing reaches a phone while the computer sleeps.",
+      "keepAwake": "Open the keep-awake setting",
+      "listening": "Listening at",
+      "waitingForAddress": "Waiting for the address {{address}} to be available.",
+      "stepsLabel": "Setup steps",
+      "step": {
+        "address": "Address",
+        "trust": "Trust",
+        "pair": "Pair",
+        "confirm": "Confirm"
+      },
+      "noAddress": "There is no private address to use. Connect to a network.",
+      "vpn": "VPN (recommended: works at home and away)",
+      "lan": "Local network",
+      "noVpn": "With a VPN, it also works away from home.",
+      "guide": "Read the NetBird steps",
+      "own": {
+        "title": "Use my own certificate",
+        "note": "Give the name your phones will use, and the certificate chain and key files.",
+        "name": "Name",
+        "chain": "Certificate chain file",
+        "key": "Key file",
+        "using": "Your certificate for {{name}} is in use.",
+        "drop": "Stop using my own certificate",
+        "half": "Give the name and both files, or leave them as they are."
+      },
+      "changeWarning": "Changing the address means every phone has to set up trust and pair again. The phones listed now will be removed.",
+      "useAddress": "Use this address",
+      "fingerprint": "Certificate fingerprint (SHA-256)",
+      "trust": {
+        "own": "Your certificate for {{name}} is used, so there is nothing to set up on the phone.",
+        "scan": "Scan this QR code with the phone and follow the steps. Check that the fingerprint matches this one.",
+        "qr": "QR code of the setup page",
+        "show": "Show the QR code again",
+        "moved": "Port {{usual}} was taken, so this page is on port {{port}}. If your network only lets some ports through, allow this one too.",
+        "file": "This address is not on a VPN, so save the certificate to a file and send it to the phone with AirDrop or a cable.",
+        "saveIos": "Save for iPhone",
+        "saveAndroid": "Save for Android"
+      },
+      "pair": {
+        "scan": "Scan this QR code with the phone. On an iPhone, add the app to the Home Screen first and scan from inside it.",
+        "qr": "QR code for pairing",
+        "digits": "If the camera cannot be used, type these digits.",
+        "renews": "The code is replaced by itself.",
+        "newCode": "New code"
+      },
+      "confirm": {
+        "waiting": "Waiting for a phone to send the code.",
+        "asks": "A phone ({{kind}}) is asking to pair.",
+        "match": "Check that these four digits match the ones on the phone.",
+        "name": "Name of the phone",
+        "pair": "Pair",
+        "decline": "They differ, cancel"
+      },
+      "phones": "Paired phones",
+      "kind": {
+        "ios": "iPhone",
+        "android": "Android",
+        "other": "Other device"
+      },
+      "row": {
+        "connected": "Connected",
+        "lastSeen": "Last connected {{time}}",
+        "never": "Not connected yet",
+        "alertsOn": "Alerts on",
+        "alertsOff": "Alerts off",
+        "alertsStopped": "Alerts have stopped",
+        "rename": "Rename",
+        "remove": "Remove",
+        "removeAsk": "Remove {{name}}? A phone that is offline keeps what it last saw until it connects again or you delete the app."
+      },
+      "permission": {
+        "command": "Can give instructions",
+        "approve": "Can answer approvals",
+        "allow": "Allow",
+        "commandAsk": "{{name}} will be able to give the bear work, answer questions, send agents instructions, and pause and stop them.",
+        "approveAsk": "{{name}} will be able to allow or deny when an agent asks to run a command or the like. What you allow runs on this computer."
+      },
+      "removeAll": "Remove everything",
+      "removeAllAsk": "This deletes every paired phone, the keys, the certificates and the record of commands from phones, and turns phone access off.",
+      "error": {
+        "no-sealing": "This computer cannot keep keys encrypted, so setup cannot go on. On Linux, install gnome-keyring or KWallet, unlock it, and start the app again.",
+        "damaged": "The list of phones was damaged. It was set aside and phone access was turned off. Turn it on and pair again.",
+        "no-address": "That address cannot be used.",
+        "port": "The port could not be opened. Check that no other app is using it.",
+        "certificate": "The certificate could not be made.",
+        "own-unreadable": "The certificate or key file cannot be read.",
+        "own-mismatch": "The certificate and the key do not match.",
+        "own-name": "The certificate is not for that name.",
+        "own-expired": "The certificate has expired.",
+        "not-saved": "It could not be saved. Try again.",
+        "floor": "An extra floor has no phone access. Use the settings of the first office.",
+        "failed": "Phone access could not be started.",
+        "not-confirmed": "This would remove the paired phones, so it needs your confirmation."
+      },
+      "record": {
+        "title": "Commands from phones",
+        "none": "None yet",
+        "what": {
+          "tell-bear": "Asked the boss",
+          "answer": "Answered a question",
+          "steer": "Note",
+          "pause": "Pause",
+          "resume": "Resume",
+          "stop": "Stop",
+          "go-on": "Go on",
+          "approve": "Approval"
+        },
+        "stage": {
+          "acknowledged": "Accepted",
+          "applied": "Done",
+          "refused": "Not done",
+          "unknown": "Unknown"
+        },
+        "reason": {
+          "expired": "too late",
+          "answered": "already answered",
+          "gone": "no longer there",
+          "changed": "it changed",
+          "not-permitted": "not allowed",
+          "not-available": "not possible then",
+          "invalid": "invalid",
+          "problems": "something was in the way",
+          "failed": "not saved",
+          "never-arrived": "never arrived"
+        }
+      },
+      "approvalsAtDesk": "This computer cannot tell whether you are away, so approvals are answered here."
     }
   },
   "commandCenter": {
@@ -2676,6 +3004,49 @@
     "decodeFailed": "could not decode"
   },
   "native": {
+    "phone": {
+      "setup": {
+        "title": "Set up your phone",
+        "download": "Download the certificate",
+        "fingerprint": "Certificate fingerprint (SHA-256). Check that it matches the one on your computer.",
+        "other": {
+          "ios": "Steps for iPhone",
+          "android": "Steps for Android"
+        }
+      },
+      "steps": {
+        "ios": {
+          "download": "Tap \"Download the certificate\", then \"Allow\".",
+          "install": "In the Settings app, open \"Profile Downloaded\" and install it. iOS calls it \"Not Signed\", which is expected.",
+          "trust": "In Settings, General, About, Certificate Trust Settings, turn on the Office Species certificate. Without this, Safari says \"This Connection Is Not Private\".",
+          "home": "In Safari, tap Share (on newer iOS, \"…\" first), then \"Add to Home Screen\". If you don't see it, tap View More. If there's an \"Open as Web App\" switch, leave it on.",
+          "open": "Open Office Species from the Home Screen.",
+          "scan": "Inside the app, scan the QR code shown on your computer.",
+          "alerts": "When you turn alerts on, choose \"Allow\". To change it later, go to Settings, Notifications, Office Species.",
+          "alertsOff": "In Settings, Notifications, Office Species, turn notifications off.",
+          "removeApp": "Touch and hold Office Species on the Home Screen, then tap \"Delete Bookmark\".",
+          "removeTrust": "In Settings, General, VPN & Device Management, remove the Office Species profile."
+        },
+        "android": {
+          "download": "Tap \"Download the certificate\", then \"Keep\". If Android shows a message about Settings, close it.",
+          "install": "In Settings, search for \"CA certificate\" and install the file you saved. Then open \"Trusted credentials\", \"User\", and check that its fingerprint matches the one on your computer. If it doesn't, remove it.",
+          "warning": "Android will warn \"Your data won't be private\", and later that the network may be monitored. That's expected for a certificate you add yourself. This one can only be used for your computer's one address.",
+          "open": "In Chrome, open the page from the QR code on your computer.",
+          "app": "In Chrome's menu, choose \"Install app\" if it's there.",
+          "shortcut": "\"Add to Home screen\" in your browser's menu puts an Office Species icon on your phone.",
+          "alerts": "When you turn alerts on, choose \"Allow\". If you chose not to, tap the icon beside the address, then \"Permissions\", then \"Reset permissions\". If that isn't enough, turn on notifications for Chrome in Android's Settings, under \"Apps\".",
+          "alertsOff": "Turn notifications off in the app's notification settings.",
+          "removeApp": "Uninstall Office Species from the Home screen.",
+          "removeTrust": "In Settings, search for \"Trusted credentials\" and remove the Office Species certificate under \"User\"."
+        }
+      },
+      "alerts": {
+        "decision": "Someone needs an answer",
+        "failure": "A job didn't work out",
+        "delivery": "A job was delivered"
+      },
+      "task": "Task from the human"
+    },
     "window": "Main Office",
     "floor": {
       "refusedTitle": "This floor cannot be opened",
@@ -2794,6 +3165,7 @@
       "NSMicrophoneUsageDescription": "The microphone is used only for two optional voice features: dictation (transcribed by Groq) and talking to the orchestrator (streamed to OpenAI). It's off unless you turn one of them on."
     },
     "known": {
+      "engineFiles": "{{name}} wasn’t started, because its sessions couldn’t be moved out of the office folder. Make sure that Office Species can read and change {{folder}}, then start the agent again.",
       "looping": "looping: {{count}}× identical tool call ({{tool}})",
       "errorStorm": "error storm: {{count}} consecutive api errors/retries",
       "tokenLimit": "token limit: {{used}} work tokens over the agent cap of {{cap}}",
@@ -3326,6 +3698,84 @@
       "ours": "License of Office Species",
       "assets": "Terms for the music",
       "fonts": "Fonts"
+    }
+  },
+  "levels": {
+    "name": {
+      "routine": "Routine",
+      "normal": "Normal",
+      "hard": "Hard"
+    },
+    "settings": {
+      "title": "Temp levels",
+      "desc": "Which model and effort a temp gets for its job’s level. The agent that asks for the temp picks the level.",
+      "allowed": "Use without asking",
+      "allowedHint": "A temp above this level waits for your answer in Ask Me. So does one whose agent names a model, or a higher effort, that isn’t in the rows up to it, even a cheaper model.",
+      "hardNote": "“Hard” covers only what is in this table. A model that an agent names itself can still be asked about.",
+      "level": "Level",
+      "model": "Model",
+      "effort": "Effort",
+      "modelFor": "Model for {{engine}}, {{level}}",
+      "effortFor": "Effort for {{engine}}, {{level}}",
+      "ownModel": "{{engine}}’s own model",
+      "ownEffort": "Its own effort",
+      "sameAsNow": "Same as now ({{model}})",
+      "notListed": "{{model}} (not listed)",
+      "savedEffort": "Saved: {{saved}}. This model doesn’t take it, so {{used}} is used.",
+      "savedEffortNone": "Saved: {{saved}}. This model doesn’t take it, so its own effort is used.",
+      "reset": "Use the default",
+      "resetFor": "Use the default for {{engine}}, {{level}}",
+      "recheck": "Recheck",
+      "checking": "Checking…",
+      "unchecked": "{{engine}} couldn’t be checked, so the efforts it takes aren’t known. You can keep a saved effort or use its own.",
+      "notInstalled": "{{engine}} isn’t installed.",
+      "pinsModel": "Picking an effort also saves today’s model for this level."
+    },
+    "temp": {
+      "ownModel": "the engine’s own model",
+      "effort": "effort {{effort}}",
+      "ownEffort": "default effort",
+      "why": "Reason it gave: {{why}}",
+      "reason": {
+        "no-levels": "This engine has no levels",
+        "pinned": "Its model is pinned",
+        "override": "Its request names the model or effort",
+        "level": "The level asked for",
+        "default": "No level asked, so Normal"
+      },
+      "note": {
+        "unlisted": "the engine doesn’t list this model",
+        "effort-lowered": "effort lowered to one the model takes",
+        "level-model-gone": "the level’s model is gone, so Normal’s is used",
+        "no-effort-flag": "effort left out, because this Claude Code can’t set it"
+      }
+    },
+    "finished": {
+      "title": "Finished",
+      "intro": "Newest first. Attempts at one job are together.",
+      "estimated": "Costs are estimated at list price.",
+      "empty": "No finished temps yet.",
+      "more": "Show more",
+      "asked": "asked for {{value}}",
+      "took": "took {{time}}",
+      "attempt": "Attempt {{n}}",
+      "total": "Total: {{cost}}",
+      "priceUnknown": "price unknown",
+      "underCent": "less than {{amount}}",
+      "result": {
+        "done": "done",
+        "stuck": "stuck",
+        "tokenCap": "over its token cap",
+        "idle": "idle",
+        "stopped": "stopped",
+        "exited": "ended by itself"
+      },
+      "attempts_one": "{{count}} attempt",
+      "attempts_other": "{{count}} attempts",
+      "atLeast_one": "at least {{amount}}, one attempt’s price unknown",
+      "atLeast_other": "at least {{amount}}, the price of {{count}} attempts unknown",
+      "atLeastUnder_one": "less than {{amount}} known, one attempt’s price unknown",
+      "atLeastUnder_other": "less than {{amount}} known, the price of {{count}} attempts unknown"
     }
   }
 }

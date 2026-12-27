@@ -27,3 +27,19 @@ export function tokenizeCommand(command: string): string[] {
 export function joinCommandLine(parts: string[]): string {
   return parts.map((part) => (/\s/.test(part) ? `"${part}"` : part)).join(' ');
 }
+
+/** One word as `tokenizeCommand` reads it back, or null: a word with both kinds
+ *  of quote can only stand bare, so with no space in it and no quote in front. */
+function launchWord(word: string): string | null {
+  if (word && !/\s/.test(word) && !/^["']/.test(word)) return word;
+  if (!word.includes('"')) return `"${word}"`;
+  return word.includes("'") ? null : `'${word}'`;
+}
+
+/** A launch line that `tokenizeCommand` splits into exactly these words, or null
+ *  when there is none. A line rebuilt with `joinCommandLine` can come back as
+ *  more words than went in, and so with flags nobody saw. */
+export function joinLaunchLine(words: readonly string[]): string | null {
+  const out = words.map(launchWord);
+  return out.includes(null) ? null : out.join(' ');
+}

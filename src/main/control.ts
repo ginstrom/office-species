@@ -35,13 +35,54 @@ export interface AgentControlSnapshot {
 interface AgentControl {
   paused: boolean;
   halted: boolean;
+  /** A stop that holds only while this says so: one aimed at a single session. */
+  haltWhile?: () => boolean;
   autoDeliveryPaused: boolean;
   gatedTools: Set<string>;
-  steerQueue: string[];
+  steerQueue: SteerNote[];
 }
+
+/** A queued note, numbered so that one can be told from another with the same words. */
+export interface SteerNote { note: number; text: string }
 
 export class ControlRegistry {
   private readonly map = new Map<string, AgentControl>();
+  private readonly listeners = new Set<(agentId: string) => void>();
+  private readonly dropped = new Set<(note: number) => void>();
+  private notes = 0;
+
+  /** Hear of every change to an agent's controls, whoever made it, a hook
+   *  taking a steer included. Returns the unsubscribe. */
+  onChange(cb: (agentId: string) => void): () => void {
+    this.listeners.add(cb);
+    return () => { this.listeners.delete(cb); };
+  }
+
+  /** Hear of a queued note that will never arrive. Returns the unsubscribe. */
+  onDropped(cb: (note: number) => void): () => void {
+    this.dropped.add(cb);
+    return () => { this.dropped.delete(cb); };
+  }
+
+  private drop(notes: SteerNote[]): void {
+    for (const { note } of notes) {
+      for (const cb of this.dropped) {
+        try { cb(note); } catch (e) { console.error('[control] a dropped-note listener failed:', e); }
+      }
+    }
+  }
+
+  private change<T>(id: string, act: () => T): T {
+    const before = JSON.stringify(this.snapshot(id));
+    const result = act();
+    if (JSON.stringify(this.snapshot(id)) !== before) {
+      for (const cb of this.listeners) {
+        // Hooks come through here: a listener's failure must not reach the reply.
+        try { cb(id); } catch (e) { console.error('[control] a change listener failed:', e); }
+      }
+    }
+    return result;
+  }
 
   private ensure(id: string): AgentControl {
     let c = this.map.get(id);
@@ -60,50 +101,63 @@ export class ControlRegistry {
 
   // ─── Operator actions (wired to IPC) ───────────────────────────────────────
 
-  pause(id: string, on: boolean): void { this.ensure(id).paused = on; }
+  pause(id: string, on: boolean): void { this.change(id, () => { this.ensure(id).paused = on; }); }
   pauseAutoDelivery(id: string, on: boolean): void {
-    this.ensure(id).autoDeliveryPaused = on;
+    this.change(id, () => { this.ensure(id).autoDeliveryPaused = on; });
   }
   replaceAutoDeliveryPauses(ids: Iterable<string>): void {
     const paused = new Set(ids);
-    for (const [id, control] of this.map) {
-      control.autoDeliveryPaused = paused.has(id);
-    }
-    for (const id of paused) this.ensure(id).autoDeliveryPaused = true;
+    for (const id of new Set([...this.map.keys(), ...paused])) this.pauseAutoDelivery(id, paused.has(id));
   }
   gateTool(id: string, tool: string, on: boolean): void {
-    const c = this.ensure(id);
-    if (on) c.gatedTools.add(tool); else c.gatedTools.delete(tool);
+    this.change(id, () => {
+      const c = this.ensure(id);
+      if (on) c.gatedTools.add(tool); else c.gatedTools.delete(tool);
+    });
   }
-  steer(id: string, text: string): void {
+  /** The note's number, or undefined when there was nothing to say. */
+  steer(id: string, text: string): number | undefined {
     const t = text.trim();
-    if (!t) return;
+    if (!t) return undefined;
+    const note = ++this.notes;
+    this.change(id, () => this.queueSteer(id, { note, text: t.slice(0, 10000) })); // hook additionalContext cap
+    return note;
+  }
+  private queueSteer(id: string, added: SteerNote): void {
     const q = this.ensure(id).steerQueue;
     if (q.length >= MAX_PENDING_STEERS) {
       // Drop the oldest so the newest instruction still reaches the next hook
       // boundary. Log a breadcrumb so a note silently falling off the front is
       // diagnosable — a full queue means the agent has been unreachable for a long time.
       console.warn(`[control] ${id}: steer queue full (${MAX_PENDING_STEERS}) — dropping oldest note`);
-      q.shift(); // keep the newest note, drop the oldest
+      this.drop(q.splice(0, 1)); // keep the newest note, drop the oldest
     }
-    q.push(t.slice(0, 10000)); // hook additionalContext cap
+    q.push(added);
   }
   /** Request a graceful stop at the next hook boundary. */
-  halt(id: string): void { this.ensure(id).halted = true; }
+  halt(id: string): void { this.change(id, () => { this.ensure(id).halted = true; }); }
   /** Cancel a pending halt before a hook boundary consumed it. The stop-after
    *  control is a toggle, and the second click means "keep going" — this
    *  touches ONLY the halt flag: pause, gated tools and queued steers stay
    *  exactly as they are (resume() is the broader clear). */
-  unhalt(id: string): void { const c = this.map.get(id); if (c) c.halted = false; }
+  unhalt(id: string): void { this.change(id, () => { const c = this.map.get(id); if (c) { c.halted = false; delete c.haltWhile; } }); }
+  /** A stop for as long as `still()` holds. It leaves the desktop's own stop as it is. */
+  haltWhile(id: string, still: () => boolean): void { this.change(id, () => { this.ensure(id).haltWhile = still; }); }
   /** Drop all queued-but-undelivered steer notes (e.g. a steer withdrawn
    *  before a busy agent's next hook boundary consumed the instruction). */
-  clearSteers(id: string): void { const c = this.map.get(id); if (c) c.steerQueue.length = 0; }
+  clearSteers(id: string): void { this.change(id, () => { const c = this.map.get(id); if (c) this.drop(c.steerQueue.splice(0)); }); }
   /** Clear pause + halt (lets a paused/halted agent run again). Keeps gates. */
-  resume(id: string): void { const c = this.ensure(id); c.paused = false; c.halted = false; }
+  resume(id: string): void { this.change(id, () => { const c = this.ensure(id); c.paused = false; c.halted = false; delete c.haltWhile; }); }
 
   // ─── Reads (used by HookServer) ────────────────────────────────────────────
 
-  shouldHalt(id: string): boolean { return this.map.get(id)?.halted ?? false; }
+  /** Asked as a hook arrives, so a stop whose session is over is dropped before it can reach the next. */
+  shouldHalt(id: string): boolean {
+    const c = this.map.get(id);
+    if (!c) return false;
+    if (c.haltWhile && !c.haltWhile()) this.change(id, () => { delete c.haltWhile; });
+    return c.halted || !!c.haltWhile;
+  }
   isAutoDeliveryPaused(id: string): boolean {
     return this.map.get(id)?.autoDeliveryPaused ?? false;
   }
@@ -118,16 +172,17 @@ export class ControlRegistry {
   }
 
   /** Put back a steer whose hook reply could not be written, first in line again. */
-  returnSteer(id: string, text: string): void { this.ensure(id).steerQueue.unshift(text); }
+  returnSteer(id: string, text: string, note = ++this.notes): void { this.change(id, () => { this.ensure(id).steerQueue.unshift({ note, text }); }); }
 
   /** Dequeue one pending steer note for delivery, or undefined. */
-  takeSteer(id: string): string | undefined { return this.map.get(id)?.steerQueue.shift(); }
+  takeNote(id: string): SteerNote | undefined { return this.change(id, () => this.map.get(id)?.steerQueue.shift()); }
+  takeSteer(id: string): string | undefined { return this.takeNote(id)?.text; }
 
   snapshot(id: string): AgentControlSnapshot {
     const c = this.map.get(id);
     return {
       paused: c?.paused ?? false,
-      halted: c?.halted ?? false,
+      halted: (c?.halted || !!c?.haltWhile) ?? false,
       autoDeliveryPaused: c?.autoDeliveryPaused ?? false,
       gatedTools: c ? Array.from(c.gatedTools) : [],
       pendingSteers: c?.steerQueue.length ?? 0

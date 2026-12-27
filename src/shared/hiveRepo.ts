@@ -71,7 +71,7 @@ export interface RepoFs {
  *
  * The first group is churn: files the app rewrites constantly.
  *   fleet.json        live snapshot, rewritten every beat
- *   hooks.sock        a socket, never content
+ *   hooks.sock        an older version's socket, never content
  *   cost-ledger.jsonl append only, one row per usage sample
  *   log.jsonl         append only, one row per routed message
  *   crashes/          raw PTY output from an abnormal exit. DELIBERATELY out:
@@ -140,6 +140,8 @@ export const HIVE_IGNORE_LINES: string[] = [
   '/agents/*/codex-memory.md',
   '/backups/',
   '/bin/runtime/md-hook-*.cmd',
+  // Which private folder is this hive's (main/hivePrivate.ts).
+  '/.private-id',
   // 0.5.5, Plan E: SQLite's live side files. A scan could catch them mid write,
   // and facts.db itself is only whole once they are checkpointed into it.
   'facts.db-shm',
@@ -153,6 +155,8 @@ export const HIVE_IGNORE_LINES: string[] = [
   // 0.5.6: tokens per agent by quarter hour (main/tokenUsage.ts), rewritten
   // every minute an agent works.
   '/token-usage.json',
+  // What md-run keeps: whole logs, which can hold anything a command printed.
+  '/runs/',
 ];
 
 /** Ignore rules for an agent dir. `.codex/` is the load bearing one: see the

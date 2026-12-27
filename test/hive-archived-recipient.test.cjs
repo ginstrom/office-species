@@ -111,3 +111,25 @@ test('once the agent is back on the floor, mail to it is ordinary again', async 
   assert.equal(hive.inbox('god-1').length, 0);
   assert.equal(entries(hive, 'archived-recipient').length, 0);
 });
+
+test('a request to a temp that has finished but is not stopped yet tells the sender nobody is there', async (t) => {
+  const { hive } = await floor(t);
+  hive.noteFinished('pam-1');
+  hive.send({ to: 'pam-1', act: 'request', subject: 'one more thing', body: 'go' }, 'god-1');
+  const [notice] = hive.inbox('god-1');
+  assert.match(notice.subject, /^\[no one is there to answer: "pam-1" has finished\] one more thing$/);
+});
+
+for (const [how, again] of [
+  ['unarchived', (hive) => hive.setArchived('pam-1', false)],
+  ['registered', (hive, cwd) => hive.ensureAgent({ id: 'pam-1', name: 'Pam', provider: 'claude', cwd, role: 'temp' })]
+]) {
+  test(`a finished temp that is ${how} again is no longer answered as gone`, async (t) => {
+    const { hive } = await floor(t);
+    const cwd = hive.registry().agents['pam-1'].cwd;
+    hive.noteFinished('pam-1');
+    await again(hive, cwd);
+    hive.send({ to: 'pam-1', act: 'request', subject: 'one more thing', body: 'go' }, 'god-1');
+    assert.deepEqual(hive.inbox('god-1'), []);
+  });
+}

@@ -164,7 +164,7 @@ export class MemoryManager {
     private getSettings: () => MemorySettings,
     /** Whose Codex memories are copied into codex-memory.md before a pass stages their files, and the
      *  SQLite library to read them with (main/codexMemory.ts). Absent: nothing is copied or removed. */
-    private codex?: { on: (agentId: string) => boolean; open: OpenSqlite }
+    private codex?: { on: (agentId: string) => boolean; home: (agentId: string) => string | null; open: OpenSqlite }
   ) {}
 
   palacePath(): string | null {
@@ -415,7 +415,8 @@ export class MemoryManager {
     const codex = this.codex;
     if (!codex) return;
     try {
-      const r = syncCodexMemory(agentDir, id, codex.on(id), codex.open, redactSecrets);
+      const home = codex.home(id);
+      const r = syncCodexMemory(agentDir, home ?? '', id, !!home && codex.on(id), codex.open, redactSecrets);
       if (r === 'written' || r === 'removed') console.log(`[memory] codex memories of ${id}: ${r}`);
     } catch (e) {
       console.error(`[memory] codex memories of ${id} not read this pass: ${e instanceof Error ? e.message : String(e)}`);

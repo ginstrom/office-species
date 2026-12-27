@@ -5,7 +5,7 @@
  * of `node "<shim>"` therefore exits 127 — "node: command not found" — on every
  * machine where node lives in a shell-managed prefix (nvm, volta, Homebrew).
  *
- * The fix is `<hive>/bin/hive-node`: a one-line wrapper around Electron's OWN
+ * The fix is `hive-node`, in the hive's private folder: a one-line wrapper around Electron's OWN
  * bundled node (`ELECTRON_RUN_AS_NODE=1 exec "<execPath>"`). Every hook installer
  * must route through it.
  *
@@ -52,7 +52,7 @@ function isolatedHomes(t, prefix, root) {
 }
 
 const launcherIn = (home) =>
-  path.join(home, 'hive', 'bin', POSIX ? 'hive-node' : 'hive-node.cmd');
+  path.join(home, 'hive.private', 'bin', POSIX ? 'hive-node' : 'hive-node.cmd');
 
 /** Every file under `dir`. */
 function walk(dir, out = []) {
@@ -131,7 +131,7 @@ test('the claude hook + statusLine commands run through the launcher', async (t)
   await hive.ensureAgent({ id: 'a1', name: 'A', provider: 'claude', cwd: home });
 
   const launcher = launcherIn(home);
-  const settings = JSON.parse(fs.readFileSync(path.join(home, 'hive/agents/a1/settings.json'), 'utf8'));
+  const settings = JSON.parse(fs.readFileSync(path.join(home, 'hive.private/agents/a1/settings.json'), 'utf8'));
   const commands = [
     ...Object.values(settings.hooks).flatMap((matchers) => matchers.flatMap((m) => m.hooks.map((h) => h.command))),
     settings.statusLine.command
@@ -242,7 +242,7 @@ test('Codex hook commands survive a hive path containing spaces', { skip: !POSIX
   const harness = `${isolated.harness} space`;
   const hive = new HiveManager(() => harness);
   hive.ensureHive();
-  const agentDir = path.join(harness, 'hive', 'agents', 'a1');
+  const agentDir = path.join(harness, 'hive.private', 'agents', 'a1');
   const { home: codexHome } = hive.installCodexHooks(agentDir, 'a1');
   const config = fs.readFileSync(path.join(codexHome, 'config.toml'), 'utf8');
   const commands = [...config.matchAll(/^command\s*=\s*(.+)$/gm)].map((m) => {
@@ -252,7 +252,7 @@ test('Codex hook commands survive a hive path containing spaces', { skip: !POSIX
 
   assert.equal(commands.length, 8, 'every Codex lifecycle hook must be generated');
   const launcher = launcherIn(harness);
-  const shim = path.join(harness, 'hive', 'bin', 'cth-hook.cjs');
+  const shim = path.join(harness, 'hive.private', 'bin', 'cth-hook.cjs');
   const sock = path.join(harness, 'hive', 'hooks.sock');
   const env = { PATH: STRIPPED_PATH, HIVE_SOCK: sock, AGENT_ID: 'a1', HOME: home };
 
@@ -342,7 +342,7 @@ test('Codex rollouts remain isolated and are visible under the standard scan roo
   const { home, harness } = isolatedHomes(t);
   const hive = new HiveManager(() => harness);
   hive.ensureHive();
-  const agentDir = path.join(harness, 'hive', 'agents', 'a1');
+  const agentDir = path.join(harness, 'hive.private', 'agents', 'a1');
   const codexHome = path.join(agentDir, '.codex');
   const files = {
     sessions: path.join('2026', '08', '21', 'rollout-live.jsonl'),
@@ -379,16 +379,16 @@ test('Codex rollouts remain isolated and are visible under the standard scan roo
 test('bootstrap exposes archived Codex agents without respawning them', (t) => {
   const { home, harness } = isolatedHomes(t);
   const root = path.join(harness, 'hive');
-  const agentDir = path.join(root, 'agents', 'a1');
-  const sessions = path.join(agentDir, '.codex', 'sessions');
-  fs.mkdirSync(sessions, { recursive: true });
-  fs.writeFileSync(path.join(sessions, 'rollout-old.jsonl'), 'old\n', 'utf8');
+  const old = path.join(root, 'agents', 'a1', '.codex', 'sessions');
+  fs.mkdirSync(old, { recursive: true });
+  fs.writeFileSync(path.join(old, 'rollout-old.jsonl'), 'old\n', 'utf8');
   fs.writeFileSync(path.join(root, 'registry.json'), JSON.stringify({
     godId: null,
     agents: { a1: { id: 'a1', name: 'A', provider: 'codex', cwd: harness, archived: true } }
   }), 'utf8');
 
   new HiveManager(() => harness).ensureHive();
+  const sessions = path.join(harness, 'hive.private', 'agents', 'a1', '.codex', 'sessions');
 
   assert.equal(fs.lstatSync(sessions).isSymbolicLink(), true,
     'an archived agent is never respawned, so bootstrap must expose its rollouts');
@@ -402,7 +402,7 @@ test('a missing exposed directory is repaired on the next spawn', (t) => {
   const { home, harness } = isolatedHomes(t);
   const hive = new HiveManager(() => harness);
   hive.ensureHive();
-  const agentDir = path.join(harness, 'hive', 'agents', 'a1');
+  const agentDir = path.join(harness, 'hive.private', 'agents', 'a1');
   const sessions = path.join(agentDir, '.codex', 'sessions');
   const staleTarget = path.join(home, '.codex', 'sessions', 'office-species', 'stale', 'a1');
   fs.mkdirSync(staleTarget, { recursive: true });
@@ -420,7 +420,7 @@ test('an unsafe agent id cannot escape the Munder scan namespace', (t) => {
   const { home, harness } = isolatedHomes(t);
   const hive = new HiveManager(() => harness);
   hive.ensureHive();
-  const codexHome = path.join(harness, 'hive', 'agents', 'safe', '.codex');
+  const codexHome = path.join(harness, 'hive.private', 'agents', 'safe', '.codex');
   const sessions = path.join(codexHome, 'sessions');
   fs.mkdirSync(sessions, { recursive: true });
   fs.writeFileSync(path.join(sessions, 'rollout.jsonl'), 'safe\n', 'utf8');
@@ -436,7 +436,7 @@ test('reset cleanup removes only exposed Munder rollouts', (t) => {
   const { home, harness } = isolatedHomes(t);
   const hive = new HiveManager(() => harness);
   hive.ensureHive();
-  const agentDir = path.join(harness, 'hive', 'agents', 'a1');
+  const agentDir = path.join(harness, 'hive.private', 'agents', 'a1');
   const isolated = path.join(agentDir, '.codex', 'sessions');
   fs.mkdirSync(isolated, { recursive: true });
   fs.writeFileSync(path.join(isolated, 'rollout-munder.jsonl'), 'munder\n', 'utf8');
@@ -465,7 +465,7 @@ test('Gemini gets isolated lifecycle settings and an interactive protocol seed',
 
   const settingsPath = injection.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH;
   assert.equal(typeof settingsPath, 'string');
-  assert.ok(settingsPath.startsWith(path.join(home, 'hive', 'agents', 'gemini-1')));
+  assert.ok(settingsPath.startsWith(path.join(home, 'hive.private', 'agents', 'gemini-1')));
   const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
   assert.deepEqual(
     Object.keys(settings.hooks),
@@ -502,7 +502,7 @@ test('a hook fires with NO node on PATH, and its payload reaches HIVE_SOCK', { s
   t.after(() => server.close());
 
   const env = { PATH: STRIPPED_PATH, HIVE_SOCK: sock, AGENT_ID: 'a1', HOME: home };
-  const shim = path.join(home, 'hive/bin/cth-hook.cjs');
+  const shim = path.join(home, 'hive.private/bin/cth-hook.cjs');
 
   // Control: the command shape used before the fix. Only meaningful if node is
   // genuinely absent from the stripped PATH (it is on a dev machine using nvm,
@@ -516,7 +516,7 @@ test('a hook fires with NO node on PATH, and its payload reaches HIVE_SOCK', { s
   // NOTE: async spawn, not spawnSync — the shim connects back to a socket THIS
   // process is serving, so a sync call would block our own event loop and
   // deadlock the handshake.
-  const settings = JSON.parse(fs.readFileSync(path.join(home, 'hive/agents/a1/settings.json'), 'utf8'));
+  const settings = JSON.parse(fs.readFileSync(path.join(home, 'hive.private/agents/a1/settings.json'), 'utf8'));
   const after = await run(settings.hooks.Stop[0].hooks[0].command, env);
   assert.equal(after.code, 0, `hook failed under a stripped PATH: ${after.stderr}`);
 

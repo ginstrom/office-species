@@ -546,6 +546,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
       recentTextTs: Date.now()
     };
     addAgent(agent);
+    void window.cth.agentSetLaunch(a.id, { command: a.command, provider: a.provider, model: a.model }).catch(() => false);
     playCue('hired');
     // Remember the folder for the next hire: promote it to the front of the
     // registeredRepos quick-picks (the modal's default cwd) so back-to-back

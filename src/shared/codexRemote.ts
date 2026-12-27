@@ -11,26 +11,26 @@ export const CODEX_REMOTE_SOCKET_RELATIVE =
  *  `$TMPDIR` cannot host it: macOS spells it
  *  `/var/folders/xx/<30-char-hash>/T/` (49 bytes) and the alias came out at 121
  *  — LONGER than the 118-byte real home it was introduced to shorten, so every
- *  daemon start failed with `path must be shorter than SUN_LEN`. Root the alias
- *  at a fixed short prefix instead and keep the digest to 8 hex chars: the whole
- *  socket path then lands at 60 bytes with room to spare. */
-export const CODEX_REMOTE_ALIAS_ROOT = '/tmp/mdc';
+ *  daemon start failed with `path must be shorter than SUN_LEN`. The alias is in
+ *  the short private folder instead (main/hivePrivate.ts), with a digest of 8
+ *  hex chars. Until 0.1.0 it was here, where a sandboxed Codex agent may write
+ *  and could point another agent's alias at a home of its own. */
+export const CODEX_REMOTE_OLD_ALIAS_ROOT = '/tmp/mdc';
 
 /** Longest socket path the platform will accept, minus a small safety margin. */
 export const CODEX_REMOTE_SOCKET_MAX = 104;
 
-/** Keep the CODEX_HOME spelling short enough for macOS's Unix-socket limit.
- *  `tempRoot` defaults to the short fixed root; callers may override it (tests). */
+/** Keep the CODEX_HOME spelling short enough for macOS's Unix-socket limit. */
 export function codexRemoteAliasPath(
   realHome: string,
   agentId: string,
-  tempRoot: string = CODEX_REMOTE_ALIAS_ROOT
+  aliasRoot: string
 ): string {
   const digest = createHash('sha256')
     .update(`${realHome}\0${agentId}`)
     .digest('hex')
     .slice(0, 8);
-  return join(tempRoot, digest);
+  return join(aliasRoot, digest);
 }
 
 /** Whether a candidate home yields a control socket the platform can bind. */

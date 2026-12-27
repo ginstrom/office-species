@@ -565,6 +565,12 @@ export function IdePanel() {
    *  and discarded the edits without a word (0.5.3, found with bug 13). */
   const requestClose = useCallback(() => { if (!anyDirtyRef.current) setIdeOpen(false); else { setUnsavedFailed([]); setUnsavedAsk({ scope: 'ide' }); } }, [setIdeOpen]);
 
+  // Somebody asked for a terminal (ApprovalCard), which the IDE covers. It closes as by its own button.
+  useEffect(() => {
+    window.addEventListener('cth:show-terminal', requestClose);
+    return () => window.removeEventListener('cth:show-terminal', requestClose);
+  }, [requestClose]);
+
   /** The files the dialog is about: the tab's one, or every unsaved one. */
   const unsavedFiles = useMemo(() => {
     if (!unsavedAsk) return [];

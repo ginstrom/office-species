@@ -8,7 +8,7 @@
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { wakeIds } from '../shared/hiveNudge';
-import { emptyJobs, goOnText, isJobData, JobBook, directContext, jobContext, newSessionContext, unfinished, type WorkPlace, type JobCard, type JobChange, type JobMail } from '../shared/jobs';
+import { type Job, emptyJobs, goOnText, isJobData, JobBook, directContext, jobContext, newSessionContext, unfinished, type WorkPlace, type JobCard, type JobChange, type JobMail } from '../shared/jobs';
 
 export interface JobHistoryDeps {
   root: () => string | null;
@@ -153,6 +153,11 @@ export class JobHistory {
       jobs: structuredClone(book.data.jobs),
       stamps: book.stamps
     };
+  }
+
+  /** Every job, to read. Unlike `since` it copies nothing. */
+  all(): readonly Job[] {
+    return this.load()?.data.jobs ?? [];
   }
 
   /** Is this agent waiting for the person to say go on? Mail doesn't wake it until then. */

@@ -41,6 +41,17 @@ test('the check sees text written in the code', () => {
   assert.equal(keys("const KEYS = { x: 'a.c' };"), 1);
 });
 
+test('the phone app is read as the window is', (t) => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'locales-phone-'));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  require('node:child_process').execFileSync('git', ['init', '-q', repo]);
+  fs.mkdirSync(path.join(repo, 'src/locales/en'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'src/phone'));
+  fs.writeFileSync(path.join(repo, 'src/locales/en/app.json'), '{"a":{"b":"B"}}');
+  fs.writeFileSync(path.join(repo, 'src/phone/X.tsx'), "const X = () => <p title={t('a.c')}>Written here</p>;");
+  assert.deepEqual(checkCode(repo), ['src/phone/X.tsx:1 no English for a.c', 'src/phone/X.tsx:1 is hardcoded: Written here']);
+});
+
 test('a new folder is a new language, with no change to the code', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'locales-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

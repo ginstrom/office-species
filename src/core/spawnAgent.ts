@@ -27,7 +27,7 @@ import { withCodexFolder } from '../shared/codexRemote';
 import { pickResumableSession } from '../shared/resumeKey';
 import { chooseResumeSession, providerSessionStore, sessionIdFits, type DirLister, type StoreContext } from '../shared/resumeStore';
 import { slowSpawnDelayMs } from '../shared/restoreSlow';
-import { argsWithAskFirstFlag } from '../shared/askFirst';
+import { argsWithAskFirstFlag, asksFirst } from '../shared/askFirst';
 import { argsWithAutoModeFlag, inferAgentProvider, isClaudeProvider, nonInteractiveEnvForProvider, providerPreset, installInfoForProvider } from '../shared/agentProvider';
 import { buildMissingCliScript, chooseInstallRung, describeMissingCli } from '../main/cliInstall';
 import { isPrintModeRun, type CliSetupState } from '../shared/cliSetup';
@@ -47,6 +47,7 @@ import type { HarnessConfig } from '../main/config';
 import type * as ConfigModule from '../main/config';
 import type * as IntegrationsModule from '../main/integrations';
 import { githubStartEnv, githubToken } from '../shared/githubToken';
+import { floorModel } from '../main/workerLaunch';
 import type { AgentProvider } from '../shared/agentProvider';
 import type { CliMissingState } from '../shared/cliMissing';
 import { knownText } from '../shared/knownText';
@@ -88,7 +89,9 @@ export type AgentSpawnOptions = SpawnOptions & { hive?: AgentMeta; isolate?: boo
   /** 0.5.6: this spawn may not run in the folder it was given (a clone, in its
    *  source agent's folder). When no worktree can be made for it, it is refused
    *  and nothing is started. */
-  ownWorktreeOnly?: boolean };
+  ownWorktreeOnly?: boolean;
+  /** A temp whose level names no model: none is added for it. */
+  engineModel?: boolean };
 
 export type SpawnResult = { ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean; resumed?: boolean; seedPrompt?: string; cliMissing?: CliMissingState; signedIn?: boolean; codexFolders?: string[] };
 
@@ -131,6 +134,8 @@ export interface SpawnDeps<O extends PtyOwner> {
   findCodexHomeForSession: (sessionId: string, siblingsRoot: string) => string | null;
   spawnFailReason: (error?: string) => SpawnFailReason;
   claudeHookTransport: (command: string, cwd: string) => Promise<HookTransport>;
+  /** Is the permission hook registered for this engine? Not said: no. */
+  holdsApprovals?: (command: string, provider: AgentProvider) => Promise<boolean>;
   readConfig: () => HarnessConfig;
   ensureClaudePermissionsAccepted: typeof ConfigModule.ensureClaudePermissionsAccepted;
   modelForRole: typeof ConfigModule.modelForRole;
@@ -159,7 +164,7 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
     endCliSetup, sendCliSetup, hive, workerWake, memory, knowledge,
     worktreePaths, worktreeOrigins, worktreeBases, worktreeFinalizing, brokerGrants, BACKEND_KEY_ENV,
     providerKeyRef, syncKeepAwake, breakerToast, skillsResourceDir, findCodexHomeForSession,
-    spawnFailReason, claudeHookTransport, readConfig, ensureClaudePermissionsAccepted, modelForRole, integrations
+    spawnFailReason, claudeHookTransport, holdsApprovals, readConfig, ensureClaudePermissionsAccepted, modelForRole, integrations
   } = d;
 
   /** 0.5.6: the skills turned off for this agent, as names on disk; told to the host first. */
@@ -449,6 +454,7 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
             // expands to nothing, so every knowledge-graph instruction was dead on a
             // Windows floor. Empty when the KG is off (the line isn't emitted then).
             kgCliPath: knowledge.env().KG_CLI,
+            askFirst: asksFirst(opts.args ?? [], provider),
             theme: readConfig().terminalTheme ?? 'light',
             outputStyle: readConfig().claudeOutputStyle,
             // W3 — MCP consent, resolved for THIS agent: its own rows in
@@ -464,7 +470,8 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
             // The shared palace is mutated by the agent's own `mempalace` calls, so
             // the OS sandbox must let it through (empty when memory is off).
             extraWritableDirs: [memory.env().MEMPALACE_PALACE_PATH].filter((p): p is string => !!p),
-            hookTransport
+            hookTransport,
+            holdsApprovals: await holdsApprovals?.(opts.command, provider)
           }
         );
         opts.args = [...(opts.args ?? []), ...inj.args];
@@ -477,7 +484,9 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
         // enterprise knowledge store (both no-ops / empty when their flags are off).
         opts.env = { ...(opts.env ?? {}), ...inj.env, ...memory.env(), ...knowledge.env() };
       } catch (e) {
-        // Hive provisioning is best-effort; never block a spawn on it.
+        // Its engine would open an empty home, or the person's own (main/hivePrivate.ts).
+        if (e instanceof Error && e.name === 'EngineFilesNotMoved') return { ok: false, error: knownText(e.message, nativeText) };
+        // Hive provisioning is otherwise best-effort; never block a spawn on it.
         console.error('[hive] ensureAgent failed:', e);
       }
     }
@@ -527,9 +536,9 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
       // GOD is special-cased: it has its own engine config (godProvider/godModel), so
       // modelForRole resolves it and that wins over the worker-oriented defaultModel.
       if (!args.includes('--model')) {
-        const m = opts.hive.isGod
-          ? modelForRole(opts.hive, cfg)
-          : cfg.defaultModel ?? modelForRole(opts.hive, cfg);
+        // `engineModel`: a temp whose level names no model runs the engine's own.
+        const hive = opts.hive;
+        const m = opts.engineModel ? undefined : floorModel(hive, cfg.defaultModel, () => modelForRole(hive, cfg));
         if (m) args.push('--model', m);
       }
       // Name the Remote Control session after the agent (Michael, Jim, Dev1…) so it
@@ -774,6 +783,13 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
       const github = githubStartEnv(githubToken(integrations.listRecords?.() ?? [], (ref, use) => integrations.getSecret(ref, use)), { GIT_CONFIG_COUNT: process.env.GIT_CONFIG_COUNT, ...(opts.env ?? {}) });
       if (Object.keys(github).length > 0) opts.env = { ...(opts.env ?? {}), ...github };
     }
+    // 0.5.5: every hive agent gets the integration broker, lasting agents and a
+    // restore included (only temps did before). Granted here, after every step
+    // that could still refuse the spawn, so a refusal leaves no live token, and
+    // before the Codex daemon below, which keeps the env it is started with. A
+    // restore mints a new grant against this launch's port. Not in asGiven, so a
+    // later restart is granted fresh too.
+    if (opts.hive) opts.env = { ...(opts.env ?? {}), ...brokerGrants.grant(opts.id, opts.env?.AGENT_DIR) };
     // Codex Remote is daemon-based (there is no `/remote-control` slash command).
     // Start/enable the daemon under this agent's isolated CODEX_HOME and connect
     // the TUI to it so the thread is visible in ChatGPT mobile. Best-effort: an
@@ -790,12 +806,6 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
       console.log(`[dev] MD_RESTORE_SLOW_MS: spawn ${opts.id} waits ${wait} ms`);
       await new Promise((r) => setTimeout(r, wait));
     }
-    // 0.5.5: every hive agent gets the integration broker, lasting agents and a
-    // restore included (only temps did before). Granted here, after every step
-    // that could still refuse the spawn, so a refusal leaves no live token. A
-    // restore mints a new grant against this launch's port. Not in asGiven, so a
-    // later restart is granted fresh too.
-    if (opts.hive) opts.env = { ...(opts.env ?? {}), ...brokerGrants.grant(opts.id, opts.env?.AGENT_DIR) };
     const res = ptyManager.spawn(opts, owner);
     if (!res.ok && opts.hive) brokerGrants.release(opts.id);
     if (res.ok) analytics.track('agent_spawned', { provider });

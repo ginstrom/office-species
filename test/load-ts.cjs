@@ -4,19 +4,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 
-const cache = new Map();
+const shared = new Map();
 
 function resolveTs(fromDir, request) {
   const base = request.startsWith('@shared/')
     ? path.resolve(__dirname, '..', 'src/shared', request.slice('@shared/'.length))
     : path.resolve(fromDir, request);
-  for (const candidate of [base, `${base}.ts`, path.join(base, 'index.ts')]) {
+  for (const candidate of [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts')]) {
     if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
   }
   return null;
 }
 
-function loadFile(filename) {
+function loadFile(filename, cache = shared, stubs = {}) {
   const cached = cache.get(filename);
   if (cached) return cached.exports;
   // A `.json` import is data, not TypeScript. The bundler parses it (the app
@@ -37,7 +37,8 @@ function loadFile(filename) {
       // builtin (`import path from 'node:path'`) compiles to `path_1.default`,
       // which is undefined at run time — the module loads fine and then explodes
       // on first use. Test harness only; no shipped code compiles through here.
-      esModuleInterop: true
+      esModuleInterop: true,
+      jsx: ts.JsxEmit.ReactJSX
     },
     fileName: filename,
     reportDiagnostics: true
@@ -52,9 +53,12 @@ function loadFile(filename) {
   const mod = { exports: {} };
   cache.set(filename, mod);
   const localRequire = (request) => {
+    if (Object.hasOwn(stubs, request)) return stubs[request];
+    // A stylesheet is the bundler's business.
+    if (request.endsWith('.css')) return {};
     if (request.startsWith('.') || request.startsWith('@shared/')) {
       const resolved = resolveTs(path.dirname(filename), request);
-      if (resolved) return loadFile(resolved);
+      if (resolved) return loadFile(resolved, cache, stubs);
     }
     return require(request);
   };
@@ -63,7 +67,11 @@ function loadFile(filename) {
   return mod.exports;
 }
 
-/** Load a TypeScript module and its local TypeScript imports for node:test. */
-module.exports = function loadTs(relativePath) {
-  return loadFile(path.resolve(__dirname, '..', relativePath));
+/**
+ * Load a TypeScript module and its local TypeScript imports for node:test.
+ * `stubs` stands in for imports, by the words of the import, and shares nothing
+ * with other loads.
+ */
+module.exports = function loadTs(relativePath, stubs) {
+  return loadFile(path.resolve(__dirname, '..', relativePath), stubs ? new Map() : shared, stubs);
 };

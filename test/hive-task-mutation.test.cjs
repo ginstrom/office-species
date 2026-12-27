@@ -182,7 +182,17 @@ test('renderer task actions never send a whole stale ledger back to main', () =>
   assert.match(realtimeActions, /hiveAddTask\s*\(/);
   assert.match(realtimeActions, /hivePatchTask\s*\(/);
   assert.match(realtimeActions, /hiveDeleteTask\s*\(/);
+  // Answers and dismissals name one entry of one card, and both reach the ledger
+  // by main's one path (humanAnswers.ts), which reads it as it is on disk.
+  assert.match(sources[0], /humanAnswer\s*\(/);
   assert.match(sources[0], /hiveAnswerQuestion\s*\(/);
+  for (const channel of ['human:answer', 'hive:answerQuestion', 'hive:answerQuestions']) {
+    const from = main.indexOf(`ipcMain.handle('${channel}'`);
+    assert.notEqual(from, -1, `${channel} is handled`);
+    const handler = main.slice(from, main.indexOf('ipcMain.handle(', from + 1));
+    assert.match(handler, /answerAsPerson\s*\(|answerHumanQuestions\s*\(/, `${channel} goes through humanAnswers`);
+    assert.doesNotMatch(handler, /hive\.answerQuestions\s*\(/);
+  }
   assert.match(sources[1], /hivePatchTask\s*\(/);
   assert.match(sources[2], /hiveDeleteTask\s*\(/);
   assert.match(sources[3], /hiveAddTask\s*\(/);

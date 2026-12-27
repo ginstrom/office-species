@@ -35,9 +35,10 @@ import {
   utimesSync, writeFileSync
 } from 'node:fs';
 import { basename, join, resolve, sep } from 'node:path';
+import { isRunRecord, RUN_LIMITS, type RunRecord } from '../shared/runReceipt';
 import {
-  costLedgerKeyOf, CostCarryFold, planReap, planTrim, retentionLine, retentionSummary,
-  RETENTION_POLICIES, type LedgerLine, type RetentionOutcome, type RetentionPolicy
+  costLedgerKeyOf, CostCarryFold, planReap, planRuns, planTrim, retentionLine, retentionSummary,
+  RETENTION_POLICIES, type RunCandidate, type LedgerLine, type RetentionOutcome, type RetentionPolicy
 } from '../shared/retention';
 
 /** Hourly, the same cadence as the task hygiene sweep. Nothing here is urgent:
@@ -74,12 +75,18 @@ const SPAWN_FILE = /^[A-Za-z0-9][A-Za-z0-9_-]*\.json$/;
 const MEMORY_BACKUP_STAMP = /^\d{8}T\d{6}Z$/;
 /** An agent directory under `<hive>/agents`. */
 const AGENT_DIR = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+/** `<hive>/runs/<workspace>/<n>`, as md-run.cjs names them. */
+const RUN_WORKSPACE = /^(?!\.+$)[A-Za-z0-9._-]+$/;
+const RUN_NUMBER = /^[1-9]\d{0,11}$/;
+const RUN_RECORD_BYTES = 256 * 1024;
 
 export interface RetentionRoots {
   /** `<harnessHome>/hive`, or null when no home is configured. */
   hiveRoot: string | null;
   /** The harness home itself; roster backups live here, not under the hive. */
   harnessHome: string | null;
+  /** The folders of the runs the app is watching (runWatch.ts), which stay. */
+  watchedRuns?: () => readonly string[];
 }
 
 /** What one store's pass did. `refused` means nothing was touched. */
@@ -236,6 +243,68 @@ export function reapDirs(
 export function reapRosterBackups(home: string | null, now = Date.now()): SweepStat {
   if (!home || !isPlainDir(home)) return { ...NOTHING, refused: 'no harness home' };
   return reapFiles(home, join(home, 'roster-backups'), ROSTER_BACKUP, RETENTION_POLICIES.rosterBackups, now);
+}
+
+// ─── run logs ────────────────────────────────────────────────────────────────
+
+/** A run's record, or null. Agents can write under the hive, so no link is followed. */
+function runRecord(dir: string): RunRecord | null {
+  const file = join(dir, 'run.json');
+  const stat = plainFileStat(file);
+  if (!stat || stat.size > RUN_RECORD_BYTES) return null;
+  try {
+    const record: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    return isRunRecord(record) ? record : null;
+  } catch { return null; }
+}
+
+/**
+ * Whether a run is still going. Its own word isn't enough, or one lost in a
+ * crash would be kept for ever: its beat has to be recent and its limit not
+ * long past. A folder with no record yet may be a run that is just starting.
+ */
+function runIsGoing(dir: string, record: RunRecord | null, changedMs: number, now: number): boolean {
+  const beat = plainFileStat(join(dir, 'beat'));
+  if (!record) return now - changedMs <= RUN_LIMITS.lostMs;
+  if (record.state !== 'running' || now > record.startedAt + record.timeoutMs + RUN_LIMITS.lostMs) return false;
+  return now - (beat?.mtimeMs ?? record.startedAt) <= RUN_LIMITS.lostMs;
+}
+
+function plainNames(dir: string, pattern: RegExp): string[] {
+  try { return readdirSync(dir).filter((name) => pattern.test(name) && isPlainDir(join(dir, name))); } catch { return []; }
+}
+
+/** Old run logs (md-run), every workspace's at once, since the size limit is over all of them. */
+export function reapRuns(root: string | null, watched: readonly string[], policy: RetentionPolicy, now: number): SweepStat {
+  if (!root) return { ...NOTHING, refused: 'no root configured' };
+  const runsDir = join(root, 'runs');
+  if (!existsSync(runsDir)) return NOTHING;
+  if (!isPlainDir(runsDir)) return { ...NOTHING, refused: 'the runs folder is not a plain directory' };
+  const kept = new Set(watched.map((p) => resolve(p)));
+  const runs: (RunCandidate & { dir: string })[] = [];
+  for (const workspace of plainNames(runsDir, RUN_WORKSPACE)) {
+    for (const name of plainNames(join(runsDir, workspace), RUN_NUMBER)) {
+      const dir = join(runsDir, workspace, name);
+      let changedMs: number;
+      try { changedMs = lstatSync(dir).mtimeMs; } catch { continue; }
+      const record = runRecord(dir);
+      const said = record ? record.endedAt ?? record.startedAt : changedMs;
+      runs.push({
+        dir, workspace, n: Number(name), bytes: dirSize(dir),
+        // A time from the future is made up.
+        at: said <= now ? said : changedMs,
+        running: kept.has(resolve(dir)) || runIsGoing(dir, record, changedMs, now)
+      });
+    }
+  }
+  let removed = 0;
+  let freedBytes = 0;
+  for (const run of planRuns(runs, policy, now)) {
+    if (!withinRoot(root, run.dir) || !isPlainDir(run.dir)) continue;
+    try { rmSync(run.dir, { recursive: true, force: true }); removed++; freedBytes += run.bytes; }
+    catch { /* leave it for the next sweep */ }
+  }
+  return { removed, freedBytes };
 }
 
 // ─── line based files ────────────────────────────────────────────────────────
@@ -564,6 +633,7 @@ export async function runRetention(
 
   add(P.tasksArchive, sync(() => capTasksArchive(hive, join(hive, 'tasks-archive.json'), P.tasksArchive)));
   add(P.boardArchive, await safely(() => trimBoardArchive(hive, join(hive, 'board-archive.md'), P.boardArchive)));
+  add(P.runLogs, sync(() => reapRuns(hive, roots.watchedRuns?.() ?? [], P.runLogs, now)));
   add(P.memoryBackups, sync(() => reapDirs(hive, join(hive, 'backups'), MEMORY_BACKUP_STAMP, P.memoryBackups, now)));
 
   return out;

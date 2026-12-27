@@ -1,0 +1,10 @@
+{
+  "name": "Office Species S1",
+  "short_name": "S1 test",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "icons": [{ "src": "/icon.png", "sizes": "1024x1024", "type": "image/png" }]
+}

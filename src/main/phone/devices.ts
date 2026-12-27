@@ -1,0 +1,409 @@
+/**
+ * THE PHONES THAT ARE LET IN, and the codes that let one in.
+ *
+ * `<userData>/phone/secrets.json` is a sealed store (../sealedStore.ts) of its
+ * own, with its own key file and a use of its own, so nothing sealed elsewhere
+ * can be put here. All phones are ONE value and the office's keys another, so
+ * an agent that writes the file cannot drop or bring back a single phone. Both
+ * carry the same random stamp, new at each save, so it cannot pair an older
+ * value with a current one either.
+ *
+ * While the app runs, memory is the truth: the file is read once and every save
+ * writes both values. Anything that grants (a phone, a permission, new keys)
+ * takes effect only once it is saved. Anything that takes away holds at once,
+ * saved or not, and is saved at the next chance.
+ *
+ * What this does not stop: a whole older copy of the file, put back, is taken at
+ * the next start, with whatever phones and permissions it held then. Nothing the
+ * app can write is out of an agent's reach, so there is nowhere to keep a counter.
+ * Nor can it stop a program of the same user that reads an unlocked keyring, where
+ * the system lets it: that one can seal whatever the app can.
+ *
+ * Electron free: the folder, the cipher and the clock are handed in.
+ */
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { chmodSync, existsSync, lstatSync, mkdirSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
+import type { SecretCipher } from '../../core/secrets';
+import type { SecretUse } from '../../core/sealedSecrets';
+import { PHONE_LIMITS } from '../../shared/phone/limits';
+import type { AlertKind, Permission, PhoneKind } from '../../shared/phone/protocol';
+import { createSealedStore } from '../sealedStore';
+
+export interface PhoneDevice {
+  id: string; name: string; kind: PhoneKind; publicKey: string; can: Permission[]; pairedAt: number; lastSeen?: number;
+  alerts: { kinds: AlertKind[]; subscription: PushSubscriptionJSON | null; stopped: boolean };
+}
+export interface PhoneKeys {
+  chain?: { address: string; root: string /* base64 DER */; intermediate: string; intermediateKey: string; server: string; serverKey: string };
+  push?: { publicKey: string; privateKey: string };
+}
+export type DeviceChange = { id: string; what: 'added' | 'permissions' | 'removed' | 'alerts' | 'name' };
+
+export interface DeviceStore {
+  state(): 'ready' | 'no-sealing' | 'damaged';
+  list(): PhoneDevice[];
+  get(id: string): PhoneDevice | undefined;
+  /** Replaces any other code, and drops a request that is waiting. */
+  newCode(): { code: string; until: number };
+  /** No code works and no request waits. */
+  endCode(): void;
+  tryCode(code: string, phone: { publicKey: string; kind: PhoneKind; nonce: string }): { request: string; check: string } | null;
+  waiting(): { request: string; check: string; kind: PhoneKind } | null;
+  confirm(request: string, name: string): PhoneDevice | null;
+  decline(request: string): void;
+  permit(id: string, can: Permission[]): boolean;
+  rename(id: string, name: string): boolean;
+  setAlerts(id: string, a: PhoneDevice['alerts']): void;
+  seen(id: string, at: number): void;
+  remove(id: string): boolean;
+  /** False when it is not saved yet. */
+  removeAll(): boolean;
+  keys(): PhoneKeys;
+  setKeys(k: PhoneKeys): void;
+  onChange(cb: (e: DeviceChange) => void): () => void;
+}
+
+export interface DeviceStoreDeps {
+  /** `<userData>/phone`. */
+  dir: string;
+  /** The host's cipher, asked on every use. */
+  cipher: () => SecretCipher;
+  /** `safeStorage.getSelectedStorageBackend()` on Linux; nothing elsewhere. */
+  backend?: () => string | undefined;
+  now?: () => number;
+  log?: (line: string) => void;
+}
+
+const USE: SecretUse = { kind: 'phone' };
+const DEVICES = 'phone:devices';
+const KEYS = 'phone:keys';
+const PROBE = 'phone-store-probe';
+const NAME_MAX = 40;
+const SEEN_SAVE_MS = 60_000;
+const FAILURE_LOG_MS = 60_000;
+
+/** A name as it is shown: no control or direction changing characters. */
+const cleanName = (name: string): string => name.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim().slice(0, NAME_MAX).trim();
+
+/** The four digits both screens show (contracts.md, P1). */
+const checkDigits = (publicKey: string, nonce: string): string => {
+  const digest = createHash('sha256').update(Buffer.from(publicKey, 'base64url')).update(Buffer.from(nonce, 'base64url')).digest();
+  return String(digest.readUInt32BE(0) % 10_000).padStart(4, '0');
+};
+
+/** By the bytes: the last character has bits to spare, so one key can be written more than one way. */
+export const samePublicKey = (a: string, b: string): boolean => Buffer.from(a, 'base64url').equals(Buffer.from(b, 'base64url'));
+
+const sameCode = (a: string, b: string): boolean => {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+};
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isDevice = (v: unknown): v is PhoneDevice =>
+  isRecord(v) && typeof v.id === 'string' && typeof v.name === 'string' && typeof v.publicKey === 'string' && Array.isArray(v.can) && isRecord(v.alerts);
+
+/**
+ * On Linux (where there is a `backend`), `decryptString` picks its key by the
+ * ciphertext's own prefix, and two of those keys are no secret: `v10` is fixed
+ * in Chromium, and an empty password is tried after the keyring's. So only what
+ * the system would seal itself, byte for byte, is opened. Chromium's IV there is
+ * fixed, which makes that the same bytes each time.
+ */
+function ownSealOnly(host: SecretCipher): SecretCipher {
+  return {
+    available: () => host.available(),
+    encrypt: (text) => host.encrypt(text),
+    decrypt: (bytes) => {
+      const text = host.decrypt(bytes);
+      if (!host.encrypt(text).equals(bytes)) throw new Error('not sealed by this system');
+      return text;
+    }
+  };
+}
+
+export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
+  const now = deps.now ?? Date.now;
+  const log = deps.log ?? ((line: string) => console.log(line));
+  const file = join(deps.dir, 'secrets.json');
+  const cipher = (): SecretCipher => (deps.backend?.() === undefined ? deps.cipher() : ownSealOnly(deps.cipher()));
+  const sealed = createSealedStore({ secretsFile: file, keyFile: join(deps.dir, 'secret-store.key'), cipher, now });
+
+  let devices: PhoneDevice[] = [];
+  let keys: PhoneKeys = {};
+  let loaded = false;
+  let damaged = false;
+  /** Something was taken away that the file still holds. */
+  let unsaved = false;
+  /** Every phone was removed before the file could be opened. */
+  let wipe = false;
+  let failureLoggedAt = -Infinity;
+  let code: { code: string; until: number; tries: number } | null = null;
+  let pending: { request: string; check: string; kind: PhoneKind; publicKey: string } | null = null;
+  let seenSavedAt = -Infinity;
+  const listeners = new Set<(e: DeviceChange) => void>();
+
+  /** Whether the system really encrypts, right now. A keychain that does not answer does not. */
+  function sealing(): boolean {
+    try {
+      const host = deps.cipher();
+      return host.available() && deps.backend?.() !== 'basic_text' && host.decrypt(host.encrypt(PROBE)) === PROBE;
+    } catch {
+      return false;
+    }
+  }
+
+  function setAside(): void {
+    const base = `${file}.unreadable-${now()}`;
+    let to = base;
+    for (let n = 1; existsSync(to); n++) to = `${base}-${n}`;
+    try {
+      renameSync(file, to);
+      chmodSync(to, 0o600);
+      log('[phone] the file of paired phones could not be opened; it was set aside');
+    } catch {
+      log('[phone] the file of paired phones could not be opened or set aside');
+    }
+  }
+
+  /** What the file holds, or null when there is a file and it is not wholly ours. */
+  function read(): { devices: PhoneDevice[]; keys: PhoneKeys } | null {
+    try {
+      if (!lstatSync(file, { throwIfNoEntry: false })) return { devices: [], keys: {} };
+      // Both are written together, with one stamp: anything else has been changed.
+      const phones: unknown = JSON.parse(sealed.get(DEVICES, USE) ?? '');
+      const office: unknown = JSON.parse(sealed.get(KEYS, USE) ?? '');
+      if (!isRecord(phones) || !isRecord(office) || typeof phones.stamp !== 'string' || phones.stamp !== office.stamp) return null;
+      const { devices: list } = phones;
+      if (!Array.isArray(list) || list.length > PHONE_LIMITS.phones || !list.every(isDevice) || !isRecord(office.keys)) return null;
+      return { devices: list, keys: office.keys as PhoneKeys };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Writes both values. A failure is logged once a minute at most. */
+  function write(nextDevices: PhoneDevice[], nextKeys: PhoneKeys): boolean {
+    let ok = false;
+    if (loaded && sealing()) {
+      try {
+        mkdirSync(deps.dir, { recursive: true, mode: 0o700 });
+        chmodSync(deps.dir, 0o700);
+        const stamp = randomBytes(12).toString('base64url');
+        ok = sealed.setMany([
+          { ref: DEVICES, use: USE, plaintext: JSON.stringify({ stamp, devices: nextDevices }) },
+          { ref: KEYS, use: USE, plaintext: JSON.stringify({ stamp, keys: nextKeys }) }
+        ], []).ok;
+      } catch { /* reported below */ }
+    }
+    if (ok) {
+      damaged = false;
+      unsaved = false;
+      failureLoggedAt = -Infinity;
+    } else if (now() - failureLoggedAt >= FAILURE_LOG_MS) {
+      failureLoggedAt = now();
+      log('[phone] the paired phones could not be saved');
+    }
+    return ok;
+  }
+
+  /**
+   * Read once, at the first moment the system can open it, and write what was
+   * taken away and is not saved yet. True when the system can encrypt.
+   */
+  function ready(): boolean {
+    if (!sealing()) return false;
+    if (!loaded) {
+      loaded = true;
+      const got = read();
+      if (got) ({ devices, keys } = got);
+      else {
+        damaged = true;
+        setAside();
+      }
+      if (wipe && devices.length > 0) {
+        devices = [];
+        unsaved = true;
+      }
+      wipe = false;
+    }
+    if (unsaved) write(devices, keys);
+    return true;
+  }
+
+  /** For what takes away: it holds now, and is saved now or at the next chance. */
+  function takeAway(next: PhoneDevice[]): boolean {
+    devices = next;
+    unsaved = true;
+    return write(devices, keys);
+  }
+
+  function emit(what: DeviceChange['what'], id: string): void {
+    for (const cb of [...listeners]) {
+      try { cb({ id, what }); } catch { log('[phone] a listener for phone changes failed'); }
+    }
+  }
+
+  const find = (id: string): PhoneDevice | undefined => {
+    ready();
+    return devices.find((d) => d.id === id);
+  };
+  const replaced = (next: PhoneDevice): PhoneDevice[] => devices.map((d) => (d.id === next.id ? next : d));
+
+  function endCode(): void {
+    code = null;
+    pending = null;
+  }
+
+  return {
+    state: () => (!ready() ? 'no-sealing' : damaged ? 'damaged' : 'ready'),
+    list: () => {
+      ready();
+      return structuredClone(devices);
+    },
+    get: (id) => structuredClone(find(id)),
+
+    endCode,
+
+    newCode() {
+      endCode();
+      const digits = String(randomInt(10 ** PHONE_LIMITS.codeDigits)).padStart(PHONE_LIMITS.codeDigits, '0');
+      if (!ready()) return { code: digits, until: now() };
+      code = { code: digits, until: now() + PHONE_LIMITS.codeMs, tries: 0 };
+      return { code: digits, until: code.until };
+    },
+
+    tryCode(entered, phone) {
+      if (!ready() || !code) return null;
+      if (now() >= code.until) {
+        code = null;
+        return null;
+      }
+      code.tries++;
+      if (!sameCode(entered, code.code)) {
+        if (code.tries >= PHONE_LIMITS.codeTries) code = null;
+        return null;
+      }
+      code = null;
+      // A phone that is already listed takes its own place again.
+      if (devices.filter((d) => !samePublicKey(d.publicKey, phone.publicKey)).length >= PHONE_LIMITS.phones) return null;
+      pending = { request: randomBytes(16).toString('base64url'), check: checkDigits(phone.publicKey, phone.nonce), kind: phone.kind, publicKey: phone.publicKey };
+      return { request: pending.request, check: pending.check };
+    },
+
+    waiting: () => (pending ? { request: pending.request, check: pending.check, kind: pending.kind } : null),
+
+    confirm(request, name) {
+      const clean = cleanName(name);
+      if (!ready() || !pending || pending.request !== request || !clean) return null;
+      const { publicKey } = pending;
+      const others = devices.filter((d) => !samePublicKey(d.publicKey, publicKey));
+      if (others.length >= PHONE_LIMITS.phones) return null;
+      const old = devices.filter((d) => samePublicKey(d.publicKey, publicKey));
+      const device: PhoneDevice = {
+        id: randomBytes(12).toString('base64url'), name: clean, kind: pending.kind, publicKey: pending.publicKey,
+        can: [], pairedAt: now(), alerts: { kinds: [], subscription: null, stopped: false }
+      };
+      const next = [...others, device];
+      if (!write(next, keys)) return null;
+      devices = next;
+      pending = null;
+      for (const { id } of old) {
+        log(`[phone] removed ${id}`);
+        emit('removed', id);
+      }
+      log(`[phone] paired ${device.id}`);
+      emit('added', device.id);
+      return structuredClone(device);
+    },
+
+    decline(request) {
+      if (pending?.request === request) pending = null;
+    },
+
+    permit(id, can) {
+      const device = find(id);
+      if (!device || !can.every((p) => p === 'command' || p === 'approve')) return false;
+      // Approving needs commanding. Taking 'command' away takes both; asking for 'approve' alone gives nothing.
+      if (!can.includes('command') && can.includes('approve') && !device.can.includes('command')) return false;
+      const want: Permission[] = !can.includes('command') ? [] : can.includes('approve') ? ['command', 'approve'] : ['command'];
+      const changed = want.join() !== device.can.join();
+      const narrows = want.every((p) => device.can.includes(p));
+      const next = replaced({ ...device, can: want });
+      const ok = narrows ? takeAway(next) : write(next, keys);
+      if (ok) devices = next;
+      if (changed && (ok || narrows)) {
+        log(`[phone] permitted ${id}: ${want.join(', ') || 'read only'}`);
+        emit('permissions', id);
+      }
+      return ok;
+    },
+
+    rename(id, name) {
+      const device = find(id);
+      const clean = cleanName(name);
+      if (!device || !clean) return false;
+      const next = replaced({ ...device, name: clean });
+      if (!write(next, keys)) return false;
+      devices = next;
+      log(`[phone] renamed ${id}`);
+      emit('name', id);
+      return true;
+    },
+
+    setAlerts(id, alerts) {
+      const device = find(id);
+      if (!device) return;
+      takeAway(replaced({ ...device, alerts: structuredClone(alerts) }));
+      emit('alerts', id);
+    },
+
+    seen(id, at) {
+      const device = find(id);
+      if (!device) return;
+      devices = replaced({ ...device, lastSeen: at });
+      if (at - seenSavedAt >= SEEN_SAVE_MS && write(devices, keys)) seenSavedAt = at;
+    },
+
+    remove(id) {
+      if (!find(id)) return false;
+      const ok = takeAway(devices.filter((d) => d.id !== id));
+      log(`[phone] removed ${id}`);
+      emit('removed', id);
+      return ok;
+    },
+
+    removeAll() {
+      endCode();
+      if (!ready() && !loaded) {
+        wipe = true;
+        return false;
+      }
+      const gone = devices;
+      const ok = takeAway([]);
+      for (const { id } of gone) {
+        log(`[phone] removed ${id}`);
+        emit('removed', id);
+      }
+      return ok;
+    },
+
+    keys: () => {
+      ready();
+      return structuredClone(keys);
+    },
+    setKeys(next) {
+      // Loaded first, so that the phones on file are written back with the keys.
+      ready();
+      const copy = structuredClone(next);
+      if (write(devices, copy)) keys = copy;
+    },
+
+    onChange(cb) {
+      listeners.add(cb);
+      return () => { listeners.delete(cb); };
+    }
+  };
+}

@@ -145,6 +145,8 @@ export interface JobMail {
   joins?: string;
   final?: boolean;
   link?: string;
+  /** The conversation this request goes on from: the same work, tried again by another temp. */
+  after?: string;
 }
 
 export interface JobCard {
@@ -516,7 +518,8 @@ export class JobBook {
   private pieceFor(msg: JobMail, owner: string): { job: Job; piece: JobPiece } | undefined {
     const all = this.all().sort((a, b) => Number(b.job.state === 'open') - Number(a.job.state === 'open'));
     return all.find(({ piece }) => !!msg.work && this.called(piece, msg.work))
-      ?? all.find(({ job, piece }) => job.state === 'open' && piece.owner === owner && !msg.work && !!msg.conversation && piece.conversation === msg.conversation);
+      ?? all.find(({ job, piece }) => job.state === 'open' && piece.owner === owner && !msg.work && !!msg.conversation && piece.conversation === msg.conversation)
+      ?? all.find(({ job, piece }) => job.state === 'open' && !!msg.after && piece.conversation === msg.after);
   }
 
   /** The piece an agent's message is about. `stale` when it answers an earlier try. */

@@ -1,0 +1,123 @@
+'use strict';
+// HookServer.onLanded: a steer or a stop counts only once the reply that
+// carries it was written to an engine that honors it.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const loadTs = require('./load-ts.cjs');
+
+const { HookServer } = loadTs('src/core/hookServer.ts');
+const { ControlRegistry } = loadTs('src/main/control.ts');
+
+function office() {
+  const sent = [];
+  const hive = {
+    appendLog() {},
+    isGod: () => false,
+    recordSession() {},
+    registry: () => ({ godId: null, agents: { jim: { provider: 'claude' }, dex: { provider: 'codex' }, old: {} } })
+  };
+  const control = new ControlRegistry();
+  const sink = { send: (channel, payload) => sent.push([channel, payload]) };
+  const server = new HookServer(hive, () => sink, () => ({ notifications: false }), control);
+  const landed = [];
+  server.onLanded((e) => landed.push(e));
+  return { server, control, landed, sent };
+}
+
+/** One shim connection, as `serve` sees it. */
+function socketHook(server, payload, { closed = false } = {}) {
+  const conn = new EventEmitter();
+  let reply;
+  conn.destroyed = closed;
+  conn.end = (data, cb) => { reply = JSON.parse(data); cb?.(); };
+  server.serve(conn);
+  conn.emit('data', Buffer.from(`${JSON.stringify(payload)}\n`));
+  return reply;
+}
+
+/** One HTTP hook, as `onHttp` sees it. */
+function httpHook(server, agentId, payload, { closed = false } = {}) {
+  const req = Object.assign(new EventEmitter(), {
+    method: 'POST', url: `/hook/${agentId}`, headers: {}, socket: { destroyed: closed }
+  });
+  const res = { destroyed: closed, writeHead() { return this; }, end(_data, cb) { cb?.(); } };
+  server.httpTokenOk = () => true;
+  server.onHttp(req, res);
+  req.emit('data', Buffer.from(JSON.stringify(payload)));
+  req.emit('end');
+}
+
+test('a steer lands when the reply that carries it is written', () => {
+  for (const hook of [
+    (s) => socketHook(s, { agent_id: 'jim', hook_event_name: 'PostToolUse' }),
+    (s) => httpHook(s, 'jim', { hook_event_name: 'PostToolUse' })
+  ]) {
+    const { server, control, landed, sent } = office();
+    control.steer('jim', 'go left');
+    hook(server);
+    assert.deepEqual(landed, [{ agentId: 'jim', what: 'steer', text: 'go left', note: 1 }]);
+    assert.ok(sent.some(([channel]) => channel === 'hive:steerLanded'), 'the window still hears it');
+  }
+});
+
+test('nothing lands on a closed socket, and the steer is kept', () => {
+  for (const hook of [
+    (s) => socketHook(s, { agent_id: 'jim', hook_event_name: 'PostToolUse' }, { closed: true }),
+    (s) => httpHook(s, 'jim', { hook_event_name: 'PostToolUse' }, { closed: true })
+  ]) {
+    const { server, control, landed } = office();
+    control.steer('jim', 'go left');
+    hook(server);
+    control.halt('jim');
+    hook(server);
+    assert.deepEqual(landed, []);
+    assert.equal(control.snapshot('jim').pendingSteers, 1);
+  }
+});
+
+test('a stop lands on any event of Claude Code', () => {
+  for (const event of ['PreToolUse', 'PostToolUse', 'Stop', 'UserPromptSubmit']) {
+    for (const agent of ['jim', 'old']) {
+      const { server, control, landed } = office();
+      control.halt(agent);
+      const reply = socketHook(server, { agent_id: agent, hook_event_name: event });
+      assert.equal(reply.continue, false);
+      assert.deepEqual(landed, [{ agentId: agent, what: 'stop' }], `${agent} ${event}`);
+    }
+  }
+});
+
+test('a stop on Codex\'s PreToolUse does not count, and on its other events it does', () => {
+  const { server, control, landed } = office();
+  control.halt('dex');
+  httpHook(server, 'dex', { hook_event_name: 'PreToolUse' });
+  socketHook(server, { agent_id: 'dex', hook_event_name: 'PreToolUse' });
+  assert.deepEqual(landed, []);
+  socketHook(server, { agent_id: 'dex', hook_event_name: 'PostToolUse' });
+  httpHook(server, 'dex', { hook_event_name: 'Stop' });
+  assert.deepEqual(landed, [{ agentId: 'dex', what: 'stop' }, { agentId: 'dex', what: 'stop' }]);
+});
+
+test('a status tick is no stop, and an unsubscribed listener hears nothing', () => {
+  const { server, control, landed } = office();
+  control.halt('jim');
+  socketHook(server, { agent_id: 'jim', hook_event_name: 'Status' });
+  socketHook(server, { agent_id: 'jim', hook_event_name: 'CostSample' });
+  assert.deepEqual(landed, []);
+  const late = [];
+  server.onLanded((e) => late.push(e))();
+  socketHook(server, { agent_id: 'jim', hook_event_name: 'Stop' });
+  assert.equal(landed.length, 1);
+  assert.deepEqual(late, []);
+});
+
+test('a listener that throws changes nothing for the engine', (t) => {
+  const { server, control, landed } = office();
+  const logged = t.mock.method(console, 'error', () => {});
+  server.onLanded(() => { throw new Error('phone gone'); });
+  control.halt('jim');
+  assert.equal(socketHook(server, { agent_id: 'jim', hook_event_name: 'Stop' }).continue, false);
+  assert.equal(landed.length, 1);
+  assert.equal(logged.mock.callCount(), 1);
+});

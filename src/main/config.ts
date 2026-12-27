@@ -12,6 +12,7 @@ import { withAgentSkillOff, type AgentSkillsOffMap } from '../shared/agentSkills
 import { withCodexMemory } from '../shared/codexMemory';
 import { type TokenLimits } from '../shared/tokenLimits';
 import { MAX_AGENT_TOKEN_CAP } from '../shared/tokenCaps';
+import { normalizeLevels, type LevelsConfig } from '../shared/levels';
 import { expandTilde, normalizeHiveHome } from './fs';
 import { pruneDeletedHives, type HiveProbe } from '../shared/hivePaths';
 import type { TaskHygieneConfig } from '../shared/taskHygiene';
@@ -232,6 +233,10 @@ export interface HarnessConfig {
    *  model ids only: it is never passed to another provider's CLI. Unset = the
    *  usual precedence (defaultModel, then the role default). Config only for now. */
   subAgentDefaultModel?: string;
+  /** The model and effort a temp gets for its job's level, and the highest
+   *  level it may start at without asking (shared/levels.ts). Unset is the
+   *  defaults. */
+  levels?: LevelsConfig;
   /** Which provider powers the GOD orchestrator ("Michael"). The persona is
    *  constant; only its engine is selectable. Default 'claude'. Eligible providers
    *  are those that can receive inbox (claude/codex/antigravity/qwen). */
@@ -941,6 +946,7 @@ function readWhole(): HarnessConfig {
     const cfg = withResponseStyleDefault(
       normalizeStoredHomes(migrateGodModel(migrateOpus55Default(migrateTempsOnV053(migrateTriggersV1(migrateCompactBarV056(withTriggerDefaults({ ...DEFAULTS, ...parsed })))))))
     );
+    if (cfg.levels !== undefined) cfg.levels = normalizeLevels(cfg.levels);
     // A migration above may have saved the file, which changes its identity:
     // keep the result against the identity AFTER, or the next read misses once.
     try { const st = statSync(p); id = { ino: st.ino, size: st.size, mtimeMs: st.mtimeMs }; } catch { id = null; }
@@ -1082,6 +1088,7 @@ export function writeConfig(patch: Partial<HarnessConfig>): HarnessConfig {
     next.harnessHome = home;
     next.recentHives = recentHives;
   }
+  if (patch.levels !== undefined) next.levels = normalizeLevels(patch.levels);
   // The response style is free text a person types into Settings, so bound it
   // HERE too rather than only on read: the file on disk should never hold a
   // value we would refuse to use, and Settings reads back what it saved.

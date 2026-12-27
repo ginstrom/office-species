@@ -1,7 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (unreleased)
 
+- See your office from your phone: who's waiting, the jobs and the agents, over your own network with nothing hosted. It's off until you turn it on in Settings → Phone. [The guide](https://github.com/ginstrom/office-species/blob/main/docs/phone.md) has the steps, for iPhone and Android
+- Alerts on your phone when someone needs an answer, a job didn't work out or a job is delivered. They name nothing, and are sent only while you're away from the computer
+- With your permission, a phone can give the bear work, answer questions, send agents notes, and pause, resume and stop them
+- With one more permission, a phone can allow or deny what an agent asks to run, while you're away. What you allow runs on your computer. Under Wayland the app can't tell that you're away, so approvals stay at the computer
+- Phone support is new and has been tried on a simulator and an emulator, not on real phones. No alert has been seen to arrive on an iPhone. Android may hold alerts while the phone sleeps deeply, and can't tell the app that you turned them off in its Settings. The phone's text in languages other than Japanese and English is an unchecked draft
+- Fixed: an agent could get any program started outside its sandbox by asking for a temp. A temp now runs only an engine the app knows. If the request adds flags other than the model and effort, you're asked first, in Ask Me, on Claude Code and Codex. Other engines refuse them. Your own default command and its flags work as before
+- A copy of an agent asks as well if the agent's flags aren't the ones you hired it with or last picked. For an agent from before this update, pick its model in Edit and save. That also clears flags you typed for it
+- A temp's job can start on a cheaper model, and move up when the temp gets stuck. The agent that asks for a temp says whether the job is routine, normal or hard. You choose the model and effort for each in Settings → Temp levels
+- A temp above the level you allow asks you first, in Ask Me. So does one whose agent names a model, or a higher effort, that isn't in the rows you allow, even a cheaper model
+- After this update, a copy of an agent you already have may ask too, until you open Edit on that agent, pick its model and save. If the copy was for a Slack message, a webhook or a schedule and nobody answers in 2 minutes, the bear takes it
+- A new temp now waits while the office's token limit is spent, or its engine's usage window is full. A routine one doesn't
+- A Finished list shows each temp's job, how it ended and what it cost, estimated at list price. Attempts at one job are together
+- Long tests no longer keep an agent busy. Agents run them with `md-run`, which keeps the whole log on disk and hands them a short receipt. If a run is slow, the agent ends its turn and gets one message when it's done. In ask-first mode it asks before every command it runs. You can't tell it to stop asking, because that would let any command through. Codex may ask twice for one run. An agent whose own command line sets when it asks can still be told to stop asking
+- On Linux that hand-off doesn't work: `md-run` waits for the command to end. A Claude Code agent can run it in its own background and be told when it ends, but a Codex agent may have to check on a long one. Codex also waits on any computer when its folder isn't in a git repository
+- Fixed: an agent could change the scripts that carry your approvals, and so approve its own requests. These, and each agent's engine settings, are now in `.office-species` in your home folder, where Claude Code and Codex agents can't write from their sandbox. The exception is a Codex agent whose project is your home folder itself. Your agents keep their sessions and sign-ins. Codex agents ask again about commands you'd told them to always allow, and anything you added yourself to an agent's own Codex, Pi, OpenCode or Crush settings has to be added again. Crush agents also have to sign in again if you signed in from inside Crush. If you back up an office, back up that folder too. If you go back to an older version, Codex and Pi agents start in new sessions. When you come forward again they go on with the ones from before, and what they did in the older version isn't brought along
+- Fixed: on a Mac or Linux, a new Codex agent couldn't find commands the office gives it, such as `md-run`, or ones on your own shell's `PATH`, and a restarted one could keep what it was first started with
+- Fixed: a new Codex temp could ask the orchestrator for work before its job reached it
 - Fixed: going on with one of an agent's cut-off jobs did nothing if it had another. It works on that one now, and leaves the others until you say so
 - Fixed: Wake, and sending a message, could give an agent a new session without asking. They check the same things as Go on now, and an agent in a new session is always told
 - Fixed: when the app was closed or killed, a command Codex was running could carry on, and finish after its job said "Cut off". It's stopped with the app, or the next time you open it. If it can't be, Go on tells you

@@ -25,12 +25,12 @@ test('Codex remote uses a short stable per-agent home alias', {
   assert.match(codexRemoteEndpoint(first), /^unix:\/\/\/tmp\//);
 });
 
-test('the default alias root yields a socket within sun_path', () => {
+test('the alias root yields a socket within sun_path', () => {
   // The real hive home that failed with "path must be shorter than SUN_LEN".
   const realHome =
-    '/Users/vyapakgoyal/Documents/OfficeSpecies/hive/agents/dev2-mrxb3l43/.codex';
+    '/Users/vyapakgoyal/.office-species/0123abcd/agents/dev2-mrxb3l43/.codex';
   const socket =
-    codexRemoteAliasPath(realHome, 'dev2-mrxb3l43') + '/' + CODEX_REMOTE_SOCKET_RELATIVE;
+    codexRemoteAliasPath(realHome, 'dev2-mrxb3l43', '/Users/vyapakgoyal/.office-species/c') + '/' + CODEX_REMOTE_SOCKET_RELATIVE;
   assert.ok(
     socket.length < CODEX_REMOTE_SOCKET_MAX,
     `socket path is ${socket.length} bytes: ${socket}`
@@ -42,7 +42,7 @@ test('the default alias root yields a socket within sun_path', () => {
 test('an over-long alias root is rejected instead of failing at bind time', () => {
   const tmpdirStyle = '/var/folders/v6/9f10q5d148z7bxdzhr22xl7r0000gn/T/species-codex';
   assert.equal(codexRemoteSocketFits(codexRemoteAliasPath('/h/.codex', 'a', tmpdirStyle)), false);
-  assert.equal(codexRemoteSocketFits(codexRemoteAliasPath('/h/.codex', 'a')), true);
+  assert.equal(codexRemoteSocketFits(codexRemoteAliasPath('/h/.codex', 'a', '/Users/me/.office-species/c')), true);
 });
 
 test('the remote endpoint precedes a fresh Codex invocation and never goes on a resume', () => {

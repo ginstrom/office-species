@@ -36,6 +36,10 @@ Finished jobs also fill the bear's ledger and a shelf of souvenirs in the break 
 
 ![Hiring: a gibbon, a pig, a shark, a colt, a kangaroo, a frog and a donkey to choose from](docs/media/hiring.png)
 
+## From your phone
+
+New in 0.1.0, which isn't released yet: see who's waiting and what's being done from your phone, and answer from there. It goes over your own network, and we host nothing. It's off until you turn it on. [The guide](docs/phone.md) says what it can do and how to set it up. It hasn't been tried on a real phone yet.
+
 ## Installing
 
 Get the [latest release](https://github.com/ginstrom/office-species/releases/latest), or use one of the commands below. You also need a logged-in agent CLI, such as Claude Code or Codex.
@@ -71,6 +75,7 @@ It runs agents under your own logins. Claude Code and Codex agents can read file
 
 ## Documents
 
+- [Your phone](docs/phone.md): set it up, what leaves the computer, and how to remove it
 - [Design](docs/designs/office-species.md): the cast, the jokes, localization, and how this relates to upstream
 - [Roadmap](docs/roadmap.md): what gets built, in what order, and how we know each step is done
 - [Adding a language](docs/languages.md): a folder, some jokes, and voices if you like

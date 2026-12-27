@@ -65,9 +65,40 @@ export function periodStart(period: TokenPeriod, now: number): number {
   return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
 }
 
+/** When the period that holds `now` ends, or null for the rolling one, which has no such moment. */
+export function periodEnd(period: TokenPeriod, now: number): number | null {
+  if (period === '5h') return null;
+  const d = new Date(periodStart(period, now));
+  if (period === 'month') return new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime();
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + (period === 'week' ? 7 : 1)).getTime();
+}
+
 /** How a period reads inside a sentence, for the breaker's reason. English,
  *  like every breaker reason: it is the agent's message, not a screen. */
 const PHRASE: Record<TokenPeriod, string> = { '5h': 'in the last 5 hours', day: 'today', week: 'this week', month: 'this month' };
+
+const fmt = (n: number): string => Math.round(n).toLocaleString('en-US');
+
+/** What the office used in its limit's period, when that is over the limit. */
+export interface OfficeOver { used: number; limit: TokenLimit }
+
+/** Is the office over its own limit? Null when it isn't, or has none. */
+export function officeOver(opts: {
+  limits: TokenLimits | undefined;
+  counted: readonly string[];
+  used: (agentId: string, period: TokenPeriod) => number;
+}): OfficeOver | null {
+  const limit = normalizeTokenLimit(opts.limits?.office);
+  if (!limit) return null;
+  let used = 0;
+  for (const id of opts.counted) used += opts.used(id, limit.period);
+  return used > limit.cap ? { used, limit } : null;
+}
+
+/** "1,200 tokens today across the office, over its limit of 1,000" */
+export function officeOverText({ used, limit }: OfficeOver): string {
+  return `${fmt(used)} tokens ${PHRASE[limit.period]} across the office, over its limit of ${fmt(limit.cap)}`;
+}
 
 /**
  * Which agents are over a limit now, and why. `managed` are the agents the
@@ -83,27 +114,22 @@ export function overLimits(opts: {
   used: (agentId: string, period: TokenPeriod) => number;
 }): Map<string, string> {
   const out = new Map<string, string>();
-  const fmt = (n: number): string => Math.round(n).toLocaleString('en-US');
   for (const id of opts.managed) {
     const own = normalizeTokenLimit(opts.limits?.agents?.[id]);
     if (!own) continue;
     const used = opts.used(id, own.period);
     if (used > own.cap) out.set(id, `token limit: ${fmt(used)} tokens ${PHRASE[own.period]}, over this agent's limit of ${fmt(own.cap)}`);
   }
-  const office = normalizeTokenLimit(opts.limits?.office);
-  if (office) {
-    let total = 0;
-    for (const id of opts.counted) total += opts.used(id, office.period);
-    if (total > office.cap) {
-      let top: string | null = null;
-      let most = -1;
-      for (const id of opts.managed) {
-        const u = opts.used(id, office.period);
-        if (u > most) { most = u; top = id; }
-      }
-      if (top && most > 0 && !out.has(top)) {
-        out.set(top, `office token limit: ${fmt(total)} tokens ${PHRASE[office.period]} across the office, over its limit of ${fmt(office.cap)} (this agent used the most, ${fmt(most)})`);
-      }
+  const over = officeOver(opts);
+  if (over) {
+    let top: string | null = null;
+    let most = -1;
+    for (const id of opts.managed) {
+      const u = opts.used(id, over.limit.period);
+      if (u > most) { most = u; top = id; }
+    }
+    if (top && most > 0 && !out.has(top)) {
+      out.set(top, `office token limit: ${officeOverText(over)} (this agent used the most, ${fmt(most)})`);
     }
   }
   return out;

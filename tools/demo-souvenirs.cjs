@@ -57,9 +57,13 @@ const setup = { code, out: OUT, still, workers: ['pig', 'frog', 'kangaroo'], con
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await o.send('Input.dispatchMouseEvent', { type, ...at, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
     await sleep(400);
   };
-  const explains = async (place, what, who, line) => {
+  /** An animal walking past takes a click meant for the shelf behind it, so click again, as a person would. */
+  const opens = (place, what) => o.until(`${what}'s note`, async () => {
     await click(place);
-    assert.equal(await o.run(`document.querySelector('.cth-souvenir')?.dataset.souvenir ?? null`), what);
+    return o.run(`document.querySelector('.cth-souvenir')?.dataset.souvenir === '${what}'`);
+  });
+  const explains = async (place, what, who, line) => {
+    await opens(place, what);
     const note = await read('.cth-souvenir');
     for (const wanted of [flavor.cast[who].name, line]) assert.ok(note.includes(wanted), `${what} doesn't say ${wanted}: ${note}`);
   };
@@ -77,7 +81,7 @@ const setup = { code, out: OUT, still, workers: ['pig', 'frog', 'kangaroo'], con
     await o.run(`document.querySelector('.cth-results header button').click()`);
     await sleep(15_500); // or the next one gets no finale
     // The count may only move once the finale is over, and never back.
-    await click(0);
+    await opens(0, 'shelf');
     await o.run(`(() => { const p = () => document.querySelector('.cth-souvenir-next')?.textContent; window.counts = [p()]; new MutationObserver(() => { const now = p(); if (now && now !== window.counts.at(-1)) window.counts.push(now, !!document.querySelector('.cth-finale')); }).observe(document.body, { childList: true, subtree: true, characterData: true }); })()`);
     await deliver('job-2', JOBS[1]);
     assert.equal(await stamps(), 2);

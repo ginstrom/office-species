@@ -48,11 +48,12 @@ export interface SpawnedCard {
   accent?: string;
 }
 
-/** The value of `--model`, in either `--model x` or `--model=x` form. Every
+/** The last value of `--model`, in either `--model x` or `--model=x` form. A
+ *  wrapper's line can have the person's own first (engineWords.ts). Every
  *  provider preset uses `--model` (agentProvider.ts). Undefined when absent, or
  *  when what follows the flag is another flag. */
 export function modelFromArgs(args: readonly string[]): string | undefined {
-  for (let i = 0; i < args.length; i++) {
+  for (let i = args.length - 1; i >= 0; i--) {
     const a = args[i];
     if (a.startsWith('--model=')) return a.slice('--model='.length) || undefined;
     if (a === '--model') {
@@ -83,7 +84,7 @@ export function spawnedCard(input: SpawnedCardInput): SpawnedCard {
 
 /** Session effort flags used by Claude Code and Codex. No flag means the engine default. */
 export function effortFromArgs(args: readonly string[]): string | undefined {
-  for (let i = 0; i < args.length; i++) {
+  for (let i = args.length - 1; i >= 0; i--) {
     if (args[i] === '--effort' && args[i + 1] && !args[i + 1].startsWith('-')) return args[i + 1];
     if (args[i].startsWith('--effort=')) return args[i].slice(9) || undefined;
     const match = args[i].match(/^(?:--config=|-c=?)?model_reasoning_effort=["']?([a-z]+)["']?$/);

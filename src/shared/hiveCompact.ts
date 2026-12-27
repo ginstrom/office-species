@@ -1,7 +1,7 @@
 import { GIT_CONFIG_ALLOW, parseConfigList, privateConfigText } from './gitConfigAllow';
 
 /**
- * The reclaim half of the hive repo fix, shipped into `<hive>/bin`.
+ * The reclaim half of the hive repo fix, shipped into the hive's private `bin` (main/hivePrivate.ts).
  *
  * shared/hiveRepo.ts stops the repo TAKING anything more. It cannot give back
  * what is already in history: untracking a file drops it from the index, and
@@ -28,8 +28,8 @@ export const HIVE_COMPACT_SCRIPT = `#!/usr/bin/env node
 /* Reclaim the space the hive repo took before it learned not to.
  *
  * Usage, with Office Species CLOSED:
- *   node <hive>/bin/hive-compact.cjs            report only, changes nothing
- *   node <hive>/bin/hive-compact.cjs --yes      do it
+ *   node hive-compact.cjs            report only, changes nothing
+ *   node hive-compact.cjs --yes      do it
  *
  * It rewrites history, so every commit id in the hive repo changes. Nothing
  * outside the hive reads those ids. No file in the working tree is touched.
@@ -41,7 +41,9 @@ const net = require('net');
 const os = require('os');
 const path = require('path');
 
-const ROOT = path.resolve(__dirname, '..');
+// This script is in the hive's private folder, where the file "hive" says whose it is (main/hivePrivate.ts).
+const PLACE = path.resolve(__dirname, '..');
+const ROOT = fs.readFileSync(path.join(PLACE, 'hive'), 'utf8');
 // The hive's real path: a hive reached through a link is still the hive, and
 // a git that sits inside it is never the one to run.
 let REAL_ROOT = ROOT;
@@ -202,7 +204,7 @@ function repoBytes() {
 function appearsRunning() {
   // A hive too deep for a socket keeps it in the temp folder (core/hookSockPlace.ts).
   const name = 'md-hive-' + require('crypto').createHash('sha256').update(ROOT).digest('hex').slice(0, 16);
-  return [path.join(ROOT, 'hooks.sock'), path.join(require('os').tmpdir(), name, 'hooks.sock'), path.join('/tmp', name, 'hooks.sock')].some(socketAnswers);
+  return [path.join(PLACE, 'hooks.sock'), path.join(ROOT, 'hooks.sock'), path.join(require('os').tmpdir(), name, 'hooks.sock'), path.join('/tmp', name, 'hooks.sock')].some(socketAnswers);
 }
 
 function socketAnswers(sock) {

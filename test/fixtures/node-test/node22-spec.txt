@@ -1,0 +1,346 @@
+▶ group
+  ✖ adds (1.581ms)
+  ✔ passes (0.121584ms)
+  ▶ inner
+    ✖ deep (0.099375ms)
+  ✖ inner (0.284958ms)
+✖ group (3.268291ms)
+▶ parent with passing children fails itself
+  ✔ child ok (0.074458ms)
+✖ parent with passing children fails itself (0.330666ms)
+▶ parent fails only through child
+  ✖ bad child (0.259792ms)
+✖ parent fails only through child (0.689541ms)
+▶ hooked
+  ✖ never one
+  ✖ never two
+✖ hooked (0.247125ms)
+▶ each hooked
+  ✖ victim (0.282875ms)
+✖ each hooked (0.425125ms)
+▶ after hooked
+  ✔ fine (0.110625ms)
+✖ after hooked (0.228917ms)
+not ok 99 - printed by a test
+✖ printed (1ms)
+✖ slow (50.771708ms)
+✖ later (0.171083ms) # TODO
+✖ later with words (0.209833ms) # not yet # really
+﹣ skipped (0.060292ms) # SKIP
+✖ twin (0.082208ms)
+✖ twin (0.072459ms)
+✖ a > b # c "q" 's' \ 日本語 (0.066542ms)
+✖ not a todo # TODO (0.254333ms)
+✖ coloured [31mred[0m (0.082667ms)
+✔ logs (0.208458ms)
+✖ object diff (1.135917ms)
+node:internal/modules/cjs/loader:1228
+  throw err;
+  ^
+
+Error: Cannot find module 'nope-module'
+Require stack:
+- /work/sample/test/load.test.cjs
+    at Function._resolveFilename (node:internal/modules/cjs/loader:1225:15)
+    at Function._load (node:internal/modules/cjs/loader:1055:27)
+    at TracingChannel.traceSync (node:diagnostics_channel:322:14)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:220:24)
+    at Module.require (node:internal/modules/cjs/loader:1311:12)
+    at require (node:internal/modules/helpers:136:16)
+    at Object.<anonymous> (/work/sample/test/load.test.cjs:1:1)
+    at Module._compile (node:internal/modules/cjs/loader:1554:14)
+    at Object..js (node:internal/modules/cjs/loader:1706:10)
+    at Module.load (node:internal/modules/cjs/loader:1289:32) {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: [
+    '/work/sample/test/load.test.cjs'
+  ]
+}
+
+Node.js v22.14.0
+✖ test/load.test.cjs (36.41275ms)
+ℹ tests 23
+ℹ suites 5
+ℹ pass 4
+ℹ fail 13
+ℹ cancelled 3
+ℹ skipped 1
+ℹ todo 2
+ℹ duration_ms 564.344084
+
+✖ failing tests:
+
+test at test/a.test.cjs:6:3
+✖ adds (1.581ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 2
+  
+      at TestContext.<anonymous> (/work/sample/test/a.test.cjs:6:29)
+      at Test.runInAsyncScope (node:async_hooks:211:14)
+      at Test.run (node:internal/test_runner/test:979:25)
+      at Test.start (node:internal/test_runner/test:877:17)
+      at node:internal/test_runner/test:1356:71
+      at node:internal/per_context/primordials:483:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:451:29)
+      at node:internal/per_context/primordials:483:9
+      at Array.map (<anonymous>) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 2,
+    operator: 'strictEqual'
+  }
+
+test at test/a.test.cjs:9:5
+✖ deep (0.099375ms)
+  Error: boom
+  second line
+      at TestContext.<anonymous> (/work/sample/test/a.test.cjs:9:30)
+      at Test.runInAsyncScope (node:async_hooks:211:14)
+      at Test.run (node:internal/test_runner/test:979:25)
+      at Test.start (node:internal/test_runner/test:877:17)
+      at node:internal/test_runner/test:1356:71
+      at node:internal/per_context/primordials:483:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:451:29)
+      at node:internal/per_context/primordials:483:9
+      at Array.map (<anonymous>)
+
+test at test/a.test.cjs:13:1
+✖ parent with passing children fails itself (0.330666ms)
+  AssertionError [ERR_ASSERTION]: parent broke
+      at TestContext.<anonymous> (/work/sample/test/a.test.cjs:15:10)
+      at async Test.run (node:internal/test_runner/test:980:9)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:677:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail'
+  }
+
+test at test/a.test.cjs:19:11
+✖ bad child (0.259792ms)
+  AssertionError [ERR_ASSERTION]: child broke
+      at TestContext.<anonymous> (/work/sample/test/a.test.cjs:19:44)
+      at Test.runInAsyncScope (node:async_hooks:211:14)
+      at Test.run (node:internal/test_runner/test:979:25)
+      at Test.start (node:internal/test_runner/test:877:17)
+      at TestContext.test (node:internal/test_runner/test:307:20)
+      at TestContext.<anonymous> (/work/sample/test/a.test.cjs:19:11)
+      at Test.runInAsyncScope (node:async_hooks:211:14)
+      at Test.run (node:internal/test_runner/test:979:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:677:18)
+      at Test.postRun (node:internal/test_runner/test:1090:19) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '=='
+  }
+
+test at test/a.test.cjs:24:3
+✖ never one
+  'test did not finish before its parent and was cancelled'
+
+test at test/a.test.cjs:25:3
+✖ never two
+  'test did not finish before its parent and was cancelled'
+
+test at test/a.test.cjs:22:1
+✖ hooked (0.247125ms)
+  Error: before hook broke
+      at SuiteContext.<anonymous> (/work/sample/test/a.test.cjs:23:24)
+      at TestHook.runInAsyncScope (node:async_hooks:211:14)
+      at TestHook.run (node:internal/test_runner/test:979:25)
+      at TestHook.run (node:internal/test_runner/test:1270:18)
+      at TestHook.run (node:internal/util:544:20)
+      at Suite.runHook (node:internal/test_runner/test:898:20)
+      at Suite.run (node:internal/test_runner/test:1352:18)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:677:7)
+
+test at test/a.test.cjs:30:3
+✖ victim (0.282875ms)
+  Error: beforeEach broke
+      at TestContext.<anonymous> (/work/sample/test/a.test.cjs:29:28)
+      at TestHook.runInAsyncScope (node:async_hooks:211:14)
+      at TestHook.run (node:internal/test_runner/test:979:25)
+      at TestHook.run (node:internal/test_runner/test:1270:18)
+      at Suite.runHook (node:internal/test_runner/test:898:20)
+      at Test.run (node:internal/test_runner/test:955:27)
+      at Test.start (node:internal/test_runner/test:877:17)
+      at node:internal/test_runner/test:1356:71
+      at node:internal/per_context/primordials:483:82
+      at new Promise (<anonymous>)
+
+test at test/a.test.cjs:33:1
+✖ after hooked (0.228917ms)
+  Error: after hook broke
+      at SuiteContext.<anonymous> (/work/sample/test/a.test.cjs:34:23)
+      at TestHook.runInAsyncScope (node:async_hooks:211:14)
+      at TestHook.run (node:internal/test_runner/test:979:25)
+      at TestHook.run (node:internal/test_runner/test:1270:18)
+      at TestHook.run (node:internal/util:544:20)
+      at Suite.runHook (node:internal/test_runner/test:898:20)
+      at node:internal/test_runner/test:1336:38
+      at node:internal/util:544:20
+      at Suite.run (node:internal/test_runner/test:1359:13)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:677:7)
+
+test at test/a.test.cjs:38:1
+✖ slow (50.771708ms)
+  'test timed out after 50ms'
+
+test at test/a.test.cjs:39:1
+✖ later (0.171083ms) # TODO
+  AssertionError [ERR_ASSERTION]: todo
+      at TestContext.<anonymous> (/work/sample/test/a.test.cjs:39:46)
+      at Test.runInAsyncScope (node:async_hooks:211:14)
+      at Test.run (node:internal/test_runner/test:979:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:677:18)
+      at Test.postRun (node:internal/test_runner/test:1090:19)
+      at Test.run (node:internal/test_runner/test:1018:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:677:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail'
+  }
+
+test at test/a.test.cjs:40:1
+✖ later with words (0.209833ms) # not yet # really
+  AssertionError [ERR_ASSERTION]: todo
+      at TestContext.<anonymous> (/work/sample/test/a.test.cjs:40:71)
+      at Test.runInAsyncScope (node:async_hooks:211:14)
+      at Test.run (node:internal/test_runner/test:979:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:677:18)
+      at Test.postRun (node:internal/test_runner/test:1090:19)
+      at Test.run (node:internal/test_runner/test:1018:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:677:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail'
+  }
+
+test at test/a.test.cjs:42:1
+✖ twin (0.082208ms)
+  AssertionError [ERR_ASSERTION]: first twin
+      at TestContext.<anonymous> (/work/sample/test/a.test.cjs:42:29)
+      at Test.runInAsyncScope (node:async_hooks:211:14)
+      at Test.run (node:internal/test_runner/test:979:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:677:18)
+      at Test.postRun (node:internal/test_runner/test:1090:19)
+      at Test.run (node:internal/test_runner/test:1018:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:677:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail'
+  }
+
+test at test/a.test.cjs:43:1
+✖ twin (0.072459ms)
+  AssertionError [ERR_ASSERTION]: second twin
+      at TestContext.<anonymous> (/work/sample/test/a.test.cjs:43:29)
+      at Test.runInAsyncScope (node:async_hooks:211:14)
+      at Test.run (node:internal/test_runner/test:979:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:677:18)
+      at Test.postRun (node:internal/test_runner/test:1090:19)
+      at Test.run (node:internal/test_runner/test:1018:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:677:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail'
+  }
+
+test at test/a.test.cjs:44:1
+✖ a > b # c "q" 's' \ 日本語 (0.066542ms)
+  AssertionError [ERR_ASSERTION]: odd name
+      at TestContext.<anonymous> (/work/sample/test/a.test.cjs:44:51)
+      at Test.runInAsyncScope (node:async_hooks:211:14)
+      at Test.run (node:internal/test_runner/test:979:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:677:18)
+      at Test.postRun (node:internal/test_runner/test:1090:19)
+      at Test.run (node:internal/test_runner/test:1018:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:677:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail'
+  }
+
+test at test/a.test.cjs:45:1
+✖ not a todo # TODO (0.254333ms)
+  AssertionError [ERR_ASSERTION]: hash
+      at TestContext.<anonymous> (/work/sample/test/a.test.cjs:45:42)
+      at Test.runInAsyncScope (node:async_hooks:211:14)
+      at Test.run (node:internal/test_runner/test:979:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:677:18)
+      at Test.postRun (node:internal/test_runner/test:1090:19)
+      at Test.run (node:internal/test_runner/test:1018:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:677:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail'
+  }
+
+test at test/a.test.cjs:46:1
+✖ coloured [31mred[0m (0.082667ms)
+  AssertionError [ERR_ASSERTION]: colour
+      at TestContext.<anonymous> (/work/sample/test/a.test.cjs:46:52)
+      at Test.runInAsyncScope (node:async_hooks:211:14)
+      at Test.run (node:internal/test_runner/test:979:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:677:18)
+      at Test.postRun (node:internal/test_runner/test:1090:19)
+      at Test.run (node:internal/test_runner/test:1018:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:677:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail'
+  }
+
+test at test/a.test.cjs:48:1
+✖ object diff (1.135917ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   a: 1,
+  -   a: 2,
+      b: [
+        1,
+  +     2
+  -     3
+      ]
+    }
+  
+      at TestContext.<anonymous> (/work/sample/test/a.test.cjs:48:36)
+      at Test.runInAsyncScope (node:async_hooks:211:14)
+      at Test.run (node:internal/test_runner/test:979:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:677:18)
+      at Test.postRun (node:internal/test_runner/test:1090:19)
+      at Test.run (node:internal/test_runner/test:1018:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:677:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { a: 1, b: [ 1, 2 ] },
+    expected: { a: 2, b: [ 1, 3 ] },
+    operator: 'deepStrictEqual'
+  }
+
+test at test/load.test.cjs:1:1
+✖ test/load.test.cjs (36.41275ms)
+  'test failed'

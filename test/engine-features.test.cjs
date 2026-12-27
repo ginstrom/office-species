@@ -122,3 +122,58 @@ test('md-models still lists the engines when the features fail', async () => {
   assert.equal(row(answer, 'claude').features, undefined);
   assert.doesNotMatch(answer.text, /Can: /);
 });
+
+const list = (engine, models, source = 'engine') => ({ engine, source, models, readAt: 1 });
+const LIVE = {
+  claude: list('claude', [
+    { id: 'opus', resolved: 'claude-opus-x', label: 'Opus X', efforts: ['low', 'high'], isDefault: true },
+    { id: 'claude-small-1', resolved: 'claude-small-1', label: 'Small 1', efforts: [] }
+  ]),
+  codex: list('codex', [{ id: 'gpt-x', label: 'GPT-X', efforts: ['low', 'xhigh'], defaultEffort: 'low' }])
+};
+const NOT_CHECKED = /the app's own list: its own couldn't be checked/;
+
+test('md-models lists the models the engines offer, with their efforts said once', async () => {
+  const efforts = ['low', 'high'];
+  const claude = list('claude', [
+    ...LIVE.claude.models,
+    { id: 'sonnet', resolved: 'claude-sonnet-x', label: 'Sonnet X', efforts },
+    { id: 'claude-old-1', label: 'Old 1', efforts, overflow: true },
+    { id: 'claude-old-2', label: 'Old 2', efforts, overflow: true }
+  ]);
+  const codex = list('codex', [
+    { id: 'gpt-a', label: 'A', efforts: ['low', 'xhigh'] }, { id: 'gpt-b', label: 'B', efforts: ['low'] }, { id: 'gpt-c', label: 'C', efforts: ['low', 'xhigh'] }
+  ]);
+  const answer = await models(undefined, { live: async (engine) => (engine === 'claude' ? claude : codex) }).read();
+  assert.match(line(answer, 'claude'), /Models, with efforts low\/high unless in brackets: default \(leave "model" out\), opus \(Opus X\), claude-small-1 \[no efforts\], sonnet \(Sonnet X\) \(2 older ones in --json\)\./);
+  assert.match(line(answer, 'codex'), /Models, with efforts low\/xhigh unless in brackets: default \(leave "model" out\), gpt-a, gpt-b \[low\], gpt-c\./);
+  assert.doesNotMatch(answer.text, /claude-old/);
+  assert.doesNotMatch(answer.text, NOT_CHECKED);
+  assert.deepEqual(row(answer, 'claude').models.map((m) => m.id), [null, 'opus', 'claude-small-1', 'sonnet', 'claude-old-1', 'claude-old-2']);
+  assert.deepEqual(row(answer, 'claude').models[1], { id: 'opus', label: 'Opus X', resolved: 'claude-opus-x', efforts });
+  assert.deepEqual(row(answer, 'claude').models.at(-1), { id: 'claude-old-2', label: 'Old 2', efforts, overflow: true });
+  assert.equal(row(answer, 'claude').modelsFrom, 'engine');
+  assert.equal(row(answer, 'grok').modelsFrom, undefined);
+});
+
+test('md-models says when a list is the app\'s own, and doesn\'t wait for a slow engine', async () => {
+  const plain = row(await models().read(), 'claude').models;
+  for (const live of [
+    async (engine) => list(engine, [{ id: 'other', label: 'Other', efforts: [] }], 'app'),
+    async () => { throw new Error('no'); },
+    () => new Promise(() => {})
+  ]) {
+    const answer = await models(undefined, { live, liveWaitMs: 50 }).read();
+    assert.deepEqual(row(answer, 'claude').models, plain);
+    assert.equal(row(answer, 'claude').modelsFrom, 'app');
+    assert.match(line(answer, 'claude'), NOT_CHECKED);
+    assert.doesNotMatch(answer.text, /efforts/);
+    assert.doesNotMatch(line(answer, 'grok') ?? '', NOT_CHECKED);
+  }
+});
+
+test('md-models asks no engine that isn\'t installed', async () => {
+  const asked = [];
+  await models(undefined, { installed: (program) => program === 'codex', live: async (engine) => { asked.push(engine); return LIVE[engine]; } }).read();
+  assert.deepEqual(asked, ['codex']);
+});

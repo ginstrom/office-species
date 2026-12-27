@@ -531,6 +531,8 @@ export interface SubmitIo {
   safeToType: () => Promise<boolean>;
   /** The same, for a key press alone. */
   safeToPress: () => Promise<boolean>;
+  /** Asked with nothing between it and the write: a prompt that came up while the screen was being read holds too. */
+  held?: () => boolean;
   /** Is the text still unsubmitted on this screen? submitStillPending when not
    *  given; Codex reads its composer instead (its last two rules are the header box). */
   stillPending?: (screen: readonly string[], text: string) => boolean | null;
@@ -641,7 +643,7 @@ export async function typeAndSubmit(io: SubmitIo, plan: SubmitPlan): Promise<Sub
   });
 
   if (!plan.pressOnly) {
-    if (!(await io.safeToType())) return result('held', 'none');
+    if (!(await io.safeToType()) || io.held?.()) return result('held', 'none');
     if (enc.payload) await io.write(enc.payload);
   }
 
@@ -691,6 +693,7 @@ export async function typeAndSubmit(io: SubmitIo, plan: SubmitPlan): Promise<Sub
     }
     // The box as last read before this press.
     const fact: PressFact = { slot: key === enc.key ? 'key' : 'retryKey', pending: lastPending };
+    if (io.held?.()) { io.log?.('a prompt came up, press skipped'); return; }
     await io.write(key);
     lastKey = key;
     presses += 1;

@@ -55,3 +55,55 @@ test('whitespace-only steers are ignored and never fill the queue', () => {
   assert.equal(control.snapshot('dev9').pendingSteers, 1);
   assert.equal(control.takeSteer('dev9'), 'real guidance');
 });
+
+function heard(control) {
+  const ids = [];
+  const off = control.onChange((id) => ids.push(id));
+  return { ids, off, take: () => ids.splice(0) };
+}
+
+test('every change an agent\'s controls go through is announced', () => {
+  const control = new ControlRegistry();
+  const { take } = heard(control);
+  const steps = [
+    ['pause', () => control.pause('a', true)],
+    ['resume', () => control.resume('a')],
+    ['gate', () => control.gateTool('a', 'Bash', true)],
+    ['ungate', () => control.gateTool('a', 'Bash', false)],
+    ['steer', () => control.steer('a', 'go left')],
+    ['a hook taking the steer', () => control.takeSteer('a')],
+    ['the steer coming back', () => control.returnSteer('a', 'go left')],
+    ['withdrawing steers', () => control.clearSteers('a')],
+    ['halt', () => control.halt('a')],
+    ['unhalt', () => control.unhalt('a')],
+    ['pausing delivery', () => control.pauseAutoDelivery('a', true)],
+    ['replacing delivery pauses', () => control.replaceAutoDeliveryPauses([])]
+  ];
+  for (const [what, step] of steps) {
+    step();
+    assert.deepEqual(take(), ['a'], what);
+  }
+});
+
+test('nothing is announced when nothing changed, or after unsubscribing', () => {
+  const control = new ControlRegistry();
+  const { ids, off } = heard(control);
+  control.takeSteer('a');
+  control.unhalt('a');
+  control.clearSteers('a');
+  control.steer('a', '  ');
+  control.resume('a');
+  assert.deepEqual(ids, []);
+  off();
+  control.pause('a', true);
+  assert.deepEqual(ids, []);
+});
+
+test('a listener that throws never reaches the caller', (t) => {
+  const control = new ControlRegistry();
+  const logged = t.mock.method(console, 'error', () => {});
+  control.onChange(() => { throw new Error('window gone'); });
+  control.steer('a', 'go left');
+  assert.equal(control.takeSteer('a'), 'go left');
+  assert.equal(logged.mock.callCount(), 2);
+});

@@ -35,6 +35,9 @@ const BLOCK_HINTS = [
   /\[y\/n\]/i,
 ];
 
+/** A screen reading that changes nothing here is still said to main this often. */
+const SAY_AGAIN_MS = 3000;
+
 // The /context output prints "235.3k/1m tokens (24%)" — sniff the DENOMINATOR
 // to learn the session's true context-window size. This is the only reliable
 // source for sessions on the CLI-default model: the "[1m]" alias exists only
@@ -55,12 +58,23 @@ export function usePtyParser(agentId: string) {
   // One stripper per agent: it carries an escape split across pty chunks.
   const stripRef = useRef(createAnsiStripper());
 
+  /** Main counts who needs you, and only the window reads the screen. Said when it
+   *  changes the row, and again after a while: main may have moved on since. */
+  const toldAt = useRef(0);
+  const tell = useCallback((status: 'working' | 'idle' | 'waiting' | 'blocked') => {
+    const agent = useStore.getState().agents.find((a) => a.id === agentId);
+    if (!agent || (agent.status === status && Date.now() - toldAt.current < SAY_AGAIN_MS)) return;
+    toldAt.current = Date.now();
+    window.cth.attentionScreen?.(agentId, status);
+  }, [agentId]);
+
   const scheduleIdle = useCallback(() => {
     if (idleTimerRef.current !== null) {
       window.clearTimeout(idleTimerRef.current);
     }
     idleTimerRef.current = window.setTimeout(() => {
       // No new tool calls for ~4 s → assume the model went idle
+      tell('idle');
       updateAgent(agentId, {
         status: 'idle',
         action: 'awaiting',
@@ -68,7 +82,7 @@ export function usePtyParser(agentId: string) {
         currentStation: 'desk'
       });
     }, 4000) as unknown as number;
-  }, [agentId, updateAgent]);
+  }, [agentId, updateAgent, tell]);
 
   const cancelIdle = useCallback(() => {
     if (idleTimerRef.current !== null) {
@@ -124,6 +138,7 @@ export function usePtyParser(agentId: string) {
         .replace(/\s+/g, ' ');
       // NOTE: `progress` deliberately untouched — it's the context gauge now
       // (filled by the useHive context poll), not a per-task meter.
+      tell('working');
       updateAgent(agentId, {
         status: 'working',
         action: summary,
@@ -142,6 +157,7 @@ export function usePtyParser(agentId: string) {
     // prose) → keep the agent working at its desk, don't let it drift to idle.
     if (running) {
       cancelIdle();
+      tell('working');
       updateAgent(agentId, { status: 'working' });
       return;
     }
@@ -153,6 +169,7 @@ export function usePtyParser(agentId: string) {
       // (needs you). A sub-agent sitting at a prompt is autonomous — it reads as
       // "waiting" and we don't raise a human-approval card for it.
       const isGod = !!useStore.getState().agents.find((a) => a.id === agentId)?.isGod;
+      tell(isGod ? 'blocked' : 'waiting');
       if (isGod) {
         updateAgent(agentId, {
           status: 'blocked',
@@ -180,5 +197,5 @@ export function usePtyParser(agentId: string) {
 
     // Turn finished, no prompt on screen → let it drift to idle.
     scheduleIdle();
-  }, [agentId, updateAgent, pushFeed, scheduleIdle, cancelIdle]);
+  }, [agentId, updateAgent, pushFeed, scheduleIdle, cancelIdle, tell]);
 }

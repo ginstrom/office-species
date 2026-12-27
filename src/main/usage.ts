@@ -53,6 +53,8 @@ export interface AgentUsageSample {
   /** Set by the transcript fallback when a model has no price: `usd` then
    *  leaves those tokens out, and the UI shows the cost as unknown. */
   usdUnknown?: boolean;
+  /** Set by the transcript fallback when one model made all these tokens. */
+  oneModel?: boolean;
   /** Set when the counter restarts from zero under the same session id (a Qwen
    *  session resumed by a new process counts only its own requests): a new value
    *  is a new count. Absent for providers whose count runs on across a resume. */

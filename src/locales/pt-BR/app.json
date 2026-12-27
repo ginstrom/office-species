@@ -18,6 +18,201 @@
     "restarting": "reiniciando…",
     "add": "adicionar"
   },
+  "phone": {
+    "link": {
+      "connecting": "Conectando",
+      "connected": "Conectado",
+      "offline": "Não é possível conectar",
+      "lastContact": "Último contato {{time}}",
+      "quit": "Fechado às {{time}}",
+      "sleep": "Entrou em repouso às {{time}}",
+      "off": "O acesso pelo celular foi desligado às {{time}}",
+      "replaced": "Aberto em outro lugar",
+      "openHere": "Abrir aqui",
+      "removed": "Este celular foi removido",
+      "outdated": "Atualize o app no computador"
+    },
+    "old": "O que você vê pode estar desatualizado.",
+    "forgetFailed": "Não foi possível apagar os dados salvos. Tente de novo ou apague os dados deste site nas configurações do navegador.",
+    "storageRefused": "Este navegador não consegue salvar nada. Em uma janela anônima, abra a página em uma normal.",
+    "gone": "Isso não está mais aqui. Terminou ou foi removido.",
+    "onComputer": "Este arquivo está no computador",
+    "atComputer": "Responda no computador",
+    "approval": {
+      "title": "Aprovação",
+      "open": "Abrir a aprovação",
+      "helperOf": "Um ajudante de {{agent}}",
+      "workspace": "Área de trabalho",
+      "action": "O que será feito",
+      "end": "Aqui termina o que será feito",
+      "meaning": "O que isso significa",
+      "agentSays": "Palavras do agente",
+      "timeLeft": "O celular ainda pode responder por {{minutes}}:{{seconds}}",
+      "timeLeftMinutes": "O celular ainda pode responder por cerca de {{minutes}} min",
+      "same": "Pedidos idênticos aguardando: {{count}}. Esta resposta vale para apenas um",
+      "allow": "Permitir uma vez",
+      "deny": "Negar",
+      "allowWaits": "Permitir é ativado um segundo depois que o fim for exibido",
+      "handed": "Entregue ao motor",
+      "applied": {
+        "allow": "Sua permissão foi aplicada",
+        "deny": "Sua recusa foi aplicada"
+      },
+      "unknown": "Entregue ao motor, mas não se sabe o que aconteceu depois",
+      "back": "Você voltou ao computador, então responda no terminal",
+      "noPermission": "Alguém aguarda aprovação. Este celular não tem permissão para ver nem responder.",
+      "reconnect": "Conecte-se para ver o pedido.",
+      "cannotShow": "Não é possível mostrar a ação inteira, então ela não pode ser permitida aqui. Responda no computador.",
+      "literal": "Não é texto",
+      "empty": "(vazio)",
+      "rtl": "Há caracteres escritos da direita para a esquerda. Exibido da esquerda para a direita, na ordem em que foi escrito.",
+      "field": {
+        "command": "Comando",
+        "patch": "Patch",
+        "file": "Arquivo",
+        "oldText": "Texto antigo",
+        "newText": "Texto novo",
+        "content": "Conteúdo"
+      },
+      "means": {
+        "command": "Executa este comando no seu computador, com as suas permissões",
+        "file": "Altera este arquivo",
+        "mcp": "Usa {{tool}} de {{server}}. O app não sabe o que vai acontecer",
+        "other": "O app não sabe o que vai acontecer"
+      },
+      "why": {
+        "needs-more": "Permitir ou negar não basta, então responda no computador",
+        "cannot-show": "Não é possível mostrar a ação inteira, então responda no computador",
+        "not-proven": "Não está comprovado que dá para responder pelo celular, então responda no computador",
+        "no-hook": "O celular não pode responder a esta pergunta, então responda no computador",
+        "engine": "Este motor não pode ser respondido pelo celular, então responda no computador",
+        "at-desk": "Você está no computador, então responda no terminal",
+        "timed-out": "O tempo acabou. Responda no terminal",
+        "not-held": "Quando chegou, nenhum celular podia responder, então responda no computador"
+      },
+      "card": {
+        "title": "{{agent}} aguarda aprovação",
+        "terminal": "Responder no terminal",
+        "returned": "O terminal de {{agent}} está perguntando agora"
+      }
+    },
+    "earlier": "Respostas anteriores",
+    "need": {
+      "approval": "Aprovação",
+      "question": "Pergunta",
+      "terminal": "Esperando no terminal",
+      "held": "Parado pelos Bobs"
+    },
+    "agent": {
+      "engine": "Motor",
+      "state": "Estado",
+      "work": "Trabalhando em",
+      "states": {
+        "working": "Trabalhando",
+        "idle": "Ocioso",
+        "waiting": "Esperando você",
+        "asleep": "Dormindo",
+        "gone": "Ausente",
+        "unknown": "Não dá para saber"
+      },
+      "paused": "Pausado",
+      "stopping": "Para depois desta etapa",
+      "steers": "Notas na fila: {{count}}"
+    },
+    "pair": {
+      "title": "Conectar ao computador",
+      "intro": "No computador, abra Configurações e depois Celular, e leia o código QR.",
+      "scan": "Ler o código QR",
+      "noCamera": "Não é possível usar a câmera. Digite o código abaixo.",
+      "otherCode": "Esse não é um código deste escritório.",
+      "code": "Código (8 dígitos)",
+      "go": "Conectar",
+      "connecting": "Conectando…",
+      "compare": "Confira se estes quatro dígitos são os mesmos do computador e toque lá em Parear.",
+      "unsupported": "Este navegador não pode ser usado com o Office Species. Abra esta página em outro navegador.",
+      "installTitle": "Primeiro adicione à tela de início",
+      "install": "Se você parear aqui, o app da tela de início não vai saber. Adicione com estes passos e leia o código dentro do app.",
+      "failed": {
+        "code": "O código está errado ou expirou. Crie um novo no computador.",
+        "auth": "O computador não conseguiu verificar este celular. Tente de novo.",
+        "full": "Cinco celulares já estão pareados. Remova um no computador.",
+        "declined": "O computador recusou ou criou um novo código.",
+        "lost": "A conexão caiu. Tente de novo.",
+        "storage": "Este navegador não consegue salvar a chave, então não dá para parear. Abra a página em uma janela normal."
+      }
+    },
+    "settings": {
+      "title": "Configurações",
+      "name": "Nome deste celular",
+      "can": "O que este celular pode fazer",
+      "read": "Ver o que está acontecendo",
+      "command": "Dar instruções",
+      "approve": "Responder a aprovações",
+      "setup": "Passos de configuração",
+      "remove": "Como remover",
+      "forget": "Esquecer este escritório",
+      "forgetSure": "Isso apaga o que está salvo neste celular. O computador ainda lista o aparelho, então remova lá também, em Configurações e Celular.",
+      "forgetYes": "Esquecer"
+    },
+    "alerts": {
+      "title": "Alertas",
+      "intro": "Eles chegam quando a tela do computador está bloqueada ou ninguém mexe nele há 2 minutos. Não mostram nomes nem detalhes.",
+      "decision": "Quando alguém precisa de resposta",
+      "failure": "Quando um trabalho não dá certo",
+      "delivery": "Quando um trabalho é entregue",
+      "on": "Ligado",
+      "off": "Desligado",
+      "busy": "Configurando…",
+      "failed": "Não foi possível ligar os alertas. Tente de novo.",
+      "denied": "As notificações não estão permitidas.",
+      "unsupported": "Este navegador não pode receber alertas.",
+      "stopped": "Os alertas pararam. Toque em um botão para ligá-los de novo.",
+      "androidOff": "Se nada chegar, confira as notificações do Chrome nas Configurações do Android. Este app não tem como saber se elas estão desativadas lá."
+    },
+    "command": {
+      "tell": {
+        "title": "Pedir ao chefe",
+        "label": "Do que o urso deve cuidar?",
+        "send": "Pedir"
+      },
+      "answer": {
+        "note": "Outra coisa, ou uma nota (opcional)",
+        "text": "Sua resposta",
+        "send": "Enviar resposta"
+      },
+      "steer": {
+        "label": "Um recado para o próximo passo",
+        "send": "Enviar recado"
+      },
+      "pause": "Pausar",
+      "resume": "Retomar",
+      "stop": "Parar",
+      "stopSure": "Vai parar depois do passo atual. Parar?",
+      "stopYes": "Sim, parar",
+      "openJob": "Abrir o serviço",
+      "stage": {
+        "sending": "Enviando…",
+        "acknowledged": "O escritório recebeu",
+        "applied": "Feito",
+        "unknown": "O app fechou no meio, então não dá para saber se foi feito"
+      },
+      "nextStep": "Vale a partir do próximo passo",
+      "nextTurn": "Chega no próximo turno",
+      "answeredPhone": "Já respondido por este celular ({{time}})",
+      "answeredDesktop": "Já respondido no computador ({{time}})",
+      "refused": {
+        "expired": "Demorou demais e não foi feito. Tente de novo",
+        "gone": "Isto não existe mais",
+        "changed": "O conteúdo mudou e não foi feito. Confira a página e tente de novo",
+        "not-permitted": "Este celular não tem permissão para dar instruções",
+        "not-available": "Não dá para fazer isso agora",
+        "invalid": "O escritório não conseguiu aceitar",
+        "problems": "Não foi possível continuar",
+        "failed": "O escritório não conseguiu salvar e não foi feito",
+        "never-arrived": "Não chegou ao escritório. Envie de novo"
+      }
+    }
+  },
   "commandBar": {
     "free": "livre",
     "skill": "/skill",
@@ -220,7 +415,8 @@
       "agentsModels": "Agentes e modelos",
       "autonomyBudgets": "Autonomia e orçamentos",
       "voice": "Voz do orquestrador",
-      "memoryKnowledge": "Memória e conhecimento"
+      "memoryKnowledge": "Memória e conhecimento",
+      "phone": "Celular"
     },
     "changeHome": {
       "newHome": "Nova pasta principal",
@@ -742,6 +938,138 @@
           "empty": "Dê um nome."
         }
       }
+    },
+    "phone": {
+      "title": "Celular",
+      "intro": "Veja o que acontece no escritório por um celular pareado. Usa a sua própria rede, sem nada hospedado.",
+      "asleep": "Enquanto o computador dorme, nada chega ao celular.",
+      "keepAwake": "Abrir o ajuste para não suspender",
+      "listening": "Aguardando conexões em",
+      "waitingForAddress": "Aguardando o endereço {{address}} ficar disponível.",
+      "stepsLabel": "Etapas da configuração",
+      "step": {
+        "address": "Endereço",
+        "trust": "Confiança",
+        "pair": "Parear",
+        "confirm": "Confirmar"
+      },
+      "noAddress": "Não há endereço privado disponível. Conecte-se a uma rede.",
+      "vpn": "VPN (recomendado: funciona em casa e fora)",
+      "lan": "Rede local",
+      "noVpn": "Com uma VPN, também funciona fora de casa.",
+      "guide": "Ler as etapas do NetBird",
+      "own": {
+        "title": "Usar meu próprio certificado",
+        "note": "Informe o nome que os celulares usarão, a cadeia de certificados e o arquivo da chave.",
+        "name": "Nome",
+        "chain": "Arquivo da cadeia de certificados",
+        "key": "Arquivo da chave",
+        "using": "Seu certificado para {{name}} está em uso.",
+        "drop": "Parar de usar meu próprio certificado",
+        "half": "Informe o nome e os dois arquivos, ou deixe como está."
+      },
+      "changeWarning": "Ao mudar o endereço, cada celular terá de refazer a confiança e o pareamento. Os celulares da lista serão removidos.",
+      "useAddress": "Usar este endereço",
+      "fingerprint": "Impressão digital do certificado (SHA-256)",
+      "trust": {
+        "own": "Seu certificado para {{name}} é usado, então não há o que configurar no celular.",
+        "scan": "Leia este QR code com o celular e siga as etapas. Confira se a impressão digital é igual a esta.",
+        "qr": "QR code da página de configuração",
+        "show": "Mostrar o QR code de novo",
+        "moved": "A porta {{usual}} estava ocupada, então esta página está na porta {{port}}. Se a sua rede só deixa passar algumas portas, libere esta também.",
+        "file": "Este endereço não está em uma VPN: salve o certificado em um arquivo e envie por AirDrop ou cabo.",
+        "saveIos": "Salvar para iPhone",
+        "saveAndroid": "Salvar para Android"
+      },
+      "pair": {
+        "scan": "Leia este QR code com o celular. No iPhone, adicione o app à Tela de Início antes e leia por dentro dele.",
+        "qr": "QR code de pareamento",
+        "digits": "Se não puder usar a câmera, digite estes números.",
+        "renews": "O código é trocado sozinho.",
+        "newCode": "Novo código"
+      },
+      "confirm": {
+        "waiting": "Aguardando um celular enviar o código.",
+        "asks": "Um celular ({{kind}}) pede para parear.",
+        "match": "Confira se estes quatro dígitos são iguais aos do celular.",
+        "name": "Nome do celular",
+        "pair": "Parear",
+        "decline": "São diferentes, cancelar"
+      },
+      "phones": "Celulares pareados",
+      "kind": {
+        "ios": "iPhone",
+        "android": "Android",
+        "other": "Outro aparelho"
+      },
+      "row": {
+        "connected": "Conectado",
+        "lastSeen": "Última conexão: {{time}}",
+        "never": "Ainda não conectou",
+        "alertsOn": "Alertas ligados",
+        "alertsOff": "Alertas desligados",
+        "alertsStopped": "Os alertas pararam",
+        "rename": "Renomear",
+        "remove": "Remover",
+        "removeAsk": "Remover {{name}}? Um celular offline guarda o que viu por último até se conectar de novo ou você apagar o app."
+      },
+      "permission": {
+        "command": "Pode dar instruções",
+        "approve": "Pode responder a aprovações",
+        "allow": "Permitir",
+        "commandAsk": "{{name}} poderá passar trabalho ao urso, responder perguntas, orientar os agentes, pausá-los e pará-los.",
+        "approveAsk": "{{name}} poderá permitir ou negar quando um agente pedir, por exemplo, para rodar um comando. O que você permitir é executado neste computador."
+      },
+      "removeAll": "Remover tudo",
+      "removeAllAsk": "Apaga todos os celulares pareados, as chaves, os certificados e o registro dos comandos dos celulares, e desliga o acesso.",
+      "error": {
+        "no-sealing": "Este computador não consegue guardar as chaves criptografadas. No Linux, instale o gnome-keyring ou o KWallet, desbloqueie e abra o app de novo.",
+        "damaged": "A lista de celulares estava danificada. Ela foi separada e o acesso desligado. Ligue de novo e pareie novamente.",
+        "no-address": "Esse endereço não pode ser usado.",
+        "port": "Não foi possível abrir a porta. Veja se outro app a está usando.",
+        "certificate": "Não foi possível criar o certificado.",
+        "own-unreadable": "Não foi possível ler o arquivo do certificado ou da chave.",
+        "own-mismatch": "O certificado e a chave não combinam.",
+        "own-name": "O certificado não é desse nome.",
+        "own-expired": "O certificado venceu.",
+        "not-saved": "Não foi possível salvar. Tente de novo.",
+        "floor": "Um andar extra não tem acesso por celular. Use os ajustes do primeiro escritório.",
+        "failed": "Não foi possível iniciar o acesso por celular.",
+        "not-confirmed": "Isso removeria os celulares pareados e precisa da sua confirmação."
+      },
+      "record": {
+        "title": "Comandos dos celulares",
+        "none": "Nenhum ainda",
+        "what": {
+          "tell-bear": "Pedido ao chefe",
+          "answer": "Pergunta respondida",
+          "steer": "Recado",
+          "pause": "Pausar",
+          "resume": "Retomar",
+          "stop": "Parar",
+          "go-on": "Continuar",
+          "approve": "Aprovação"
+        },
+        "stage": {
+          "acknowledged": "Recebido",
+          "applied": "Feito",
+          "refused": "Não executado",
+          "unknown": "Desconhecido"
+        },
+        "reason": {
+          "expired": "tarde demais",
+          "answered": "já respondida",
+          "gone": "não existe mais",
+          "changed": "havia mudado",
+          "not-permitted": "sem permissão",
+          "not-available": "não era possível",
+          "invalid": "inválido",
+          "problems": "algo impedia",
+          "failed": "não foi salvo",
+          "never-arrived": "não chegou"
+        }
+      },
+      "approvalsAtDesk": "Este computador não sabe se você saiu, por isso as aprovações são respondidas aqui."
     }
   },
   "commandCenter": {
@@ -2447,5 +2775,139 @@
     "unsafeSegment": "o caminho codifica um separador ou ..",
     "loading": "carregando",
     "decodeFailed": "não foi possível decodificar"
+  },
+  "levels": {
+    "name": {
+      "routine": "Rotina",
+      "normal": "Normal",
+      "hard": "Difícil"
+    },
+    "settings": {
+      "title": "Níveis dos temporários",
+      "desc": "Qual modelo e esforço um temporário recebe conforme o nível do trabalho. O nível é escolhido pelo agente que o pede.",
+      "allowed": "Usar sem perguntar",
+      "allowedHint": "Um temporário acima deste nível espera sua resposta em “Pergunte-me”. Também espera se o agente citar um modelo, ou um esforço maior, que não está nas linhas até este nível, mesmo que o modelo seja mais barato.",
+      "hardNote": "“Difícil” vale só para o que está nesta tabela. Um modelo citado por um agente ainda pode gerar uma pergunta.",
+      "level": "Nível",
+      "model": "Modelo",
+      "effort": "Esforço",
+      "modelFor": "Modelo para {{engine}}, {{level}}",
+      "effortFor": "Esforço para {{engine}}, {{level}}",
+      "ownModel": "Modelo próprio do {{engine}}",
+      "ownEffort": "Esforço próprio",
+      "sameAsNow": "Igual a agora ({{model}})",
+      "notListed": "{{model}} (fora da lista)",
+      "savedEffort": "Salvo: {{saved}}. Este modelo não aceita, então é usado {{used}}.",
+      "savedEffortNone": "Salvo: {{saved}}. Este modelo não aceita, então é usado o esforço próprio.",
+      "reset": "Usar o padrão",
+      "resetFor": "Usar o padrão para {{engine}}, {{level}}",
+      "recheck": "Verificar de novo",
+      "checking": "Verificando…",
+      "unchecked": "Não foi possível verificar o {{engine}}, então não se sabe quais esforços ele aceita. Você pode manter o salvo ou usar o próprio.",
+      "notInstalled": "O {{engine}} não está instalado.",
+      "pinsModel": "Ao escolher um esforço, o modelo atual também é salvo para este nível."
+    },
+    "temp": {
+      "ownModel": "modelo próprio do motor",
+      "effort": "esforço {{effort}}",
+      "ownEffort": "esforço padrão",
+      "why": "Motivo informado: {{why}}",
+      "reason": {
+        "no-levels": "Este motor não tem níveis",
+        "pinned": "O modelo está fixado",
+        "override": "O pedido informa o modelo ou o esforço",
+        "level": "O nível pedido",
+        "default": "Nenhum nível pedido, então Normal"
+      },
+      "note": {
+        "unlisted": "o motor não lista este modelo",
+        "effort-lowered": "esforço reduzido para um que o modelo aceita",
+        "level-model-gone": "o modelo do nível não existe mais, então é usado o de Normal",
+        "no-effort-flag": "esforço omitido porque esta versão do Claude Code não consegue defini-lo"
+      }
+    },
+    "finished": {
+      "title": "Concluídos",
+      "intro": "Mais recentes primeiro. As tentativas do mesmo trabalho ficam juntas.",
+      "estimated": "Os custos são estimados pelo preço de tabela.",
+      "empty": "Ainda não há temporários concluídos.",
+      "more": "Mostrar mais",
+      "asked": "pedido: {{value}}",
+      "took": "levou {{time}}",
+      "attempt": "Tentativa {{n}}",
+      "total": "Total: {{cost}}",
+      "priceUnknown": "preço desconhecido",
+      "underCent": "menos de {{amount}}",
+      "result": {
+        "done": "concluído",
+        "stuck": "travado",
+        "tokenCap": "passou do limite de tokens",
+        "idle": "ocioso",
+        "stopped": "parado",
+        "exited": "encerrou sozinho"
+      },
+      "attempts_one": "{{count}} tentativa",
+      "attempts_other": "{{count}} tentativas",
+      "atLeast_one": "pelo menos {{amount}}, preço de uma tentativa desconhecido",
+      "atLeast_other": "pelo menos {{amount}}, preço de {{count}} tentativas desconhecido",
+      "atLeastUnder_one": "menos de {{amount}} conhecido, preço de uma tentativa desconhecido",
+      "atLeastUnder_other": "menos de {{amount}} conhecido, preço de {{count}} tentativas desconhecido"
+    }
+  },
+  "interval": {
+    "off": "desligado",
+    "weekly": "semanal",
+    "weeks": "{{n}} sem",
+    "days": "{{n}} d",
+    "hours": "{{n}} h",
+    "minutes": "{{n}} min",
+    "seconds": "{{n}} s",
+    "months": "{{n}} meses",
+    "now": "agora"
+  },
+  "native": {
+    "phone": {
+      "setup": {
+        "title": "Configure seu celular",
+        "download": "Baixar o certificado",
+        "fingerprint": "Impressão digital do certificado (SHA-256). Confira se é igual à do computador.",
+        "other": {
+          "ios": "Passos para iPhone",
+          "android": "Passos para Android"
+        }
+      },
+      "steps": {
+        "ios": {
+          "download": "Toque em \"Baixar o certificado\" e depois em \"Permitir\".",
+          "install": "No app Ajustes, abra \"Perfil Baixado\" e instale. Ele aparece como \"Não Assinado\", o que é esperado.",
+          "trust": "Em Ajustes, Geral, Sobre, Ajustes de Confiança do Certificado, ative o certificado do Office Species. Sem isso, o Safari diz \"Esta conexão não é privada\".",
+          "home": "No Safari, toque em Compartilhar (no iOS mais novo, primeiro em \"…\") e depois em \"Adicionar à Tela de Início\". Se não aparecer, toque em Ver Mais. Se houver a opção \"Abrir como App da Web\", deixe-a ativada.",
+          "open": "Abra o Office Species pela Tela de Início.",
+          "scan": "No app, leia o código QR mostrado no computador.",
+          "alerts": "Ao ativar os avisos, escolha \"Permitir\". Para mudar depois, vá em Ajustes, Notificações, Office Species.",
+          "alertsOff": "Em Ajustes, Notificações, Office Species, desative as notificações.",
+          "removeApp": "Toque e segure o Office Species na Tela de Início e toque em \"Apagar Favorito\".",
+          "removeTrust": "Em Ajustes, Geral, VPN e Gerenciamento de Dispositivo, remova o perfil do Office Species."
+        },
+        "android": {
+          "download": "Toque em \"Baixar o certificado\" e depois em \"Manter\". Se o Android mostrar uma mensagem sobre as Configurações, feche-a.",
+          "install": "Em Configurações, procure \"certificado CA\" e instale o arquivo salvo. Depois abra \"Credenciais confiáveis\", \"Usuário\", e confira se a impressão digital é igual à do computador. Se não for, remova.",
+          "warning": "O Android vai avisar que seus dados não serão particulares e, depois, que a rede pode ser monitorada. Isso é esperado para um certificado que você mesmo adiciona. Este só serve para o único endereço do seu computador.",
+          "open": "No Chrome, abra a página do código QR mostrado no computador.",
+          "app": "No menu do Chrome, escolha \"Instalar app\", se aparecer.",
+          "shortcut": "\"Adicionar à tela inicial\", no menu do navegador, coloca um ícone do Office Species no celular.",
+          "alerts": "Ao ativar os avisos, escolha \"Permitir\". Se você recusou, toque no ícone ao lado do endereço, depois em \"Permissões\" e \"Redefinir permissões\". Se não bastar, ative as notificações do Chrome nas Configurações do Android, em \"Apps\".",
+          "alertsOff": "Desative as notificações nas configurações do app.",
+          "removeApp": "Desinstale o Office Species pela tela inicial.",
+          "removeTrust": "Em Configurações, procure \"Credenciais confiáveis\" e remova o certificado do Office Species em \"Usuário\"."
+        }
+      },
+      "alerts": {
+        "decision": "Alguém está esperando uma resposta",
+        "failure": "Um trabalho não deu certo",
+        "delivery": "Um trabalho foi entregue"
+      },
+      "task": "Tarefa do humano"
+    }
   }
 }

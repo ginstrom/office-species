@@ -1,6 +1,5 @@
 import { hideSouvenirs } from '@/store/souvenirs';
 import type { CloseRequest } from '@shared/closeChoice';
-import { useGlance } from '@/hooks/useGlance';
 import { setQuietJobs } from '@/store/jobs';
 import { useEffect, useLayoutEffect, useState, lazy, Suspense, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -49,6 +48,7 @@ import { IdePanel } from '@/ide/IdePanel';
 import { IdeShortcut } from '@/ide/IdeShortcut';
 import { AppOverlaySlot } from '@/components/AppSlots';
 import { StoppedToast } from '@/components/StoppedToast';
+import { ApprovalCard } from '@/components/ApprovalCard';
 import { MuteButton } from '@/components/SoundControls';
 import { useOfficeSound } from '@/sound/useOfficeSound';
 import brandLogo from '@brand/logo.png?url';
@@ -220,9 +220,13 @@ export function App() {
       setSettingsSection('Integrations');
       setSettingsOpen(true);
     };
+    // Somebody asked for a terminal (ApprovalCard), which Settings would cover.
+    const onShowTerminal = (): void => { setSettingsOpen(false); setSettingsSection(undefined); };
+    window.addEventListener('cth:show-terminal', onShowTerminal);
     window.addEventListener('cth:open-settings', onOpenSettings);
     window.addEventListener(INTEGRATIONS_EVENT, onOpenIntegrations);
     return () => {
+      window.removeEventListener('cth:show-terminal', onShowTerminal);
       window.removeEventListener('cth:open-settings', onOpenSettings);
       window.removeEventListener(INTEGRATIONS_EVENT, onOpenIntegrations);
     };
@@ -281,7 +285,6 @@ export function App() {
   useEffect(() => { hideSouvenirs(config?.hideSouvenirs === true); }, [config?.hideSouvenirs]);
   useOfficeSound(hiveOpened ? config : null);
 
-  useGlance();
   // Quit warning subscription
   useEffect(() => window.cth.onCloseRequested((info) => setQuitWarn(info)), []);
 
@@ -650,6 +653,8 @@ export function App() {
           offer waits. */}
       <AppOverlaySlot
         transients={[
+          // First: it is what waits for you, and it runs out.
+          <ApprovalCard key="approvals" />,
           <ToastHost key="toasts" />,
           <CompletionToast key="completion" />,
           <DegradedToast key="degraded" />,

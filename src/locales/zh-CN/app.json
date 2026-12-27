@@ -18,6 +18,201 @@
     "restarting": "重启中…",
     "add": "添加"
   },
+  "phone": {
+    "link": {
+      "connecting": "正在连接",
+      "connected": "已连接",
+      "offline": "无法连接",
+      "lastContact": "最后连接 {{time}}",
+      "quit": "已于 {{time}} 退出",
+      "sleep": "已于 {{time}} 进入睡眠",
+      "off": "手机连接已于 {{time}} 关闭",
+      "replaced": "已在别处打开",
+      "openHere": "在这里打开",
+      "removed": "这部手机已被移除",
+      "outdated": "请更新电脑上的应用"
+    },
+    "old": "显示的内容可能不是最新的。",
+    "forgetFailed": "无法删除已保存的数据。请重试，或在浏览器设置中清除此网站的数据。",
+    "storageRefused": "此浏览器无法保存数据。如果使用的是无痕窗口，请在普通窗口中打开。",
+    "gone": "此项目已不存在。它已结束或被删除。",
+    "onComputer": "此文件在电脑上",
+    "atComputer": "请在电脑上回答",
+    "approval": {
+      "title": "审批",
+      "open": "打开审批页面",
+      "helperOf": "{{agent}} 的助手",
+      "workspace": "工作区",
+      "action": "将要执行的内容",
+      "end": "以上就是将要执行的全部内容",
+      "meaning": "含义",
+      "agentSays": "代理的原话",
+      "timeLeft": "手机还能回答的时间：{{minutes}}:{{seconds}}",
+      "timeLeftMinutes": "手机还能回答的时间：约 {{minutes}} 分钟",
+      "same": "完全相同的请求正在等待：{{count}} 个。本次回答只针对其中一个",
+      "allow": "仅允许一次",
+      "deny": "拒绝",
+      "allowWaits": "看到末尾并停留一秒后，才能点允许",
+      "handed": "已交给引擎",
+      "applied": {
+        "allow": "允许已生效",
+        "deny": "拒绝已生效"
+      },
+      "unknown": "已交给引擎，但结果不明",
+      "back": "您已回到电脑前，请在终端中回答",
+      "noPermission": "有请求在等待审批。此手机没有查看和回答的权限。",
+      "reconnect": "连接后即可查看请求内容。",
+      "cannotShow": "无法显示全部内容，因此不能在此允许。请在电脑上回答。",
+      "literal": "非文本值",
+      "empty": "（空）",
+      "rtl": "其中含有从右向左书写的字符。这里按书写顺序从左到右显示。",
+      "field": {
+        "command": "命令",
+        "patch": "补丁",
+        "file": "文件",
+        "oldText": "原文本",
+        "newText": "新文本",
+        "content": "内容"
+      },
+      "means": {
+        "command": "在您的电脑上以您的权限运行此命令",
+        "file": "修改此文件",
+        "mcp": "使用 {{server}} 的 {{tool}}。应用无法判断会发生什么",
+        "other": "应用无法判断会发生什么"
+      },
+      "why": {
+        "needs-more": "仅靠允许或拒绝无法回答，请在电脑上回答",
+        "cannot-show": "无法显示全部内容，请在电脑上回答",
+        "not-proven": "尚未确认能从手机回答此操作，请在电脑上回答",
+        "no-hook": "手机无法回答此提示，请在电脑上回答",
+        "engine": "此引擎无法从手机回答，请在电脑上回答",
+        "at-desk": "您在电脑前，请在终端中回答",
+        "timed-out": "时间已到。请在终端中回答",
+        "not-held": "请求到达时没有可回答的手机，请在电脑上回答"
+      },
+      "card": {
+        "title": "{{agent}} 正在等待审批",
+        "terminal": "在终端中回答",
+        "returned": "{{agent}} 的终端正在询问"
+      }
+    },
+    "earlier": "之前的回答",
+    "need": {
+      "approval": "等待批准",
+      "question": "提问",
+      "terminal": "在终端等待",
+      "held": "被鲍勃们叫停"
+    },
+    "agent": {
+      "engine": "引擎",
+      "state": "状态",
+      "work": "当前工作",
+      "states": {
+        "working": "工作中",
+        "idle": "空闲",
+        "waiting": "等你回复",
+        "asleep": "休眠中",
+        "gone": "已离开",
+        "unknown": "无法确定"
+      },
+      "paused": "已暂停",
+      "stopping": "完成这一步后停止",
+      "steers": "待处理的便条：{{count}}"
+    },
+    "pair": {
+      "title": "连接电脑",
+      "intro": "在电脑上打开“设置”中的“手机”，扫描显示的二维码。",
+      "scan": "扫描二维码",
+      "noCamera": "无法使用相机。请在下方输入代码。",
+      "otherCode": "这不是本办公室的代码。",
+      "code": "代码（8 位数字）",
+      "go": "连接",
+      "connecting": "正在连接…",
+      "compare": "请确认这四位数字与电脑上的一致，然后在电脑上按“配对”。",
+      "unsupported": "此浏览器无法与 Office Species 一起使用。请用其他浏览器打开此页面。",
+      "installTitle": "请先添加到主屏幕",
+      "install": "如果在这里配对，主屏幕上的应用无法使用。请按以下步骤添加，然后在应用内扫描代码。",
+      "failed": {
+        "code": "代码错误或已过期。请在电脑上生成新代码。",
+        "auth": "电脑无法验证这部手机。请重试。",
+        "full": "已配对五部手机。请在电脑上移除一部。",
+        "declined": "电脑拒绝了请求，或生成了新代码。",
+        "lost": "连接中断。请重试。",
+        "storage": "此浏览器无法保存密钥，因此无法配对。请在普通窗口中打开。"
+      }
+    },
+    "settings": {
+      "title": "设置",
+      "name": "这部手机的名称",
+      "can": "这部手机可以做什么",
+      "read": "查看情况",
+      "command": "下达指示",
+      "approve": "回复批准请求",
+      "setup": "设置步骤",
+      "remove": "移除步骤",
+      "forget": "忘记此办公室",
+      "forgetSure": "将删除这部手机上保存的内容。电脑上仍保留登记，请在电脑的“设置”中的“手机”里一并移除。",
+      "forgetYes": "忘记"
+    },
+    "alerts": {
+      "title": "通知",
+      "intro": "当电脑屏幕锁定，或 2 分钟无人操作时发送。通知中不显示名称和内容。",
+      "decision": "需要你回复时",
+      "failure": "任务没有成功时",
+      "delivery": "任务交付时",
+      "on": "开",
+      "off": "关",
+      "busy": "正在设置…",
+      "failed": "无法开启通知，请再试一次。",
+      "denied": "未允许通知。",
+      "unsupported": "此浏览器无法接收通知。",
+      "stopped": "通知已停止。按一下开关即可重新开启。",
+      "androidOff": "如果收不到通知，请在 Android 设置中检查 Chrome 的通知。即使在那里被关闭，此应用也无法得知。"
+    },
+    "command": {
+      "tell": {
+        "title": "交给老大",
+        "label": "想让熊处理什么？",
+        "send": "交给他"
+      },
+      "answer": {
+        "note": "其他回答或备注（可选）",
+        "text": "你的回答",
+        "send": "发送回答"
+      },
+      "steer": {
+        "label": "给下一步的留言",
+        "send": "发送留言"
+      },
+      "pause": "暂停",
+      "resume": "继续",
+      "stop": "停止",
+      "stopSure": "当前步骤结束后会停下。要停止吗？",
+      "stopYes": "停止",
+      "openJob": "打开任务",
+      "stage": {
+        "sending": "发送中…",
+        "acknowledged": "办公室已收到",
+        "applied": "已生效",
+        "unknown": "应用中途关闭，无法确定是否已执行"
+      },
+      "nextStep": "将在下一步生效",
+      "nextTurn": "将在下一轮送达",
+      "answeredPhone": "已在本手机回答（{{time}}）",
+      "answeredDesktop": "已在电脑上回答（{{time}}）",
+      "refused": {
+        "expired": "超时，未执行。请重试",
+        "gone": "该内容已不存在",
+        "changed": "内容已变化，未执行。请查看页面后重试",
+        "not-permitted": "此手机没有下达指令的权限",
+        "not-available": "现在无法执行此操作",
+        "invalid": "办公室无法接受该内容",
+        "problems": "无法继续",
+        "failed": "办公室无法保存，未执行",
+        "never-arrived": "未送达办公室。请重新发送"
+      }
+    }
+  },
   "commandBar": {
     "free": "自由",
     "skill": "/技能",
@@ -220,7 +415,8 @@
       "agentsModels": "智能体与模型",
       "autonomyBudgets": "自主权与预算",
       "voice": "调度者的语音",
-      "memoryKnowledge": "记忆与知识"
+      "memoryKnowledge": "记忆与知识",
+      "phone": "手机"
     },
     "changeHome": {
       "newHome": "新的主文件夹",
@@ -742,6 +938,138 @@
           "empty": "请填写名称。"
         }
       }
+    },
+    "phone": {
+      "title": "手机",
+      "intro": "在配对过的手机上查看办公室的情况。只走你自己的网络，不经过任何托管服务。",
+      "asleep": "电脑休眠时，手机收不到任何内容。",
+      "keepAwake": "打开“防止休眠”设置",
+      "listening": "正在监听：",
+      "waitingForAddress": "正在等待地址 {{address}} 可用。",
+      "stepsLabel": "设置步骤",
+      "step": {
+        "address": "地址",
+        "trust": "信任",
+        "pair": "配对",
+        "confirm": "确认"
+      },
+      "noAddress": "没有可用的专用网络地址。请连接网络。",
+      "vpn": "VPN（推荐：在家和外出都能用）",
+      "lan": "本地网络",
+      "noVpn": "使用 VPN，外出时也能访问。",
+      "guide": "查看 NetBird 步骤",
+      "own": {
+        "title": "使用自己的证书",
+        "note": "填写手机访问时使用的名称，并选择证书链文件和密钥文件。",
+        "name": "名称",
+        "chain": "证书链文件",
+        "key": "密钥文件",
+        "using": "正在使用你为 {{name}} 提供的证书。",
+        "drop": "不再使用自己的证书",
+        "half": "请填写名称并选择两个文件，或保持原样。"
+      },
+      "changeWarning": "更改地址后，每部手机都要重新设置信任并重新配对。当前列出的手机会被删除。",
+      "useAddress": "使用此地址",
+      "fingerprint": "证书指纹（SHA-256）",
+      "trust": {
+        "own": "使用你为 {{name}} 提供的证书，手机上无需设置。",
+        "scan": "用手机扫描此二维码并按步骤操作。请核对指纹与这里一致。",
+        "qr": "设置页面的二维码",
+        "show": "重新显示二维码",
+        "moved": "端口 {{usual}} 已被占用，因此此页面在端口 {{port}} 上。如果你的网络只放行部分端口，请把这个端口也放行。",
+        "file": "该地址不在 VPN 上，请将证书保存为文件，用 AirDrop 或数据线发送到手机。",
+        "saveIos": "保存给 iPhone",
+        "saveAndroid": "保存给 Android"
+      },
+      "pair": {
+        "scan": "用手机扫描此二维码。iPhone 请先添加到主屏幕，再在应用内扫描。",
+        "qr": "配对二维码",
+        "digits": "无法使用相机时，请输入这些数字。",
+        "renews": "验证码会自动更换。",
+        "newCode": "换一个验证码"
+      },
+      "confirm": {
+        "waiting": "正在等待手机发送验证码。",
+        "asks": "一部手机（{{kind}}）请求配对。",
+        "match": "请核对这四位数字与手机上显示的一致。",
+        "name": "手机名称",
+        "pair": "配对",
+        "decline": "不一致，取消"
+      },
+      "phones": "已配对的手机",
+      "kind": {
+        "ios": "iPhone",
+        "android": "Android",
+        "other": "其他设备"
+      },
+      "row": {
+        "connected": "已连接",
+        "lastSeen": "上次连接：{{time}}",
+        "never": "尚未连接",
+        "alertsOn": "通知已开",
+        "alertsOff": "通知已关",
+        "alertsStopped": "通知已停止",
+        "rename": "重命名",
+        "remove": "删除",
+        "removeAsk": "删除 {{name}}？离线的手机会保留最后看到的内容，直到再次连接或删除应用。"
+      },
+      "permission": {
+        "command": "可以下达指示",
+        "approve": "可以回答审批",
+        "allow": "允许",
+        "commandAsk": "{{name}} 将可以给熊派活、回答问题、给代理下达指示，并暂停或停止它们。",
+        "approveAsk": "当代理请求运行命令等操作时，{{name}} 将可以允许或拒绝。你允许的操作会在这台电脑上执行。"
+      },
+      "removeAll": "全部删除",
+      "removeAllAsk": "这会删除所有已配对的手机、密钥、证书以及来自手机的指令记录，并关闭手机访问。",
+      "error": {
+        "no-sealing": "这台电脑无法加密保存密钥，无法继续设置。在 Linux 上请安装 gnome-keyring 或 KWallet 并解锁，然后重新启动应用。",
+        "damaged": "手机列表已损坏，已另存并关闭手机访问。请重新开启并重新配对。",
+        "no-address": "无法使用该地址。",
+        "port": "无法打开端口。请确认没有其他应用占用。",
+        "certificate": "无法生成证书。",
+        "own-unreadable": "无法读取证书或密钥文件。",
+        "own-mismatch": "证书与密钥不匹配。",
+        "own-name": "证书与该名称不符。",
+        "own-expired": "证书已过期。",
+        "not-saved": "无法保存，请重试。",
+        "floor": "额外楼层没有手机访问功能，请在第一个办公室的设置中操作。",
+        "failed": "无法启动手机访问。",
+        "not-confirmed": "这会删除已配对的手机，需要你确认。"
+      },
+      "record": {
+        "title": "来自手机的指令",
+        "none": "暂无",
+        "what": {
+          "tell-bear": "请老大处理",
+          "answer": "回答问题",
+          "steer": "留言",
+          "pause": "暂停",
+          "resume": "继续",
+          "stop": "停止",
+          "go-on": "恢复中断的工作",
+          "approve": "批准"
+        },
+        "stage": {
+          "acknowledged": "已接收",
+          "applied": "已生效",
+          "refused": "未执行",
+          "unknown": "结果未知"
+        },
+        "reason": {
+          "expired": "超时",
+          "answered": "已回答过",
+          "gone": "对象不存在",
+          "changed": "内容已变化",
+          "not-permitted": "无权限",
+          "not-available": "当时无法执行",
+          "invalid": "内容无效",
+          "problems": "无法继续",
+          "failed": "未能保存",
+          "never-arrived": "未送达"
+        }
+      },
+      "approvalsAtDesk": "此电脑无法判断您是否离开，因此审批需在电脑上回答。"
     }
   },
   "commandCenter": {
@@ -2447,5 +2775,138 @@
     "unsafeSegment": "路径中编码了分隔符或 ..",
     "loading": "加载中",
     "decodeFailed": "无法解码"
+  },
+  "levels": {
+    "name": {
+      "routine": "例行",
+      "normal": "普通",
+      "hard": "困难"
+    },
+    "settings": {
+      "title": "临时代理级别",
+      "desc": "根据任务级别决定临时代理使用的模型和推理强度。级别由请求临时代理的代理选择。",
+      "allowed": "无需询问即可使用",
+      "allowedHint": "高于此级别的临时代理会在“问我”中等待你的回答。如果代理指定的模型不在此级别及以下的行中，或推理强度更高，即使模型更便宜，也会等待。",
+      "hardNote": "“困难”只涵盖此表中的内容。代理自行指定模型时仍可能询问你。",
+      "level": "级别",
+      "model": "模型",
+      "effort": "推理强度",
+      "modelFor": "{{engine}}（{{level}}）的模型",
+      "effortFor": "{{engine}}（{{level}}）的推理强度",
+      "ownModel": "{{engine}} 自带的模型",
+      "ownEffort": "引擎自带设置",
+      "sameAsNow": "与现在相同（{{model}}）",
+      "notListed": "{{model}}（未列出）",
+      "savedEffort": "已保存：{{saved}}。此模型不支持，因此使用 {{used}}。",
+      "savedEffortNone": "已保存：{{saved}}。此模型不支持，因此使用自带设置。",
+      "reset": "使用默认值",
+      "resetFor": "{{engine}}（{{level}}）使用默认值",
+      "recheck": "重新检查",
+      "checking": "检查中…",
+      "unchecked": "无法检查 {{engine}}，因此不知道它支持哪些推理强度。可以保留已保存的值，或使用自带设置。",
+      "notInstalled": "{{engine}} 未安装。",
+      "pinsModel": "选择推理强度时，也会为此级别保存当前的模型。"
+    },
+    "temp": {
+      "ownModel": "引擎自带的模型",
+      "effort": "推理强度 {{effort}}",
+      "ownEffort": "默认推理强度",
+      "why": "给出的理由：{{why}}",
+      "reason": {
+        "no-levels": "此引擎没有级别",
+        "pinned": "模型已固定",
+        "override": "请求指定了模型或推理强度",
+        "level": "请求的级别",
+        "default": "未指定级别，因此为普通"
+      },
+      "note": {
+        "unlisted": "引擎未列出此模型",
+        "effort-lowered": "推理强度已降到模型支持的值",
+        "level-model-gone": "该级别的模型已不存在，改用普通级别的模型",
+        "no-effort-flag": "此版本的 Claude Code 无法设置推理强度，因此未传递"
+      }
+    },
+    "finished": {
+      "title": "已结束",
+      "intro": "最新的在前。同一任务的多次尝试归在一起。",
+      "estimated": "费用按标价估算。",
+      "empty": "还没有已结束的临时代理。",
+      "more": "显示更多",
+      "asked": "请求的是{{value}}",
+      "took": "用时 {{time}}",
+      "attempt": "第 {{n}} 次尝试",
+      "total": "合计：{{cost}}",
+      "priceUnknown": "价格未知",
+      "underCent": "不到 {{amount}}",
+      "result": {
+        "done": "完成",
+        "stuck": "卡住",
+        "tokenCap": "超出令牌上限",
+        "idle": "空闲",
+        "stopped": "已停止",
+        "exited": "自行结束"
+      },
+      "attempts_other": "{{count}} 次尝试",
+      "atLeast_one": "至少 {{amount}}，1 次尝试价格未知",
+      "atLeast_other": "至少 {{amount}}，{{count}} 次尝试价格未知",
+      "atLeastUnder_one": "已知部分不到 {{amount}}，1 次尝试价格未知",
+      "atLeastUnder_other": "已知部分不到 {{amount}}，{{count}} 次尝试价格未知"
+    }
+  },
+  "interval": {
+    "off": "关闭",
+    "weekly": "每周",
+    "weeks": "{{n}} 周",
+    "days": "{{n}} 天",
+    "hours": "{{n}} 小时",
+    "minutes": "{{n}} 分钟",
+    "seconds": "{{n}} 秒",
+    "months": "{{n}} 个月",
+    "now": "刚刚"
+  },
+  "native": {
+    "phone": {
+      "setup": {
+        "title": "设置手机",
+        "download": "下载证书",
+        "fingerprint": "证书指纹（SHA-256）。请确认与电脑上显示的一致。",
+        "other": {
+          "ios": "iPhone 步骤",
+          "android": "Android 步骤"
+        }
+      },
+      "steps": {
+        "ios": {
+          "download": "点按“下载证书”，然后点按“允许”。",
+          "install": "在“设置”应用中打开“已下载描述文件”并安装。显示“未签名”属于正常情况。",
+          "trust": "在“设置”“通用”“关于本机”“证书信任设置”中启用 Office Species 证书。如果不启用，Safari 会提示“此连接非私人连接”。",
+          "home": "在 Safari 中点按“共享”（较新的 iOS 需先点按“…”），然后选择“添加到主屏幕”。如果没有看到，请点按“查看更多”。如果有“作为网页 App 打开”开关，请保持开启。",
+          "open": "从主屏幕打开 Office Species。",
+          "scan": "在应用内扫描电脑上显示的二维码。",
+          "alerts": "开启通知时选择“允许”。以后要更改，请前往“设置”“通知”“Office Species”。",
+          "alertsOff": "在“设置”“通知”“Office Species”中关闭通知。",
+          "removeApp": "长按主屏幕上的 Office Species，然后点按“删除书签”。",
+          "removeTrust": "在“设置”“通用”“VPN与设备管理”中移除 Office Species 描述文件。"
+        },
+        "android": {
+          "download": "点按“下载证书”，然后点按“保留”。如果 Android 显示有关“设置”的提示，请关闭。",
+          "install": "在“设置”中搜索“CA 证书”，安装保存的文件。然后打开“受信任的凭据”的“用户”，确认指纹与电脑上显示的一致。如果不一致，请将其移除。",
+          "warning": "Android 会警告您的数据将无法保持私密，之后还会提示网络可能受到监控。自行添加的证书都会这样。此证书只能用于电脑的这一个地址。",
+          "open": "在 Chrome 中打开电脑上二维码对应的页面。",
+          "app": "如果 Chrome 菜单中有“安装应用”，请选择它。",
+          "shortcut": "使用浏览器菜单中的“添加到主屏幕”，即可在手机上放置 Office Species 图标。",
+          "alerts": "开启通知时选择“允许”。如果当时没有允许，请点按地址旁的图标，然后依次选择“权限”“重置权限”。如果仍收不到，请在 Android“设置”的“应用”中开启 Chrome 的通知。",
+          "alertsOff": "在应用的通知设置中关闭通知。",
+          "removeApp": "从主屏幕卸载 Office Species。",
+          "removeTrust": "在“设置”中搜索“受信任的凭据”，在“用户”下移除 Office Species 证书。"
+        }
+      },
+      "alerts": {
+        "decision": "有人在等你回复",
+        "failure": "有一项任务没有成功",
+        "delivery": "有一项任务已交付"
+      },
+      "task": "来自人类的任务"
+    }
   }
 }
