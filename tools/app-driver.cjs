@@ -84,8 +84,8 @@ async function launch({ config = null, seconds = 45, watch, args: more = () => [
     const send = await attach(page.webSocketDebuggerUrl, ({ method, params }) => {
       if (method === 'Runtime.exceptionThrown') errors.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
     });
-    // The window may still be loading, which drops the call.
-    await until('its window to answer', () => send('Runtime.enable'));
+    // The window may still be loading, which drops the call: asked again soon, as some checks have 45 s in all.
+    await until('its window to answer', () => send('Runtime.enable', {}, 5000));
     const run = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
     /** Click the button that says exactly this. */
     const press = (text) => run(`(() => { const b = [...document.querySelectorAll('button, [role=button], [role=tab]')].find((e) => e.textContent.trim() === ${JSON.stringify(text)}); b?.click(); return !!b; })()`);
@@ -116,9 +116,9 @@ async function attach(url, onEvent) {
     const message = JSON.parse(data);
     if (message.id) { waiting.get(message.id)?.(message.result); waiting.delete(message.id); } else onEvent(message);
   });
-  return (method, params = {}) => new Promise((resolve, reject) => {
+  return (method, params = {}, ms = 30_000) => new Promise((resolve, reject) => {
     // A call is dropped without an answer when the page reloads under it. A busy computer can take over 8 s to give one.
-    setTimeout(() => reject(new Error(`${method} got no answer in 30 s`)), 30_000).unref();
+    setTimeout(() => reject(new Error(`${method} got no answer in ${ms / 1000} s`)), ms).unref();
     waiting.set(++id, resolve);
     socket.send(JSON.stringify({ id, method, params }));
   });
