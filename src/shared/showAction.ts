@@ -105,9 +105,21 @@ const DEPTH = 8;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const under = (path: string, key: string): string => (/^[^.[\]"]+$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`);
 
+/** No tool's input goes this deep. Electron passes at most 1000 levels to a window, and JSON a few thousand. */
+export const DEEPEST = 200;
+/** Is it nested past that? Looked at a level at a time: a function that calls itself would run out of stack. */
+export function tooDeep(input: unknown): boolean {
+  let level: unknown[] = [input];
+  for (let depth = 0; depth <= DEEPEST; depth++) {
+    level = level.flatMap((v) => (typeof v === 'object' && v !== null ? Object.values(v) : []));
+    if (!level.length) return false;
+  }
+  return true;
+}
+
 /** Null: this can't be shown as an action, so it isn't one to allow. */
 export function showAction({ engine, tool, input, reason }: { engine: ApprovalEngine; tool: string; input: unknown; reason?: string }): ShownAction | null {
-  if (!tool || !isObject(input)) return null;
+  if (!tool || !isObject(input) || tooDeep(input)) return null;
   const mcp = /^mcp__(.+?)__(.+)$/s.exec(tool);
   const kind: ActionKind = mcp ? 'mcp' : Object.prototype.hasOwnProperty.call(KINDS[engine], tool) ? KINDS[engine][tool] : 'other';
   const known = KNOWN[kind] ?? {};

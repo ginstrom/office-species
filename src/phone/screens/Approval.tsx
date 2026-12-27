@@ -206,7 +206,8 @@ export function ApprovalPage({ id, snapshot }: { id: string; snapshot: PhoneSnap
   const { action: asked } = approval;
   const shown = asked ? showAction({ engine: approval.engine, tool: approval.tool, input: asked.input, reason: asked.reason }) : null;
   const left = Math.ceil((approval.until - now) / 1000);
-  const what = JSON.stringify([id, asked]);
+  // What can't be shown may be too deep to be written out, and has nothing to allow.
+  const what = shown ? JSON.stringify([id, asked]) : '';
   const page = JSON.stringify([name, approval.helper, approval.engine, approval.tool, approval.same ?? 1, view?.link, view?.lang]);
   return (
     <article className="approval">

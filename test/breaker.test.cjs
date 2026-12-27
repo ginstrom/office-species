@@ -51,6 +51,13 @@ function beat(b, id, s, progressing, now, lastWorkAt) {
 
 // ── regression: pre-existing trips still fire ────────────────────────────────
 
+test('input nested too deeply to be written out is still counted', () => {
+  const b = makeBreaker();
+  const deep = JSON.parse('['.repeat(50_000) + ']'.repeat(50_000));
+  for (let i = 0; i < 8; i++) b.recordToolUse('a', 'mcp__a__b', deep);
+  assert.match(beat(b, 'a', null, true, T0).state.reason, /looping/);
+});
+
 test('repeated identical tool calls trip the loop arm', () => {
   const b = makeBreaker();
   for (let i = 0; i < 8; i++) b.recordToolUse('a', 'Bash', { cmd: 'same' });

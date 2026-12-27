@@ -18,6 +18,7 @@ import { classifyHook } from '../shared/hookClassify';
 import { isHumanQuestionTool } from '../shared/openQuestion';
 import { PHONE_LIMITS } from '../shared/phone/limits';
 import { redactSecrets } from '../shared/redactSecrets';
+import { tooDeep } from '../shared/showAction';
 
 export type { ApprovalEngine, Held };
 export type ReleaseWhy = 'terminal' | 'back' | 'timeout' | 'closed' | 'over' | 'off';
@@ -153,7 +154,8 @@ function barred({ engine, tool, input, cwd }: HookRequest): DeskReason | undefin
   if (!shape) return 'not-proven';
   // Two tools could look the same with a part of their names taken out.
   if (Buffer.byteLength(tool!) > MAX_TOOL_BYTES || !clean(tool!)) return 'cannot-show';
-  if (!cwd || !isObject(input) || !Object.entries(shape).every(([field, fits]) => fits(input[field]))) return 'cannot-show';
+  // Nothing held is so deep that a window, a phone or this program can't take it whole.
+  if (!cwd || !isObject(input) || tooDeep(input) || !Object.entries(shape).every(([field, fits]) => fits(input[field]))) return 'cannot-show';
   if (engine === 'codex' && tool === 'Bash') {
     const asked = input.sandbox_permissions;
     if (!Object.keys(input).every((k) => CODEX_COMMAND.has(k)) || (asked !== undefined && asked !== 'require_escalated')) return 'not-proven';
@@ -164,7 +166,6 @@ function barred({ engine, tool, input, cwd }: HookRequest): DeskReason | undefin
     // Also as JSON: a secret may be known only by the field it's in.
     return clean(cwd) && clean(text) && cleanAll(input) ? undefined : 'cannot-show';
   } catch {
-    // Nested too deeply to be written out.
     return 'cannot-show';
   }
 }

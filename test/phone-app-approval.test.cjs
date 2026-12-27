@@ -218,6 +218,9 @@ test('without the whole action there is nothing to allow', () => {
   const odd = render(PAGE, holding({ action: { ...action, input: 'not named values' } }));
   assert.deepEqual(buttons(odd).map((b) => b.label), ['phone.approval.deny']);
   assert.match(textOf(odd), /phone\.approval\.cannotShow/);
+  const deep = render(PAGE, holding({ tool: 'mcp__a__b', action: { ...action, input: { a: JSON.parse('['.repeat(50_000) + ']'.repeat(50_000)) } } }));
+  assert.deepEqual(buttons(deep).map((b) => b.label), ['phone.approval.deny']);
+  assert.match(textOf(deep), /phone\.approval\.cannotShow/);
   // A phone without the permission sees that somebody waits, and not what for, not even the tool.
   const reading = { can: [], snapshot: { ...snapshot, approvals: [{ ...later, tool: 'SecretTool', action: undefined }] } };
   const page = render(PAGE, reading);

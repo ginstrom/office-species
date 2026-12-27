@@ -5386,7 +5386,7 @@ function askOffice(data) {
   if (!payload.agent_id) payload.agent_id = process.env.AGENT_ID;
   payload.hive_agent = process.env.AGENT_ID;
   // Not shown whole is not answered from a phone: the office lets the engine ask.
-  if (Buffer.byteLength(JSON.stringify(payload)) > HOOK_FRAME_ROOM || !keepsNumbers(data)) delete payload.tool_input;
+  if (frameBytes(payload) > HOOK_FRAME_ROOM || !keepsNumbers(data)) delete payload.tool_input;
   let resp = '';
   const c = net.createConnection(sock, () => c.write(JSON.stringify(payload) + '\\n'));
   // The office writes a first byte as soon as it holds the request. Without one there is nothing to wait for.
@@ -5415,6 +5415,10 @@ const isStatus = process.argv.includes('--status');
 ${PERMISSION_SCRIPT}
 // Under the listener's 256 KB frame limit (core/hookServer.ts MAX_HOOK_FRAME_BYTES).
 const HOOK_FRAME_ROOM = 200 * 1024;
+/** Endless when it is nested too deeply to be written out: what the tool was asked is dropped then too. */
+function frameBytes(payload) {
+  try { return Buffer.byteLength(JSON.stringify(payload)); } catch (_) { return Infinity; }
+}
 readHookStdin(isStatus ? ${HOOK_STATUS_PHASE_TIMEOUT_MS} : ${HOOK_PHASE_TIMEOUT_MS}, (data) => {
   if (isPermission) { try { askOffice(data); } catch (_) { noDecision(); } return; }
   let payload = {};
@@ -5428,7 +5432,7 @@ readHookStdin(isStatus ? ${HOOK_STATUS_PHASE_TIMEOUT_MS} : ${HOOK_PHASE_TIMEOUT_
   // drops what the tool was asked: the event itself always arrives.
   if (payload && typeof payload === 'object') {
     delete payload.tool_response;
-    if (Buffer.byteLength(JSON.stringify(payload)) > HOOK_FRAME_ROOM) {
+    if (frameBytes(payload) > HOOK_FRAME_ROOM) {
       delete payload.tool_input;
       if (typeof payload.prompt === 'string') payload.prompt = payload.prompt.slice(-4096);
       if (typeof payload.last_assistant_message === 'string') payload.last_assistant_message = payload.last_assistant_message.slice(-4096);

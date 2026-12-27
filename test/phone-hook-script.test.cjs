@@ -206,6 +206,15 @@ test('a number that this program would change on its way to the phone keeps the 
   }
 });
 
+test('an action nested too deeply to be written out is dropped, and the desk and every other event still hear of it', async (t) => {
+  const o = await office(t);
+  const deep = rawInput(`{"a":${'['.repeat(50_000)}${']'.repeat(50_000)}}`);
+  assert.deepEqual(await run(t, o.sock, deep).done, NOTHING);
+  assert.equal(o.desk.pig, 'cannot-show');
+  const ran = await run(t, o.sock, deep.replace('PermissionRequest', 'PostToolUse'), { args: [] }).done;
+  assert.deepEqual([ran.code, o.seen], [0, [['pig', 'PostToolUse']]]);
+});
+
 test('every other number, and digits in text, reach the phone as they were', async (t) => {
   const o = await office(t);
   const input = '{"a":[0,-7,1.5,1.50,0.1,2e3,1.2E-7,0.000001,9007199254740991,100],"9007199254740993":"1e999, \\"9007199254740993\\" \\\\"}';

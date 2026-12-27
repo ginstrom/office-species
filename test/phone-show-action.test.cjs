@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
 
-const { showAction, showText } = loadTs('src/shared/showAction.ts');
+const { DEEPEST, showAction, showText } = loadTs('src/shared/showAction.ts');
 
 /** The text back from what is shown: a code is the character it stands for, and a line's end is a line break. */
 const read = (lines) => lines.map((line) => line.map((part) => ('code' in part ? String.fromCodePoint(parseInt(part.code.slice(2), 16)) : part.text)).join('')).join('\n');
@@ -89,14 +89,25 @@ test('nested input keeps every name and value, and tells text from what isn\'t t
   assert.deepEqual(codes(shown.fields.at(-1).name), ['U+202E']);
 });
 
-test('input nested very deeply is written out as JSON, with its characters still coded', () => {
-  let deep = 'bottom\u200B';
-  for (let i = 0; i < 4000; i++) deep = [deep];
-  const [field] = claude('mcp__s__t', { deep }).fields;
+/** `levels` lists, one in another, in the one field. */
+const nested = (levels, inside = 'bottom') => {
+  let deep = inside;
+  for (let i = 0; i < levels; i++) deep = [deep];
+  return { deep };
+};
+
+test('input nested deeply is written out as JSON, with its characters still coded', () => {
+  const [field] = claude('mcp__s__t', nested(DEEPEST - 1, 'bottom\u200B')).fields;
   assert.equal(field.literal, true);
   assert.ok(read(field.value).includes('"bottom\u200B"'));
   assert.deepEqual(codes(field.value), ['U+200B']);
   assert.ok(read(field.name).length < 100);
+});
+
+test('input nested past any that a tool is given can\'t be shown as an action, however deep it goes', () => {
+  for (const levels of [DEEPEST, 4000, 100_000]) assert.equal(claude('mcp__s__t', nested(levels)), null, `${levels}`);
+  const wide = { list: Array.from({ length: 20_000 }, (_, i) => ({ i })) };
+  assert.equal(claude('mcp__s__t', wide).fields.length, 20_000, 'much of it is not deep');
 });
 
 test('text written right to left is noticed, so that the screen can say what order it is in', () => {

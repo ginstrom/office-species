@@ -30,6 +30,13 @@ test('the card shows who, where and the exact action, with one button and no all
   assert.deepEqual([...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1]), ['phone.approval.card.terminal']);
 });
 
+test('an action that can\'t be shown says so, and still goes to the terminal', () => {
+  const input = { a: JSON.parse('['.repeat(50_000) + ']'.repeat(50_000)) };
+  const html = renderToStaticMarkup(React.createElement(HeldCard, { held: { ...held, tool: 'mcp__a__b', input }, name: 'Pig', answer() {} }));
+  assert.match(html, /phone\.approval\.cannotShow/);
+  assert.match(html, /<button[^>]*>phone\.approval\.card\.terminal<\/button>/);
+});
+
 test('a sub agent\'s request says that it is a helper of the agent', () => {
   const html = renderToStaticMarkup(React.createElement(HeldCard, { held: { ...held, helper: 'scout' }, name: 'Pig', answer() {} }));
   assert.match(html, /phone\.approval\.card\.title phone\.approval\.helperOf Pig/);

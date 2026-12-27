@@ -154,6 +154,8 @@ const NOT_HELD = [
   ['a tool with an endless name', {}, { tool: `mcp__${'a'.repeat(252)}`, input: {} }, 'cannot-show'],
   ['a whole number too large to be exact', {}, { tool: 'mcp__a__b', input: { id: 9007199254740992 } }, 'cannot-show'],
   ['a number that isn’t finite, deep inside', {}, { tool: 'mcp__a__b', input: { a: [{ b: [1, -Infinity] }] } }, 'cannot-show'],
+  ['an action nested past any that a tool is given', {}, { tool: 'mcp__a__b', input: { a: JSON.parse('['.repeat(1000) + ']'.repeat(1000)) } }, 'cannot-show'],
+  ['an action nested too deeply to be written out', {}, { tool: 'mcp__a__b', input: { a: JSON.parse('['.repeat(8000) + ']'.repeat(8000)) } }, 'cannot-show'],
   ['an engine without approvals', { available: {} }, {}, 'engine'],
   ['no phone that can answer', { paired: false, reach: false }, {}, 'not-held'],
   ['no phone within reach', { reach: false }, {}, 'not-held'],
