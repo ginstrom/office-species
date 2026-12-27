@@ -372,6 +372,41 @@ test('a held approval takes the place of the terminal need, and the desk says wh
   assert.equal(o.needs()[0].why, undefined);
 });
 
+test('a dropped request is a need of its own, with one ID for as long as it stands', () => {
+  const o = office();
+  o.attention.setDesk('pig', 'dropped', true);
+  const [drop] = o.needs();
+  assert.deepEqual([drop.kind, drop.why], ['terminal', 'dropped']);
+
+  // A held request shows instead of it.
+  o.attention.setHeld([{ id: 'a1', agent: 'pig', at: 5 }]);
+  assert.deepEqual(o.needs().map((n) => n.kind), ['approval']);
+  o.attention.setHeld([]);
+  assert.equal(o.needs()[0].id, drop.id);
+
+  // So does a prompt that the desk knows is there.
+  o.attention.setDesk('pig', 'cannot-show', true);
+  const [live] = o.needs();
+  assert.equal(live.why, 'cannot-show');
+  assert.notEqual(live.id, drop.id);
+  o.attention.setDesk('pig', 'dropped', true);
+  assert.equal(o.needs()[0].id, drop.id);
+
+  // And one that only the hooks or the screen speak of.
+  o.attention.noteHook('pig', 'Notification', PERMISSION);
+  const [asked] = o.needs();
+  assert.equal(asked.why, undefined, 'the prompt that is there is not the dropped one');
+  assert.notEqual(asked.id, drop.id);
+  o.attention.noteHook('pig', 'PostToolUse', { tool: 'Bash' });
+  assert.equal(o.needs()[0].id, drop.id);
+
+  // Once it no longer stands, the next one is news.
+  o.attention.setDesk('pig', null);
+  assert.deepEqual(o.needs(), []);
+  o.attention.setDesk('pig', 'dropped', true);
+  assert.notEqual(o.needs()[0].id, drop.id);
+});
+
 test('a request that the terminal has is a need, though its engine never says it waits', () => {
   const o = office();
   o.attention.noteHook('pig', 'PreToolUse', { tool: 'Bash' });

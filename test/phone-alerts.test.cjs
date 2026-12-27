@@ -563,3 +563,54 @@ test('a row whose ID is not one of ours is not read', async (t) => {
   assert.equal(service.received.length, 1);
   assert.match(service.received[0].message.notification.tag, /^[A-Za-z0-9_-]{16}$/);
 });
+
+test('while a dropped request stands, a new prompt is told once and the old drop never again', async (t) => {
+  const env = setup(t);
+  const { createAttention } = loadTs('src/core/attention.ts');
+  const { createApprovalDesk } = loadTs('src/core/approvals.ts');
+  const attention = createAttention({ now: () => env.at, roster: () => [{ id: 'pig', provider: 'codex' }], jobs: () => [], cards: () => [], lastOutputAt: () => env.at });
+  attention.onChange((now) => { env.needs = now.needs; env.approvals = approvals.list(); });
+  const approvals = createApprovalDesk({
+    now: () => env.at, on: () => true, away: () => true, paired: () => true, reach: () => true, available: () => true, attention, log: () => {}
+  });
+  const ask = (command, tool = 'Bash') => approvals.request({
+    agent: 'pig', engine: 'codex', session: 's1', cwd: '/w', tool, input: { command }, reply: async () => true, onClosed: () => {}
+  });
+  const hook = (event, more = {}) => {
+    attention.noteHook('pig', event, more);
+    approvals.noteHook('pig', event, { session: 's1', ...more });
+  };
+  const sent = () => service.received.length;
+
+  ask('touch x');
+  hook('Stop');
+  env.at += 9 * MINUTE;
+  approvals.tick(env.at);
+  await env.run(SECOND);
+  assert.deepEqual(env.needs.map((n) => n.why), ['dropped']);
+  const drop = env.needs[0].id;
+  const before = sent();
+
+  // Another request is held, answered and run, three times over.
+  for (let i = 0; i < 3; i++) {
+    hook('UserPromptSubmit');
+    const held = ask(`npm ${i}`);
+    await env.run(MINUTE);
+    await approvals.answer(held.id, held.digest, 'allow', 'phone-1');
+    hook('PostToolUse', { tool: 'Bash', input: { command: `npm ${i}` } });
+    hook('Stop');
+    await env.run(MINUTE);
+    assert.deepEqual(env.needs.map((n) => n.id), [drop]);
+  }
+  assert.equal(sent(), before + 3, 'one for each held request, none for the drop again');
+
+  // A prompt that no phone can show is in the terminal.
+  hook('UserPromptSubmit');
+  ask('foo', 'unknown_tool');
+  await env.run(MINUTE);
+  assert.equal(env.needs.length, 1);
+  assert.notEqual(env.needs[0].id, drop);
+  assert.equal(sent(), before + 4);
+  await env.run(MINUTE);
+  assert.equal(sent(), before + 4);
+});

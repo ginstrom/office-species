@@ -244,7 +244,7 @@ export interface Attention {
   noteTerminal(agentId: string, up: boolean): void;
   refresh(): void;                                                                  // cards, jobs or the roster changed
   setHeld(list: { id: string; agent: string; at: number }[]): void;                 // from P10
-  setDesk(agentId: string, why: DeskReason | null): void;                           // from P10
+  setDesk(agentId: string, why: DeskReason | null, dropped?: boolean): void;         // from P10
   answered(agentId: string): void;                                                  // added by 13: its prompt was answered from a phone
 }
 ```
@@ -266,7 +266,7 @@ export function createAttention(host: AttentionHost): Attention;   // Electron f
 
 `held` in `NeedKind` means the Bobs stopped the agent. `setHeld` gives the `approval` needs. A need's ID stays the same while the thing it's about does, and is never used again. A window reload forgets what the window had reported, so a need that was there before it and is back within 60 s keeps its ID. IPC: `attention:changed` and `attention:now`.
 
-// changed by phone-13: a `setDesk` reason is a `terminal` need of its own, since Codex never says that its terminal asks. `MainAttention` has `onTerminalGone(cb)`.
+// changed by phone-13: a `setDesk` reason is a `terminal` need of its own, since Codex never says that its terminal asks. A dropped request's need has an ID of its own, kept while the request stands, also while an approval or a live prompt is shown instead. `MainAttention` has `onTerminalGone(cb)`.
 
 ## P8. The server: `src/main/phone/server.ts`
 
@@ -384,6 +384,7 @@ IPC: `approval:list`, `approval:release`, `approval:dropped`, `approval:forget`,
 - A `terminal` need with its reason stays until a matching event, the end of that turn, Claude's next step, Esc or Ctrl+C, or as many answers typed there as prompts are open (each engine has its own keys). After a "No" the engines send nothing.
 - **A key is only a guess, so it clears the reason but never the hold on the app's typing.** Once somebody has typed there since the newest request, at least 2 s ago, `holdsInput` is `'look'`: the app types or presses Enter only if the same look at the screen shows the engine's own input box and no prompt. An unreadable screen counts as an open prompt. The hold itself ends with a hook event, the end of the turn or the terminal, or phone access off.
 - **`dropped`** is for Codex, whose turn can end while its hook waits (design 5.7). The reason stays until the same request is asked again or a matching tool runs, the person types a key there that answers or closes a prompt, the dismissal, the end of the session or terminal, or phone access off. Turns and other requests don't end it: they may be the app's own work, seen by nobody. It never outranks the reason of a prompt that is there, and it doesn't hold the app's typing.
+- Two denies of identical requests may read `unconfirmed`: Codex sends no ID, so nobody can say which answer was which.
 - `tool` is the engine's own name for it, unchanged on the phone too. A name that `redactSecrets` would change, or over 256 bytes, is `cannot-show`.
 - A number in the input that JavaScript would change is `cannot-show`: a whole number past 9007199254740991, one too large or too small, `-0`, or a decimal with more digits than a double keeps (about 17). The hook script looks at the text itself and drops the input.
 - The hook script sends `hive_agent`, the agent's own ID. The office writes one line break as soon as it holds a request. Without it the script gives up after 5 s.

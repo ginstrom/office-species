@@ -103,6 +103,7 @@ The phone takes over only while you're **away**.
   asking. Allow still runs the command then. But Codex shows no prompt for it any more: if you come back, the 9 minutes
   run out or new work reaches the agent first, the request is dropped and nothing runs. The phone and the computer say
   so, and you ask the agent again. Codex's screen may list the command as run even so.
+- A "stopped waiting" notice can only be cleared from the computer, or by the agent asking the same thing again.
 
 Silence is never a yes. A timeout, an error, a lost connection, a restart or turning phone access off all leave the
 question in the terminal.

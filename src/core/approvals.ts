@@ -82,7 +82,8 @@ export interface ApprovalHost {
   available(engine: ApprovalEngine): boolean;
   attention: {
     setHeld(list: { id: string; agent: string; at: number }[]): void;
-    setDesk(agent: string, why: DeskReason | null): void;
+    /** `dropped`: a dropped request stands there too. */
+    setDesk(agent: string, why: DeskReason | null, dropped?: boolean): void;
     /** The prompt that its terminal seemed to be waiting at is answered. */
     answered(agent: string): void;
   };
@@ -218,7 +219,7 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
   /** Prompts in the terminals that a phone can't answer, oldest first. */
   let atDesk: AtDesk[] = [];
   /** Why each agent's terminal waits, as last told. */
-  const told = new Map<string, DeskReason>();
+  const told = new Map<string, string>();
   /** What was typed into each agent's terminal while prompts were up: answers not yet matched to one, and when, if since the newest request. */
   const typed = new Map<string, { answers: number; at?: number }>();
   const askedAt = new Map<string, number>();
@@ -256,7 +257,11 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
     const left = atDesk.filter((d) => !d.gone);
     const now = new Map([...left.filter((d) => !asks(d)), ...left.filter(asks)].map((d) => [d.agent, d.why]));
     for (const agent of [...told.keys()]) if (!now.has(agent)) { told.delete(agent); each([() => host.attention.setDesk(agent, null)]); }
-    for (const [agent, why] of now) if (told.get(agent) !== why) { told.set(agent, why); each([() => host.attention.setDesk(agent, why)]); }
+    for (const [agent, why] of now) {
+      const stands = left.some((d) => d.agent === agent && !asks(d));
+      const say = `${why} ${stands}`;
+      if (told.get(agent) !== say) { told.set(agent, say); each([() => host.attention.setDesk(agent, why, stands)]); }
+    }
     const ids = dropped().map((h) => h.id).join();
     if (ids === saidDropped) return;
     saidDropped = ids;

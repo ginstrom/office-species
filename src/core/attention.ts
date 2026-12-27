@@ -37,7 +37,8 @@ export interface Attention {
   /** Cards, jobs or the roster changed. */
   refresh(): void;
   setHeld(list: { id: string; agent: string; at: number }[]): void;
-  setDesk(agentId: string, why: DeskReason | null): void;
+  /** Why its terminal waits. `dropped`: a dropped request stands too, whichever reason is told. */
+  setDesk(agentId: string, why: DeskReason | null, dropped?: boolean): void;
   /** The prompt its terminal seemed to be waiting at was answered from a phone. */
   answered(agentId: string): void;
   /** What the window read off an agent's terminal (hooks/usePtyParser.ts). */
@@ -69,6 +70,7 @@ export function createAttention(host: AttentionHost): Attention {
   const agents = new Map<string, Agent>();
   const questions = new OpenQuestionTracker();
   const desk = new Map<string, DeskReason>();
+  const drops = new Set<string>();
   let held: { id: string; agent: string; at: number }[] = [];
   /** A need's ID, kept while the thing it is about lasts. */
   const known = new Map<string, { id: string; since: number }>();
@@ -136,8 +138,11 @@ export function createAttention(host: AttentionHost): Attention {
       for (const h of approvals) found.push({ key: `approval:${h.id}`, kind: 'approval', agent: r.id, approval: h.id, since: h.at });
       if (!approvals.length && STOPPED.has(status)) {
         const kind = status === 'looping' ? 'held' : 'terminal';
-        const why = desk.get(r.id);
-        found.push({ key: `${kind}:${r.id}`, kind, agent: r.id, ...(why ? { why } : {}) });
+        let why = desk.get(r.id);
+        // A dropped request is no prompt: its need has its own ID, and gives way to one that is there.
+        const gone = why === 'dropped' && !STOPPED.has(a.status);
+        if (why === 'dropped' && !gone) why = undefined;
+        found.push({ key: `${gone ? 'dropped' : kind}:${r.id}`, kind, agent: r.id, ...(why ? { why } : {}) });
       }
     }
     found.push(...questionNeeds(jobs));
@@ -149,6 +154,8 @@ export function createAttention(host: AttentionHost): Attention {
       kept.add(key);
       return { id: was.id, since: was.since, ...need };
     });
+    // It keeps its ID while something else is shown, so that nobody is told of it twice.
+    for (const id of drops) kept.add(`dropped:${id}`);
     for (const key of [...known.keys()]) {
       if (!kept.has(key) && !(host.now() < spared.until && spared.keys.has(key))) known.delete(key);
     }
@@ -254,8 +261,9 @@ export function createAttention(host: AttentionHost): Attention {
       refresh();
     },
     setHeld(list) { held = list.map((h) => ({ ...h })); refresh(); },
-    setDesk(agentId, why) {
+    setDesk(agentId, why, dropped) {
       if (why) desk.set(agentId, why); else desk.delete(agentId);
+      if (why && (dropped || why === 'dropped')) drops.add(agentId); else drops.delete(agentId);
       refresh();
     }
   };
