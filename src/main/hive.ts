@@ -3108,10 +3108,18 @@ export class HiveManager {
     // normalize() guarantees this; the check keeps any future caller from
     // turning an id into a path.
     if (!isSafeMessageId(msg.id)) throw new Error(`hive: refusing an unsafe message id ${JSON.stringify(msg.id)}`);
-    if (msg.id === this.redelivering && [inbox, join(inbox, '.done')].some((dir) => existsSync(join(dir, `${msg.id}.json`)))) return true;
+    if (msg.id === this.redelivering && this.has(toId, msg.id)) return true;
     this.atomicWriteJson(join(inbox, `${msg.id}.json`), msg);
     try { if (!isTempAgentId(toId) && this.registry().agents[toId]?.role !== 'temp') this.demandWake?.(toId); } catch { /* mail is durable; the demand beat retries */ }
     return true;
+  }
+
+  /** Is this message in the agent's inbox, read or not? A copy that a power cut left empty doesn't count. */
+  private has(agentId: string, id: string): boolean {
+    const inbox = join(this.agentDir(agentId), 'inbox');
+    return [inbox, join(inbox, '.done')].some((dir) => {
+      try { return (JSON.parse(readFileSync(join(dir, `${id}.json`), 'utf8')) as { id?: unknown }).id === id; } catch { return false; }
+    });
   }
 
   /** When this run began. An outbox file from before it may have been delivered by a run that died. */
@@ -3120,20 +3128,40 @@ export class HiveManager {
   private redelivering: string | null = null;
 
   /** The id of the message in this outbox file. It ends with a mark of the file itself, so that a run that finds the
-   *  file again after a crash finds what was delivered of it, and uses that id. */
-  private outboxId(agentsDir: string, from: string, name: string, file: string, raw: string): string {
-    const { ino, mtimeNs, mtimeMs } = statSync(file, { bigint: true });
-    const mark = createHash('sha256').update(JSON.stringify([from, name, String(ino), String(mtimeNs), raw])).digest('hex').slice(0, 12);
+   *  file again after a crash finds what was delivered of it, and uses that id. In any doubt it's a new message: one
+   *  that comes twice is better than one that is lost. */
+  private outboxId(agentsDir: string, from: string, name: string, raw: string): string {
     this.redelivering = null;
-    if (mtimeMs <= BigInt(this.began)) {
-      for (const agent of readdirSync(agentsDir)) {
-        for (const dir of [join(agentsDir, agent, 'inbox'), join(agentsDir, agent, 'inbox', '.done')]) {
-          const had = existsSync(dir) && readdirSync(dir).find((f) => f.endsWith(`-${mark}.json`));
-          if (had) return (this.redelivering = had.slice(0, -'.json'.length));
-        }
+    const fresh = `${stamp()}-${shortRand()}`;
+    const outbox = join(agentsDir, from, 'outbox');
+    try {
+      const { ino, mtimeNs, ctimeNs, ctimeMs } = statSync(join(outbox, name), { bigint: true });
+      // A copy that keeps an old file's time still has a change time of its own.
+      const mark = createHash('sha256').update(JSON.stringify([from, name, String(ino), String(mtimeNs), String(ctimeNs), raw])).digest('hex').slice(0, 12);
+      if (ctimeMs <= BigInt(this.began)) {
+        const had = this.deliveredAs(agentsDir, mark);
+        // Archived already, so the one in the outbox was written after it.
+        if (had && !this.archivedAs(join(outbox, '.sent', name), had, raw)) return (this.redelivering = had);
+      }
+      return `${fresh}-${mark}`;
+    } catch { return fresh; }
+  }
+  private deliveredAs(agentsDir: string, mark: string): string | undefined {
+    for (const agent of readdirSync(agentsDir)) {
+      for (const dir of [join(agentsDir, agent, 'inbox'), join(agentsDir, agent, 'inbox', '.done')]) {
+        try {
+          const had = readdirSync(dir).find((f) => f.endsWith(`-${mark}.json`));
+          if (had) return had.slice(0, -'.json'.length);
+        } catch { /* not there, or it can't be read: the others still count */ }
       }
     }
-    return `${stamp()}-${mark}`;
+    return undefined;
+  }
+  /** Does the archive hold this message, by its id, or as its sender wrote it if the app died before it wrote the id? */
+  private archivedAs(sent: string, id: string, raw: string): boolean {
+    if (!existsSync(sent)) return false;
+    const text = readFileSync(sent, 'utf8');
+    return text === raw || (JSON.parse(text) as { id?: unknown }).id === id;
   }
 
   /** One harness bounce of `msg` to god: bump the hop counter, rewrite the
@@ -3149,7 +3177,9 @@ export class HiveManager {
       this.appendLog({ kind: 'drop', reason: 'hop-cap', from: msg.from, to: msg.to, id: msg.id });
       return;
     }
-    this.deliver({ ...msg, hops, to: godId, subject }, godId);
+    // Under the message's own id it would take the place of god's own copy, or be taken for it after a crash.
+    const id = msg.to === 'broadcast' || this.has(godId, msg.id) ? `${stamp()}-${shortRand()}` : msg.id;
+    this.deliver({ ...msg, id, hops, to: godId, subject }, godId);
   }
 
   /** Inject a message directly (used by the orchestrator / UI / tests). */
@@ -3459,7 +3489,7 @@ export class HiveManager {
               repair: 'literal-line-break'
             });
           }
-          const msg = this.normalize(partial, id, { harnessId: this.outboxId(agentsDir, id, f, full, raw) });
+          const msg = this.normalize(partial, id, { harnessId: this.outboxId(agentsDir, id, f, raw) });
           msg.from = id; // sender is authoritative — the owning directory
           // 0.5.6 (founder, 17 Oct 2026): a temp works on one person's errand,
           // from Slack or from the app, so what it sends an agent is read now:
