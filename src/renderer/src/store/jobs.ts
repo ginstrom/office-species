@@ -4,7 +4,7 @@
  * reload shows the progress and acts nothing out again.
  */
 import { useSyncExternalStore } from 'react';
-import type { Job, JobChange, JobEvent } from '@shared/jobs';
+import type { Job, JobBehind, JobChange, JobEvent } from '@shared/jobs';
 
 type Listener = (events: JobEvent[], find: (id: string) => Job | undefined) => void;
 
@@ -14,6 +14,7 @@ let loaded = false;
 let early: JobChange[] = [];
 let quiet = false;
 let stamps = 0;
+let behind: Record<string, JobBehind> = {};
 const views = new Set<() => void>();
 const listeners = new Set<Listener>();
 
@@ -22,7 +23,11 @@ const redraw = (): void => views.forEach((f) => f());
 
 function take(change: JobChange): void {
   const events = change.events.filter((e) => e.seq > seq);
-  if (!events.length) return;
+  // Who waits can change with no event. It is a new object each time, so only a change of it redraws.
+  const waits = change.behind ?? {};
+  const moved = JSON.stringify(waits) !== JSON.stringify(behind);
+  if (moved) behind = waits;
+  if (!events.length) { if (moved) redraw(); return; }
   seq = change.seq;
   stamps = change.stamps;
   const changed = new Map(change.jobs.map((j) => [j.id, j]));
@@ -43,6 +48,8 @@ function start(): void {
       stamps = now.stamps;
       loaded = true;
       early.forEach(take);
+      // After those: main sent them before it answered, so this is the newer.
+      behind = now.behind ?? {};
       early = [];
       redraw();
     }).catch(() => { setTimeout(load, 2000); });
@@ -57,6 +64,10 @@ function subscribe(f: () => void): () => void {
 }
 const read = (): Job[] => jobs;
 export const useJobs = (): Job[] => useSyncExternalStore(subscribe, read, read);
+
+const readBehind = (): Record<string, JobBehind> => behind;
+/** The jobs that wait behind one that was cut off. */
+export const useBehind = (): Record<string, JobBehind> => useSyncExternalStore(subscribe, readBehind, readBehind);
 
 /** Jobs ever delivered in this office, or null until we know. */
 export const stampsNow = (): number | null => (loaded ? stamps : null);

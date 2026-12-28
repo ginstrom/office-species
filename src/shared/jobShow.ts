@@ -38,13 +38,16 @@ export function actFor(event: JobEvent, job: Job | undefined, boss: string | und
 }
 
 /** Where a job stands, for one label. */
-export type JobStage = Exclude<JobState, 'open'> | 'asked' | 'waiting' | 'working' | 'blocked' | 'question' | 'finishing';
+export type JobStage = Exclude<JobState, 'open'> | 'asked' | 'waiting' | 'working' | 'blocked' | 'question' | 'finishing'
+  /** The bear stopped and it waits for the person. */
+  | 'reply';
 
 export function stageOf(job: Job): JobStage {
   if (job.state !== 'open') return job.state;
   const live = job.pieces.filter((p) => p.state !== 'dropped');
   const some = (test: (p: JobPiece) => boolean | undefined): boolean => live.some((p) => test(p));
   if (some((p) => p.state === 'blocked' && p.question)) return 'question';
+  if (job.asks) return 'reply';
   if (some((p) => p.state === 'blocked' || p.state === 'returned')) return 'blocked';
   if (some((p) => p.state === 'working')) return 'working';
   if (!live.length) return job.by ? 'waiting' : 'asked';

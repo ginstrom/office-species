@@ -238,12 +238,15 @@ export class WorkerWakeWatchdog {
    *  before every typing and every press (autosend B5): a Return on an open
    *  menu selects an option. Unlike the nudge's own rule, the hold ends the
    *  moment the agent moves on (gate G5): a person who answers a permission
-   *  prompt in ten seconds must not wait five minutes for the queue. */
-  holdsInput(agentId: string, now = Date.now()): boolean {
+   *  prompt in ten seconds must not wait five minutes for the queue. A "No"
+   *  there sends no hook, so once they have typed the screen decides. */
+  holdsInput(agentId: string, now = Date.now(), typedSince = false): boolean | 'look' {
     if (this.questions.isOpen(agentId)) return true;
     const lastHuman = this.lastHumanNeedsAt.get(agentId) ?? 0;
     if (lastHuman <= 0 || now - lastHuman >= WORKER_WAKE_HITL_REARM_MS) return false;
-    return lastHuman > (this.lastTurnAt.get(agentId) ?? 0);
+    if (lastHuman <= (this.lastTurnAt.get(agentId) ?? 0)) return false;
+    // `typedSince`: the person has typed at the prompt. Type only if the screen shows it gone.
+    return typedSince ? 'look' : true;
   }
 
   /** Blocked on the person, with no time limit: a question menu is open, or a

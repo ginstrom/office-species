@@ -22,6 +22,12 @@ export function argsWithAskFirstFlag(args: string[], autoMode: boolean, provider
   return [...args, ...flags];
 }
 
+/** Whether these arguments start an agent that asks first. */
+export function asksFirst(args: readonly string[], provider: AgentProvider): boolean {
+  const flags = ASK_FIRST[provider];
+  return !!flags && flags.every((f) => args.includes(f)) && !args.includes('--dangerously-skip-permissions');
+}
+
 /** What the orchestrator is told about approvals. True with auto mode on or off,
  *  so it holds when the setting changes under a running session, or a custom
  *  command brings its own flags. */

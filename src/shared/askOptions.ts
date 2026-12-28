@@ -49,6 +49,21 @@ export function askLabels(rawOptions: unknown): string[] {
   return (normalizeOptionsIndexed(rawOptions)?.options ?? []).map((o) => o.label);
 }
 
+/** Which entry main changes, as this card shows it. */
+export interface AskRef { q: string; askedAt?: string; nth?: number; labels: string[] }
+
+/** Which entry main changes: its question; its askedAt when it has one, else
+ *  how many earlier entries on the card share that question (a repeat of a
+ *  question is otherwise the same entry to main); and the option labels shown,
+ *  so an answer to options rewritten since does not land. */
+export function askRef<E extends { q: string; askedAt?: unknown; options?: unknown }>(card: { humanQA?: readonly E[] }, open: E): AskRef {
+  const labels = askLabels(open.options);
+  if (typeof open.askedAt === 'string') return { q: open.q, askedAt: open.askedAt, labels };
+  const qa = card.humanQA ?? [];
+  const at = qa.indexOf(open);
+  return at < 0 ? { q: open.q, labels } : { q: open.q, nth: qa.slice(0, at).filter((e) => e.q === open.q).length, labels };
+}
+
 /** Is `chosen` a valid pick of RAW positions for these stored options: integers,
  *  no repeats, each one an option the card shows, and one at most unless the
  *  entry is `multi: true` (the card's own rule)? An empty list is valid. */

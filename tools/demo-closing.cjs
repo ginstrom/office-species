@@ -9,8 +9,12 @@
 
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
+const net = require('node:net');
 const path = require('node:path');
 const { ROOT, launch, sleep, words } = require('./app-driver.cjs');
+const loadTs = require('../test/load-ts.cjs');
+
+const { hiveSockPath } = loadTs('src/main/hivePrivate.ts');
 
 const language = process.argv[2] ?? 'ja';
 const text = words(language);
@@ -80,7 +84,21 @@ app.whenReady().then(() => setInterval(() => {
     doThis('close'); await dialog('close');
     await click('keepWorking'); await is('hidden');
     await until('the tray icon', async () => trayText().includes(text.native.tray.nobody));
-    await run('window.cth.glance({ working: 2, needYou: 1, jobs: 3 })');
+    // Three requests for the bear, two agents busy and one stopped at a prompt, as their CLIs would say it.
+    const sock = hiveSockPath(at('office', 'hive'), at('.office-species'));
+    const hook = (id, event, more = {}) => new Promise((resolve, reject) => {
+      const c = net.createConnection(sock, () => c.write(`${JSON.stringify({ hook_event_name: event, agent_id: id, session_id: `demo-${id}`, cwd: at('office'), ...more })}\n`));
+      c.on('data', () => {}).on('end', resolve).on('error', reject);
+    });
+    for (const id of ['pig', 'frog', 'owl']) {
+      const started = await run(`window.cth.spawnPty(${JSON.stringify({ id: `pty-${id}`, cwd: at('office'), command: 'claude', provider: 'claude', args: [], cols: 100, rows: 30, hive: { id, name: id, provider: 'claude', cwd: at('office') } })}).then((r) => r.ok || r.error)`);
+      same(started, true, `${id} starting`);
+    }
+    for (const prompt of ['Fix the login page', 'Write the release notes', 'Tidy the tests']) await hook('god', 'UserPromptSubmit', { prompt });
+    await hook('god', 'Stop');
+    // Compacting is work that a silent terminal doesn't end.
+    for (const id of ['pig', 'frog']) await hook(id, 'PreCompact');
+    await hook('owl', 'Notification', { notification_type: 'permission_prompt', message: 'Claude needs your permission' });
     const says = (key, count) => (text.native.tray[count === 1 && language === 'en' ? `${key}_one` : `${key}_other`]).replace('{{count}}', count);
     await until('its news', async () => [says('needYou', 1), says('working', 2), says('jobs', 3)].every((l) => trayText().includes(l)));
     doThis('tray'); await is('showing');

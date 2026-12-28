@@ -1,0 +1,1099 @@
+'use strict';
+// What a phone with permission can do (phone-12): each command happens at most once, shows how far it
+// got, and is recorded without its text. The hive, the controls, the hook server and the jobs are real.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+const { setImmediate: settled } = require('node:timers/promises');
+const loadTs = require('./load-ts.cjs');
+const { removeHive } = require('./hive-cleanup.cjs');
+
+const { createCommandGate } = loadTs('src/main/phone/commands.ts');
+const { startOf } = loadTs('src/main/phone/view.ts');
+const { phoneQuestions } = loadTs('src/main/phone/viewQuestions.ts');
+const { HiveManager } = loadTs('src/main/hive.ts');
+const { ControlRegistry } = loadTs('src/main/control.ts');
+const { HookServer } = loadTs('src/core/hookServer.ts');
+const { createApprovalDesk } = loadTs('src/core/approvals.ts');
+const { answerAsPerson, bindHumanAnswers } = loadTs('src/main/humanAnswers.ts');
+const { JobBook } = loadTs('src/shared/jobs.ts');
+const { readFromOffice } = loadTs('src/shared/phone/protocol.ts');
+
+const START = Date.parse('2026-12-26T09:00:00.000Z');
+const ASKED = '2026-12-26T08:00:00.000Z';
+const PHONE = 'phone-one-1';
+const OTHER = 'phone-two-2';
+const WORD = 'MARKERWORD';
+const POINTS = ['known', 'check', 'target', 'save', 'ack', 'run', 'outcome'];
+const never = new Promise(() => {});
+
+/** An office with a bear, a pig (Claude) and a frog (Codex), and one phone that may give instructions. */
+async function office(t, over = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-commands-'));
+  const hive = new HiveManager(() => home);
+  t.after(() => removeHive(home, hive));
+  await hive.ensureAgent({ id: 'god', name: 'Michael', provider: 'claude', cwd: home, isGod: true });
+  await hive.ensureAgent({ id: 'pig', name: 'Pig', provider: 'claude', cwd: home });
+  await hive.ensureAgent({ id: 'frog', name: 'Frog', provider: 'codex', cwd: home });
+  bindHumanAnswers({ hive });
+
+  const o = {
+    home, hive, time: START, lines: [], sent: [], goes: [], terminals: new Map([['god', START], ['pig', START], ['frog', START]]),
+    canStop: { claude: true, codex: true },
+    phones: new Map([[PHONE, { name: 'My phone', can: ['command'] }], [OTHER, { name: 'Other phone', can: ['command'] }]]),
+    file: path.join(home, 'phone', 'commands.jsonl')
+  };
+  fs.mkdirSync(path.dirname(o.file));
+  o.control = new ControlRegistry();
+  o.server = new HookServer(hive, () => ({ send() {} }), () => ({ notifications: false }), o.control);
+  o.book = new JobBook(undefined, () => o.time);
+  o.goOn = async (job, how) => { o.goes.push([job, how]); o.book.carryOn(job); return { ok: true, problems: [] }; };
+
+  o.deps = {
+    file: o.file,
+    now: () => o.time,
+    log: (line) => o.lines.push(line),
+    phone: (id) => o.phones.get(id),
+    send: (device, m) => o.sent.push([device, structuredClone(m)]),
+    office: {
+      registry: () => hive.registry(),
+      terminal: (id) => (o.terminals.has(id) ? { id: `pty-${id}`, startedAt: o.terminals.get(id) } : undefined),
+      cards: () => hive.tasks().tasks,
+      jobs: () => o.book.data.jobs,
+      enabled: () => hive.enabled(),
+      tellBear: (text) => hive.send({ to: 'god', act: 'request', subject: 'Task from the human', body: text }, 'human'),
+      answer: answerAsPerson,
+      control: o.control,
+      onLanded: (cb) => o.server.onLanded(cb),
+      goOn: (job, how) => o.goOn(job, how),
+      canStop: (engine) => o.canStop[engine] === true
+    },
+    ...over
+  };
+  /** A new run of the app on the same files. */
+  o.open = (more = {}) => {
+    o.gate?.close();
+    o.gate = createCommandGate({ ...o.deps, ...more });
+    return o.gate;
+  };
+  o.open();
+
+  o.session = (device = PHONE) => ({ device, can: () => o.phones.get(device)?.can ?? [], front: () => true, send: (m) => o.deps.send(device, m) });
+  let made = 0;
+  o.id = () => `command-${String(++made).padStart(4, '0')}`;
+  o.start = (agent) => startOf(`pty-${agent}`, o.terminals.get(agent));
+  o.message = (command, more = {}) => ({ t: 'command', id: o.id(), expires: o.time + 25_000, do: command, ...more });
+  o.take = async (command, more, device) => {
+    const m = o.message(command, more);
+    await o.gate.take(o.session(device), m);
+    return o.last(m.id);
+  };
+  /** The last thing said about a command, checked as the phone reads it. */
+  o.last = (id) => {
+    const said = o.sent.filter(([, m]) => m.id === id).at(-1)?.[1];
+    if (!said) return undefined;
+    assert.deepEqual(readFromOffice(said), said, 'the phone reads all of it');
+    const { t: _, id: __, ...rest } = said;
+    return rest;
+  };
+  o.stages = (id) => o.sent.filter(([, m]) => m.id === id).map(([, m]) => m.stage);
+  o.inbox = () => hive.inbox('god');
+  o.hook = (agent, event) => {
+    const conn = new EventEmitter();
+    conn.destroyed = false;
+    conn.end = (data, cb) => cb?.();
+    o.server.serve(conn);
+    conn.emit('data', Buffer.from(`${JSON.stringify({ agent_id: agent, hook_event_name: event })}\n`));
+  };
+  /** An open question, and the command that answers it as the phone would. */
+  o.question = (extra = {}) => {
+    hive.writeTasks([{
+      id: 'ship', title: 'Ship it', status: 'blocked', dependsOn: [], priority: 3, createdAt: ASKED,
+      humanQA: [{ q: 'Which one?', askedAt: ASKED, options: [{ label: 'A' }, { label: 'B' }], ...extra }]
+    }]);
+    const [question] = phoneQuestions(hive.tasks().tasks).questions;
+    return { a: 'answer', taskId: question.taskId, ref: question.ref, text: `B ${WORD}`, chosen: [1] };
+  };
+  o.card = () => hive.tasks().tasks[0];
+  return o;
+}
+
+const tell = (text = `Do it ${WORD}`) => ({ a: 'tell-bear', text });
+
+// ── The gate ─────────────────────────────────────────────────────────────────
+
+test('a message to the bear is acknowledged, then applied, once it is in the hive', async (t) => {
+  const o = await office(t);
+  const m = o.message(tell());
+  await o.gate.take(o.session(), m);
+  assert.deepEqual(o.stages(m.id), ['acknowledged', 'applied']);
+  const [message] = o.inbox();
+  assert.equal(o.inbox().length, 1);
+  assert.deepEqual([message.from, message.to, message.act, message.body], ['human', 'god', 'request', `Do it ${WORD}`]);
+});
+
+test('the same ID again says how it went and runs nothing, also after a restart', async (t) => {
+  const o = await office(t);
+  const m = o.message(tell());
+  await o.gate.take(o.session(), m);
+  await o.gate.take(o.session(), m);
+  o.open();
+  await o.gate.take(o.session(), { ...m, expires: o.time + 25_000 });
+  assert.deepEqual(o.stages(m.id), ['acknowledged', 'applied', 'applied', 'applied']);
+  assert.equal(o.inbox().length, 1);
+});
+
+test('two copies at once run once', async (t) => {
+  const o = await office(t);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  o.open({ at: (point) => (point === 'ack' ? held : undefined) });
+  const m = o.message(tell());
+  const first = o.gate.take(o.session(), m);
+  const second = o.gate.take(o.session(), m);
+  release();
+  await Promise.all([first, second]);
+  assert.equal(o.inbox().length, 1);
+});
+
+test('one phone\'s ID is not another\'s', async (t) => {
+  const o = await office(t);
+  const m = o.message(tell());
+  await o.gate.take(o.session(), m);
+  await o.gate.take(o.session(OTHER), m);
+  assert.equal(o.inbox().length, 2);
+});
+
+test('an expired command, and one dated by a clock an hour ahead, are refused', async (t) => {
+  const o = await office(t);
+  for (const expires of [o.time - 1, o.time + 30_001, o.time + 3_600_000]) {
+    assert.deepEqual(await o.take(tell(), { expires }), { stage: 'refused', reason: 'expired' });
+  }
+  assert.equal(o.inbox().length, 0);
+  assert.equal((await o.take(tell(), { expires: o.time + 30_000 })).stage, 'applied');
+});
+
+test('a command that does not fit the protocol is refused as invalid', async (t) => {
+  const o = await office(t);
+  assert.deepEqual(await o.take(tell('x'.repeat(4001))), { stage: 'refused', reason: 'invalid' });
+  assert.deepEqual(await o.take({ ...o.question(), text: 'x'.repeat(4001) }), { stage: 'refused', reason: 'invalid' });
+  assert.equal(o.inbox().length, 0);
+});
+
+test('a read-only phone is refused every command, and nothing changes', async (t) => {
+  const o = await office(t);
+  o.phones.set(PHONE, { name: 'My phone', can: [] });
+  const before = JSON.stringify([o.inbox(), o.control.snapshot('pig')]);
+  for (const command of [
+    tell(), o.question(), { a: 'steer', agent: 'pig', start: o.start('pig'), text: 'left' },
+    { a: 'pause', agent: 'pig', start: o.start('pig') }, { a: 'resume', agent: 'pig', start: o.start('pig') },
+    { a: 'stop', agent: 'pig', start: o.start('pig') }, { a: 'go-on', job: 'job-1', stoppedSeq: 1 },
+    { a: 'approve', approval: 'approval-1', digest: 'abc', decision: 'allow' }
+  ]) {
+    assert.deepEqual(await o.take(command), { stage: 'refused', reason: 'not-permitted' }, command.a);
+  }
+  assert.equal(JSON.stringify([o.inbox(), o.control.snapshot('pig')]), before);
+  assert.equal(o.card().humanQA[0].a, undefined);
+  assert.deepEqual(o.goes, []);
+});
+
+test('a permission or a phone taken away after the acknowledgement stops it running', async (t) => {
+  for (const take of [(o) => o.phones.set(PHONE, { name: 'My phone', can: [] }), (o) => o.phones.delete(PHONE)]) {
+    const o = await office(t);
+    o.open({ at: (point) => { if (point === 'run') take(o); } });
+    const m = o.message(tell());
+    await o.gate.take(o.session(), m);
+    assert.deepEqual(o.stages(m.id), ['acknowledged', 'refused']);
+    assert.equal(o.last(m.id).reason, 'not-permitted');
+    assert.equal(o.inbox().length, 0);
+  }
+});
+
+test('an approval is refused as not available where nothing holds requests', async (t) => {
+  const o = await office(t);
+  o.phones.set(PHONE, { name: 'My phone', can: ['command', 'approve'] });
+  assert.deepEqual(await o.take({ a: 'approve', approval: 'approval-1', digest: 'abc', decision: 'allow' }), { stage: 'refused', reason: 'not-available' });
+});
+
+test('a disk that cannot be written refuses, and nothing runs', async (t) => {
+  const o = await office(t);
+  fs.mkdirSync(o.file);
+  const m = o.message(tell());
+  await o.gate.take(o.session(), m);
+  assert.deepEqual(o.stages(m.id), ['refused']);
+  assert.equal(o.last(m.id).reason, 'failed');
+  await o.gate.take(o.session(), m);
+  assert.equal(o.inbox().length, 0);
+});
+
+// ── Approvals ────────────────────────────────────────────────────────────────
+
+/** An office that holds requests, and a phone that may approve. */
+async function approving(t) {
+  const o = await office(t);
+  o.phones.set(PHONE, { name: 'My phone', can: ['command', 'approve'] });
+  o.away = true;
+  o.desk = createApprovalDesk({
+    now: () => o.time, on: () => true, away: () => o.away, paired: () => true, reach: () => true, available: () => true,
+    attention: { setHeld() {}, setDesk() {}, answered() {} }
+  });
+  o.deps.office.approvals = o.desk;
+  o.deps.office.awaitingApproval = (agent) => o.desk.list().some((h) => h.agent === agent);
+  o.open();
+  o.ask = (more = {}) => {
+    const replies = [];
+    const held = o.desk.request({
+      agent: 'pig', engine: 'claude', session: 's1', cwd: '/w', tool: 'Bash', input: { command: `echo ${WORD}` },
+      reply: async (body) => { replies.push(body); return true; }, onClosed() {}, ...more
+    });
+    return { replies, held, command: (decision = 'allow', digest = held.digest) => ({ a: 'approve', approval: held.id, digest, decision }) };
+  };
+  o.ran = () => o.desk.noteHook('pig', 'PostToolUse', { session: 's1', tool: 'Bash', input: { command: `echo ${WORD}` } });
+  return o;
+}
+
+test('an approval is acknowledged, handed over, and applied when the engine shows it', async (t) => {
+  const o = await approving(t);
+  const a = o.ask();
+  const m = o.message(a.command());
+  await o.gate.take(o.session(), m);
+  assert.equal(a.replies.length, 1);
+  assert.deepEqual(o.stages(m.id), ['acknowledged', 'acknowledged']);
+  assert.deepEqual(o.last(m.id), { stage: 'acknowledged', detail: { handed: true } });
+  o.gate.ask(o.session(), [m.id]);
+  assert.deepEqual(o.last(m.id), { stage: 'acknowledged', detail: { handed: true } }, 'also when the phone asks again');
+  o.ran();
+  assert.deepEqual(o.last(m.id), { stage: 'applied', detail: { handed: true } });
+  await o.gate.take(o.session(), m);
+  assert.equal(a.replies.length, 1);
+});
+
+test('what became of it: answered at the desk first, or nobody knows', async (t) => {
+  const o = await approving(t);
+  let a = o.ask();
+  let m = o.message(a.command('deny'));
+  await o.gate.take(o.session(), m);
+  o.ran();
+  assert.deepEqual(o.last(m.id), { stage: 'refused', reason: 'answered', detail: { by: 'desktop', at: new Date(o.time).toISOString(), handed: true } });
+  a = o.ask();
+  m = o.message(a.command('allow'));
+  await o.gate.take(o.session(), m);
+  o.desk.noteHook('pig', 'Stop', { session: 's1' });
+  assert.deepEqual(o.last(m.id), { stage: 'unknown', detail: { handed: true } });
+});
+
+test('a request that is over, was changed, or was never there', async (t) => {
+  const o = await approving(t);
+  const a = o.ask();
+  assert.deepEqual(await o.take(a.command('allow', 'another')), { stage: 'refused', reason: 'changed' });
+  o.desk.release(a.held.id, 'terminal');
+  assert.deepEqual(await o.take(a.command()), { stage: 'refused', reason: 'gone' });
+  assert.deepEqual(await o.take({ a: 'approve', approval: 'approval-1', digest: 'abc', decision: 'allow' }), { stage: 'refused', reason: 'gone' });
+  assert.deepEqual(a.replies, [null]);
+});
+
+test('a request that goes between the acknowledgement and the answer is gone, and a removed phone allows nothing', async (t) => {
+  for (const [go, reason] of [[(o, a) => o.desk.release(a.held.id, 'back'), 'gone'], [(o) => o.phones.delete(PHONE), 'not-permitted']]) {
+    const o = await approving(t);
+    const a = o.ask();
+    o.open({ at: (point) => { if (point === 'run') go(o, a); } });
+    const m = o.message(a.command());
+    await o.gate.take(o.session(), m);
+    assert.deepEqual(o.stages(m.id), ['acknowledged', 'refused']);
+    assert.equal(o.last(m.id).reason, reason);
+    assert.equal(a.replies.some((b) => b), false);
+  }
+});
+
+test('two phones answer: one is handed over, the other is too late', async (t) => {
+  const o = await approving(t);
+  o.phones.set(OTHER, { name: 'Other phone', can: ['command', 'approve'] });
+  const a = o.ask();
+  const first = o.message(a.command('allow'));
+  const second = o.message(a.command('deny'));
+  await Promise.all([o.gate.take(o.session(), first), o.gate.take(o.session(OTHER), second)]);
+  assert.equal(a.replies.length, 1);
+  assert.deepEqual(o.last(first.id).stage, 'acknowledged');
+  assert.deepEqual(o.last(second.id), { stage: 'refused', reason: 'gone' });
+});
+
+test('a phone that may only command approves nothing', async (t) => {
+  const o = await approving(t);
+  const a = o.ask();
+  assert.deepEqual(await o.take(a.command(), {}, OTHER), { stage: 'refused', reason: 'not-permitted' });
+  assert.deepEqual(a.replies, []);
+});
+
+test('an agent that waits for an approval is not stopped', async (t) => {
+  const o = await approving(t);
+  o.ask();
+  assert.deepEqual(await o.take({ a: 'stop', agent: 'pig', start: o.start('pig') }), { stage: 'refused', reason: 'not-available' });
+  assert.equal(o.control.snapshot('pig').halted, false);
+});
+
+test('the record names the tool, the decision and the digest, never the action', async (t) => {
+  const o = await approving(t);
+  const a = o.ask();
+  const m = o.message(a.command());
+  await o.gate.take(o.session(), m);
+  const row = { at: START, device: PHONE, name: 'My phone', a: 'approve', on: 'Pig', tool: 'Bash', decision: 'allow', digest: a.held.digest, stage: 'acknowledged' };
+  assert.deepEqual(o.gate.record(), [row]);
+  assert.doesNotMatch(fs.readFileSync(o.file, 'utf8') + o.lines.join(), new RegExp(WORD));
+  o.open();
+  assert.deepEqual(o.gate.record(), [{ ...row, stage: 'unknown' }], 'after a restart nobody can say');
+});
+
+// ── The record ───────────────────────────────────────────────────────────────
+
+test('the record says when, which phone, what, on whom and how it ended, and never the text', async (t) => {
+  const o = await office(t);
+  await o.take(tell());
+  o.time += 1000;
+  await o.take({ a: 'steer', agent: 'pig', start: 'yesterday-session', text: `left ${WORD}` });
+  o.time += 1000;
+  await o.take(o.question());
+  assert.deepEqual(o.gate.record(), [
+    { at: START + 2000, device: PHONE, name: 'My phone', a: 'answer', on: o.card().id, stage: 'applied' },
+    { at: START + 1000, device: PHONE, name: 'My phone', a: 'steer', on: 'Pig', stage: 'refused', reason: 'changed' },
+    { at: START, device: PHONE, name: 'My phone', a: 'tell-bear', on: 'Michael', stage: 'applied' }
+  ]);
+  assert.doesNotMatch(fs.readFileSync(o.file, 'utf8') + o.lines.join(), new RegExp(WORD));
+});
+
+test('the record keeps 30 days and 1,000 rows, and IDs for a day however many there are', async (t) => {
+  const o = await office(t);
+  const old = o.message(tell());
+  await o.gate.take(o.session(), old);
+  o.time += 30 * 86_400_000 + 1;
+  assert.deepEqual(o.gate.record(), []);
+  const rows = Array.from({ length: 1005 }, (_, i) => ({
+    id: `made-up-${String(i).padStart(4, '0')}`, device: PHONE, name: 'My phone', a: 'tell-bear', stage: 'applied', at: o.time - 86_400_000 - 2000 + i
+  }));
+  const today = { id: 'made-up-today', device: PHONE, name: 'My phone', a: 'tell-bear', stage: 'applied', at: o.time - 1000 };
+  fs.writeFileSync(o.file, [today, ...rows].map((r) => `${JSON.stringify(r)}\n`).join(''));
+  o.open();
+  assert.equal(o.gate.record().length, 1000);
+  assert.equal(o.gate.record()[0].at, today.at);
+  assert.equal(fs.readFileSync(o.file, 'utf8').trim().split('\n').length, 1000);
+});
+
+// ── Each command ─────────────────────────────────────────────────────────────
+
+const agentCommand = (o, a, agent = 'pig', more = {}) => ({ a, agent, start: o.start(agent), ...more });
+
+test('an answer goes on the card by the desktop\'s own function, and the agent is told', async (t) => {
+  const o = await office(t);
+  assert.deepEqual(await o.take(o.question()), { stage: 'applied' });
+  assert.equal(o.card().humanQA[0].a, `B ${WORD}`);
+  assert.deepEqual(o.card().humanQA[0].chosen, [1]);
+  assert.match(o.inbox()[0].subject, /^HUMAN ANSWER/);
+});
+
+test('the positions a phone picked are those of the options it was shown', async (t) => {
+  const o = await office(t);
+  const command = o.question({ options: [{ label: '' }, { label: 'A' }, { label: 'B' }] });
+  assert.equal((await o.take({ ...command, chosen: [1] })).stage, 'applied');
+  assert.deepEqual(o.card().humanQA[0].chosen, [2]);
+});
+
+test('a pick that is no option is refused as invalid', async (t) => {
+  const o = await office(t);
+  assert.deepEqual(await o.take({ ...o.question(), chosen: [5] }), { stage: 'refused', reason: 'invalid' });
+  assert.equal(o.card().humanQA[0].a, undefined);
+});
+
+test('both answers at once: one wins, and the other hears who was first and when', async (t) => {
+  const o = await office(t);
+  const command = o.question();
+  const [a, b] = [o.message(command), o.message({ ...command, text: 'A' })];
+  await Promise.all([o.gate.take(o.session(), a), o.gate.take(o.session(OTHER), b)]);
+  assert.equal(o.last(a.id).stage, 'applied');
+  assert.deepEqual(o.last(b.id), { stage: 'refused', reason: 'answered', detail: { by: 'phone', at: new Date(o.time).toISOString() } });
+  assert.equal(o.card().humanQA[0].a, command.text);
+  assert.deepEqual(o.gate.answeredBy(command), { device: PHONE, at: o.time });
+  assert.equal(o.inbox().length, 1);
+});
+
+test('a question already answered at the desk says so, and when', async (t) => {
+  const o = await office(t);
+  const command = o.question();
+  const answeredAt = '2026-12-26T08:59:00.000Z';
+  assert.equal(answerAsPerson({ taskId: command.taskId, ref: command.ref, change: { a: 'A', answeredAt } }).ok, true);
+  assert.deepEqual(await o.take(command), { stage: 'refused', reason: 'answered', detail: { by: 'desktop', at: answeredAt } });
+});
+
+test('options rewritten since are a change, and a question taken away is gone', async (t) => {
+  const o = await office(t);
+  const command = o.question();
+  o.question({ options: [{ label: 'C' }, { label: 'D' }] });
+  assert.equal((await o.take({ ...command, taskId: o.card().id })).reason, 'changed');
+  o.hive.writeTasks([]);
+  assert.equal((await o.take(command)).reason, 'gone');
+});
+
+test('pause and resume are the desktop\'s, and applied once set', async (t) => {
+  const o = await office(t);
+  assert.deepEqual(await o.take(agentCommand(o, 'pause')), { stage: 'applied' });
+  assert.equal(o.control.snapshot('pig').paused, true);
+  assert.deepEqual(await o.take(agentCommand(o, 'resume')), { stage: 'applied' });
+  assert.equal(o.control.snapshot('pig').paused, false);
+});
+
+test('a command meant for yesterday\'s session, or for somebody who left, does nothing', async (t) => {
+  const o = await office(t);
+  const commands = ['pause', 'resume', 'stop'].map((a) => agentCommand(o, a)).concat(agentCommand(o, 'steer', 'pig', { text: 'left' }));
+  o.terminals.set('pig', START + 1);
+  for (const command of commands) assert.equal((await o.take(command)).reason, 'changed', command.a);
+  o.terminals.delete('pig');
+  assert.equal((await o.take(commands[0])).reason, 'changed');
+  assert.equal((await o.take({ a: 'pause', agent: 'nobody', start: 'a' })).reason, 'gone');
+  assert.deepEqual(o.control.snapshot('pig'), new ControlRegistry().snapshot('pig'));
+});
+
+test('stop, pause and steer need the engine\'s stop feature; resume does not', async (t) => {
+  const o = await office(t);
+  o.canStop.claude = false;
+  for (const a of ['pause', 'stop']) assert.equal((await o.take(agentCommand(o, a))).reason, 'not-available', a);
+  assert.equal((await o.take(agentCommand(o, 'steer', 'pig', { text: 'left' }))).reason, 'not-available');
+  assert.equal((await o.take(agentCommand(o, 'resume'))).stage, 'applied');
+  assert.equal((await o.take(agentCommand(o, 'pause', 'frog'))).stage, 'applied');
+});
+
+test('an agent waiting for an approval is not stopped', async (t) => {
+  const o = await office(t);
+  o.deps.office.awaitingApproval = (agent) => agent === 'pig';
+  o.open();
+  assert.equal((await o.take(agentCommand(o, 'stop'))).reason, 'not-available');
+  assert.equal(o.control.snapshot('pig').halted, false);
+});
+
+test('a stop is applied once the reply that carries it is written, and only the first time', async (t) => {
+  const o = await office(t);
+  const m = o.message(agentCommand(o, 'stop'));
+  await o.gate.take(o.session(), m);
+  assert.deepEqual(o.stages(m.id), ['acknowledged']);
+  assert.equal(o.control.snapshot('pig').halted, true);
+  o.hook('pig', 'PostToolUse');
+  o.hook('pig', 'Stop');
+  assert.deepEqual(o.stages(m.id), ['acknowledged', 'applied']);
+});
+
+test('a stop on a Codex tool call does not count, and one taken back is refused', async (t) => {
+  const o = await office(t);
+  const m = o.message(agentCommand(o, 'stop', 'frog'));
+  await o.gate.take(o.session(), m);
+  o.hook('frog', 'PreToolUse');
+  assert.deepEqual(o.stages(m.id), ['acknowledged']);
+  o.control.resume('frog');
+  o.hook('frog', 'PostToolUse');
+  assert.deepEqual(o.stages(m.id), ['acknowledged', 'refused']);
+  assert.equal(o.last(m.id).reason, 'changed');
+});
+
+test('a steer is applied when its own words land, after the same words queued before it', async (t) => {
+  const o = await office(t);
+  o.control.steer('pig', 'again');
+  const steer = (text) => o.message(agentCommand(o, 'steer', 'pig', { text }));
+  const [a, b, c] = [steer(' again '), steer('again'), steer(`other ${WORD}`)];
+  for (const m of [a, b, c]) await o.gate.take(o.session(), m);
+  const stages = () => [a, b, c].map((m) => o.last(m.id).stage);
+  o.hook('pig', 'PostToolUse');
+  assert.deepEqual(stages(), ['acknowledged', 'acknowledged', 'acknowledged'], 'the desktop\'s own note went first');
+  o.hook('pig', 'PostToolUse');
+  assert.deepEqual(stages(), ['applied', 'acknowledged', 'acknowledged']);
+  o.hook('pig', 'PostToolUse');
+  o.hook('pig', 'PostToolUse');
+  assert.deepEqual(stages(), ['applied', 'applied', 'applied']);
+});
+
+test('a phone that is removed is no longer waited for', async (t) => {
+  const o = await office(t);
+  const m = o.message(agentCommand(o, 'stop'));
+  await o.gate.take(o.session(), m);
+  o.gate.dropDevice(PHONE);
+  o.hook('pig', 'PostToolUse');
+  assert.deepEqual(o.stages(m.id), ['acknowledged']);
+  assert.equal(o.gate.record()[0].stage, 'unknown');
+});
+
+/** A job the app cut off, and the command that goes on with it. */
+function cutOff(o) {
+  const job = o.book.request('Make the invoices', 'request-1');
+  o.book.mail({ id: 'mail-1', from: 'god', to: 'pig', act: 'request', subject: 'Invoices', job: job.id }, { godId: 'god', delivered: ['pig'], current: null, people: new Set(['human']) });
+  o.book.read('pig', ['mail-1'], 'god');
+  o.book.interrupt('god');
+  return { a: 'go-on', job: job.id, stoppedSeq: o.book.data.jobs[0].events.filter((e) => e.kind === 'stopped').at(-1).seq };
+}
+
+test('go on runs the desktop\'s own, with a new session only for whoever was chosen', async (t) => {
+  const o = await office(t);
+  const command = cutOff(o);
+  assert.deepEqual(await o.take({ ...command, fresh: ['pig'] }), { stage: 'applied' });
+  assert.deepEqual(o.goes, [[command.job, { fresh: ['pig'] }]]);
+  assert.equal((await o.take(command)).reason, 'changed', 'it is not cut off any more');
+  assert.equal(o.goes.length, 1);
+});
+
+test('go on for a job that stopped again since is changed, and for one that is not there, gone', async (t) => {
+  const o = await office(t);
+  const command = cutOff(o);
+  assert.equal((await o.take({ ...command, stoppedSeq: command.stoppedSeq - 1 })).reason, 'changed');
+  assert.equal((await o.take({ ...command, job: 'job-99' })).reason, 'gone');
+  assert.deepEqual(o.goes, []);
+});
+
+test('problems come back in the desktop\'s words, without secrets, and are not written down', async (t) => {
+  const o = await office(t);
+  const command = cutOff(o);
+  const key = `sk-ant-api03-${'a1B2'.repeat(24)}`;
+  o.goOn = async () => ({ ok: false, problems: [{ agent: 'pig', kind: 'failed', why: `${WORD} ${key}` }] });
+  const said = await o.take(command);
+  assert.equal(said.reason, 'problems');
+  assert.equal(said.detail.problems[0].kind, 'failed');
+  assert.ok(said.detail.problems[0].why.startsWith(WORD) && !said.detail.problems[0].why.includes(key));
+  assert.doesNotMatch(fs.readFileSync(o.file, 'utf8'), new RegExp(WORD));
+});
+
+test('a command that breaks halfway is unknown, and is not run again', async (t) => {
+  const o = await office(t);
+  const command = cutOff(o);
+  let tries = 0;
+  o.goOn = async () => { tries++; throw new Error(`boom ${WORD}`); };
+  const m = o.message(command);
+  await o.gate.take(o.session(), m);
+  await o.gate.take(o.session(), m);
+  assert.equal(o.last(m.id).stage, 'unknown');
+  assert.equal(tries, 1);
+  assert.doesNotMatch(o.lines.join(), new RegExp(WORD));
+});
+
+test('the message a phone sent to the bear is known as its own', async (t) => {
+  const o = await office(t);
+  const m = o.message(tell());
+  await o.gate.take(o.session(), m);
+  assert.deepEqual(o.gate.sentBy(o.inbox()[0].id), { device: PHONE, id: m.id });
+  o.open();
+  assert.deepEqual(o.gate.sentBy(o.inbox()[0].id), { device: PHONE, id: m.id });
+  assert.equal(o.gate.sentBy('another'), undefined);
+});
+
+// ── Cut off, and killed (A17, A18, A19) ──────────────────────────────────────
+
+/** How often each command's effect happened. */
+async function effects(t) {
+  const o = await office(t);
+  let steers = 0;
+  const steer = o.control.steer.bind(o.control);
+  o.control.steer = (...args) => { steers++; steer(...args); };
+  return {
+    o,
+    each: {
+      'tell-bear': { command: () => tell(), count: () => o.inbox().length },
+      steer: { command: () => agentCommand(o, 'steer', 'pig', { text: 'left' }), count: () => steers },
+      answer: { command: () => o.question(), count: () => (o.card().humanQA[0].a ? 1 : 0) },
+      'go-on': { command: () => cutOff(o), count: () => o.goes.length }
+    }
+  };
+}
+
+const KINDS = ['tell-bear', 'steer', 'answer', 'go-on'];
+/** What \`ask\` must say, by the point the connection or the app went. */
+const AFTER_KILL = { known: 'never-arrived', check: 'never-arrived', target: 'never-arrived', save: 'never-arrived', ack: 'unknown', run: 'unknown', outcome: 'unknown' };
+
+for (const kind of KINDS) {
+  test(`${kind}: the connection goes at each point, and ask says how it went`, async (t) => {
+    for (const point of POINTS) {
+      const { o, each } = await effects(t);
+      let connected = true;
+      o.deps.send = (device, m) => { if (connected) o.sent.push([device, structuredClone(m)]); };
+      o.open({ at: (reached) => { if (reached === point) connected = false; } });
+      const m = o.message(each[kind].command());
+      await o.gate.take(o.session(), m);
+      connected = true;
+      o.gate.ask(o.session(), [m.id]);
+      assert.equal(o.last(m.id).stage, kind === 'steer' ? 'acknowledged' : 'applied', point);
+      assert.equal(each[kind].count(), 1, point);
+    }
+  });
+
+  test(`${kind}: the app dies at each point, and after a restart nothing runs again`, async (t) => {
+    for (const point of POINTS) {
+      const { o, each } = await effects(t);
+      let dead = false;
+      o.open({ at: (reached) => { if (reached === point) { dead = true; return never; } } });
+      const m = o.message(each[kind].command());
+      void o.gate.take(o.session(), m);
+      await settled();
+      assert.equal(dead, true, `${point} was reached`);
+      o.open();
+      o.gate.ask(o.session(), [m.id]);
+      const said = o.last(m.id);
+      assert.equal(said.reason ?? said.stage, AFTER_KILL[point], point);
+      // A late copy changes nothing, whatever it said.
+      await o.gate.take(o.session(), m);
+      assert.equal(each[kind].count(), point === 'outcome' ? 1 : 0, point);
+    }
+  });
+}
+
+test('an ID asked about that never arrived is refused when it does', async (t) => {
+  const o = await office(t);
+  const m = o.message(tell());
+  o.gate.ask(o.session(), [m.id, m.id]);
+  assert.deepEqual(o.stages(m.id), ['refused']);
+  o.open();
+  await o.gate.take(o.session(), m);
+  assert.deepEqual(o.last(m.id), { stage: 'refused', reason: 'never-arrived' });
+  assert.equal(o.inbox().length, 0);
+  assert.deepEqual(o.gate.record(), [], 'there is nothing to list');
+});
+
+test('asking about a command that is still on its way in says nothing', async (t) => {
+  const o = await office(t);
+  let release;
+  o.open({ at: (point) => (point === 'save' ? new Promise((resolve) => { release = resolve; }) : undefined) });
+  const m = o.message(tell());
+  const taking = o.gate.take(o.session(), m);
+  await settled();
+  o.gate.ask(o.session(), [m.id]);
+  assert.deepEqual(o.stages(m.id), []);
+  release();
+  await taking;
+  assert.deepEqual(o.stages(m.id), ['acknowledged', 'applied']);
+});
+
+test('one phone cannot fill the disk: past a day\'s worth, nothing runs and nothing more is kept', async (t) => {
+  const o = await office(t);
+  for (let i = 0; i < 20; i++) o.gate.ask(o.session(), Array.from({ length: 100 }, (_, n) => `made-up-${i}-${n}`));
+  const size = fs.statSync(o.file).size;
+  const said = o.sent.length;
+  o.gate.ask(o.session(), ['one-more-id']);
+  assert.equal(o.sent.length, said);
+  assert.equal((await o.take(tell())).reason, 'not-available');
+  assert.equal(fs.statSync(o.file).size, size);
+  assert.equal((await o.take(tell(), {}, OTHER)).stage, 'applied');
+});
+
+test('a damaged record is set aside, its good rows kept, and the app goes on', async (t) => {
+  const o = await office(t);
+  const m = o.message(tell());
+  await o.gate.take(o.session(), m);
+  fs.appendFileSync(o.file, '{"half');
+  o.open();
+  assert.equal(o.gate.record().length, 1);
+  assert.equal(fs.readdirSync(path.dirname(o.file)).filter((name) => name.includes('.unreadable-')).length, 1);
+});
+
+// ── What the step's review found ─────────────────────────────────────────────
+
+/** `fs.writeSync` that writes what `cut` lets through: a number of bytes, or nothing to do with it. */
+function shortWrites(t, cut) {
+  const real = fs.writeSync;
+  t.after(() => { fs.writeSync = real; });
+  fs.writeSync = (fd, data, offset = 0, length) => {
+    const bytes = Buffer.isBuffer(data) ? data.subarray(offset, offset + (length ?? data.length - offset)) : Buffer.from(data);
+    const some = cut(bytes);
+    return some === undefined ? real(fd, bytes) : real(fd, bytes.subarray(0, some));
+  };
+  return () => { fs.writeSync = real; };
+}
+
+test('a write that takes only part of a line is carried on until all of it is down', async (t) => {
+  const o = await office(t);
+  const restore = shortWrites(t, (bytes) => (bytes.length > 20 ? 20 : undefined));
+  const m = o.message(tell());
+  await o.gate.take(o.session(), m);
+  restore();
+  assert.equal(o.last(m.id).stage, 'applied');
+  o.open();
+  await o.gate.take(o.session(), m);
+  assert.equal(o.last(m.id).stage, 'applied');
+  assert.equal(o.inbox().length, 1);
+});
+
+test('a write that stops halfway is a save that failed, and nothing runs', async (t) => {
+  const o = await office(t);
+  let calls = 0;
+  const restore = shortWrites(t, () => (calls++ === 0 ? 20 : 0));
+  const m = o.message(tell());
+  await o.gate.take(o.session(), m);
+  restore();
+  assert.deepEqual([o.last(m.id).stage, o.last(m.id).reason], ['refused', 'failed']);
+  assert.equal(o.inbox().length, 0);
+  // The half line does not spoil the next one.
+  assert.equal((await o.take(tell())).stage, 'applied');
+  o.open();
+  assert.deepEqual(o.gate.record().map((r) => r.stage), ['applied']);
+});
+
+const stopPig = (o) => agentCommand(o, 'stop');
+
+test('a waiting stop does not reach the next session: it is changed, and the halt is gone', async (t) => {
+  const o = await office(t);
+  const m = o.message(stopPig(o));
+  await o.gate.take(o.session(), m);
+  o.terminals.set('pig', START + 5000);
+  assert.equal(o.control.shouldHalt('pig'), false);
+  assert.equal(o.control.snapshot('pig').halted, false);
+  o.hook('pig', 'PostToolUse');
+  assert.deepEqual([o.last(m.id).stage, o.last(m.id).reason], ['refused', 'changed']);
+});
+
+test('the desktop\'s own stop stays for the next session, and the phone\'s is still changed', async (t) => {
+  const o = await office(t);
+  o.control.halt('pig');
+  const m = o.message(stopPig(o));
+  await o.gate.take(o.session(), m);
+  o.terminals.set('pig', START + 5000);
+  assert.equal(o.control.shouldHalt('pig'), true);
+  o.hook('pig', 'PostToolUse');
+  assert.deepEqual([o.last(m.id).stage, o.last(m.id).reason], ['refused', 'changed']);
+});
+
+test('a session that ends and runs no hook is noticed by the clock', async (t) => {
+  const o = await office(t);
+  const m = o.message(stopPig(o));
+  await o.gate.take(o.session(), m);
+  o.gate.tick();
+  assert.equal(o.last(m.id).stage, 'acknowledged');
+  o.terminals.delete('pig');
+  o.gate.tick();
+  assert.deepEqual([o.last(m.id).stage, o.last(m.id).reason], ['refused', 'changed']);
+  assert.equal(o.control.snapshot('pig').halted, false);
+});
+
+const steerPig = (o, text) => agentCommand(o, 'steer', 'pig', { text });
+
+test('a note pushed out of a full queue is refused, and another with its words does not settle it', async (t) => {
+  const o = await office(t);
+  const m = o.message(steerPig(o, 'same'));
+  await o.gate.take(o.session(), m);
+  for (let i = 0; i < 20; i++) o.control.steer('pig', `note ${i}`);
+  assert.deepEqual([o.last(m.id).stage, o.last(m.id).reason], ['refused', 'not-available']);
+  o.control.clearSteers('pig');
+  o.control.steer('pig', 'same');
+  o.hook('pig', 'PostToolUse');
+  assert.equal(o.last(m.id).stage, 'refused');
+});
+
+test('two notes with the same words, the second sent while the first is being written: one each', async (t) => {
+  const o = await office(t);
+  const first = o.message(steerPig(o, 'same'));
+  await o.gate.take(o.session(), first);
+  // The reply is on its way out, and not yet written.
+  let written;
+  const conn = new EventEmitter();
+  conn.destroyed = false;
+  conn.end = (data, cb) => { written = cb; };
+  o.server.serve(conn);
+  conn.emit('data', Buffer.from(`${JSON.stringify({ agent_id: 'pig', hook_event_name: 'PostToolUse' })}\n`));
+  const second = o.message(steerPig(o, 'same'));
+  await o.gate.take(o.session(), second);
+  written();
+  assert.equal(o.last(first.id).stage, 'applied');
+  assert.equal(o.last(second.id).stage, 'acknowledged');
+  o.hook('pig', 'PostToolUse');
+  assert.equal(o.last(second.id).stage, 'applied');
+});
+
+test('a closed gate writes nothing more', async (t) => {
+  const o = await office(t);
+  let done;
+  o.goOn = () => new Promise((resolve) => { done = resolve; });
+  const going = o.gate.take(o.session(), o.message(cutOff(o)));
+  await settled();
+  o.gate.close();
+  fs.rmSync(o.file);
+  done({ ok: true, problems: [] });
+  await going;
+  o.gate.ask(o.session(), ['never-seen-1']);
+  await o.gate.take(o.session(), o.message(tell()));
+  assert.equal(fs.existsSync(o.file), false);
+  assert.equal(o.inbox().length, 0);
+});
+
+test('a row whose shown fields are not what they should be is left out', async (t) => {
+  const o = await office(t);
+  const good = { device: 'd', id: 'good-row-1', at: o.time, name: 'P', a: 'tell-bear', stage: 'applied' };
+  const bad = [
+    { name: {} }, { name: undefined }, { on: {} }, { stage: 'done' }, { a: 'reboot' }, { reason: {} }, { by: 'somebody' }, { byAt: 5 }, { at: 'now' }, { mail: {} }, { asked: 1 }
+  ].map((wrong, i) => ({ ...good, id: `bad-row-${i}`, ...wrong }));
+  fs.writeFileSync(o.file, [good, ...bad].map((r) => `${JSON.stringify(r)}\n`).join(''));
+  o.open();
+  assert.deepEqual(o.gate.record().map((r) => r.name), ['P']);
+});
+
+test('an answer that does not say which options it saw is refused', async (t) => {
+  const o = await office(t);
+  const { ref: { labels: _, ...ref }, ...command } = o.question();
+  assert.deepEqual(await o.take({ ...command, ref }), { stage: 'refused', reason: 'invalid' });
+  assert.equal(o.card().humanQA[0].a, undefined);
+});
+
+// ── Over a real connection, in the app's own parts (A11, A12) ────────────────
+
+const WebSocket = require('ws');
+const { generateKeyPairSync, randomBytes, sign } = require('node:crypto');
+const { setTimeout: wait } = require('node:timers/promises');
+const { createPhone } = loadTs('src/main/phone/index.ts');
+const { createKeyCipher } = loadTs('src/core/secrets.ts');
+const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
+const { signedText } = loadTs('src/shared/phone/protocol.ts');
+
+async function until(what, check, ms = 15_000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const got = check();
+    if (got) return got;
+    assert.ok(Date.now() < end, `never happened: ${what}`);
+    await wait(10);
+  }
+}
+
+/** The app's phone parts around the office, turned on on loopback, with one paired phone on a socket. */
+async function app(t, can = ['command']) {
+  const o = await office(t);
+  o.gate.close();
+  const dir = path.join(o.home, 'userData', 'phone');
+  const files = path.join(o.home, 'app');
+  fs.mkdirSync(files);
+  fs.writeFileSync(path.join(files, 'index.html'), '<!doctype html><title>phone</title>');
+  const key = createKeyCipher(randomBytes(32));
+  const handlers = new Map();
+  const window = { id: 1, send() {}, isDestroyed: () => false, once() {}, removeListener() {} };
+  const stop = Object.fromEntries(['resume', 'background', 'computer', 'approvals', 'stop'].map((f) => [f, { state: 'available' }]));
+  o.away = true;
+  o.changes = 0;
+  o.desk = createApprovalDesk({
+    now: Date.now, away: () => o.away, on: () => o.phone.approvals.on(), paired: () => o.phone.approvals.paired(),
+    reach: () => o.phone.approvals.reach(), available: (engine) => o.phone.approvals.available(engine),
+    attention: { setHeld() {}, setDesk: (agent, why) => { o.why = why; }, answered() {} }
+  });
+  t.after(() => o.desk.close());
+  o.request = () => {
+    const replies = [];
+    const held = o.desk.request({
+      agent: 'pig', engine: 'claude', session: 's1', cwd: '/w', tool: 'Bash', input: { command: 'ls' },
+      reply: async (body) => { replies.push(body); return true; }, onClosed() {}
+    });
+    return { held, replies };
+  };
+  o.phone = createPhone({
+    accessChanged: () => o.desk.tick(Date.now()),
+    tellsAway: () => o.tells !== false,
+    dir, files, lang: () => 'en', text: (k) => k, floor: false, loopback: true, firstPort: 0, setupPort: 0,
+    cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }),
+    interfaces: () => ({ lo0: [{ address: '127.0.0.1' }] }),
+    send: async () => {},
+    log: (line) => o.lines.push(line),
+    ipc: { handle: (channel, cb) => handlers.set(channel, cb) },
+    allowed: () => true,
+    windows: () => [window],
+    saveFile: async () => true,
+    pickFile: async () => null,
+    view: {
+      office: () => ({ name: 'Office', lang: 'en' }),
+      jobs: () => o.book.data.jobs,
+      cards: () => o.hive.tasks().tasks,
+      registry: () => o.hive.registry(),
+      terminal: o.deps.office.terminal,
+      attention: { now: () => ({ agents: { god: 'idle', pig: 'working', frog: 'idle' }, needs: [], people: 0 }), onChange: () => () => {} },
+      controls: o.control,
+      approvals: o.desk,
+      probeFeatures: async () => ['claude', 'codex'].map((engine) => ({ engine, features: stop }))
+    },
+    act: {
+      enabled: o.deps.office.enabled,
+      tellBear: (text) => {
+        const sent = o.deps.office.tellBear(text);
+        o.book.request(sent.body, sent.id);
+        return sent;
+      },
+      answer: answerAsPerson,
+      control: o.control,
+      onLanded: o.deps.office.onLanded,
+      goOn: o.deps.office.goOn,
+      approvals: o.desk
+    }
+  });
+  t.after(() => o.phone.stop('quit'));
+  await o.phone.start();
+  o.call = (channel, arg) => handlers.get(channel)({ sender: window }, arg);
+  const { state, error } = await o.call('phone:turnOn', { address: '127.0.0.1' });
+  assert.equal(error, undefined);
+  o.url = state.url;
+
+  const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const publicKey = pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+  const store = o.phone.store();
+  const got = store.tryCode(store.newCode().code, { publicKey, kind: 'ios', nonce: randomBytes(32).toString('base64url') });
+  o.device = store.confirm(got.request, 'My phone').id;
+  assert.equal(store.permit(o.device, can), true);
+
+  o.connect = async () => {
+    const socket = new WebSocket(`${o.url.replace('https', 'wss')}/office`, { rejectUnauthorized: false, origin: o.url });
+    const heard = [];
+    socket.on('message', (data) => heard.push(JSON.parse(String(data))));
+    socket.on('error', () => {});
+    t.after(() => socket.terminate());
+    const hello = await until('hello', () => heard.find((m) => m.t === 'hello'));
+    const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: o.device, origin: new URL(o.url).origin });
+    const sig = sign('sha256', Buffer.from(text), { key: pair.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+    socket.send(JSON.stringify({ t: 'auth', device: o.device, sig }));
+    const welcome = await until('welcome', () => heard.find((m) => m.t === 'welcome'));
+    let made = 0;
+    return {
+      socket, heard, welcome,
+      send(command) {
+        const id = `real-command-${++made}-${randomBytes(4).toString('hex')}`;
+        socket.send(JSON.stringify({ t: 'command', id, expires: Date.now() + 25_000, do: command }));
+        return id;
+      },
+      outcome: (id, stage) => until(`${stage} for ${id}`, () => heard.find((m) => m.t === 'outcome' && m.id === id && m.stage === stage)),
+      ask: (ids) => socket.send(JSON.stringify({ t: 'ask', ids }))
+    };
+  };
+  return o;
+}
+
+test('A11: a read-only phone sends every command over a real connection, and nothing changes', async (t) => {
+  const o = await app(t, []);
+  const phone = await o.connect();
+  const question = o.question();
+  const cut = cutOff(o);
+  const before = JSON.stringify([o.inbox(), o.hive.tasks().tasks, o.book.data.jobs]);
+  const ids = [
+    tell(), question, agentCommand(o, 'steer', 'pig', { text: 'left' }), agentCommand(o, 'pause'), agentCommand(o, 'resume'),
+    agentCommand(o, 'stop'), cut, { a: 'approve', approval: 'approval-1', digest: 'abc', decision: 'allow' }
+  ].map((command) => phone.send(command));
+  for (const id of ids) assert.equal((await phone.outcome(id, 'refused')).reason, 'not-permitted');
+  assert.equal(JSON.stringify([o.inbox(), o.hive.tasks().tasks, o.book.data.jobs]), before);
+  assert.deepEqual(o.control.snapshot('pig'), new ControlRegistry().snapshot('pig'));
+  assert.deepEqual(o.goes, []);
+});
+
+test('A12: a command from a phone does what the button does, is listed, and links its job', async (t) => {
+  const o = await app(t);
+  const phone = await o.connect();
+  await until('the engines are asked', () => true);
+  const told = phone.send(tell());
+  await phone.outcome(told, 'applied');
+  assert.equal(o.inbox()[0].body, `Do it ${WORD}`);
+  await until('the job carries the command', () => phone.heard.find((m) => m.t === 'update' && m.change.job?.sent === told));
+
+  const paused = phone.send(agentCommand(o, 'pause'));
+  await phone.outcome(paused, 'applied');
+  assert.equal(o.control.snapshot('pig').paused, true);
+
+  const stopped = phone.send(agentCommand(o, 'stop'));
+  await phone.outcome(stopped, 'acknowledged');
+  o.hook('pig', 'PostToolUse');
+  await phone.outcome(stopped, 'applied');
+
+  const rows = await o.call('phone:record');
+  assert.deepEqual(rows.map((r) => [r.name, r.a, r.on, r.stage]), [
+    ['My phone', 'stop', 'Pig', 'applied'], ['My phone', 'pause', 'Pig', 'applied'], ['My phone', 'tell-bear', 'Michael', 'applied']
+  ]);
+  assert.doesNotMatch(fs.readFileSync(path.join(o.home, 'userData', 'phone', 'commands.jsonl'), 'utf8') + o.lines.join(), new RegExp(WORD));
+});
+
+test('after a dropped connection the phone asks, over its new one, how a stop went', async (t) => {
+  const o = await app(t);
+  const phone = await o.connect();
+  const stopped = phone.send(agentCommand(o, 'stop'));
+  await phone.outcome(stopped, 'acknowledged');
+  phone.socket.terminate();
+  o.hook('pig', 'PostToolUse');
+  const again = await o.connect();
+  again.ask([stopped, 'never-sent-1']);
+  await again.outcome(stopped, 'applied');
+  assert.equal((await again.outcome('never-sent-1', 'refused')).reason, 'never-arrived');
+});
+
+test('removing a phone stops its waiting command, and removing everything removes the record', async (t) => {
+  const o = await app(t);
+  const phone = await o.connect();
+  const stopped = phone.send(agentCommand(o, 'stop'));
+  await phone.outcome(stopped, 'acknowledged');
+  await o.call('phone:remove', { id: o.device });
+  o.hook('pig', 'PostToolUse');
+  assert.equal((await o.call('phone:record'))[0].stage, 'unknown');
+  await o.call('phone:removeAll');
+  assert.deepEqual(await o.call('phone:record'), []);
+  assert.equal(fs.existsSync(path.join(o.home, 'userData', 'phone', 'commands.jsonl')), false);
+});
+
+test('A14: a phone that may approve is connected, so a request is held, shown to it, and answered once', async (t) => {
+  const o = await app(t, ['command', 'approve']);
+  assert.equal(o.request().held, undefined, 'no phone is there, and none can be reached');
+  assert.equal(o.why, 'not-held');
+  const phone = await o.connect();
+  await until('the engines are asked', () => o.phone.approvals.available('claude'));
+  assert.equal(o.phone.approvals.available('gemini'), false);
+  const { held, replies } = o.request();
+  assert.ok(held);
+  const shown = await until('the request', () => phone.heard.find((m) => m.change?.approvals?.length)?.change.approvals[0]);
+  assert.deepEqual([shown.id, shown.action.digest, shown.action.input], [held.id, held.digest, { command: 'ls' }]);
+  const id = phone.send({ a: 'approve', approval: shown.id, digest: shown.action.digest, decision: 'allow' });
+  await until('handed over', () => phone.heard.find((m) => m.id === id && m.detail?.handed));
+  assert.equal(replies[0].hookSpecificOutput.decision.behavior, 'allow');
+  o.desk.noteHook('pig', 'PostToolUse', { session: 's1', tool: 'Bash', input: { command: 'ls' } });
+  await phone.outcome(id, 'applied');
+  const late = phone.send({ a: 'approve', approval: shown.id, digest: shown.action.digest, decision: 'allow' });
+  assert.equal((await phone.outcome(late, 'refused')).reason, 'gone');
+  assert.equal(replies.length, 1);
+});
+
+test('a phone without the permission sees that somebody asks, not what, and nothing is held for it', async (t) => {
+  const o = await app(t, ['command']);
+  await o.connect();
+  await until('the engines are asked', () => o.phone.approvals.available('claude'));
+  assert.equal(o.phone.approvals.paired(), false);
+  assert.equal(o.request().held, undefined);
+});
+
+test('turning phone access off, taking the permission away or quitting lets go of everything at once', async (t) => {
+  for (const [end, on] of [
+    [(o) => o.call('phone:turnOff'), false], [(o) => o.call('phone:permit', { id: o.device, can: ['command'] }), true],
+    [(o) => o.call('phone:remove', { id: o.device }), true], [(o) => o.call('phone:removeAll'), false], [(o) => o.phone.stop('quit'), false]
+  ]) {
+    const o = await app(t, ['command', 'approve']);
+    await o.connect();
+    await until('the engines are asked', () => o.phone.approvals.available('claude'));
+    const { held, replies } = o.request();
+    assert.ok(held);
+    await end(o);
+    assert.deepEqual(replies, [null]);
+    assert.equal(o.phone.approvals.on(), on);
+    assert.equal(o.request().held, undefined);
+  }
+});
+
+test('Settings hears that this computer can’t tell when nobody is there', async (t) => {
+  const o = await app(t);
+  assert.equal((await o.call('phone:state')).approvalsAtDesk, undefined);
+  o.tells = false;
+  assert.equal((await o.call('phone:state')).approvalsAtDesk, true);
+});
+
+test('a reply goes to the office for the job as the phone saw it waiting', async (t) => {
+  const replies = [];
+  const o = await office(t);
+  o.deps.office.reply = (job, text) => { replies.push([job.id, text]); delete job.asks; };
+  o.open();
+  const job = o.book.request('Make the release');
+  o.book.ask(job, 'god', 'Cancel, or again?');
+  const command = { a: 'reply', job: job.id, since: job.asks.at, text: `Again ${WORD}` };
+  assert.equal((await o.take({ ...command, since: 'another' })).reason, 'changed', 'it asked again since');
+  assert.equal((await o.take({ ...command, job: 'job-99' })).reason, 'gone');
+  assert.deepEqual(await o.take(command), { stage: 'applied' });
+  assert.deepEqual(replies, [[job.id, command.text]]);
+  assert.equal((await o.take(command)).reason, 'answered', 'it does not wait any more');
+  assert.equal(replies.length, 1);
+  assert.equal(o.gate.record()[0].a, 'reply');
+  assert.doesNotMatch(fs.readFileSync(o.file, 'utf8'), new RegExp(WORD));
+});

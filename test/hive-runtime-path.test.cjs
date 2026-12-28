@@ -7,7 +7,7 @@
  * an agent wrote itself. With no system node those die with 127 — same bug, one
  * level down.
  *
- * `<hive>/bin/runtime/` holds a shim literally NAMED `node`, APPENDED to the
+ * `bin/runtime/` in the hive's private folder holds a shim literally NAMED `node`, APPENDED to the
  * agent's PATH. Appended, not prepended: a user with their own node keeps their
  * own version, and we are strictly the fallback.
  */
@@ -40,7 +40,7 @@ test('bootstrap materializes a PATH-visible `node`', async (t) => {
   const { hive, root } = await hiveIn(t);
 
   const dir = hive.runtimeBinDir();
-  assert.equal(dir, path.join(root, 'bin', 'runtime'));
+  assert.equal(dir, path.join(`${root}.private`, 'bin', 'runtime'));
   const shim = path.join(dir, POSIX ? 'node' : 'node.cmd');
   assert.equal(fs.existsSync(shim), true, 'nothing resolves `node` here without it');
 
@@ -61,28 +61,28 @@ test('npm and npx are deliberately NOT shimmed', async (t) => {
 
 test('the runtime dir is APPENDED — the user\'s own node still wins', async (t) => {
   const { root } = await hiveIn(t);
-  const dir = path.join(root, 'bin', 'runtime');
+  const dir = path.join(`${root}.private`, 'bin', 'runtime');
 
-  const out = withHiveRuntimeFallback(`/usr/local/bin${SEP}/usr/bin`, root);
+  const out = withHiveRuntimeFallback(`/usr/local/bin${SEP}/usr/bin`, dir);
   assert.equal(out, `/usr/local/bin${SEP}/usr/bin${SEP}${dir}`);
   assert.ok(out.indexOf('/usr/local/bin') < out.indexOf(dir),
     'prepending would silently swap the node version under the user\'s own projects');
 
-  assert.equal(withHiveRuntimeFallback(out, root), out, 'a respawn must not keep appending');
+  assert.equal(withHiveRuntimeFallback(out, dir), out, 'a respawn must not keep appending');
 });
 
-test('no hive root, or no runtime dir, leaves PATH exactly as it was', async (t) => {
+test('no hive, or no runtime dir, leaves PATH exactly as it was', async (t) => {
   const original = `/usr/local/bin${SEP}/usr/bin`;
   assert.equal(withHiveRuntimeFallback(original, undefined), original, 'plain terminals are untouched');
 
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'md-runtime-none-'));
   t.after(() => removeHive(empty));
-  assert.equal(withHiveRuntimeFallback(original, empty), original,
+  assert.equal(withHiveRuntimeFallback(original, path.join(empty, 'runtime')), original,
     'a pre-fix hive that never wrote the dir must degrade, not point PATH at nothing');
 });
 
 test('`node` resolves and RUNS with no node on PATH — the whole point', { skip: !POSIX }, async (t) => {
-  const { root } = await hiveIn(t);
+  const { hive } = await hiveIn(t);
 
   const bare = { PATH: STRIPPED_PATH };
   const probe = spawnSync('/bin/sh', ['-c', 'command -v node'], { env: bare, encoding: 'utf8' });
@@ -95,7 +95,7 @@ test('`node` resolves and RUNS with no node on PATH — the whole point', { skip
     assert.equal(before.status, 127, 'the bug: an agent-spawned `node` is not resolvable');
   }
 
-  const env = { PATH: withHiveRuntimeFallback(STRIPPED_PATH, root) };
+  const env = { PATH: withHiveRuntimeFallback(STRIPPED_PATH, hive.runtimeBinDir()) };
   const after = spawnSync('/bin/sh', ['-c', 'node -p "1+1"'], { env, encoding: 'utf8' });
   assert.equal(after.status, 0, `node still unresolvable: ${after.stderr}`);
   assert.equal(after.stdout.trim(), '2', 'it must be a real Node, not just an executable file');

@@ -153,7 +153,7 @@ test('the launch sweep stops a Codex daemon together with the command it is runn
 
 test('a daemon the launch sweep can’t stop is reported for its agent', async (t) => {
   const dir = temp(t);
-  const real = path.join(dir, 'hive', 'agents', 'frog', 'codex-home');
+  const real = path.join(dir, 'private', 'frog', '.codex');
   fs.mkdirSync(path.join(real, 'app-server-daemon'), { recursive: true });
   fs.writeFileSync(path.join(real, 'app-server-daemon', 'daemon.pid'), JSON.stringify({ pid: 4242, processStartTime: 's4242' }));
   const { codexRemoteAliasPath } = loadTs('src/shared/codexRemote.ts');
@@ -162,8 +162,28 @@ test('a daemon the launch sweep can’t stop is reported for its agent', async (
   fs.symlinkSync(real, codexRemoteAliasPath(real, 'frog', aliasRoot));
   const sys = { read: async () => [P(4242, 1, { command: 'codex' })], signal() {}, alive: () => true, wait: async () => {} };
   const d = new CodexDaemons({ run: async () => ({ ok: true }), sys, platform: 'darwin' });
-  await d.sweep({ hiveRoot: path.join(dir, 'hive'), live: new Set(), aliasRoot });
+  await d.sweep({ agentsDir: path.join(dir, 'private'), live: new Set(), aliasRoot });
   assert.deepEqual([d.leftover('frog'), d.leftover('pig')], [4242, null]);
+});
+
+test('a daemon an older version left is found by its old link, though its home was moved out of the hive', unix, async (t) => {
+  const dir = temp(t);
+  const { codexRemoteAliasPath } = loadTs('src/shared/codexRemote.ts');
+  const [oldAgents, agentsDir, oldLinks] = ['hive/agents', 'private', 'mdc'].map((d) => path.join(dir, d));
+  const pids = path.join(agentsDir, 'frog', '.codex', 'app-server-daemon');
+  fs.mkdirSync(pids, { recursive: true });
+  fs.mkdirSync(oldLinks);
+  fs.writeFileSync(path.join(pids, 'daemon.pid'), JSON.stringify({ pid: 4242, processStartTime: 's4242' }));
+  const was = path.join(oldAgents, 'frog', '.codex');
+  fs.symlinkSync(was, codexRemoteAliasPath(was, 'frog', oldLinks));
+  let rows = [P(4242, 1, { command: 'codex' })];
+  const sys = { read: async () => rows, signal() { rows = []; }, alive: () => rows.length > 0, wait: async () => {} };
+  const d = new CodexDaemons({ run: async () => ({ ok: true }), sys, platform: 'darwin' });
+  // What waits for the daemons to be gone is done before anybody is started.
+  const order = [];
+  const swept = d.sweep({ agentsDir, live: new Set(), aliasRoot: path.join(dir, 'none'), old: { agentsDir: oldAgents, aliasRoot: oldLinks }, after: () => order.push(`after, ${rows.length} left`) });
+  await d.settled(5000).then(() => order.push('settled'));
+  assert.deepEqual([await swept, order], [['frog'], ['after, 0 left', 'settled']]);
 });
 
 test('an old Codex pid file whose number is somebody else’s now leads to nothing', unix, async (t) => {

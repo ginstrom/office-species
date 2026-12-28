@@ -13,6 +13,7 @@ import type { CSSProperties } from 'react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CodexWaitingFolder } from '@shared/codexFolders';
+import { StartAsks, StartFiles } from './CodexFolderCard';
 import { PixelButton } from './PixelButton';
 import { mainText } from '@/i18n';
 
@@ -63,13 +64,40 @@ export function CodexFoldersSection() {
     setBusy(null);
   };
 
+  const starts = waiting.filter((w) => w.start);
+  const folderWaits = waiting.filter((w) => !w.start);
   return (
     <div data-codex-folders style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      {waiting.length > 0 && (
+      {starts.length > 0 && (
+        <div data-start-waiting style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
+          <div style={heading}>{t('settings.codexFolders.startTitle')}</div>
+          <span style={desc}>{t('settings.codexFolders.startDesc')} {t('codexLayer.start.trust')}</span>
+          {starts.map((w) => (
+            // The button comes after all of it.
+            <div key={w.folder} style={{ ...row, flexDirection: 'column', alignItems: 'flex-start' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, fontSize: 12.5 }}>
+                <span style={{ fontWeight: 600 }}>{w.start?.agent}</span>
+                {w.start && <StartAsks start={w.start} />}
+                {w.loads.length > 0 && <span>{t('codexLayer.start.files')}</span>}
+                {w.loads.map((e) => (
+                  <div key={e.folder} style={{ minWidth: 0 }}>
+                    <span dir="ltr" style={{ ...mono, fontSize: 11, color: 'var(--cth-ink-500)' }}>{e.folder}</span>
+                    <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}><StartFiles entry={e} /></ul>
+                  </div>
+                ))}
+              </div>
+              <PixelButton variant="primary" size="sm" disabled={busy !== null} onClick={() => void allow(w.folder)} dataAttrs={{ 'data-codex-allow-waiting': 'true' }}>
+                {t('settings.codexFolders.allow')}
+              </PixelButton>
+            </div>
+          ))}
+        </div>
+      )}
+      {folderWaits.length > 0 && (
         <div data-codex-waiting style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
           <div style={heading}>{t('settings.codexFolders.waitingTitle')}</div>
           <span style={desc}>{t('settings.codexFolders.waitingDesc')}</span>
-          {waiting.map((w) => (
+          {folderWaits.map((w) => (
             <div key={w.folder} style={{ ...row, alignItems: 'flex-start' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
                 <span dir="ltr" style={mono}>{w.folder}</span>

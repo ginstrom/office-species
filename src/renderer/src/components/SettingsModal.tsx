@@ -35,6 +35,9 @@ import { editFor, keyTask, keyTaskId, type KeyBroker } from './settings/provider
 import { RealtimeDevicePicker } from '@/realtime/DevicePicker';
 import { McpDefaultsSettings } from './McpDefaultsSettings';
 import { AgentMcpGrants } from './AgentMcpGrants';
+import { LevelsSettings } from './settings/LevelsSettings';
+import { PhoneSection } from './settings/PhoneSection';
+import type { LevelsConfig } from '@shared/levels';
 
 export interface SettingsModalProps {
   config: HarnessConfig;
@@ -71,10 +74,10 @@ function clearLocalState(): void {
    footer are all DEFINED ONCE, in settings/classicChrome.ts, so no tab looks
    subtly unlike its neighbours. */
 
-export type Section = 'General' | 'Prerequisites' | 'Agents & Models' | 'Autonomy & Budgets' | 'Integrations' | 'MCP Servers' | 'Voice' | 'Memory & Knowledge' | 'Credits';
+export type Section = 'General' | 'Prerequisites' | 'Agents & Models' | 'Autonomy & Budgets' | 'Integrations' | 'MCP Servers' | 'Voice' | 'Memory & Knowledge' | 'Phone' | 'Credits';
 /* Integrations is ONE section of Settings: the Integrations screen, with its
    own draft and its own Save. */
-const NAV_SECTIONS: Section[] = ['General', 'Prerequisites', 'Agents & Models', 'Autonomy & Budgets', 'Integrations', 'MCP Servers', 'Voice', 'Memory & Knowledge', 'Credits'];
+const NAV_SECTIONS: Section[] = ['General', 'Prerequisites', 'Agents & Models', 'Autonomy & Budgets', 'Integrations', 'MCP Servers', 'Voice', 'Memory & Knowledge', 'Phone', 'Credits'];
 /** i18n key for each nav section's label — the Section values themselves stay
  *  as stable identifiers (tab state, deep links). */
 const NAV_SECTION_KEYS: Record<Section, string> = {
@@ -86,6 +89,7 @@ const NAV_SECTION_KEYS: Record<Section, string> = {
   'MCP Servers': 'settings.nav.mcpServers',
   'Voice': 'settings.nav.voice',
   'Memory & Knowledge': 'settings.nav.memoryKnowledge',
+  'Phone': 'settings.nav.phone',
   'Credits': 'settings.nav.credits'
 };
 
@@ -142,7 +146,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   // ─── v0.3.4 redesign: settings that were onboarding-trapped or UI-less ────
   const cfgX = config as HarnessConfig & {
     strongKeepalive?: boolean; keepWorkingOnClose?: boolean; audience?: string; autoMode?: boolean;
-    defaultModel?: string; maxTurns?: number; semanticMemory?: boolean;
+    defaultModel?: string; subAgentDefaultModel?: string; maxTurns?: number; semanticMemory?: boolean;
   };
   /**
    * ONE SAVE BUTTON.
@@ -241,6 +245,11 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   const saveDefaultModel = (id: string): void => {
     setDefaultModelSel(id);
     stage({ defaultModel: id } as Partial<HarnessConfig>);
+  };
+  const [levelsVal, setLevelsVal] = useState(config.levels);
+  const saveLevels = (levels: LevelsConfig): void => {
+    setLevelsVal(levels);
+    stage({ levels });
   };
   const [maxTurnsVal, setMaxTurnsVal] = useState<string>(cfgX.maxTurns != null ? String(cfgX.maxTurns) : '');
   const maxTurnsPatch = (): Partial<HarnessConfig> => {
@@ -859,6 +868,8 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                       something about the agent whose terminal you are reading. */}
                   {activeSection === 'Prerequisites' && <SetupPanel onDone={onClose} />}
 
+                  {activeSection === 'Phone' && <PhoneSection onShowKeepAwake={() => guardedLeave(() => setActiveSection('General'))} />}
+
                   {activeSection === 'Agents & Models' && (
                     <>
                       <div>
@@ -983,6 +994,14 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           </PixelButton>
                         </div>
                       </div>
+
+                      <div style={{ height: 1, background: 'var(--cth-ink-300)' }} />
+
+                      <LevelsSettings
+                        value={levelsVal}
+                        normalModel={cfgX.subAgentDefaultModel || defaultModelSel || undefined}
+                        onChange={saveLevels}
+                      />
 
                       <div style={{ height: 1, background: 'var(--cth-ink-300)' }} />
 

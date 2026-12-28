@@ -273,3 +273,14 @@ test('the nudge text matches the renderer guardrail exactly', () => {
   assert.equal(WORKER_WAKE_NUDGE.length > 100, true);
   assert.match(WORKER_WAKE_NUDGE, /read your inbox/i);
 });
+
+test('once the person has typed at a prompt, the wait on it asks for a look at the screen, and a question menu never does', () => {
+  const w = new WorkerWakeWatchdog();
+  w.noteHook('alice', 'Notification', 'Claude needs your permission to use Bash', 1000);
+  assert.equal(w.holdsInput('alice', 2000), true);
+  // "No" at a prompt sends no hook, so nothing else would end the wait.
+  assert.equal(w.holdsInput('alice', 2000, true), 'look');
+  assert.equal(w.holdsInput('bob', 2000, true), false);
+  w.noteHook('alice', 'PreToolUse', undefined, 3000, 'AskUserQuestion');
+  assert.equal(w.holdsInput('alice', 4000, true), true);
+});

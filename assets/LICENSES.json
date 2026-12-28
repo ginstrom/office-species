@@ -2,10 +2,24 @@
   "about": "Where every asset came from, and the terms it's shared under. tools/check-licenses.cjs fails if a file has no entry here.",
   "entries": [
     {
-      "files": ["assets/brand/*", "assets/maps/*", "assets/sprites/*", "assets/tiles/*", "build/icon.*", "docs/media/*"],
+      "files": ["assets/brand/*", "assets/maps/*", "assets/sprites/*", "assets/tiles/*", "build/icon.*", "docs/media/*.png"],
       "what": "Office Species art, drawn as text in art/ and exported by sprite-tool. The icons are made from it by tools/make-icons.py.",
       "author": "Ryan Ginstrom",
       "license": "MIT",
+      "text": "LICENSE"
+    },
+    {
+      "files": ["docs/media/phone-iphone/*"],
+      "what": "Screenshots from an iOS simulator for the phone guide. They show iOS's and Safari's own screens with the made-up office, so they aren't all Office Species art.",
+      "author": "Ryan Ginstrom (the screenshots). iOS and Safari, as shown in them, are Apple's",
+      "license": "MIT for the Office Species parts only. iOS and Safari screens stay under Apple's terms",
+      "text": "LICENSE"
+    },
+    {
+      "files": ["docs/phone-android/*"],
+      "what": "Screenshots from an Android emulator for the phone guide. They show Android's and Chrome's own screens with the made-up office, so they aren't all Office Species art.",
+      "author": "Ryan Ginstrom (the screenshots). Android and Chrome, as shown in them, are Google's",
+      "license": "MIT for the Office Species parts only. Android and Chrome screens stay under Google's terms",
       "text": "LICENSE"
     },
     {

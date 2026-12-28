@@ -2,9 +2,13 @@ import type { IntegrationActivityItem, IntegrationActivityKey } from '../shared/
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { CloseRequest } from '../shared/closeChoice';
 import type { GoOnAnswer, GoOnHow, GoOnProblem } from '../shared/jobs';
-import type { Glance } from '../shared/glance';
+import type { AttentionNow } from '../shared/attention';
+import type { Held } from '../shared/approval';
+import type { PhoneAddress, PhoneAnswer, PhoneState, RecordRow, TurnOnChoice } from '../shared/phoneDesk';
+import type { Permission } from '../shared/phone/protocol';
 import type { JobChange } from '../shared/jobs';
 import type { AttachWant } from '../shared/attachDialog';
+import type { Level, LevelNote, LevelReason, LevelsConfig } from '../shared/levels';
 import type { AgentProvider } from '../shared/agentProvider';
 import type { SubmitResult } from '../shared/providerAutomation';
 import type { CliMissingState } from '../shared/cliMissing';
@@ -24,6 +28,7 @@ import type { WorktreeDeleteRefusal, WorktreeRow, WorktreeWork } from '../shared
 export type { ToolStatus } from '../shared/toolCatalog';
 import type { ModelCatalog } from '../shared/modelCatalogPayload';
 import type { RecommendedModel } from '../shared/recommendedModel';
+import type { CatalogAnswer } from '../shared/levels';
 export type { ModelCatalog, CatalogModel } from '../shared/modelCatalogPayload';
 import type { HookEvent } from '../shared/hookEvents';
 export type { HookEvent } from '../shared/hookEvents';
@@ -317,6 +322,8 @@ export interface HarnessConfig {
   maxTempsPerAgent?: number;
   defaultCommand: string;
   defaultModel?: string;
+  /** The model and effort of each job level. Mirrors src/main/config.ts. */
+  levels?: LevelsConfig;
   /** Which provider+model powers the GOD orchestrator ("Michael"). Default
    *  'claude' / 'opus'. Mirrors src/main/config.ts. */
   godProvider?: AgentProvider;
@@ -663,6 +670,10 @@ export interface WorkerSnapshot {
   hasSlack: boolean;
   releasing: boolean;
   status: 'releasing' | 'working';
+  level?: Level;
+  why?: string;                 // the agent's own words
+  levelReason?: LevelReason;
+  levelNotes?: LevelNote[];
 }
 /** A worker worktree preserved at teardown, awaiting integration + GC. */
 export interface PreservedWorktreeSnapshot {
@@ -694,9 +705,9 @@ const api = {
   spawnPty: (opts: SpawnPtyOptions): Promise<{ ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean; resumed?: boolean; seedPrompt?: string; cliMissing?: CliMissingState; codexFolders?: string[] }> =>
     ipcRenderer.invoke('pty:spawn', opts),
   /** Allow the folders this pty's held Codex start named, and start
-   *  it. The result is the spawn's. */
-  codexAllowFolder: (id: string): Promise<{ ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean; resumed?: boolean; seedPrompt?: string; cliMissing?: CliMissingState; codexFolders?: string[] }> =>
-    ipcRenderer.invoke('codex:allowFolder', id),
+   *  it. `key` is the shown card's: a card that has changed since starts nothing. The result is the spawn's. */
+  codexAllowFolder: (id: string, key: string): Promise<{ ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean; resumed?: boolean; seedPrompt?: string; cliMissing?: CliMissingState; codexFolders?: string[] }> =>
+    ipcRenderer.invoke('codex:allowFolder', id, key),
   /** This pty's Codex start is held for these folders (the card over
    *  the terminal), or null once it is allowed, stopped or no longer needed. */
   onCodexHeld: (id: string, cb: (state: CodexHeldState | null) => void): (() => void) => {
@@ -1100,6 +1111,11 @@ const api = {
   /** Persist a hire/job role to hive registry.json + identity.md (no respawn). */
   hivePatchAgentRole: (id: string, role: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('hive:patchAgentRole', id, role),
+  /** A person hired this agent on this line, or changed it to that. Before the start, which runs only what is kept here
+   *  or is plain. `over`: the line it was typed over. `folder`: the one picked for a hire. Never call it with what a
+   *  card already said: agents can write roster.json, and a clone starts unasked on what is kept here. */
+  agentSetLaunch: (id: string, launch: { command?: string; provider?: string; model?: string }, more?: { over?: string; folder?: string }): Promise<boolean> =>
+    ipcRenderer.invoke('agents:setLaunch', id, launch, more),
   /** Rename an agent's display name. Its id, hive directory, and PTY are unchanged. */
   hiveRenameAgent: (id: string, name: string): Promise<{ ok: boolean; name?: string; error?: string }> =>
     ipcRenderer.invoke('hive:renameAgent', id, name),
@@ -1134,6 +1150,7 @@ const api = {
   hiveInboxPath: (id: string): Promise<string | null> => ipcRenderer.invoke('hive:inboxPath', id),
   /** The inbox wake as it is to be typed right now (0.5.6): every pending
    *  message no earlier wake has carried. Null when there is none. */
+  hiveWakeHeld: (id: string): Promise<boolean> => ipcRenderer.invoke('hive:wakeHeld', id),
   hiveWakeText: (id: string): Promise<string | null> => ipcRenderer.invoke('hive:wakeText', id),
   /** Mail a wake typed to this agent with no proof it was taken (trigger-prompt-058): its ids. Never typed again by itself. */
   hiveWakeUnconfirmed: (id: string): Promise<string[]> => ipcRenderer.invoke('hive:wakeUnconfirmed', id),
@@ -1203,6 +1220,8 @@ const api = {
   toolsStatus: (): Promise<ToolStatus[]> => ipcRenderer.invoke('tools:status'),
   /** What the installed Claude Code and Codex can do here, asked afresh. */
   engineFeatures: (): Promise<EngineFeatureReport[]> => ipcRenderer.invoke('engines:features'),
+  /** The models and efforts Claude Code and Codex offer. `fresh` asks them again. */
+  engineCatalog: (o?: { fresh?: boolean }): Promise<CatalogAnswer[]> => ipcRenderer.invoke('engines:catalog', o),
   /** The remote model catalog — the agent model presets, fetched from the repo
    *  and cached, so a new model needs a JSON edit rather than a release. A null
    *  catalog means the renderer keeps the list compiled into the build. */
@@ -1437,8 +1456,59 @@ const api = {
     ipcRenderer.on('app:closeRequested', listener);
     return () => ipcRenderer.removeListener('app:closeRequested', listener);
   },
-  /** How the office is doing, for the tray icon. */
-  glance: (now: Glance): void => { ipcRenderer.send('office:glance', now); },
+  /** Who needs you, as main works it out. */
+  attentionNow: (): Promise<AttentionNow> => ipcRenderer.invoke('attention:now'),
+  onAttentionChanged: (cb: (now: AttentionNow) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, now: AttentionNow) => cb(now);
+    ipcRenderer.on('attention:changed', listener);
+    return () => ipcRenderer.removeListener('attention:changed', listener);
+  },
+  /** What the window read off a terminal, which main can't see. */
+  attentionScreen: (agentId: string, status: 'working' | 'idle' | 'waiting' | 'blocked'): void => { ipcRenderer.send('attention:screen', agentId, status); },
+  /** Permission requests held for a phone. The window can only give one back to its terminal. */
+  approvalList: (): Promise<Held[]> => ipcRenderer.invoke('approval:list'),
+  approvalRelease: (id: string): Promise<void> => ipcRenderer.invoke('approval:release', id),
+  onApprovalsChanged: (cb: (held: Held[]) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, held: Held[]) => cb(held);
+    ipcRenderer.on('approval:changed', listener);
+    return () => ipcRenderer.removeListener('approval:changed', listener);
+  },
+  /** One of them went back to its terminal: somebody came, or time ran out. */
+  onApprovalReturned: (cb: (held: Held) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, held: Held) => cb(held);
+    ipcRenderer.on('approval:returned', listener);
+    return () => ipcRenderer.removeListener('approval:returned', listener);
+  },
+  /** Requests that were dropped: nothing ran and no terminal asks. The window can only dismiss one. */
+  approvalDropped: (): Promise<Held[]> => ipcRenderer.invoke('approval:dropped'),
+  approvalForget: (id: string): Promise<void> => ipcRenderer.invoke('approval:forget', id),
+  onApprovalsDropped: (cb: (held: Held[]) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, held: Held[]) => cb(held);
+    ipcRenderer.on('approval:dropped', listener);
+    return () => ipcRenderer.removeListener('approval:dropped', listener);
+  },
+  /** Settings, スマホ (contract P13; main/phone/index.ts). */
+  phoneState: (): Promise<PhoneState> => ipcRenderer.invoke('phone:state'),
+  onPhoneChanged: (cb: (state: PhoneState) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, state: PhoneState) => cb(state);
+    ipcRenderer.on('phone:changed', listener);
+    return () => ipcRenderer.removeListener('phone:changed', listener);
+  },
+  phoneAddresses: (): Promise<PhoneAddress[]> => ipcRenderer.invoke('phone:addresses'),
+  phonePickFile: (): Promise<string | null> => ipcRenderer.invoke('phone:pickFile'),
+  phoneTurnOn: (o: TurnOnChoice): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:turnOn', o),
+  phoneTurnOff: (): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:turnOff'),
+  phoneRemoveAll: (): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:removeAll'),
+  phoneSetup: (open: boolean): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:setup', { open }),
+  phoneSaveRoot: (platform: 'ios' | 'android'): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:saveRoot', { platform }),
+  phoneCode: (open: boolean): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:code', { open }),
+  phoneConfirm: (request: string, name: string): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:confirm', { request, name }),
+  phoneDecline: (request: string): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:decline', { request }),
+  phonePermit: (id: string, can: Permission[]): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:permit', { id, can }),
+  phoneRename: (id: string, name: string): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:rename', { id, name }),
+  phoneRemove: (id: string): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:remove', { id }),
+  phoneRecord: (): Promise<RecordRow[]> => ipcRenderer.invoke('phone:record'),
+
   /** Stop everyone and quit. False when the person went back for unsaved files. */
   confirmClose: (): Promise<boolean> => ipcRenderer.invoke('app:confirmClose'),
   /** Hide the window and keep the agents working. `always`: don't ask again. */
@@ -1553,6 +1623,12 @@ const api = {
    *  Clears ONLY the halt: a pause set alongside it stays set. */
   controlUnhalt: (agentId: string): Promise<AgentControlSnapshot | null> =>
     ipcRenderer.invoke('control:unhalt', agentId),
+  /** An agent's controls changed, in this window, another one, or by a hook. */
+  onControlChanged: (cb: (e: { agentId: string; snapshot: AgentControlSnapshot }) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, payload: { agentId: string; snapshot: AgentControlSnapshot }) => cb(payload);
+    ipcRenderer.on('control:changed', listener);
+    return () => ipcRenderer.removeListener('control:changed', listener);
+  },
   /** Read an agent's current control snapshot. */
   controlSnapshot: (agentId: string): Promise<AgentControlSnapshot | null> =>
     ipcRenderer.invoke('control:snapshot', agentId),
@@ -1588,6 +1664,13 @@ const api = {
     ref: { q: string; askedAt?: string; nth?: number; labels?: string[] },
     change: { a: string; answeredAt: string; chosen?: number[] } | { dismissedAt: string }
   ): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('hive:answerQuestion', taskId, ref, change),
+  /** A person's answer: main saves it and tells the agent that asked (`told`).
+   *  Errors are as for hiveAnswerQuestion. */
+  humanAnswer: (o: {
+    taskId: string;
+    ref: { q: string; askedAt?: string; nth?: number; labels?: string[] };
+    change: { a: string; answeredAt: string; chosen?: number[] };
+  }): Promise<{ ok: boolean; told?: string; error?: string }> => ipcRenderer.invoke('human:answer', o),
   /** The batch form (Dismiss all): one read, one write, one commit; `applied` names the cards done. */
   hiveAnswerQuestions: (
     items: Array<{ taskId: string; ref: { q: string; askedAt?: string; nth?: number; labels?: string[] }; change: { a: string; answeredAt: string; chosen?: number[] } | { dismissedAt: string } }>

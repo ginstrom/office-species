@@ -15,6 +15,7 @@
  */
 import { providerPreset, type AgentProvider } from './agentProvider';
 import { tokenizeCommand } from './commandLine';
+import { engineEnd, engineWords, isEngines, mayReplace } from './engineWords';
 
 /** The live model in a hook payload, or undefined.
  *   - Claude Code's status line sends `model: { id, display_name }`.
@@ -80,6 +81,8 @@ const sameWords = (a: readonly string[], b: readonly string[]): boolean => a.len
  *  - A second model flag is removed, so the line carries one model.
  *  - A model that cannot be written as one word leaves the line untouched: a
  *    stale model is a smaller harm than a command that no longer runs.
+ *  - On a wrapper's line, only an exact flag after the engine's name is
+ *    replaced, and else the model goes after the person's words (engineWords.ts).
  * It still reads the result back, against an expectation built from the
  * ORIGINAL words, not from its own output.
  */
@@ -95,6 +98,19 @@ export function modelInCommand(command: string | undefined, provider: AgentProvi
   const flag = preset.modelFlag;
   const short = SHORT_MODEL_FLAG[provider];
   const words = wordsOf(command.trim());
+  const values = words.map((w) => w.value);
+  const e = engineWords(values, provider);
+  if (!e.bare) {
+    // The last one wins, since a new one is added after the rest.
+    for (let i = engineEnd(values, e) - 1; i > 0; i--) {
+      const { quoted, value } = words[i];
+      if (quoted || !isEngines(value, i, e)) continue;
+      if (value.startsWith(`${flag}=`)) return value.slice(flag.length + 1) || undefined;
+      const next = words[i + 1];
+      if ((value === flag || value === short) && next && (next.quoted || !next.value.startsWith('-'))) return next.value;
+    }
+    return undefined;
+  }
   for (let i = 1; i < words.length; i++) {
     const w = words[i];
     if (w.quoted) continue;
@@ -130,13 +146,17 @@ export function commandWithModel(command: string | undefined, model: string | un
   }
 
   const words = wordsOf(line);
+  const values = words.map((w) => w.value);
+  const e = engineWords(values, provider);
+  if (!e.bare && modelInCommand(line, provider) === want) return line;
   // Spans of the text that ARE a model flag (with its value), in order.
   const spans: { start: number; end: number; first: number; last: number }[] = [];
-  let positionalsFrom = words.length;
-  for (let i = 1; i < words.length; i++) {
+  let positionalsFrom = e.bare ? words.length : engineEnd(values, e);
+  for (let i = e.bare ? 1 : e.from; i < words.length; i++) {
     const w = words[i];
     if (w.quoted) continue;
-    if (w.value === '--') { positionalsFrom = i; break; }
+    if (w.value === '--') { if (e.bare) positionalsFrom = i; break; }
+    if (!e.bare && (w.value === short || !mayReplace(values, i, e))) continue;
     if (w.value === flag || (short !== undefined && w.value === short)) {
       const next = words[i + 1];
       // The value is the next word unless that is itself a bare flag.

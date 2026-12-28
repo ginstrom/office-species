@@ -91,7 +91,8 @@ export interface PtySubmitDeps {
   proof: HookProofRecord;
   claudeVersion: (ptyId: string) => Promise<readonly number[] | null>;
   /** A question is open or a person's decision is pending for this agent (B5). */
-  inputHeld?: (agentId: string | undefined) => boolean;
+  /** 'look': a prompt was open and is probably gone. Type or press only when the same look shows it gone (showsOwnBox). */
+  inputHeld?: (agentId: string | undefined) => boolean | 'look';
   /** Why `inputHeld` holds this agent, for the log line of the held send (Kevin, O50). */
   holdReason?: (agentId: string | undefined) => string;
   log: (entry: Record<string, unknown>) => void;
@@ -161,6 +162,14 @@ export function submitKeyLogFields(encoding: SubmitEncoding, result: SubmitResul
     ...(result.firstPressGate !== undefined ? { firstPressGate: result.firstPressGate, gateMs: result.gateMs ?? null } : {}),
     ...(result.provedBy !== undefined ? { provedBy: result.provedBy } : {})
   };
+}
+
+/** Is the engine's own input box on this screen, and no prompt? Any doubt is a no. */
+function showsOwnBox(provider: string | undefined, lines: readonly string[]): boolean {
+  if (promptOnScreen(lines)) return false;
+  if (provider === 'codex') return codexStillPending(lines, '') !== null;
+  // Its mark, and not a list's chosen row (`❯ 1. Yes`).
+  return /^\s*[❯>](?!\s*\d+\. )/.test(inputBoxText(lines) ?? '');
 }
 
 export class PtySubmitter {
@@ -269,6 +278,13 @@ export class PtySubmitter {
       this.deps.log({ kind: 'codex-screen-stuck', agentId: req.agentId ?? null, ptyId: req.ptyId, source: req.source, reason: v.reason, heldMs: now - held.since });
     }
     return false;
+  }
+
+  /** Does an open prompt keep the app from typing, given this look at the screen? Unread, a prompt that is only
+   *  probably gone counts as open. */
+  private heldAt(req: PtySubmitRequest, p: TerminalProbe | null | undefined): boolean {
+    const held = this.deps.inputHeld?.(req.agentId) ?? false;
+    return held === 'look' ? !(p?.lines && showsOwnBox(req.provider, p.lines)) : held;
   }
 
   /** Queue a delivery on this terminal's chain. Rejects when the terminal is
@@ -454,13 +470,18 @@ export class PtySubmitter {
       const lines = p?.lines ?? null;
       return lines ? promptOnScreen(lines) : proof.askOpen(agentId);
     };
+    // The last look at the screen before a write: it decides when a prompt is only probably gone.
+    let look: TerminalProbe | null | undefined;
     const io: SubmitIo = {
       write: async (data) => {
         if (!began) { began = true; try { this.deps.began?.(req); } catch { /* the receipt's word only */ } }
         const res = this.deps.write(req.ptyId, data);
         if (!res.ok) throw new Error(res.error ?? `pty write failed: ${req.ptyId}`);
       },
-      screen: async () => (await probe())?.lines ?? null,
+      screen: async () => {
+        look = await probe();
+        return look?.lines ?? null;
+      },
       sleep: this.sleep,
       now: this.now,
       // G2: alive only once a turn event arrived from this terminal's process.
@@ -476,8 +497,9 @@ export class PtySubmitter {
         // Crossed out while it waited for its box, a draft or a menu: nothing of it is typed.
         if (this.isWithdrawn(req)) { heldWhy = 'withdrawn'; return false; }
         heldWhy = this.deps.holdReason?.(agentId) ?? 'input-held';
-        if (this.deps.inputHeld?.(agentId)) return false;
-        const p = await probe();
+        if (this.deps.inputHeld?.(agentId) === true) return false;
+        const p = look = await probe();
+        if (this.heldAt(req, p)) return false;
         // No window (Claude in the office): the agent's hooks are the only word on a prompt that asks the person.
         if (p === undefined) { if (!asking(p)) return true; heldWhy = 'prompt-pending'; return false; }
         heldWhy = p === null ? 'screen-unread' : !p.safe ? 'draft-or-menu' : 'codex-screen';
@@ -486,12 +508,18 @@ export class PtySubmitter {
         if (asking(p)) { heldWhy = 'prompt-pending'; return false; }
         return true;
       },
+      held: () => {
+        if (!this.heldAt(req, look)) return false;
+        heldWhy = this.deps.holdReason?.(agentId) ?? 'input-held';
+        return true;
+      },
       // A press on a busy renderer is skipped; the retry comes later.
       safeToPress: async () => {
         // Crossed out after it was typed: its words get no Enter.
         if (this.isWithdrawn(req)) return false;
-        if (this.deps.inputHeld?.(agentId)) return false;
-        const p = await probe();
+        if (this.deps.inputHeld?.(agentId) === true) return false;
+        const p = look = await probe();
+        if (this.heldAt(req, p)) return false;
         // No Enter into a prompt that asks the person, ever: it would answer it (trigger-prompt-058).
         if (asking(p)) return false;
         if (p === undefined) return true;
@@ -665,9 +693,12 @@ export class PtySubmitter {
     // A retry key only on a box that ends with the text: more after it (a dropped key turned into `[13u`) would go too.
     if (left.retry && seen?.lines && submitTextEndsBox(seen.lines, left.text) !== true) return false;
     // Crossed out: never pressed; the next send waits until the person clears it or the CLI takes it.
-    if (left.pressed || left.withdrawn || this.deps.inputHeld?.(req.agentId)) return false;
+    if (left.pressed || left.withdrawn || this.deps.inputHeld?.(req.agentId) === true) return false;
     const p = await this.deps.probe(req.ptyId, grid).catch(() => null);
     if (p && !p.safe) return false;
+    // This Enter too: never into a prompt that asks the person, nor into one that came up while the screen was read.
+    if (p?.lines ? promptOnScreen(p.lines) : this.deps.proof.askOpen(req.agentId)) return false;
+    if (this.heldAt(req, p)) return false;
     const res = this.deps.write(req.ptyId, left.key);
     if (!res.ok) return false;
     left.pressed = true;

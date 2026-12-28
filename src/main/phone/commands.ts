@@ -1,0 +1,492 @@
+/**
+ * THE GATE every command from a phone goes through (design 5.6, contract P9).
+ * A command happens at most once:
+ *
+ *   1. A known ID answers with its saved state. Nothing runs.
+ *   2. Is it valid, permitted now, and not expired?
+ *   3. Is the target still what the phone saw, and does the engine offer it?
+ *   4. Save it as acknowledged, flushed to disk. If that fails, refuse.
+ *   5. Say so.
+ *   6. Check again, then run it through the desktop's own function.
+ *   7. Save and send the outcome.
+ *
+ * A stop and a steer stay acknowledged until the hook server says the reply that
+ * carries them was written, and an approval until the engine shows what it did
+ * with the answer.
+ *
+ * Electron free: the office's functions and the clock are handed in.
+ */
+import { createHash } from 'node:crypto';
+import { inferAgentProvider } from '../../shared/agentProvider';
+import { askLabels, askRef } from '../../shared/askOptions';
+import { askClosed, isDoneCard, type HumanAskLike, type HumanQARef } from '../../shared/humanAsk';
+import { rawChosen, type HumanQA } from '../../shared/humanQuestion';
+import type { GoOnAnswer, GoOnHow, GoOnProblem, Job } from '../../shared/jobs';
+import { PHONE_LIMITS } from '../../shared/phone/limits';
+import {
+  readFromPhone, type Command, type FromOffice, type FromPhone, type OutcomeDetail, type Permission, type RefusedWhy, type Stage
+} from '../../shared/phone/protocol';
+import { redactSecrets as clean } from '../../shared/redactSecrets';
+import { resolveTask } from '../../shared/ticketKeys';
+import type { ApprovalDesk, Settled } from '../../core/approvals';
+import type { HookServer } from '../../core/hookServer';
+import type { ControlRegistry } from '../control';
+import type { Registry } from '../hive';
+import type { answerAsPerson } from '../humanAnswers';
+import { createCommandRecord, type CommandRow } from './commandRecord';
+import type { RecordRow } from '../../shared/phoneDesk';
+import type { PhoneSession } from './sessions';
+import { startOf } from './view';
+
+export type { RecordRow };
+
+export interface CommandGate {
+  take(s: PhoneSession, m: Extract<FromPhone, { t: 'command' }>): Promise<void>;
+  ask(s: PhoneSession, ids: string[]): void;
+  /** The phone's own command that sent this message to the bear. */
+  sentBy(mail: string): { device: string; id: string } | undefined;
+  /** The phone that answered this question. */
+  answeredBy(o: { taskId: string; ref: HumanQARef }): { device: string; at: number } | undefined;
+  /** Newest first. */
+  record(): RecordRow[];
+  /** A phone was removed: nothing more is waited for on its behalf. */
+  dropDevice(id: string): void;
+  /** Every second or so: a stop whose session is over is taken back. */
+  tick(): void;
+  /** Nothing is run, said or written after this. */
+  close(): void;
+}
+
+/** What the gate reads of the office, and the desktop's own functions it runs. */
+export interface GateOffice {
+  registry(): Registry;
+  /** The agent's terminal, while its process runs. */
+  terminal(agentId: string): { id: string; startedAt: number } | undefined;
+  cards(): readonly unknown[];
+  jobs(): readonly Job[];
+  /** Is there a hive to send into? */
+  enabled(): boolean;
+  /** A request to the bear from the person. */
+  tellBear(text: string): { id: string };
+  /** The person's answer to a job that waits for one. */
+  reply(job: Job, text: string): void;
+  answer: typeof answerAsPerson;
+  control: Pick<ControlRegistry, 'steer' | 'haltWhile' | 'shouldHalt' | 'pause' | 'resume' | 'snapshot' | 'onChange' | 'onDropped'>;
+  onLanded: HookServer['onLanded'];
+  goOn(job: string, how: GoOnHow): Promise<GoOnAnswer>;
+  /** Is the engine's `stop` feature available? Pause and steer go by the same hooks. */
+  canStop(engine: string): boolean;
+  /** Permission requests that wait for an answer (core/approvals.ts). */
+  approvals?: Pick<ApprovalDesk, 'list' | 'answer' | 'onSettled'>;
+  /** An agent waiting for an approval isn't stopped. */
+  awaitingApproval?(agentId: string): boolean;
+}
+
+/** Before each of the seven points, for the fixture and the tests to wait or die at. */
+export type GatePoint = 'known' | 'check' | 'target' | 'save' | 'ack' | 'run' | 'outcome';
+
+export interface GateDeps {
+  /** `<userData>/phone/commands.jsonl`. */
+  file: string;
+  office: GateOffice;
+  /** The paired phone as it is now. */
+  phone(device: string): { name: string; can: readonly Permission[] } | undefined;
+  /** To the phone's connection as it is now, if it has one. */
+  send(device: string, m: FromOffice): void;
+  now?: () => number;
+  log?: (line: string) => void;
+  at?: (point: GatePoint, command?: Command) => Promise<void> | void;
+}
+
+type Outcome = { stage: Stage; handed?: boolean; reason?: RefusedWhy; by?: 'desktop' | 'phone'; byAt?: string; problems?: GoOnProblem[] };
+type Refusal = Outcome & { stage: 'refused' };
+/** What to do about a command whose target is as the phone saw it. */
+type Run = (row: CommandRow) => Outcome | Promise<Outcome>;
+/**
+ * A steer, a stop or an approval on its way. `start`: the session a stop is for. `note`: which queued note it is.
+ * `early`: what became of an approval, heard before its answer was known to have arrived.
+ */
+type Waiting = { row: CommandRow; agent: string } & (
+  { what: 'stop'; start: string } | { what: 'steer'; note: number | undefined } | { what: 'approve'; id: string; early?: { how: Settled; at: number } });
+
+const refused = (reason: RefusedWhy, more: Partial<Refusal> = {}): Refusal => ({ stage: 'refused', reason, ...more });
+const applied: Outcome = { stage: 'applied' };
+/** `at`: when the office heard it, which is the time said for an answer given at the desk. */
+const approved = (how: Settled, at: number): Outcome => how === 'desk'
+  ? refused('answered', { by: 'desktop', byAt: new Date(at).toISOString() })
+  : how === 'applied' ? applied : { stage: 'unknown' };
+const keyOf = (row: { device: string; id: string }): string => `${row.device}\n${row.id}`;
+
+const questionKey = (taskId: string, ref: HumanQARef): string =>
+  createHash('sha256').update(JSON.stringify([taskId, ref.q, ref.askedAt, ref.nth])).digest('base64url').slice(0, 22);
+
+type Entry = HumanAskLike & HumanQA;
+const isEntry = (e: unknown): e is Entry => !!e && typeof e === 'object' && typeof (e as Entry).q === 'string';
+
+/** Is this the entry the phone showed? As `view.ts` names it. */
+function shownAs(qa: Entry[], e: Entry, ref: HumanQARef): boolean {
+  const own = askRef({ humanQA: qa }, e);
+  return own.q === ref.q && own.askedAt === ref.askedAt && own.nth === ref.nth
+    && (ref.labels === undefined || JSON.stringify(own.labels) === JSON.stringify(ref.labels));
+}
+
+export function createCommandGate(deps: GateDeps): CommandGate {
+  const { office } = deps;
+  const now = deps.now ?? Date.now;
+  const log = deps.log ?? ((line: string) => console.log(line));
+  const record = createCommandRecord({ file: deps.file, now, log });
+  /** IDs between being seen and being settled, so that a second copy doesn't get through. */
+  const flight = new Set<string>();
+  const waiting = new Map<string, Waiting>();
+  /** What a refused go-on said. Paths and errors, so it isn't written down. */
+  const problems = new Map<string, GoOnProblem[]>();
+  let closed = false;
+
+  /** The agent's session now, as the phone names it. */
+  function session(agent: string): string | undefined {
+    const run = office.terminal(agent);
+    return run && startOf(run.id, run.startedAt);
+  }
+
+  function message(row: CommandRow): FromOffice {
+    const list = problems.get(keyOf(row));
+    const detail: OutcomeDetail = { ...(row.handed ? { handed: true } : {}), ...(row.by ? { by: row.by } : {}), ...(row.byAt ? { at: row.byAt } : {}), ...(list ? { problems: list } : {}) };
+    return {
+      t: 'outcome', id: row.id, stage: row.stage, ...(row.reason ? { reason: row.reason } : {}), ...(Object.keys(detail).length ? { detail } : {})
+    };
+  }
+
+  /** A connection that is gone must not undo what was done. */
+  function tell(device: string, m: FromOffice): void {
+    try { deps.send(device, m); } catch { log('[phone] a phone could not be told how its command went'); }
+  }
+
+  function settle(row: CommandRow, { problems: list, ...outcome }: Outcome, quietly = false): void {
+    if (closed) return;
+    Object.assign(row, outcome);
+    if (list) problems.set(keyOf(row), list);
+    if (!record.put([row])) record.hold(row);
+    if (!quietly) tell(row.device, message(row));
+  }
+
+  // ── Stops and steers on their way ──────────────────────────────────────────
+
+  function finish(key: string, outcome: Outcome): void {
+    const w = waiting.get(key);
+    if (!w) return;
+    waiting.delete(key);
+    settle(w.row, outcome);
+  }
+
+  const stops = [
+    office.onLanded(({ agentId, what, note }) => {
+      for (const [key, w] of [...waiting]) {
+        if (w.agent !== agentId || w.what !== what) continue;
+        if (w.what === 'stop') finish(key, w.start === session(agentId) ? applied : refused('changed'));
+        else if (w.note === note) finish(key, applied);
+      }
+    }),
+    office.control.onDropped((note) => {
+      for (const [key, w] of [...waiting]) if (w.what === 'steer' && w.note === note) finish(key, refused('not-available'));
+    }),
+    ...(office.approvals ? [office.approvals.onSettled((id, how) => {
+      for (const [key, w] of [...waiting]) {
+        if (w.what !== 'approve' || w.id !== id) continue;
+        if (w.row.handed) finish(key, approved(how, now())); else w.early = { how, at: now() };
+      }
+    })] : []),
+    // A resume, or the desktop's second thoughts, takes a stop back before it lands.
+    office.control.onChange((agentId) => {
+      if (office.control.snapshot(agentId).halted) return;
+      for (const [key, w] of [...waiting]) if (w.agent === agentId && w.what === 'stop') finish(key, refused('changed'));
+    })
+  ];
+
+  // ── Steps 2 and 3 ──────────────────────────────────────────────────────────
+
+  function barred(device: string, command: Command): Refusal | undefined {
+    const need: Permission = command.a === 'approve' ? 'approve' : 'command';
+    return deps.phone(device)?.can.includes(need) ? undefined : refused('not-permitted');
+  }
+
+  const expired = (expires: number): Refusal | undefined =>
+    (expires < now() || expires > now() + PHONE_LIMITS.commandMs ? refused('expired') : undefined);
+
+  function answer(command: Extract<Command, { a: 'answer' }>): Run | Refusal {
+    const { taskId, ref, text } = command;
+    const card = resolveTask(office.cards() as { id: string; status?: string; humanQA?: unknown }[], taskId);
+    const qa = Array.isArray(card?.humanQA) ? card.humanQA.filter(isEntry) : [];
+    const open = isDoneCard(card) ? undefined : qa.find((e) => !askClosed(e) && shownAs(qa, e, ref));
+    if (!open) {
+      const was = qa.find((e) => !!e.a && shownAs(qa, e, ref));
+      if (was) {
+        const phone = answeredBy({ taskId, ref });
+        const at = phone ? new Date(phone.at).toISOString() : typeof was.answeredAt === 'string' ? clean(was.answeredAt) : undefined;
+        return refused('answered', { by: phone ? 'phone' : 'desktop', ...(at ? { byAt: at } : {}) });
+      }
+      // The same question with other options is still there.
+      return refused(!isDoneCard(card) && qa.some((e) => !askClosed(e) && e.q === ref.q) ? 'changed' : 'gone');
+    }
+    // Without the labels there is no telling which options a pick was made among.
+    if (ref.labels === undefined && askLabels(open.options).length) return refused('invalid');
+    // The phone picks among the options it shows. The card stores raw positions.
+    const chosen = rawChosen(open, command.chosen);
+    if (chosen.length !== (command.chosen?.length ?? 0)) return refused('invalid');
+    return (row) => {
+      row.asked = questionKey(taskId, ref);
+      const got = office.answer({
+        taskId, ref, change: { a: text, answeredAt: new Date(now()).toISOString(), ...(chosen.length ? { chosen } : {}) }
+      });
+      if (got.ok) return applied;
+      return refused(got.error === 'invalid' ? 'invalid' : 'gone');
+    };
+  }
+
+  function atAgent(command: Extract<Command, { agent: string }>): Run | Refusal {
+    const agent = office.registry().agents[command.agent];
+    if (!agent || agent.archived) return refused('gone');
+    if (session(command.agent) !== command.start) return refused('changed');
+    if (command.a !== 'resume' && !office.canStop(inferAgentProvider(undefined, agent.provider))) return refused('not-available');
+    if (command.a === 'stop' && office.awaitingApproval?.(command.agent)) return refused('not-available');
+    const { control } = office;
+    switch (command.a) {
+      case 'pause': return () => (control.pause(command.agent, true), applied);
+      case 'resume': return () => (control.resume(command.agent), applied);
+      case 'stop': return (row) => {
+        waiting.set(keyOf(row), { row, agent: command.agent, what: 'stop', start: command.start });
+        control.haltWhile(command.agent, () => session(command.agent) === command.start);
+        return { stage: 'acknowledged' };
+      };
+      case 'steer': return (row) => {
+        const note = control.steer(command.agent, command.text);
+        waiting.set(keyOf(row), { row, agent: command.agent, what: 'steer', note });
+        return { stage: 'acknowledged' };
+      };
+    }
+  }
+
+  function reply(command: Extract<Command, { a: 'reply' }>): Run | Refusal {
+    const job = office.jobs().find((j) => j.id === command.job);
+    if (job?.state !== 'open') return refused('gone');
+    if (!job.asks) return refused('answered', { by: 'desktop' });
+    if (job.asks.at !== command.since) return refused('changed');
+    if (!office.enabled()) return refused('not-available');
+    return () => (office.reply(job, command.text), applied);
+  }
+
+  function goOn(command: Extract<Command, { a: 'go-on' }>): Run | Refusal {
+    const job = office.jobs().find((j) => j.id === command.job);
+    if (job?.state !== 'open') return refused('gone');
+    const seq = job.events.filter((e) => e.kind === 'stopped').at(-1)?.seq ?? 0;
+    if (!job.stopped?.length || seq !== command.stoppedSeq) return refused('changed');
+    return async () => {
+      const got = await office.goOn(job.id, command.fresh ? { fresh: command.fresh } : {});
+      if (got.ok) return applied;
+      if (!got.problems.length) return refused('changed');
+      return refused('problems', {
+        problems: got.problems.map((p) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, typeof v === 'string' && k !== 'kind' && k !== 'agent' ? clean(v) : v])) as GoOnProblem)
+      });
+    };
+  }
+
+  const heldAs = (command: Extract<Command, { a: 'approve' }>) => office.approvals?.list().find((h) => h.id === command.approval);
+
+  function approve(command: Extract<Command, { a: 'approve' }>): Run | Refusal {
+    const { approvals } = office;
+    if (!approvals) return refused('not-available');
+    const held = heldAs(command);
+    if (!held) return refused('gone');
+    if (held.digest !== command.digest) return refused('changed');
+    return async (row) => {
+      const key = keyOf(row);
+      const w: Waiting = { row, agent: held.agent, what: 'approve', id: held.id };
+      waiting.set(key, w);
+      const got = await approvals.answer(held.id, command.digest, command.decision, row.device);
+      if (got !== 'handed') {
+        waiting.delete(key);
+        return refused(got);
+      }
+      // The phone was removed meanwhile, and its command settled.
+      if (waiting.get(key) !== w) return { stage: 'acknowledged' };
+      settle(row, { stage: 'acknowledged', handed: true });
+      if (w.early) finish(key, approved(w.early.how, w.early.at));
+      return { stage: 'acknowledged' };
+    };
+  }
+
+  function plan(command: Command): Run | Refusal {
+    switch (command.a) {
+      case 'tell-bear':
+        if (!office.enabled()) return refused('not-available');
+        return (row) => {
+          row.mail = office.tellBear(command.text).id;
+          return applied;
+        };
+      case 'answer': return answer(command);
+      case 'reply': return reply(command);
+      case 'go-on': return goOn(command);
+      case 'approve': return approve(command);
+      default: return atAgent(command);
+    }
+  }
+
+  /** What the record says it was about. Never any of its text. */
+  function on(command: Command): string | undefined {
+    const agents = office.registry().agents;
+    const named = (id: string | null | undefined): string | undefined => (id && agents[id] ? clean(agents[id].name) : undefined);
+    switch (command.a) {
+      case 'tell-bear': return named(office.registry().godId);
+      case 'answer': return clean(command.taskId);
+      case 'go-on': case 'reply': return clean(command.job);
+      case 'approve': return named(heldAs(command)?.agent);
+      default: return named(command.agent);
+    }
+  }
+
+  /** What else the record keeps of an approval. The action itself stays out: it's what the agent wrote. */
+  function approval(command: Command): Pick<CommandRow, 'tool' | 'decision' | 'digest'> {
+    if (command.a !== 'approve') return {};
+    const tool = heldAs(command)?.tool;
+    return { ...(tool ? { tool: clean(tool) } : {}), decision: command.decision, digest: command.digest };
+  }
+
+  // ── The door ───────────────────────────────────────────────────────────────
+
+  async function run(device: string, m: Extract<FromPhone, { t: 'command' }>): Promise<void> {
+    const read = readFromPhone(m);
+    if (read?.t !== 'command') return tell(device, { t: 'outcome', id: String(m.id).slice(0, 64), stage: 'refused', reason: 'invalid' });
+    const { id, expires, do: command } = read;
+    if (record.full(device)) return tell(device, { t: 'outcome', id, stage: 'refused', reason: 'not-available' });
+
+    // Waited for only when something holds it: otherwise the checks, the effect and the
+    // saving of the outcome happen in one go, with no other command in between.
+    let held: Promise<void> | void;
+    if ((held = deps.at?.('check', command))) await held;
+    const early = barred(device, command) ?? expired(expires);
+    if ((held = deps.at?.('target', command))) await held;
+    const planned = early ?? plan(command);
+    const name = deps.phone(device)?.name ?? '';
+    const what = on(command);
+    const row: CommandRow = { device, id, at: now(), name, a: command.a, ...(what ? { on: what } : {}), ...approval(command), stage: 'acknowledged' };
+    if (typeof planned !== 'function') {
+      const { problems: _, ...outcome } = planned;
+      Object.assign(row, outcome);
+    }
+    if ((held = deps.at?.('save', command))) await held;
+    if (!record.put([row])) {
+      Object.assign(row, refused('failed'));
+      record.hold(row);
+      return tell(device, message(row));
+    }
+    if (typeof planned !== 'function') return tell(device, message(row));
+    if ((held = deps.at?.('ack', command))) await held;
+    tell(device, message(row));
+
+    if ((held = deps.at?.('run', command))) await held;
+    if (closed) return;
+    // The phone may have been removed, or lost its permission, in between.
+    const again = barred(device, command) ?? plan(command);
+    if (typeof again !== 'function') return settle(row, again);
+    let outcome: Outcome;
+    try {
+      const got = again(row);
+      outcome = got instanceof Promise ? await got : got;
+    } catch (e) {
+      // It may have got half way.
+      log(`[phone] a command failed: ${(e as Error)?.name}`);
+      waiting.delete(keyOf(row));
+      outcome = { stage: 'unknown' };
+    }
+    if ((held = deps.at?.('outcome', command))) await held;
+    // A stop or a steer on its way is settled when it lands.
+    if (outcome.stage !== 'acknowledged') settle(row, outcome);
+  }
+
+  function answeredBy({ taskId, ref }: { taskId: string; ref: HumanQARef }): { device: string; at: number } | undefined {
+    const asked = questionKey(taskId, ref);
+    for (const row of record.all()) if (row.asked === asked && row.stage === 'applied') return { device: row.device, at: row.at };
+    return undefined;
+  }
+
+  return {
+    async take(s, m) {
+      if (closed) return;
+      try {
+        const held = deps.at?.('known', m.do);
+        if (held) await held;
+        const { device } = s;
+        const known = record.get(device, m.id);
+        if (known) return s.send(message(known));
+        const key = keyOf({ device, id: m.id });
+        if (flight.has(key)) return;
+        flight.add(key);
+        try {
+          await run(device, m);
+        } finally {
+          flight.delete(key);
+        }
+      } catch (e) {
+        log(`[phone] a command from a phone failed: ${(e as Error)?.name}`);
+      }
+    },
+
+    ask(s, ids) {
+      if (closed) return;
+      const { device } = s;
+      const unseen: CommandRow[] = [];
+      for (const id of new Set(ids)) {
+        const row = record.get(device, id);
+        if (row) s.send(message(row));
+        else if (!flight.has(keyOf({ device, id })) && !record.full(device)) {
+          unseen.push({ device, id, at: now(), name: deps.phone(device)?.name ?? '', stage: 'refused', reason: 'never-arrived' });
+        }
+      }
+      // Said only once it's written down, so a late copy is refused after a restart too.
+      if (unseen.length && record.put(unseen)) for (const row of unseen) s.send(message(row));
+    },
+
+    sentBy(mail) {
+      for (const row of record.all()) if (row.mail === mail) return { device: row.device, id: row.id };
+      return undefined;
+    },
+
+    answeredBy,
+
+    record() {
+      const since = now() - PHONE_LIMITS.recordDays * 86_400_000;
+      return [...record.all()]
+        .filter((row) => row.a !== undefined && row.at > since)
+        .sort((a, b) => b.at - a.at)
+        .slice(0, PHONE_LIMITS.recordMax)
+        .map(({ at, device, name, a, on: what, tool, decision, digest, stage, reason }) => ({
+          at, device, name, a: a!, ...(what ? { on: what } : {}),
+          ...(tool ? { tool } : {}), ...(decision ? { decision } : {}), ...(digest ? { digest } : {}), stage, ...(reason ? { reason } : {})
+        }));
+    },
+
+    dropDevice(id) {
+      for (const [key, w] of [...waiting]) {
+        if (w.row.device !== id) continue;
+        waiting.delete(key);
+        // It is queued already, so whether it arrives isn't the phone's to know any more.
+        settle(w.row, { stage: 'unknown' }, true);
+      }
+    },
+
+    tick() {
+      for (const [key, w] of [...waiting]) {
+        if (w.what !== 'stop' || w.start === session(w.agent)) continue;
+        // Drops the halt, unless the desktop asked for one too.
+        office.control.shouldHalt(w.agent);
+        finish(key, refused('changed'));
+      }
+    },
+
+    close() {
+      closed = true;
+      record.close();
+      for (const stop of stops) stop();
+      waiting.clear();
+    }
+  };
+}

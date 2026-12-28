@@ -36,7 +36,7 @@ function proxyBridgeBound(injection, agentDir) {
   return false;
 }
 
-test('crush provider points CRUSH_GLOBAL_CONFIG at the agent directory', async (t) => {
+test('crush provider points CRUSH_GLOBAL_CONFIG at the agent\'s private folder', async (t) => {
   const home = tmpHome();
 
   const hive = new HiveManager(() => home);
@@ -51,7 +51,7 @@ test('crush provider points CRUSH_GLOBAL_CONFIG at the agent directory', async (
     cwd: home
   });
 
-  const agentDir = path.join(home, 'hive', 'agents', 'crush-1');
+  const agentDir = path.join(home, 'hive.private', 'agents', 'crush-1');
   if (!proxyBridgeBound(injection, agentDir)) return;
   assert.equal(injection.env.CRUSH_GLOBAL_CONFIG, agentDir);
   assert.equal(injection.env.CRUSH_GLOBAL_DATA, path.join(agentDir, '.crush-data'));

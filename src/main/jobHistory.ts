@@ -5,10 +5,10 @@
  *
  * `jobs.json` is ours alone. The bear learns job IDs from his prompt.
  */
-import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { wakeIds } from '../shared/hiveNudge';
-import { emptyJobs, goOnText, isJobData, JobBook, directContext, jobContext, newSessionContext, unfinished, type WorkPlace, type JobCard, type JobChange, type JobMail } from '../shared/jobs';
+import { type Job, emptyJobs, goOnText, isJobData, JobBook, answerContext, askedSomething, directContext, jobContext, newSessionContext, unfinished, type WorkPlace, type JobBehind, type JobAsks, type JobCard, type JobChange, type JobMail } from '../shared/jobs';
 
 export interface JobHistoryDeps {
   root: () => string | null;
@@ -27,6 +27,10 @@ export interface JobHistoryDeps {
   place?: (agent: string) => WorkPlace | undefined;
   /** Has this agent had a new session since the app started? Then it wasn't there for what was cut off. */
   newSession?: (agent: string) => boolean;
+  /** Has this agent nothing coming that will start another turn: no sub agent, mail or prompt? */
+  resting?: (agent: string) => boolean;
+  /** Are temps switched on? */
+  maySpawn?: () => boolean;
   /** Tell the bear something. */
   notify: (subject: string, body: string, job: string | null, to?: string) => void;
   /** Tell the windows. */
@@ -41,9 +45,45 @@ const NOT_A_REQUEST = /^\s*(?:\/[a-z][\w:-]*(?:\s|$)|<(?:task-notification|comma
 export const BRIEF_MARK = 'WORDS: an "agent" is a member of this office with a lasting session.';
 
 const SAW_EVERY_MS = 10_000;
+/** The prompt Claude Code makes when a background task of its own ends. */
+const TASK_DONE = /^\s*<task-notification\b/i;
+/** How long after a turn ends before its open job is said to wait. His "done" is routed just after the hook. */
+export const ASKS_AFTER_MS = 6000;
+/** How long what's typed can still be the answer to a question. Later it's more likely something new. */
+export const ANSWERS_FOR_MS = 30 * 60_000;
+
+/** Is a temp of the bear's still to start for this job: queued, held for the person's say, or starting? */
+function hiring(root: string, maySpawn: boolean, isFor: (job: unknown) => boolean): boolean {
+  // With temps switched off, a queued one waits for the person, so the job does too.
+  return (maySpawn ? ['', '.asking'] : ['.asking']).some((sub) => {
+    const dir = join(root, 'spawn-requests', sub);
+    let files: string[];
+    try { files = readdirSync(dir); } catch { return false; }
+    return files.some((file) => {
+      if (!file.endsWith('.json')) return false;
+      try {
+        const request = JSON.parse(readFileSync(join(dir, file), 'utf8')) as { job?: unknown; origin?: unknown };
+        // A person's message that the app queued for a temp isn't his.
+        if (request.origin === 'slack' || request.origin === 'inbound') return false;
+        // One that names no job could be for any.
+        return !request.job || isFor(request.job);
+      } catch { return false; }
+    });
+  });
+}
+
+/** What a Stop hook says about the turn that ended. */
+export interface TurnEnd {
+  /** The last thing he said. */
+  said?: string;
+  /** A background task or a scheduled wake of his own will start him again. */
+  waits?: boolean;
+}
 
 export class JobHistory {
   private book: JobBook | null = null;
+  /** What the windows were last told waits behind what. */
+  private waits = '{}';
   private loadedFrom: string | null = null;
   /** The job the bear's turn is about. Not saved: after a restart he has no turn. */
   private current: string | null = null;
@@ -51,10 +91,15 @@ export class JobHistory {
   /** The job of each worker's turn, while it lasts. */
   private turns = new Map<string, string>();
 
+  /** The job the bear was on when he ended a turn to wait for something of his own. */
+  private carried: string | null = null;
+  /** The job that what was typed this turn is taken to answer. */
+  private answering: { job: string; asks: JobAsks } | null = null;
+
   constructor(private deps: JobHistoryDeps) {}
 
   /** A hook from any agent's CLI. Returns what to add to the bear's prompt. */
-  onHook(agent: string, event: string, prompt?: string, source?: string, tool?: string): string | null {
+  onHook(agent: string, event: string, prompt?: string, source?: string, tool?: string, end?: TurnEnd): string | null {
     const book = this.load();
     if (!book) return null;
     const god = agent === this.deps.godId();
@@ -62,6 +107,12 @@ export class JobHistory {
       // A compaction starts one in the middle of a turn.
       if (source !== 'compact') { this.turnOpen = false; this.current = null; }
       return jobContext(book, this.current);
+    }
+    // At work with no prompt: something of his own woke him.
+    if (god && !this.turnOpen && (event === 'PreToolUse' || event === 'PostToolUse')) {
+      const ending = book.open().filter((j) => j.ending);
+      for (const j of ending) delete j.ending;
+      if (ending.length) this.save();
     }
     if (event === 'PostToolUse' && tool) {
       // The step is worth losing in a crash, and a write for every tool isn't worth having.
@@ -71,7 +122,17 @@ export class JobHistory {
       if (saw === 'moved' || (saw && now - this.sawAt >= SAW_EVERY_MS)) { this.sawAt = now; this.save(); }
       return null;
     }
-    if (god && (event === 'Stop' || event === 'StopFailure' || event === 'SessionEnd')) { this.turnOpen = false; delete book.data.turn; this.save(); return null; }
+    if (god && (event === 'Stop' || event === 'StopFailure' || event === 'SessionEnd')) {
+      const job = book.find(book.data.turn ?? this.carried);
+      this.carried = job && end?.waits ? job.id : null;
+      if (job?.state === 'open') {
+        if (event === 'Stop' && !end?.waits) book.endTurn(job, end?.said);
+        else delete job.ending;
+      }
+      // `answering` stays: what he wrote in his outbox about it is routed after this hook.
+      this.turnOpen = false; delete book.data.turn; this.save();
+      return null;
+    }
     if (!god && event === 'PreToolUse') {
       const job = this.turns.get(agent);
       if (job) { book.begin(agent, job); this.save(); }
@@ -105,15 +166,64 @@ export class JobHistory {
 
     const busy = this.turnOpen;
     this.turnOpen = true;
+    this.answering = null;
     let told = about;
+    let answer: string | null = null;
     if (asked) {
-      told = book.request(prompt, undefined, busy).id;
+      // The last one he asked about is what's being answered. A stop with no question in it takes a new request.
+      // An old one, or one with another request since, is more likely not what this is about.
+      const waits = busy ? undefined : book.open()
+        .filter((j) => askedSomething(j.asks?.text) && this.now() - Date.parse(j.asks!.at) <= ANSWERS_FOR_MS
+          && !book.data.jobs.some((other) => !other.by && other.openedAt >= j.asks!.at))
+        .sort((a, b) => a.asks!.at.localeCompare(b.asks!.at)).at(-1);
+      if (waits) {
+        this.answering = { job: waits.id, asks: book.resume(waits)! };
+        answer = answerContext(waits);
+        told = waits.id;
+      } else told = book.request(prompt, undefined, busy).id;
+    } else if (!told && TASK_DONE.test(prompt)) told = this.carried;
+    if (told) {
+      this.carried = null;
+      const on = book.find(told);
+      if (on) { book.resume(on); delete on.ending; }
     }
     // Asked in the middle of a turn, the bear may still be on the last job. Then only his own words count.
     this.current = busy ? null : told;
     if (told) book.data.turn = told; else if (!busy) delete book.data.turn;
     this.save();
-    return jobContext(book, told);
+    return [jobContext(book, told), answer].filter(Boolean).join('\n') || null;
+  }
+
+  private now(): number { return this.deps.now?.() ?? Date.now(); }
+
+  /** A job whose turn ended a moment ago waits for the person, unless something is on its way to it. */
+  private settle(book: JobBook): void {
+    for (const job of book.open()) {
+      const { ending } = job;
+      if (!ending || this.now() - Date.parse(ending.at) < ASKS_AFTER_MS) continue;
+      if (!book.canAsk(job)) { delete job.ending; this.save(); continue; }
+      // Asked again on a later beat: his turn isn't over, or something is still on its way to him.
+      if (this.turnOpen || this.deps.resting?.(this.deps.godId()) === false
+        || hiring(this.deps.root()!, this.deps.maySpawn?.() !== false, (id) => book.find(id) === job)) continue;
+      book.ask(job, this.deps.godId(), ending.text);
+      this.save();
+    }
+  }
+
+  /** The bear says that what was taken as an answer is a request of its own. */
+  private apart(book: JobBook, msg: JobMail): boolean {
+    const was = this.answering;
+    if (!msg.new_job || msg.from !== this.deps.godId() || msg.to !== 'human' || !was || book.find(msg.job)?.id !== was.job) return false;
+    this.answering = null;
+    const old = book.find(was.job)!;
+    const job = book.request(msg.subject || msg.body || '', undefined, true);
+    // His turn may be over already. Then what he said last was about the new one.
+    if (!this.turnOpen && old.ending) job.ending = old.ending;
+    if (book.canAsk(old)) book.waitsFor(old, was.asks);
+    this.current = job.id;
+    if (this.turnOpen) book.data.turn = job.id;
+    this.save();
+    return true;
   }
 
   /** What a worker says to the human about a job asked of it directly. */
@@ -127,6 +237,7 @@ export class JobHistory {
     if (!book) return;
     // A card and the message about it are often written together.
     this.look();
+    if (this.apart(book, msg)) return;
     const notice = book.mail(msg, {
       godId: this.deps.godId(), delivered, current: this.current, people: this.deps.people(), seesPickup: this.deps.seesPickup
     });
@@ -136,7 +247,9 @@ export class JobHistory {
 
   /** Look at the board. Called on the router's beat. */
   tick(): void {
-    if (!this.load()) return;
+    const book = this.load();
+    if (!book) return;
+    this.settle(book);
     if (!this.stale && this.deps.cards() === this.looked) return;
     this.look();
     this.stale = false;
@@ -151,13 +264,35 @@ export class JobHistory {
       seq: book.data.seq,
       events: book.data.jobs.flatMap((j) => j.events).filter((e) => e.seq > seq).sort((a, b) => a.seq - b.seq),
       jobs: structuredClone(book.data.jobs),
-      stamps: book.stamps
+      stamps: book.stamps,
+      behind: book.behind(this.deps.godId())
     };
+  }
+
+  /**
+   * The job the bear's turn is about, while it lasts and that is known. Asked again in the middle of it, the bear
+   * may be on either, so none is named. Not `data.turn`, which moves on: an interruption goes to the newest.
+   */
+  turn(): string | undefined {
+    return this.load() && this.turnOpen ? this.current ?? undefined : undefined;
+  }
+
+  /** Every job, to read. Unlike `since` it copies nothing. */
+  all(): readonly Job[] {
+    return this.load()?.data.jobs ?? [];
   }
 
   /** Is this agent waiting for the person to say go on? Mail doesn't wake it until then. */
   holds(agent: string): boolean {
     return this.load()?.holds(agent, this.deps.godId()) ?? false;
+  }
+
+  behind(): Record<string, JobBehind> {
+    return this.load()?.behind(this.deps.godId()) ?? {};
+  }
+
+  takenBack(id: string): ReturnType<JobBook['takenBack']> {
+    return this.load()?.takenBack(id) ?? (() => false);
   }
 
   /** Is this mail about work that still waits, for somebody who has other work to go on with? */
@@ -233,6 +368,17 @@ export class JobHistory {
     return true;
   }
 
+  /** The oldest job with a person's message the bear hasn't taken: still unread, and his turn isn't on it. */
+  untaken(unread: () => ReadonlyArray<{ id: string; from: string }>): Job | undefined {
+    const book = this.load();
+    const jobs = book?.open().filter((j) => !j.by && !j.stopped && j.id !== book.data.turn && ((j.mail && !j.pieces.length) || j.replies.length));
+    if (!jobs?.length) return undefined;
+    // Workers' reports are among a job's replies too, and aren't the person's.
+    const people = this.deps.people();
+    const ids = new Set(unread().filter((m) => people.has(m.from)).map((m) => m.id));
+    return jobs.find((j) => (!j.pieces.length && j.mail !== undefined && ids.has(j.mail)) || j.replies.some((id) => ids.has(id)));
+  }
+
   dismiss(id: string): boolean {
     const done = this.load()?.dismiss(id) ?? false;
     if (done) this.save();
@@ -277,6 +423,7 @@ export class JobHistory {
     this.book = new JobBook(data, this.deps.now);
     this.loadedFrom = root;
     this.current = null;
+    this.answering = this.carried = null;
     this.book.interrupt(this.deps.godId());
     this.save();
     return this.book;
@@ -307,9 +454,13 @@ export class JobHistory {
       }
     }
     const events = book.take();
-    if (!events.length) return;
+    // Who waits behind what can change with no job changing: typing to somebody frees them.
+    const behind = book.behind(this.deps.godId());
+    const waits = JSON.stringify(behind);
+    if (!events.length && waits === this.waits) return;
+    this.waits = waits;
     const touched = new Set(events.map((e) => e.job));
-    this.deps.announce({ seq: book.data.seq, stamps: book.stamps, events, jobs: structuredClone(book.data.jobs.filter((j) => touched.has(j.id) || (j.joined && touched.has(j.joined)))) });
+    this.deps.announce({ seq: book.data.seq, stamps: book.stamps, behind, events, jobs: structuredClone(book.data.jobs.filter((j) => touched.has(j.id) || (j.joined && touched.has(j.joined)))) });
   }
   private saved = '';
   private sawAt = 0;

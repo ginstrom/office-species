@@ -20,7 +20,9 @@
  */
 import { officePaths } from '../core/paths';
 import { agentIdentity, HIVE_IDENTITY_FILE, writeCursorIdentity } from '../core/agentIdentity';
-import { hookSockTooLong, shortHookSockPath } from '../core/hookSockPlace';
+import { followCodexHome, type OpenSqliteToWrite } from './codexMoved';
+import { copyPrivatePlace, EngineFilesNotMoved, hiveSockPath, privateAgentDir, privateRootOf, replaceFile, takePrivatePlace, waitsFor } from './hivePrivate';
+import { ALLOW } from '../core/approvals';
 import { PendingNotices, type DegradedNotice } from './degradedPending';
 import {
   existsSync, mkdirSync, readFileSync, writeFileSync, renameSync,
@@ -44,9 +46,13 @@ import { randomBytes, createHash } from 'node:crypto';
 import type { AgentUsageSample } from './usage';
 import type { MemoryIndexRow } from './memoryIndex';
 import { APPROVALS_BRIEF } from '../shared/askFirst';
+import { CLAUDE_MD_RUN_ASK, setCodexMdRunRule } from './mdRunAsk';
+import { cleanRuns } from '../shared/levelChain';
+import { levelsBriefLine, levelsProtocolSection, ownTempLevels } from '../shared/levelQuestion';
+import { mdRunBriefLine, mdRunProtocolSection, mdRunSkillText } from '../shared/mdRunText';
 import { COMMAND_GROUPS } from '../shared/claudeCommands';
 import { askLabels, validRawChosen } from '../shared/askOptions';
-import { askClosed, isDoneCard } from '../shared/humanAsk';
+import { askClosed, isDoneCard, type HumanQARef } from '../shared/humanAsk';
 import { pushRefusedSession, pushSessionHistory, resumableCandidates } from '../shared/resumeKey';
 import { sessionIdFits } from '../shared/resumeStore';
 import { normalizeClaudeOutputStyle } from '../shared/outputStyle';
@@ -86,6 +92,7 @@ import { sectionsNeedSort } from './reflect';
 import { HANDOFF_FILE, HANDOFF_MAX_SECTIONS, handoffSeed } from '../shared/handoff';
 import { HIVE_COMPACT_SCRIPT } from '../shared/hiveCompact';
 import { MD_LIMITS_SCRIPT, MD_MODELS_SCRIPT } from '../shared/mdLimitsScript';
+import { runWaitMs } from '../shared/runHandOff';
 import { limitsSummary } from '../shared/limitsText';
 import type { UsageLimitsSnapshot } from '../shared/usageLimits';
 import { jobLink } from '../shared/jobs';
@@ -140,7 +147,11 @@ export interface HiveMessage {
   job?: string;
   joins?: string;
   final?: boolean;
+  new_job?: boolean;
   link?: string;
+  /** On a temp's `done`: it couldn't finish, and its `md-run` runs (levelChains.ts). */
+  stuck?: true;
+  runs?: number[];
 }
 
 /** One hive message reshaped for the voice read-layer (`hive:messages`): the
@@ -188,10 +199,7 @@ export interface HumanQA {
   chosen?: number[];
 }
 
-/** Which Ask Me entry an answer is for: its question, its askedAt
- *  when the window had one, else `nth` (how many earlier entries share that
- *  q), and the option labels the card showed (answerQuestions). */
-export interface HumanQARef { q: string; askedAt?: string; nth?: number; labels?: string[] }
+export type { HumanQARef };
 /** What an answer writes on that entry: an answer (`chosen` as RAW option
  *  positions), or a dismissal. */
 export type HumanQAChange = { a: string; answeredAt: string; chosen?: number[] } | { dismissedAt: string };
@@ -609,9 +617,12 @@ function userDataDeny(writable: string[]): string[] {
 }
 
 /** The app's own files in userData that an agent's Write and Edit tools may never touch, named one by one for the
- *  case where the folder as a whole cannot be denied: the config with the add switch, the keys and git's private
- *  folder. */
-const USER_DATA_KEPT = ['config.json', 'integration-secrets.json', join('git-private', '**'), 'harness.db*'];
+ *  case where the folder as a whole cannot be denied: the config with the add switch, the keys, what a person set
+ *  each agent to run and approved for temps, and git's private folder. */
+const USER_DATA_KEPT = ['config.json', 'integration-secrets.json', 'agent-launches.json', 'levels.json', join('git-private', '**'), 'harness.db*'];
+
+/** Above the hooks the app adds to an agent's Codex config. */
+const CODEX_HOOKS_MARK = '# --- species-hive lifecycle hooks (auto-generated; do not edit) ---';
 
 /** God's roster asks the host for new usage limits at most this often (the snapshot is in memory; no engine is asked). */
 const LIMITS_ROSTER_MAX_AGE_MS = 20_000;
@@ -873,7 +884,7 @@ export class HiveManager {
     return join(root, 'agents', id, 'inbox');
   }
   /** IPC endpoint the cth-hook shim talks to (Phase 1 autonomy).
-   *  On POSIX this is a Unix-domain socket file under the hive root. On Windows,
+   *  On POSIX this is a Unix-domain socket file in the hive's private folder. On Windows,
    *  Node's `net` IPC uses named pipes (a flat `\\.\pipe\` namespace, not the
    *  filesystem), so a raw file path fails to bind with EACCES — derive a stable,
    *  per-root pipe name instead. Both the server (`listen`) and the shim
@@ -885,12 +896,46 @@ export class HiveManager {
       const id = createHash('sha1').update(root).digest('hex').slice(0, 12);
       return `\\\\.\\pipe\\office-species-${id}`;
     }
-    // Too deep for a socket (F13): every bind would fail and every hook be allowed.
-    const own = join(root, 'hooks.sock');
-    return hookSockTooLong(own) ? shortHookSockPath(root) : own;
+    return hiveSockPath(root, this._privateBase);
+  }
+
+  /** Where this hive's private files go (hivePrivate.ts). Set by main before the hive is made. */
+  private _privateBase: string | null = null;
+  setPrivateBase(dir: string | null): void {
+    this._privateBase = dir;
+  }
+  /** How Codex's own list of sessions is opened when its home has moved. Set by main; without it they aren't found again. */
+  private _openSqlite: OpenSqliteToWrite | null = null;
+  setOpenSqlite(open: OpenSqliteToWrite): void {
+    this._openSqlite = open;
+  }
+  /** What the app and the engines run or trust for this hive: out of the hive, which every sandboxed agent may write. */
+  privateRoot(): string | null {
+    const root = this.root();
+    return root ? privateRootOf(root, this._privateBase) : null;
+  }
+  /** An agent's own engine files: its settings, its CODEX_HOME, its plugins. Null for an ID that is not a plain name. */
+  privateAgentDir(id: string): string | null {
+    const root = this.root();
+    return root ? privateAgentDir(privateRootOf(root, this._privateBase), id) : null;
+  }
+  /** An agent's CODEX_HOME. */
+  codexHome(id: string): string | null {
+    const dir = this.privateAgentDir(id);
+    return dir && join(dir, '.codex');
+  }
+  /** The hive was copied to `toHive`: its private files too. */
+  copyPrivateTo(toHive: string): void {
+    const root = this.root();
+    if (root) copyPrivatePlace(root, toHive, this._privateBase);
+  }
+  /** A temp's folder is gone: its engine files go too. */
+  removePrivateAgent(id: string): void {
+    const dir = this.privateAgentDir(id);
+    if (dir) rmSync(dir, { recursive: true, force: true });
   }
   private hookBinDir(root: string): string {
-    return join(root, 'bin');
+    return join(privateRootOf(root, this._privateBase), 'bin');
   }
   private shimPath(): string | null {
     const root = this.root();
@@ -905,7 +950,7 @@ export class HiveManager {
   }
 
   /**
-   * The BUNDLED-NODE launcher: `<root>/bin/hive-node` (POSIX) / `hive-node.cmd`
+   * The BUNDLED-NODE launcher: `<private>/bin/hive-node` (POSIX) / `hive-node.cmd`
    * (Windows). Every `.cjs` shim in the hive is executed through it.
    *
    * Why it exists: hooks are run by the agent CLI through a plain
@@ -1035,7 +1080,7 @@ export class HiveManager {
   }
 
   /**
-   * `<root>/bin/runtime` — the same bundled-node trick as `hive-node`, but the
+   * `<private>/bin/runtime` — the same bundled-node trick as `hive-node`, but the
    * wrapper is NAMED `node`, so anything that resolves `node` off PATH finds one.
    *
    * `hive-node` only covers commands WE generate. It does nothing for node that
@@ -1059,10 +1104,11 @@ export class HiveManager {
    */
   /**
    * `md-limits` and `md-models` (shared/mdLimitsScript.ts): each a script in
-   * `<hive>/bin` and a launcher of that name in the runtime folder, which is on
+   * `<private>/bin` and a launcher of that name in the runtime folder, which is on
    * every agent's PATH (pty.ts withHiveRuntimeFallback), run with this
    * process's node as the `node` shim beside it is. Each file is rewritten only
-   * when it changes. Both ask the broker the agent already has.
+   * when it changes. Both ask the broker the agent already has. `md-run` has
+   * only the launcher: its script is bundled (setRunScriptPath).
    */
   private writeBrokerTools(root: string): void {
     const dir = this.runtimeBinDir();
@@ -1073,25 +1119,37 @@ export class HiveManager {
       writeFileSync(p, text, 'utf8');
       if (!win) chmodSync(p, 0o755);
     };
-    for (const [name, text] of [['md-limits', MD_LIMITS_SCRIPT], ['md-models', MD_MODELS_SCRIPT]] as const) {
-      const script = join(root, 'bin', `${name}.cjs`);
-      const launcher = join(dir, win ? `${name}.cmd` : name);
+    const tools: [name: string, script: string | null, text?: string][] = [
+      ['md-limits', join(this.hookBinDir(root), 'md-limits.cjs'), MD_LIMITS_SCRIPT],
+      ['md-models', join(this.hookBinDir(root), 'md-models.cjs'), MD_MODELS_SCRIPT],
+      ['md-run', this._runScriptPath]
+    ];
+    for (const [name, script, text] of tools) {
+      const launcher = this.launcherPath(name);
+      if (!launcher) continue;
       const body = win
         ? `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" "${script}" %*\r\n`
         : `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "${script}" "$@"\n`;
       try {
         mkdirSync(dir, { recursive: true });
-        put(script, text);
-        put(launcher, body);
+        if (script && text !== undefined) put(script, text);
+        if (script) put(launcher, body);
+        else rmSync(launcher, { force: true });
       } catch (e) {
         console.error(`[hive] writing ${name} failed:`, e);
       }
     }
   }
 
+  /** The launcher `writeBrokerTools` writes for a tool. */
+  private launcherPath(name: string): string | null {
+    const dir = this.runtimeBinDir();
+    return dir && join(dir, process.platform === 'win32' ? `${name}.cmd` : name);
+  }
+
   runtimeBinDir(): string | null {
     const root = this.root();
-    return root ? join(root, 'bin', 'runtime') : null;
+    return root ? join(this.hookBinDir(root), 'runtime') : null;
   }
 
   /** Write the `node` shim described above. Best-effort: on failure the dir is
@@ -1249,7 +1307,7 @@ export class HiveManager {
    *  string as an expression, and fails every hook with exit 1.
    *   1. Short (8.3) names for both paths: the tested shape, used whenever it works.
    *   2. No short name, and the provider's hooks provably see the agent's PATH:
-   *      a small `md-hook-<hash>.cmd` in `<hive root>\bin\runtime` (already on
+   *      a small `md-hook-<hash>.cmd` in `<private>\bin\runtime` (already on
    *      every agent's PATH, pty.ts withHiveRuntimeFallback) that runs the quoted
    *      paths itself. The hook line is then its bare name.
    *      Proven for codex (hooks get the process environment captured at session
@@ -1383,6 +1441,38 @@ export class HiveManager {
     this._secretHelperPath = p;
   }
 
+  /** The bundled `md-run.cjs`, absolute, set by main before the hive is made. Null: agents have no `md-run`,
+   *  and nothing they read mentions it. */
+  private _runScriptPath: string | null = null;
+  /** Says what they are told a long run does here. */
+  private _runPlatform: string = process.platform;
+  setRunScriptPath(p: string | null, platform: string = process.platform): void {
+    this._runScriptPath = p;
+    this._runPlatform = platform;
+  }
+
+  private generatedDocs(): { filename: string; contents: string }[] {
+    const section = this._runScriptPath ? mdRunProtocolSection(this._runPlatform) : '';
+    return [
+      { filename: 'PROTOCOL.md', contents: PROTOCOL_MD.replace('## Usage limits:', () => `${section}## Usage limits:`).replace('<!-- temp-levels -->\n', () => levelsProtocolSection(!!this._runScriptPath)) },
+      { filename: 'COMMANDS.md', contents: COMMANDS_MD }
+    ];
+  }
+
+  /** The `md-run` section of an agent's copy of the capabilities skill: its own engine's words, or nothing. */
+  private fitMdRunSkill(skillsDir: string, meta: AgentMeta): void {
+    const file = join(skillsDir, 'capabilities', 'SKILL.md');
+    try {
+      if (!existsSync(file)) return;
+      const text = readFileSync(file, 'utf8');
+      const fitted = this._runScriptPath
+        ? text.replace('<!-- md-run:when-it-ends -->', () => mdRunSkillText({ platform: this._runPlatform, provider: meta.provider, isAssistant: meta.isAssistant }))
+        // The section goes, and the ones after it move up.
+        : text.replace(/^- .*start no temp\.\n/m, '').replace(/^## 4\. Running tests[\s\S]*?(?=^## )/m, '').replace(/^## ([5-9])\./gm, (_m, n) => `## ${Number(n) - 1}.`);
+      writeFileSync(file, fitted, 'utf8');
+    } catch (e) { console.error('[hive] fitting the md-run skill section failed:', e); }
+  }
+
   /** The launcher text `writeNodeLauncher` bakes: it carries process.execPath,
    *  so it is part of the bundle hash (a moved or updated app gets a new bundle
    *  rather than overwriting the one a still running floor is using). */
@@ -1442,7 +1532,7 @@ export class HiveManager {
   refreshGeneratedDocs(): void {
     const root = this.root();
     if (!root) return;
-    for (const { filename, contents } of GENERATED_HIVE_DOCS) {
+    for (const { filename, contents } of this.generatedDocs()) {
       writeFileSync(join(root, filename), contents, 'utf8');
     }
   }
@@ -1452,13 +1542,14 @@ export class HiveManager {
     const root = this.root();
     if (!root) return;
     mkdirSync(join(root, 'agents'), { recursive: true });
+    this.notMoved = takePrivatePlace(root, this._privateBase);
 
     // PROTOCOL.md and COMMANDS.md are only CREATED here when missing (public
     // #474). ensureHive also runs on every task write, archive and agent spawn,
     // and rewriting both files each time was churn. The refresh that keeps an
     // old hive on the current protocol is refreshGeneratedDocs(), which
     // bootstrapHiveServices calls once per start, right after ensureHive.
-    for (const { filename, contents } of GENERATED_HIVE_DOCS) {
+    for (const { filename, contents } of this.generatedDocs()) {
       const path = join(root, filename);
       if (!existsSync(path)) writeFileSync(path, contents, 'utf8');
     }
@@ -1469,8 +1560,8 @@ export class HiveManager {
     }
     const userCodexHome = join(homedir(), '.codex');
     for (const [id, agent] of Object.entries(this.registry().agents)) {
-      const codexHome = join(root, 'agents', id, '.codex');
-      if (agent.provider === 'codex' && existsSync(codexHome)) {
+      const codexHome = this.codexHome(id);
+      if (agent.provider === 'codex' && codexHome && existsSync(codexHome) && !waitsFor(this.notMoved, id, 'codex')) {
         this.exposeCodexDataDirs(codexHome, userCodexHome, id);
       }
     }
@@ -1505,7 +1596,7 @@ export class HiveManager {
 
     // The hook shim: a dumb pipe between a `claude` hook and our UDS. Refreshed
     // on every bootstrap so it tracks code changes.
-    mkdirSync(join(root, 'bin'), { recursive: true });
+    mkdirSync(this.hookBinDir(root), { recursive: true });
     writeFileSync(this.shimPath()!, HOOK_SHIM, 'utf8');
     // The proxy-bridge sidecar for hookless CLIs (qwen). Same refresh policy.
     writeFileSync(this.proxyShimPath()!, PROXY_BRIDGE_SHIM, 'utf8');
@@ -1513,8 +1604,8 @@ export class HiveManager {
     // the space a pre-fix history is still holding. Shipped here so a hive that
     // grew huge has the tool next to it, and named in the warning below.
     try {
-      writeFileSync(join(root, 'bin', 'hive-compact.cjs'), HIVE_COMPACT_SCRIPT, 'utf8');
-      chmodSync(join(root, 'bin', 'hive-compact.cjs'), 0o755);
+      writeFileSync(join(this.hookBinDir(root), 'hive-compact.cjs'), HIVE_COMPACT_SCRIPT, 'utf8');
+      chmodSync(join(this.hookBinDir(root), 'hive-compact.cjs'), 0o755);
     } catch { /* best-effort */ }
     // `md-limits`, every engine's usage limits for any agent (limits-bar), and `md-models`, the engines and
     // their models, which are installed and signed in (hire-defaults-058).
@@ -1524,6 +1615,7 @@ export class HiveManager {
     this.writeNodeLauncher();
     // …and the PATH-visible `node` fallback for the agent's OWN subprocesses.
     this.writeRuntimeShims();
+    this.refreshCodexHomes(root);
 
     // `gitInitSync` makes a repository only where nothing named `.git` is,
     // a dangling link included (src/core/gitSafe.ts).
@@ -1531,6 +1623,80 @@ export class HiveManager {
       this.gitInitSync(root);
       this.commit('hive: init');
     }
+  }
+
+  /** What an older version left in the hive and couldn't be moved out of it yet (hivePrivate.ts). */
+  private notMoved: ReturnType<typeof takePrivatePlace> = [];
+  /** The hives whose Codex homes were looked over in this run of the app. */
+  private codexHomesDone = new Set<string>();
+  /** The agents in them that were passed over, because their sessions weren't moved yet. */
+  private codexHomesLate: string[] = [];
+  /**
+   * Every Codex home of this hive names the hook script and its sessions where they are now. A home's config is
+   * written at its own agent's start, but a session can also be resumed from the home of an agent that never starts
+   * again (core/codexHome.ts).
+   */
+  private refreshCodexHomes(root: string): void {
+    const agents = join(privateRootOf(root, this._privateBase), 'agents');
+    let ids = this.codexHomesLate;
+    if (!this.codexHomesDone.has(agents)) {
+      this.codexHomesDone.add(agents);
+      try { ids = readdirSync(agents); } catch { return; }
+      ids = [...new Set([...ids, ...this.notMoved.map((item) => item.id)])];
+    }
+    this.codexHomesLate = ids.filter((id) => waitsFor(this.notMoved, id, 'codex'));
+    for (const id of ids.filter((i) => !this.codexHomesLate.includes(i))) {
+      const home = join(agents, id, '.codex');
+      const file = join(home, 'config.toml');
+      this.followCodexHome(id, home);
+      try {
+        if (!existsSync(home)) continue;
+        // Its sessions were moved out of the hive, and its settings weren't.
+        if (!existsSync(file)) {
+          const agent = this.registry().agents[id];
+          this.installCodexHooks(join(agents, id), id, agent?.cwd, this.sandboxWritableDirs(agent, this.agentDir(id), root));
+          if (existsSync(join(this.agentDir(id), '.codex', 'rules', 'office-species.rules'))) this.setMdRunRule(root, home, true);
+          continue;
+        }
+        const was = readFileSync(file, 'utf8');
+        const at = was.indexOf(CODEX_HOOKS_MARK);
+        const now = at < 0 ? was : was.slice(0, at) + was.slice(at).replace(/^command = ".*(?:cth-hook\.cjs|md-hook-[0-9a-f]{8}).*"$/gm,
+          (line) => `command = ${JSON.stringify(line.includes('--permission') ? this.permissionHook(this.codexHookLine, process.platform !== 'win32') : this.codexHookLine())}`);
+        if (now !== was) replaceFile(file, now);
+        if (existsSync(join(home, 'rules', 'office-species.rules'))) this.setMdRunRule(root, home, true);
+      } catch (e) { console.error(`[hive] the Codex home of ${id} could not be brought up to date:`, e); }
+    }
+  }
+
+  private followCodexHome(id: string, home: string): void {
+    try {
+      if (this._openSqlite && existsSync(home)) followCodexHome(home, this._openSqlite);
+    } catch (e) { console.error(`[hive] the Codex sessions of ${id} may not be found again:`, e); }
+  }
+
+  /** The same for every home once the daemons of an earlier run have gone: until then one could write old paths. */
+  followCodexHomes(): void {
+    const root = this.root();
+    if (!root) return;
+    const agents = join(privateRootOf(root, this._privateBase), 'agents');
+    let ids: string[] = [];
+    try { ids = readdirSync(agents); } catch { return; }
+    for (const id of ids) if (!waitsFor(this.notMoved, id, 'codex')) this.followCodexHome(id, join(agents, id, '.codex'));
+  }
+
+  /** The hook script's command line in a Codex config. The Windows .cmd shape is kept: nested command quotes pass
+   *  through a different shell stack there (#350). The reported Codex bug is POSIX, where ordinary shell quoting is
+   *  both necessary and verified. */
+  private codexHookLine = (...args: string[]): string => {
+    const shim = this.shimPath()!;
+    return process.platform === 'win32' ? this.nodeRunWindowsHook('codex', true, shim, ...args) : this.nodeRun(shim, ...args);
+  };
+
+  /** Codex asks before each `md-run`, also by the path it had in the hive: an approval a person saved for that one
+   *  would let whatever an agent puts there run outside the sandbox. */
+  private setMdRunRule(root: string, home: string, ask: boolean): void {
+    const launcher = ask && this._runScriptPath ? this.launcherPath('md-run') : null;
+    setCodexMdRunRule(home, launcher ? [launcher, join(root, 'bin', 'runtime', basename(launcher))] : null);
   }
 
   /** Validate an agent's cwd the way a spawn does — it must be an ABSOLUTE path
@@ -1570,6 +1736,8 @@ export class HiveManager {
        *  instructions were unusable on Windows. Optional: undefined degrades to the
        *  old env-var spelling. */
       kgCliPath?: string;
+      /** It asks a person before it acts (shared/askFirst.ts), so also before each `md-run` (mdRunAsk.ts). */
+      askFirst?: boolean;
       theme?: 'light' | 'dark';
       /** Claude Code's own output style for this agent (0.5.3 feature 19), from
        *  config.claudeOutputStyle. Undefined falls back to Concise. */
@@ -1596,6 +1764,9 @@ export class HiveManager {
        *  decided by the caller (hookTransport.ts chooseHookTransport). Undefined
        *  means nobody decided, so the command hooks are written as before. */
       hookTransport?: HookTransport;
+      /** This version of Claude Code or Codex takes a permission request's answer from a hook
+       *  (core/permissionHook.ts hooksApprovals), so the hook is registered. */
+      holdsApprovals?: boolean;
     } = {}
   ): Promise<SpawnInjection> {
     const root = this.root();
@@ -1603,6 +1774,16 @@ export class HiveManager {
     this.ensureHive();
 
     const dir = this.agentDir(meta.id);
+    // Its engine's files. An agent's ID is a plain name, or it gets no agent.
+    const own = this.privateAgentDir(meta.id);
+    if (!own) throw new Error(`invalid agent id: ${meta.id}`);
+    const waits = waitsFor(this.notMoved, meta.id, meta.provider);
+    if (waits) {
+      const e = new EngineFilesNotMoved(`${meta.name} wasn’t started, because its sessions couldn’t be moved out of the office folder. Make sure that Office Species can read and change ${waits.where}, then start the agent again.`);
+      this.degraded({ agentId: meta.id, name: meta.name, reason: 'engine-files', message: e.message });
+      throw e;
+    }
+    mkdirSync(own, { recursive: true });
     if (opts.semanticMemory) this.writeMempalaceShim(opts.mempalaceBin);
     if (opts.semanticMemory) this.writeMemoryGateShim(opts.mempalaceBin);
     mkdirSync(join(dir, 'inbox', '.done'), { recursive: true });
@@ -1624,7 +1805,10 @@ export class HiveManager {
     // app-resources skills/ dir on every spawn (same policy as identity.md), so an
     // agent always rides with the shipped safe skill set. Tolerant: a missing or
     // partial source dir is a no-op (Kevin populates the resource dir in lp-manifest).
-    if (opts.skillsDir) this.copyBundledSkills(opts.skillsDir, join(dir, '.claude', 'skills'));
+    if (opts.skillsDir) {
+      this.copyBundledSkills(opts.skillsDir, join(dir, '.claude', 'skills'));
+      this.fitMdRunSkill(join(dir, '.claude', 'skills'), meta);
+    }
 
     const memory = join(dir, 'memory.md');
     if (!existsSync(memory)) {
@@ -1648,6 +1832,7 @@ export class HiveManager {
     // Store the EXPANDED cwd, never the raw `~/…` the user typed — the registry is
     // read by hooks, the roster and the worker watcher, none of which run a shell.
     const cwd = this.cwdValidity(meta.cwd);
+    this.finishedTemps.delete(meta.id);
     reg.agents[meta.id] = {
       ...prev,
       ...meta,
@@ -1677,7 +1862,9 @@ export class HiveManager {
       AGENT_ID: meta.id,
       AGENT_NAME: meta.name,
       HIVE_ROOT: root,
-      AGENT_DIR: dir
+      AGENT_DIR: dir,
+      HIVE_BIN: this.runtimeBinDir()!,
+      MD_RUN_WAIT_MS: String(runWaitMs(meta.provider))
     };
     // The bundled-node launcher, so an agent can run the hive's .cjs helpers (KG
     // CLI, Slack reply helper) even when `node` is not on its PATH. Invoking the
@@ -1763,8 +1950,8 @@ export class HiveManager {
       // are engine instructions, so they survive both app and manual clears.
       const identity = this.sessionIdentity(meta.id);
       if (identity) {
-        writeFileSync(join(dir, HIVE_IDENTITY_FILE), identity, 'utf8');
-        if (meta.provider === 'cursor') preArgs.push('--plugin-dir', writeCursorIdentity(dir, identity));
+        writeFileSync(join(own, HIVE_IDENTITY_FILE), identity, 'utf8');
+        if (meta.provider === 'cursor') preArgs.push('--plugin-dir', writeCursorIdentity(own, identity));
       }
       let degraded: string | undefined;
       // Dispatch on the structured bridge descriptor (the foundation's `bridgeOf`
@@ -1794,8 +1981,9 @@ export class HiveManager {
               // a flag, a trusted project or the user's own sandbox_mode, and is
               // ignored otherwise, so no argv sniffing is needed.
               const codexRoots = this.sandboxWritableDirs(meta, dir, root, opts.extraWritableDirs ?? []);
-              const codex = this.installCodexHooks(dir, meta.id, meta.cwd, codexRoots);
+              const codex = this.installCodexHooks(own, meta.id, meta.cwd, codexRoots, opts.holdsApprovals);
               env.CODEX_HOME = codex.home;
+              this.setMdRunRule(root, codex.home, !!opts.askFirst);
               // Codex refuses to run hooks from a config dir without persisted
               // "hook trust" (normally an interactive gate). Our hooks.json is
               // hive-authored inside an isolated CODEX_HOME, so we bypass that gate
@@ -1817,7 +2005,7 @@ export class HiveManager {
               // config.autoMode) gates the auto-allow — Pam guardrail #5.
               // LIVE-UNVERIFIED: the exact extension API surface needs BYOK keys to
               // prove; the renderer idle inbox-wake nudge is the guaranteed drain.
-              env.PI_CODING_AGENT_DIR = this.installPiHooks(dir);
+              env.PI_CODING_AGENT_DIR = this.installPiHooks(own);
             }
             else if (desc.shim === 'opencode') {
               // OpenCode (anomalyco/opencode) has no Claude-shaped Stop hook, but its
@@ -1827,12 +2015,12 @@ export class HiveManager {
               // same Stop→drain semantics, provider-agnostic, no traffic interception.
               // LIVE-UNVERIFIED (plugin auto-load + session.idle firing); the renderer
               // idle inbox-wake nudge is the guaranteed drain fallback.
-              env.OPENCODE_CONFIG_DIR = this.installOpenCodePlugin(dir, opts.theme);
+              env.OPENCODE_CONFIG_DIR = this.installOpenCodePlugin(own, opts.theme);
             }
             else if (desc.shim === 'gemini') {
               // Point only this worker at a per-agent system settings file so
               // the bridge is trusted and ~/.gemini/settings.json stays untouched.
-              env.GEMINI_CLI_SYSTEM_SETTINGS_PATH = this.installGeminiHooks(dir);
+              env.GEMINI_CLI_SYSTEM_SETTINGS_PATH = this.installGeminiHooks(own);
             }
             else if (desc.shim === 'grok') {
               this.installGrokHooks();
@@ -1869,8 +2057,8 @@ export class HiveManager {
                 // (captured above from the inert sentinel env or cloud default) is the
                 // proxy's real target. Per-agent CRUSH_GLOBAL_DATA isolates session
                 // state from the user's global ~/.config/crush.
-                const crush = this.installCrushConfig(dir, loopback, desc.api, opts.theme);
-                env.CRUSH_GLOBAL_CONFIG = dir;
+                const crush = this.installCrushConfig(own, loopback, desc.api, opts.theme);
+                env.CRUSH_GLOBAL_CONFIG = own;
                 env.CRUSH_GLOBAL_DATA = crush.data;
               } else {
                 env[desc.baseUrlEnv] = loopback;
@@ -1942,8 +2130,8 @@ export class HiveManager {
       if (transport?.path === 'command') {
         this.appendLog({ kind: 'hook-transport', agentId: meta.id, path: 'command', reason: transport.reason });
       }
-      const settingsPath = join(dir, 'settings.json');
-      const settings = this.hookSettings(shim, meta.cwd, opts.mcpDefaults, opts.theme, this.sandboxWritableDirs(meta, dir, root, opts.extraWritableDirs ?? []), opts.outputStyle, httpHook, opts.customMcp, opts.skillsOff);
+      const settingsPath = join(own, 'settings.json');
+      const settings = this.hookSettings(shim, meta.cwd, opts.mcpDefaults, opts.theme, this.sandboxWritableDirs(meta, dir, root, opts.extraWritableDirs ?? []), opts.outputStyle, httpHook, opts.customMcp, opts.skillsOff, opts.askFirst, opts.holdsApprovals);
       this.writeJson(settingsPath, settings);
       args.push('--settings', settingsPath);
       // Claude Code starts no MCP server named in a --settings file (F10, read from a running session's own list);
@@ -1995,10 +2183,15 @@ export class HiveManager {
     this.atomicWriteJson(join(root, 'registry.json'), reg);
     this.appendLog({ kind: 'agent-sleep', agentId: id, sleeping });
   }
+  /** Temps that sent their done and are only kept for their last figures. */
+  private readonly finishedTemps = new Set<string>();
+  /** Mail to it is now answered as mail to an agent that is gone. */
+  noteFinished(id: string): void { this.finishedTemps.add(id); }
   private demandWake: ((id: string) => void) | null = null;
   setDemandWake(wake: (id: string) => void): void { this.demandWake = wake; }
 
   setArchived(id: string, archived: boolean): void {
+    if (!archived) this.finishedTemps.delete(id);
     const root = this.root();
     if (!root) return;
     try {
@@ -2110,7 +2303,7 @@ export class HiveManager {
    * mail a wake printed in full when that turn ends (main/wakeFiling.ts), and
    * everything else in the inbox is left where it is.
    */
-  settleInbox(id: string, before = Number.POSITIVE_INFINITY, only?: ReadonlySet<string>): SettledInbox {
+  settleInbox(id: string, before = Number.POSITIVE_INFINITY, only?: ReadonlySet<string>, why: 'turn-end' | 'job-closed' = 'turn-end'): SettledInbox {
     const out: SettledInbox = { moved: 0, kept: 0, unanswered: [] };
     const root = this.root();
     if (!root) return out;
@@ -2142,8 +2335,8 @@ export class HiveManager {
     }
     if (out.moved > 0) {
       try {
-        this.appendLog({ kind: 'inbox-settled', agentId: id, count: out.moved, ...(only ? { why: 'turn-end' } : {}) });
-        this.commit(only ? `hive: file ${out.moved} message(s) of ${id} at its turn end` : `hive: settle inbox of ${id} (${out.moved} unread)`);
+        this.appendLog({ kind: 'inbox-settled', agentId: id, count: out.moved, ...(only ? { why } : {}) });
+        this.commit(only ? `hive: file ${out.moved} message(s) of ${id} ${why === 'turn-end' ? 'at its turn end' : 'of a closed job'}` : `hive: settle inbox of ${id} (${out.moved} unread)`);
       } catch { /* best-effort */ }
     }
     return out;
@@ -2325,7 +2518,20 @@ export class HiveManager {
     return Array.from(new Set(out));
   }
 
-  private hookSettings(shim: string, cwd: string, cfg: McpDefaultsMap, theme?: 'light' | 'dark', writableDirs: string[] = [], outputStyle?: string, httpHook?: Record<string, unknown>, customMcp?: AgentCustomMcpServer[], skillsOff?: string[]): unknown {
+  /**
+   * The script's line for `PermissionRequest` (PERMISSION_SCRIPT). Codex takes exit code 2 as a deny, and a shell
+   * returns 2 of its own accord for a launcher it can't read, so on a POSIX shell the line always returns 0.
+   */
+  private permissionHook(run: (...args: string[]) => string, posixShell: boolean): string {
+    return `${run('--permission')}${posixShell ? ' || exit 0' : ''}`;
+  }
+
+  /** What no agent's shell or tools may write: this hive's private files and the scripts the hives share. */
+  private keptDirs(): string[] {
+    return [this._privateBase ?? this.privateRoot(), this._sharedBinDir].filter((d): d is string => !!d);
+  }
+
+  private hookSettings(shim: string, cwd: string, cfg: McpDefaultsMap, theme?: 'light' | 'dark', writableDirs: string[] = [], outputStyle?: string, httpHook?: Record<string, unknown>, customMcp?: AgentCustomMcpServer[], skillsOff?: string[], askFirst?: boolean, holdsApprovals?: boolean): unknown {
     // Bundled node, NOT bare `node` — see nodeLauncherPath(). Claude runs each of
     // these through `sh -c` with a stripped PATH, where `node` is often absent.
     //
@@ -2355,10 +2561,12 @@ export class HiveManager {
     // The app's data folder: config.json with the add switch, the secrets and the person's add log,
     // out of reach of the agent's own Write and Edit tools in every mode, bypass included, as the sandbox keeps
     // it out of reach of its shell (Creed's reads of 23841c0a and 97943d00).
-    const deny = [...off.deny, ...userDataDeny([cwd, ...writableDirs])];
+    const kept = this.keptDirs();
+    const deny = [...off.deny, ...userDataDeny([cwd, ...writableDirs]), ...(process.platform === 'win32' ? [] : kept.map((d) => `Edit(/${d}/**)`))];
     const permissions = {
       ...(writableDirs.length ? { additionalDirectories: writableDirs } : {}),
-      ...(deny.length ? { deny } : {})
+      ...(deny.length ? { deny } : {}),
+      ...(askFirst && this._runScriptPath ? { ask: [CLAUDE_MD_RUN_ASK] } : {})
     };
     return {
       // Match the TUI's truecolor palette to the harness terminal theme —
@@ -2409,7 +2617,8 @@ export class HiveManager {
         ? {
             sandbox: {
               enabled: true,
-              filesystem: { allowWrite: writableDirs },
+              // Denied by name too, for an agent whose own folder is a person's home or holds these.
+              filesystem: { allowWrite: writableDirs, denyWrite: kept },
               network: { allowLocalBinding: true, ...(hookHost ? { allowedDomains: [hookHost] } : {}) }
             }
           }
@@ -2427,7 +2636,17 @@ export class HiveManager {
         // #5C: surface mid-`/compact` so an agent boxing up its context reads as
         // 'compacting' on the floor instead of looking frozen.
         PreCompact: [entry()],
-        PostCompact: [entry()]
+        PostCompact: [entry()],
+        // Always the script: while it waits, its end is how the office hears that nobody listens any more. The other
+        // two say how a request went, and SessionEnd goes the way it was tried.
+        ...(holdsApprovals ? {
+          PermissionRequest: [{ hooks: [{
+            type: 'command', timeout: PERMISSION_HOOK_TIMEOUT_S,
+            command: this.permissionHook((...args) => (process.platform === 'win32' ? this.nodeRunSh(shim, ...args) : this.nodeRun(shim, ...args)), true)
+          }] }],
+          PostToolUseFailure: [entry('*')],
+          SessionEnd: [entry(undefined, true)]
+        } : {})
       }
     };
   }
@@ -2503,7 +2722,7 @@ export class HiveManager {
 
   /**
    * W1 — start a proxy-bridge sidecar for a hookless proxy-tier agent (qwen).
-   * Spawns `<root>/bin/hive-proxy.cjs` under Node, which binds a loopback port and
+   * Spawns `<private>/bin/hive-proxy.cjs` under Node, which binds a loopback port and
    * reports it back as a one-line `{"port":N}` on stdout. Resolves the bound port
    * (or 0 on failure, so the caller degrades gracefully without redirecting the
    * CLI). Idempotent: any prior sidecar for the agent is killed first, so a respawn
@@ -2730,7 +2949,7 @@ export class HiveManager {
       '7. TASKS.JSON: set "assignee" to the agent id the moment you dispatch and never clear it; a done card must say who did the work. Leave "id" out of a new card; the harness assigns the ticket key (e.g. V53-299). Refer to cards by that key.',
       '8. ASKING THE HUMAN: when a card can move only with the human (a question, or an action only they can do: create an account, approve a spend, hand over credentials, test on their device), set the card "blocked" and push {"q":"...","askedAt":"<iso>","from":"<agent id>"} onto its "humanQA" array, where "from" is the agent whose question it is (leave it out for your own, floor wide question); keep every past entry. Write the ask short, in markdown, under about 700 characters: one **bold** sentence saying what you need, `backticks` for paths and values, one "-" bullet or "1." line per option, a blank line between paragraphs. When the ask is a choice, put the choices in "options": [{"label":"...","detail":"..."}] (at most 8; "detail" optional) instead of bullets in "q", add "recommended": <the index, counting from 0, of the one you advise> and "multi": true only if several may be picked; the answer still arrives as text in "a", and "chosen" lists the indexes picked, counting from 0. Rewrite an agent\'s report into that shape; never paste it. The ask shows on the ASK ME board; the answer lands in the same entry as "a" and goes to the agent the ask belongs to ("from", else the card\'s assignee), which acts on it and unblocks the card; it reaches your inbox for your own floor wide question, or when that agent is no longer on the floor: then act on it and unblock the card. Never park questions in files and never sit waiting for a reply.',
       '9. STEWARD THE TOKEN BUDGET.',
-      `10. JOBS. The app follows each of the human\'s requests until you deliver it, and names it in a [JOB] line with their prompt (or read ${inRoot('jobs.json')}, which only the app writes). Put its id in "job" on every card, outbox request and spawn request you make for it. When all of its work is finished and you have told the human the result, send ONE outbox message with "to":"human", "act":"done", "job":"<its id>" and the result in one line as "subject". That is what marks it delivered: a finished agent or an empty board does not. If the result is a file or a page, add "link" with its full path or https address. If the job cannot be done, send "act":"refuse" with the reason as "subject" instead; never report it done. Never send it for progress. If the human was only adding to an open job, send "to":"human", "act":"note", "job":"<the new id>", "joins":"<the open one>" instead.`
+      `10. JOBS. The app follows each of the human\'s requests until you deliver it, and names it in a [JOB] line with their prompt (or read ${inRoot('jobs.json')}, which only the app writes). Put its id in "job" on every card, outbox request and spawn request you make for it. When all of its work is finished and you have told the human the result, send ONE outbox message with "to":"human", "act":"done", "job":"<its id>" and the result in one line as "subject". That is what marks it delivered: a finished agent or an empty board does not. If the result is a file or a page, add "link" with its full path or https address. If the job cannot be done, send "act":"refuse" with the reason as "subject" instead; never report it done. Write a done or refuse as a new file with your file writing tool, not a shell command, with "to", "act", "job", "subject" and "body" only: the app then lets it through without asking the human. Never send it for progress. If the human was only adding to an open job, send "to":"human", "act":"note", "job":"<the new id>", "joins":"<the open one>" instead.`
     ] : [];
     // Item 11, redone for 0.4.11: the spawn mechanism is ALWAYS stated to god,
     // switch or not, because the switch is read at his spawn and a later flip
@@ -2741,9 +2960,11 @@ export class HiveManager {
       ? `PROJECT FOLDERS: a new install has no project folder, and that never stops you. When the work has no folder yet, make one under ${inRoot('projects')}: \`mkdir -p ${inRoot('projects')}/<short-name>\`, then name that folder in the "cwd" of the temp or the lasting agent you start for it. Any folder under ${inRoot('projects')} is accepted, and made when it is not there. Do not ask the human to add a project first.`
       : '';
     const tempCwdWords = `; on this computer a folder under ${inRoot('projects')} is made for it when it is not there, and a temp that names none while this computer has no project folder works in ${inRoot('projects')}/<its id>`;
+    const tempEngineLine = 'It runs an engine the app knows and nothing else: a "command" that is a path, a script or a wrapper is refused, and a flag other than the model and effort needs the human\'s yes, so leave flags out. A "cwd" the human hasn\'t picked, or whose own Claude Code or Codex files would run programs, waits for their yes in Settings: tell them, and send the request again under a new id once they have allowed it.';
     const spawnLines = meta.isGod ? [
       ...(projectsLine ? [projectsLine] : []),
-      `STARTING A TEMP: write ONE JSON file into ${inRoot('spawn-requests')}/<id>.json with "objective" (the job) and "cwd" (the repo it runs in${tempCwdWords}). Optional: "cloneOf" (an agent id: the temp is a copy of that agent, on its branch, with its engine, skills and connections, and it reads that agent's Rules; you cannot be cloned), "name", "command" (overrides the provider default), "provider" (picks its CLI when "command" is omitted), "model", "isolate" (default true: its own git worktree), "tokenCap", "slack" ({channel, thread_ts}: its replies and failures go to that thread), "character" and "accent" (its look on the floor). The harness starts the temp with id worker-<id>, files the request under spawn-requests/.done/ when it starts or .failed/ with a reason, briefs it with the objective, the memory index and its capabilities, and tears it down when it reports done. A temp is for one job.`,
+      `STARTING A TEMP: write ONE JSON file into ${inRoot('spawn-requests')}/<id>.json with "objective" (the job) and "cwd" (the repo it runs in${tempCwdWords}). Optional: "cloneOf" (an agent id: the temp is a copy of that agent, on its branch, with its engine, skills and connections, and it reads that agent's Rules; you cannot be cloned), "name", "provider" (the engine, such as "codex"; the default is the human's), "level" and "why" (TEMP LEVELS below), "model", "isolate" (default true: its own git worktree), "tokenCap", "slack" ({channel, thread_ts}: its replies and failures go to that thread), "character" and "accent" (its look on the floor). ${tempEngineLine} The harness starts the temp with id worker-<id>, files the request under spawn-requests/.done/ when it starts or .failed/ with a reason, briefs it with the objective, the memory index and its capabilities, and tears it down when it reports done. A temp is for one job.`,
+      levelsBriefLine(!!this._runScriptPath),
       'THE SWITCH: the human allows temps under Settings, Autonomy & Budgets (on by default; they can turn it off) and caps how many run at once. While it is off your request is neither failed nor deleted: it waits in spawn-requests/ and runs when the switch is turned on. A request that has not moved means the switch is off; raise it with the human instead of retrying.',
       'WHEN THE HUMAN ASKS FOR TEMPS OR WORKERS ("use temps", "spin up workers", "get two workers on this"), that is the request: start them with STARTING A TEMP above, one request per temp, and tell the human which you started. Do not do the work yourself instead, and do not start them any other way.',
       'LIVE ROSTER: you receive the live roster on every turn. Each row carries ctx NN%, that agent\'s context window occupancy. Prefer a low ctx agent for a big task; treat a near full one as busy even if its token count looks small.',
@@ -2752,12 +2973,18 @@ export class HiveManager {
       `CLEARING AN AGENT, your last resort: when an agent's ctx stays near full after it has compacted and its work suffers, or the human asks you to, write ONE JSON file ${inRoot('clear-requests')}/<agent id>.json with "agent" (its id) and "reason". The app asks that agent to hand off, clears its context at its next idle moment, and keeps what it knew in last-session.md in its folder. Never for yourself, at most once per agent in 30 minutes. An accepted request moves to clear-requests/.done/, a refused one to clear-requests/.failed/ with an "error" saying why.`,
       `ARCHIVING A SESSIONLESS TEMP: when a temporary worker has no live terminal and cannot finish its job, write ONE JSON file ${inRoot('archive-requests')}/<agent id>.json with "agent" (its id) and "reason". This only archives worker-* temps; the app refuses the orchestrator, persistent agents, and any temp with a live terminal. An accepted request moves to archive-requests/.done/, a refused one to archive-requests/.failed/ with an "error" saying why.`
     ] : [];
+    // An engine with no system prompt runs this text as its first turn, and a
+    // temp's job is mailed only after that start. Without this it asked god for
+    // work. Conditional: a resumed session already holds the dispatch.
+    const awaitDispatchLine = isHiveAwareProvider(meta.provider)
+      ? ''
+      : ' If your dispatch is not in this conversation and your handoff file names no work, it has not arrived yet: the app brings it as your next message. Until then send no message, ask nobody for work, and end this turn.';
     const roleLine = meta.isGod
       ? ''
       : meta.isAssistant
         ? `You are ${godNameForPrompt}'s PREP ASSISTANT. You receive short, possibly vague instructions, each starting with "ENRICH TASK:". For each: (1) work out which project it concerns and cd into that repo (you start in ${godNameForPrompt}'s home directory); (2) gather concrete context READ ONLY (exact paths, current state, relevant code, conventions, active branch, gotchas); never modify, create or delete files; (3) rewrite the instruction into ONE clear, self contained prompt ${godNameForPrompt} can run autonomously, keeping the original intent and inventing no scope. Deliver it as ONE outbox message with "to":"god", "act":"request", a short subject, and the prompt as the body. Do not do the task yourself.`
         : meta.role === 'temp'
-          ? 'YOU ARE A TEMP: one job, then done. Your dispatch carries the job, the memory index and your reply rules. When finished send ONE outbox message with "act":"done" and a short result to whoever sent the dispatch (god unless it names another); that releases you. Do not push to any remote; the sender merges your branch.'
+          ? `YOU ARE A TEMP: one job, then done. Your dispatch carries the job, the memory index and your reply rules. When finished send ONE outbox message with "act":"done" and a short result to whoever sent the dispatch (god unless it names another); that releases you. Do not push to any remote; the sender merges your branch.${awaitDispatchLine}`
           : 'For anything ambiguous, cross cutting, or needing sign off, message "god".';
     // 0.5.6: any lasting agent may start a temp from its own folder. One line,
     // because every agent pays for it in every session. Not the orchestrator
@@ -2765,7 +2992,7 @@ export class HiveManager {
     // no files) and never a temp: a temp cannot start a temp.
     const ownTempLine = meta.isGod || meta.isAssistant || meta.role === 'temp'
       ? ''
-      : `TEMPS: for a side job you may start a temp: write ONE JSON file into ${inDir('spawn-requests')}/<id>.json with "objective" and "cwd" (the repo); optional "cloneOf" (an agent id; your own id makes a copy of you). It gets its own git worktree, reports done to you and leaves its work on a branch the report names; you merge it. The human caps how many you run at once; extra requests wait.`;
+      : `TEMPS: for a side job you may start a temp: write ONE JSON file into ${inDir('spawn-requests')}/<id>.json with "objective" and "cwd" (the repo); optional "cloneOf" (an agent id; your own id makes a copy of you) and "provider" (the engine). ${tempEngineLine} It gets its own git worktree, reports done to you and leaves its work on a branch the report names; you merge it. The human caps how many you run at once; extra requests wait.${ownTempLevels(!!this._runScriptPath)}`;
     const slackLine = meta.isGod
       ? 'SLACK: requests can arrive from Slack. Integrations, Slack sets who answers. Default: each request comes to you first; hand it to the right agent or start a temp. The human can instead choose an agent, or a temp (plain, or a clone of an agent): then a temp takes each request at once (the harness starts it, switch or not) and you receive one inform per request; do not redo that work, step in only when it fails. If no temp slot frees in 2 minutes the request comes to you. A Slack reply, and the "result" of a Slack origin kanban card (posted to the thread verbatim when the card is done), must answer what was asked with the specifics, in Slack mrkdwn: a short *bold* headline, bullets for several items, `backticks` for code and paths, no walls of text, never a bare "done".'
       : `SLACK: when god dispatches you a task that came from Slack, the dispatch includes an exact reply command ("${hiveNode}" "<helper>" --channel ... --thread ... --text "..."). When you finish, run it verbatim to post your result to that thread: a short *bold* headline plus the outcome, specifics and links, never a bare "done". A message that opens with [SLACK MESSAGE FOR YOU] was sent to you, not to god: do it yourself and answer with the command it carries. The same helper with --user <Slack user id> --text "..." in place of the channel and the thread sends one person a direct message.`;
@@ -2810,6 +3037,7 @@ export class HiveManager {
       sharedMemoryLine,
       knowledgeLine,
       capabilitiesLine,
+      this._runScriptPath ? mdRunBriefLine({ platform: this._runPlatform, provider: meta.provider, isAssistant: meta.isAssistant }) : '',
       integrationsLine,
       automationsLine,
       ...godLines,
@@ -2834,10 +3062,10 @@ export class HiveManager {
    *  overwrote earlier mail, a path like id quarantined it unlogged, and `../`
    *  wrote outside the hive. Other callers (the UI) keep their id when it is a plain name; an unsafe
    *  one is replaced, never used as a path. */
-  private normalize(partial: Partial<HiveMessage>, from: string, opts: { harnessId?: boolean } = {}): HiveMessage {
+  private normalize(partial: Partial<HiveMessage>, from: string, opts: { harnessId?: string } = {}): HiveMessage {
     const act = (partial.act ?? 'inform') as MessageAct;
     return {
-      id: !opts.harnessId && isSafeMessageId(partial.id) ? partial.id : `${stamp()}-${shortRand()}`,
+      id: opts.harnessId ?? (isSafeMessageId(partial.id) ? partial.id : `${stamp()}-${shortRand()}`),
       conversation: partial.conversation ?? `conv-${shortRand()}`,
       in_reply_to: partial.in_reply_to ?? null,
       from: partial.from ?? from,
@@ -2863,7 +3091,10 @@ export class HiveManager {
       ...(cleanWorkId(partial.job) ? { job: cleanWorkId(partial.job) } : {}),
       ...(cleanWorkId(partial.joins) ? { joins: cleanWorkId(partial.joins) } : {}),
       ...(partial.final === true ? { final: true } : {}),
-      ...(jobLink(partial.link) ? { link: jobLink(partial.link) } : {})
+      ...(partial.new_job === true ? { new_job: true } : {}),
+      ...(jobLink(partial.link) ? { link: jobLink(partial.link) } : {}),
+      ...(partial.stuck === true ? { stuck: true as const } : {}),
+      ...(cleanRuns(partial.runs).length ? { runs: cleanRuns(partial.runs) } : {})
     };
   }
 
@@ -2879,9 +3110,60 @@ export class HiveManager {
     // normalize() guarantees this; the check keeps any future caller from
     // turning an id into a path.
     if (!isSafeMessageId(msg.id)) throw new Error(`hive: refusing an unsafe message id ${JSON.stringify(msg.id)}`);
+    if (msg.id === this.redelivering && this.has(toId, msg.id)) return true;
     this.atomicWriteJson(join(inbox, `${msg.id}.json`), msg);
     try { if (!isTempAgentId(toId) && this.registry().agents[toId]?.role !== 'temp') this.demandWake?.(toId); } catch { /* mail is durable; the demand beat retries */ }
     return true;
+  }
+
+  /** Is this message in the agent's inbox, read or not? A copy that a power cut left empty doesn't count. */
+  private has(agentId: string, id: string): boolean {
+    const inbox = join(this.agentDir(agentId), 'inbox');
+    return [inbox, join(inbox, '.done')].some((dir) => {
+      try { return (JSON.parse(readFileSync(join(dir, `${id}.json`), 'utf8')) as { id?: unknown }).id === id; } catch { return false; }
+    });
+  }
+
+  /** When this run began. An outbox file from before it may have been delivered by a run that died. */
+  private readonly began = Date.now();
+  /** The id of a message that some of its recipients may have had from a run that died. */
+  private redelivering: string | null = null;
+
+  /** The id of the message in this outbox file. It ends with a mark of the file itself, so that a run that finds the
+   *  file again after a crash finds what was delivered of it, and uses that id. In any doubt it's a new message: one
+   *  that comes twice is better than one that is lost. */
+  private outboxId(agentsDir: string, from: string, name: string, raw: string): string {
+    this.redelivering = null;
+    const fresh = `${stamp()}-${shortRand()}`;
+    const outbox = join(agentsDir, from, 'outbox');
+    try {
+      const { ino, mtimeNs, ctimeNs, ctimeMs } = statSync(join(outbox, name), { bigint: true });
+      // A copy that keeps an old file's time still has a change time of its own.
+      const mark = createHash('sha256').update(JSON.stringify([from, name, String(ino), String(mtimeNs), String(ctimeNs), raw])).digest('hex').slice(0, 12);
+      if (ctimeMs <= BigInt(this.began)) {
+        const had = this.deliveredAs(agentsDir, mark);
+        // Archived already, so the one in the outbox was written after it.
+        if (had && !this.archivedAs(join(outbox, '.sent', name), had, raw)) return (this.redelivering = had);
+      }
+      return `${fresh}-${mark}`;
+    } catch { return fresh; }
+  }
+  private deliveredAs(agentsDir: string, mark: string): string | undefined {
+    for (const agent of readdirSync(agentsDir)) {
+      for (const dir of [join(agentsDir, agent, 'inbox'), join(agentsDir, agent, 'inbox', '.done')]) {
+        try {
+          const had = readdirSync(dir).find((f) => f.endsWith(`-${mark}.json`));
+          if (had) return had.slice(0, -'.json'.length);
+        } catch { /* not there, or it can't be read: the others still count */ }
+      }
+    }
+    return undefined;
+  }
+  /** Does the archive hold this message, by its id, or as its sender wrote it if the app died before it wrote the id? */
+  private archivedAs(sent: string, id: string, raw: string): boolean {
+    if (!existsSync(sent)) return false;
+    const text = readFileSync(sent, 'utf8');
+    return text === raw || (JSON.parse(text) as { id?: unknown }).id === id;
   }
 
   /** One harness bounce of `msg` to god: bump the hop counter, rewrite the
@@ -2897,7 +3179,10 @@ export class HiveManager {
       this.appendLog({ kind: 'drop', reason: 'hop-cap', from: msg.from, to: msg.to, id: msg.id });
       return;
     }
-    this.deliver({ ...msg, hops, to: godId, subject }, godId);
+    // Under the message's own id it would take the place of god's own copy, or be taken for it after a crash.
+    // A direct message has no such copy: what god has of it after a crash is this notice, which needn't come twice.
+    const id = msg.to === 'broadcast' || (msg.id !== this.redelivering && this.has(godId, msg.id)) ? `${stamp()}-${shortRand()}` : msg.id;
+    this.deliver({ ...msg, id, hops, to: godId, subject }, godId);
   }
 
   /** Inject a message directly (used by the orchestrator / UI / tests). */
@@ -2957,10 +3242,11 @@ export class HiveManager {
       // F27: so does a row that reads live with no terminal. Its mail waited
       // and its sender, seeing a live row, waited for an answer.
       const noSession = t !== godId && !!target && isLive(target) && this.hasNoSession(t, target);
-      if (!demandDelivery && t !== godId && target && (!isLive(target) || noSession)) {
+      const finished = this.finishedTemps.has(t) && !!target && isLive(target);
+      if (!demandDelivery && t !== godId && target && (!isLive(target) || noSession || finished)) {
         const gone = target.archived ? 'archived' : 'stopped';
-        if (this.deliver(msg, t)) delivered.push(t);
-        this.appendLog({ kind: 'archived-recipient', from: msg.from, to: t, id: msg.id, act: msg.act, ...(noSession ? { noSession: true } : target.archived ? {} : { stopped: true }) });
+        if (this.deliver(this.asDelivered(msg, false), t)) delivered.push(t);
+        this.appendLog({ kind: 'archived-recipient', from: msg.from, to: t, id: msg.id, act: msg.act, ...(finished ? { finished: true } : noSession ? { noSession: true } : target.archived ? {} : { stopped: true }) });
         const sender = reg.agents[msg.from];
         if (msg.requires_reply && sender && isLive(sender)) {
           this.routeMessage(this.normalize({
@@ -2971,10 +3257,14 @@ export class HiveManager {
             work: msg.work,
             hops: msg.hops + 1,
             requires_reply: false,
-            subject: noSession
+            subject: finished
+              ? `[no one is there to answer: "${t}" has finished] ${msg.subject}`
+              : noSession
               ? `[no one is there to answer: "${t}" has no session] ${msg.subject}`
               : `[no one is there to answer — "${t}" is ${gone}] ${msg.subject}`,
-            body: (noSession
+            body: (finished
+              ? `Your ${msg.act} to ${t} was filed in its inbox, but ${t} has finished its job and is closing, so nothing reads it. `
+              : noSession
               ? `Your ${msg.act} to ${t} was filed in its inbox, but ${t} has no running session, so nothing reads it until ${t} is started. `
               : `Your ${msg.act} to ${t} was filed in its inbox, but ${t} has no live terminal (${gone}), `
                 + `so it will only be read if ${t} is restored or re-hired under the same id. `)
@@ -2990,7 +3280,7 @@ export class HiveManager {
       // if the renderer is unavailable, bounce to god to relay. God is exempt
       // (the bounce target).
       if (!demandDelivery && t !== godId && !canReceiveInbox(reg.agents[t]?.provider)) {
-        if (!this.emitTerminalHandoff(msg, t)) {
+        if (!this.emitTerminalHandoff(this.asDelivered(msg, t === godId), t)) {
           this.bounceToGod(msg, godId, `[undeliverable — "${t}" runs ${reg.agents[t]?.provider ?? 'a hookless CLI'} and the terminal handoff failed (renderer unavailable); relay this to it] ${msg.subject}`);
         } else delivered.push(t);
         continue;
@@ -3002,15 +3292,14 @@ export class HiveManager {
       // provider; the synthesized Stop→drain keeps the cursor in step.
       const proxyDesc = bridgeOf(reg.agents[t]?.provider);
       if (!demandDelivery && t !== godId && proxyDesc?.kind === 'proxy' && proxyDesc.inboxDelivery === 'terminal') {
-        if (!this.emitTerminalHandoff(msg, t)) {
+        if (!this.emitTerminalHandoff(this.asDelivered(msg, t === godId), t)) {
           this.bounceToGod(msg, godId, `[undeliverable — "${t}" runs ${reg.agents[t]?.provider ?? 'a proxy-tier CLI'} and the terminal handoff failed (renderer unavailable); relay this to it] ${msg.subject}`);
         } else delivered.push(t);
         continue;
       }
       // 0.5.6: a `done` god has nothing to do with reaches it as a note
       // (setQuietDone). The sender's own copy stays `done`.
-      const quiet = t === godId && msg.act === 'done' && this.isQuietDone(msg.from);
-      if (this.deliver(quiet ? { ...msg, act: 'note', requires_reply: false } : msg, t)) { delivered.push(t); continue; }
+      if (this.deliver(this.asDelivered(msg, t === godId), t)) { delivered.push(t); continue; }
       // No agents/<t>/inbox — an id that isn't on the floor. This was the one
       // delivery failure with neither bounce nor log, so the sender saw a routed
       // message and the mail simply ceased to exist. Record the drop beside the
@@ -3042,13 +3331,19 @@ export class HiveManager {
    *  its `done` to god, whose name is on its dispatch, and
    *  that woke god for nothing. For a sender this answers true for, a `done`
    *  to god is filed as a note: read at god's next wake, no wake of its own.
-   *  Set by the main process; nothing is quiet without it. */
-  private quietDone: ((from: string) => boolean) | null = null;
-  setQuietDone(cb: ((from: string) => boolean) | null): void {
+   *  Set by the main process; nothing is quiet without it. It is asked for
+   *  mail to any agent: a stuck temp's `done` is a note to whoever asked while
+   *  the app starts the job again (levelChains.ts), and then it gives the subject. */
+  private quietDone: ((msg: HiveMessage, toGod: boolean) => boolean | string) | null = null;
+  setQuietDone(cb: ((msg: HiveMessage, toGod: boolean) => boolean | string) | null): void {
     this.quietDone = cb;
   }
-  private isQuietDone(from: string): boolean {
-    try { return this.quietDone?.(from) === true; } catch { return false; }
+  private asDelivered(msg: HiveMessage, toGod: boolean): HiveMessage {
+    if (msg.act !== 'done') return msg;
+    let quiet: boolean | string = false;
+    try { quiet = this.quietDone?.(msg, toGod) ?? false; } catch { /* an ordinary done */ }
+    if (quiet) return { ...msg, act: 'note', requires_reply: false, ...(typeof quiet === 'string' ? { subject: quiet } : {}) };
+    return msg.stuck ? { ...msg, subject: `[stuck] ${msg.subject}` } : msg;
   }
 
   /** Did this agent's current turn begin with a person's words (26 Oct 2026)?
@@ -3197,7 +3492,7 @@ export class HiveManager {
               repair: 'literal-line-break'
             });
           }
-          const msg = this.normalize(partial, id, { harnessId: true });
+          const msg = this.normalize(partial, id, { harnessId: this.outboxId(agentsDir, id, f, raw) });
           msg.from = id; // sender is authoritative — the owning directory
           // 0.5.6 (founder, 17 Oct 2026): a temp works on one person's errand,
           // from Slack or from the app, so what it sends an agent is read now:
@@ -3707,10 +4002,9 @@ export class HiveManager {
   private installAgyHooks(): void {
     const root = this.root();
     if (!root) return;
-    // The per floor copy is still written for one release: a floor on 0.5.2
-    // rewrites the hook file to name THIS path, and must find a shim there.
-    const legacy = join(root, 'bin', 'agy-hook.cjs');
-    mkdirSync(join(root, 'bin'), { recursive: true });
+    // Used only when the shared copy below can't be written.
+    const legacy = join(this.hookBinDir(root), 'agy-hook.cjs');
+    mkdirSync(this.hookBinDir(root), { recursive: true });
     writeFileSync(legacy, AGY_HOOK_SHIM, 'utf8');
     // The hook file itself names the per user, floor independent copy.
     const shared = this.installSharedShim('agy-hook.cjs');
@@ -3762,6 +4056,15 @@ export class HiveManager {
       try { return Object.prototype.hasOwnProperty.call(JSON.parse(readFileSync(p, 'utf8')), 'species-hive'); } catch { return false; }
     });
     if (ours) this.installAgyHooks();
+  }
+
+  /** Once per start: a Grok hooks file of ours that names a script anywhere but in the shared folder is written again.
+   *  An early version named the copy in the hive, and a person's own Grok reads this file too. */
+  repairGrokHooks(): void {
+    try {
+      const text = readFileSync(join(homedir(), '.grok', 'hooks', 'species-hive.json'), 'utf8');
+      if (this._sharedBinDir && !text.includes(JSON.stringify(this._sharedBinDir).slice(1, -1))) this.installGrokHooks();
+    } catch { /* no Grok agent has run here */ }
   }
 
   /** Official Google Gemini CLI lifecycle bridge. Gemini's hook payload is
@@ -3825,7 +4128,7 @@ export class HiveManager {
    *  (login + model/provider/trust settings still apply).
    *  Returns the CODEX_HOME path for the caller to put in the worker's env. */
   private installCodexHooks(
-    dir: string, agentId: string, cwd?: string, writableRoots: string[] = []
+    dir: string, agentId: string, cwd?: string, writableRoots: string[] = [], holdsApprovals = false
   ): { home: string; rootsInConfig: boolean } {
     const home = join(dir, '.codex');
     let rootsInConfig = false;
@@ -3888,15 +4191,14 @@ export class HiveManager {
       if (shim) {
         const events = ['PreToolUse', 'PostToolUse', 'Stop', 'SubagentStop',
           'SessionStart', 'UserPromptSubmit', 'PreCompact', 'PostCompact'];
-        // Preserve the existing Windows .cmd shape: nested command quotes pass
-        // through a different shell stack there (#350). The reported Codex bug
-        // is POSIX, where ordinary shell quoting is both necessary and verified.
-        const command = process.platform === 'win32'
-          ? this.nodeRunWindowsHook('codex', true, shim)
-          : this.nodeRun(shim);
-        config += '\n# --- species-hive lifecycle hooks (auto-generated; do not edit) ---\n';
+        const command = this.codexHookLine();
+        config += `\n${CODEX_HOOKS_MARK}\n`;
         for (const ev of events) {
           config += `\n[[hooks.${ev}]]\n[[hooks.${ev}.hooks]]\ntype = "command"\ncommand = ${JSON.stringify(command)}\ntimeout = 30\n`;
+        }
+        if (holdsApprovals) {
+          const asks = this.permissionHook(this.codexHookLine, process.platform !== 'win32');
+          config += `\n[[hooks.PermissionRequest]]\n[[hooks.PermissionRequest.hooks]]\ntype = "command"\ncommand = ${JSON.stringify(asks)}\ntimeout = ${PERMISSION_HOOK_TIMEOUT_S}\n`;
         }
       }
       // Directory trust (#338). A fresh config dir has never answered Codex's
@@ -3934,7 +4236,7 @@ export class HiveManager {
         if (sandbox.toml !== null) config = sandbox.toml;
         else if (sandbox.why === 'doubt') this.appendLog({ kind: 'codex-windows-sandbox-skipped', agent: agentId, detail: sandbox.detail });
       }
-      writeFileSync(join(home, 'config.toml'), config, 'utf8');
+      replaceFile(join(home, 'config.toml'), config);
       rootsInConfig = rootsWritten;
 
       // Keep each worker's CODEX_HOME isolated while putting its rollout data
@@ -4026,7 +4328,7 @@ export class HiveManager {
   removeExposedCodexData(): void {
     const root = this.root();
     if (!root) return;
-    const agents = join(root, 'agents');
+    const agents = join(privateRootOf(root, this._privateBase), 'agents');
     if (!existsSync(agents)) return;
     const userHome = join(homedir(), '.codex');
 
@@ -4121,7 +4423,8 @@ export class HiveManager {
       const configPath = join(home, 'opencode.json');
       const existing = existsSync(configPath) ? JSON.parse(readFileSync(configPath, 'utf8')) : {};
       const identityFile = join(dir, HIVE_IDENTITY_FILE);
-      const instructions = Array.isArray(existing.instructions) ? existing.instructions : [];
+      // The identity file is named once, where it is now.
+      const instructions = (Array.isArray(existing.instructions) ? existing.instructions : []).filter((f: unknown) => typeof f !== 'string' || basename(f) !== HIVE_IDENTITY_FILE);
       writeFileSync(configPath, JSON.stringify({ ...existing, ...(theme ? { theme: 'system' } : {}), instructions: [...new Set([...instructions, identityFile])] }, null, 2), 'utf8');
       // BOTH `plugin/` and `plugins/`. OpenCode's current docs specify `plugins/`
       // (plural); older builds — and the shape this bridge was originally written
@@ -4198,10 +4501,10 @@ export class HiveManager {
     const root = this.root();
     if (!root) return;
     try {
-      // Per floor copy kept for one release (a 0.5.2 floor names it), the hook
-      // file names the shared per user copy. See installSharedShim.
-      const legacy = join(root, 'bin', 'grok-hook.cjs');
-      mkdirSync(join(root, 'bin'), { recursive: true });
+      // The hook file names the shared per user copy (installSharedShim), and
+      // this one only when that can't be written.
+      const legacy = join(this.hookBinDir(root), 'grok-hook.cjs');
+      mkdirSync(this.hookBinDir(root), { recursive: true });
       writeFileSync(legacy, GROK_HOOK_SHIM, 'utf8');
       const shared = this.installSharedShim('grok-hook.cjs');
       const shim = shared?.shim ?? legacy;
@@ -4689,7 +4992,7 @@ export class HiveManager {
     const bytes = await packedBytes(run);
     if (bytes !== null && bytes > REPO_SIZE_WARN_BYTES) {
       const gb = (bytes / (1024 * 1024 * 1024)).toFixed(1);
-      const tool = join(root, 'bin', 'hive-compact.cjs');
+      const tool = join(this.hookBinDir(root), 'hive-compact.cjs');
       console.warn(`[hive] the hive repo is ${gb}GB of history. With the app closed: node "${tool}"`);
       this.appendLog({ kind: 'hive-repo-large', bytes, compact: tool });
     }
@@ -4948,9 +5251,10 @@ You can start a temp yourself. Write ONE JSON file into \`spawn-requests/<id>.js
   "cwd": "/absolute/path/to/the/repo (required; your brief says where a new one goes)",
   "cloneOf": "agent id (optional; the temp is a copy of that agent)",
   "name": "display name (optional)",
-  "command": "engine CLI (optional; overrides the provider default)",
-  "provider": "claude | codex | cursor | antigravity | … (optional; picks its CLI when command is omitted)",
-  "model": "model override (optional)",
+  "provider": "claude | codex | cursor | antigravity | … (optional; the engine)",
+  "level": "routine | normal | hard (optional; see Levels below)",
+  "why": "one short sentence on why that level (optional)",
+  "model": "model override (optional; the human may be asked first)",
   "isolate": true,
   "tokenCap": 0,
   "job": "job-12",
@@ -4966,6 +5270,14 @@ or to \`spawn-requests/.failed/\` with a reason. \`isolate\` defaults to true, g
 worktree. \`slack\` sends its replies and failures to that thread. \`character\` and \`accent\` set how it
 looks on the floor; naming it after a cast member already gets that avatar, and an unknown value falls
 back rather than failing. A temp is for one job.
+
+**What a temp runs.** Only an engine the app knows, named in \`provider\`. \`command\` may also name it, by its bare
+name (\`codex\`), with a model and an effort at most. A path, a script, a wrapper or any other program goes to
+\`.failed/\`. Any other flag, such as \`--settings\` or a permission mode, is asked about in ASK ME on Claude Code and
+Codex, and refused on the other engines. The human's own command and flags, from Settings or on the agent you clone,
+are used as they are. To run a program, give the job to a temp and let it run the program itself.
+
+<!-- temp-levels -->
 
 **A clone.** \`cloneOf\` makes the temp a copy of that agent: its worktree is cut from that agent's current
 branch (uncommitted changes are not carried), it runs on that agent's engine with its skills and
@@ -4984,7 +5296,7 @@ harness starts those temps itself, switch or not; when no temp slot frees in
 Any lasting agent may start a temp for a side job. Write ONE JSON file into
 \`agents/<your-id>/spawn-requests/<id>.json\` with the same fields as above; \`objective\` and \`cwd\` are
 required. \`cloneOf\` with your own id makes a copy of you. Use a new id each time. The request moves to
-\`.done/\` in that folder once the temp starts, or to \`.failed/\` with a reason.
+\`.done/\` in that folder once the temp starts, or to \`.failed/\` with a reason. Give it a \`"level"\` (Levels, above).
 
 The temp gets its own git worktree and sends its \`done\` to you. When it ends the app removes its
 folder: anything it had not committed is committed to its branch first, the branch is kept when it holds
@@ -5031,17 +5343,15 @@ Your \`memory.md\` is mined into the palace automatically, so the durable facts 
 write there become searchable by every agent. You don't run \`mine\` yourself.
 `;
 
-const GENERATED_HIVE_DOCS = [
-  { filename: 'PROTOCOL.md', contents: PROTOCOL_MD },
-  { filename: 'COMMANDS.md', contents: COMMANDS_MD }
-] as const;
-
-// ─── cth-hook shim (written to <hive>/bin/cth-hook.cjs) ──────────────────────
+// ─── cth-hook shim (written to <private>/bin/cth-hook.cjs) ──────────────────────
 // A minimal pipe: read the hook payload on stdin, tag it with this agent's id,
 // forward it to the hive's UDS, and relay the response back to `claude`. All the
 // real logic lives in the main process (HookServer). Never blocks a stop on error.
 const HOOK_PHASE_TIMEOUT_MS = 5_000;
 const HOOK_STATUS_PHASE_TIMEOUT_MS = 1_500;
+/** `PermissionRequest` alone may wait for a person (core/approvals.ts, 540 s): the engine's limit, and the script's own under it. */
+const PERMISSION_HOOK_TIMEOUT_S = 600;
+const PERMISSION_SCRIPT_MS = 595_000;
 // Bounded stdin read for every hook shim. Set into template strings: no backticks or dollar braces.
 const HOOK_STDIN_READER = `
 function readHookStdin(timeoutMs, onComplete) {
@@ -5086,24 +5396,99 @@ function readHookStdin(timeoutMs, onComplete) {
   } catch { failInput('stdin_error'); }
 }
 `;
+/**
+ * The script's part for `PermissionRequest` (`--permission`). It ends with exit code 0 and no output on every path but
+ * one, a whole answer from the office: Codex takes exit code 2 as a deny, and what it can't read as a failure. It's
+ * set into a template string, so no backticks or dollar braces inside.
+ */
+const PERMISSION_SCRIPT = `const isPermission = process.argv.includes('--permission');
+const noDecision = () => process.exit(0);
+if (isPermission) {
+  for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) { try { process.on(s, noDecision); } catch (_) {} }
+  process.on('uncaughtException', noDecision);
+  process.on('unhandledRejection', noDecision);
+  setTimeout(noDecision, ${PERMISSION_SCRIPT_MS}).unref();
+  // Its shell can be killed without it. Then nobody reads an answer any more, and the office has to know.
+  const parent = process.ppid;
+  setInterval(() => { if (process.ppid !== parent) noDecision(); }, 1000).unref();
+}
+/** What to print for the office's reply: an allow exactly as the engines take it, a deny with its message, or nothing. */
+function decisionOf(text) {
+  const reply = text.trim();
+  if (reply === '${ALLOW}') return reply;
+  const out = JSON.parse(reply).hookSpecificOutput;
+  if (out.hookEventName !== 'PermissionRequest' || out.decision.behavior !== 'deny') return '';
+  const message = typeof out.decision.message === 'string' ? out.decision.message.slice(0, 500) : 'Denied.';
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message } } });
+}
+/** Does every number in this JSON keep its value once JavaScript has read it? If not, the phone would show another. */
+function keepsNumbers(json) {
+  const value = (n) => {
+    const [, sign, whole, part, exp] = /^(-?)(\\d+)(?:\\.(\\d+))?(?:[eE](.+))?$/.exec(n);
+    const digits = (whole + (part || '')).replace(/^0+/, '');
+    const short = digits.replace(/0+$/, '');
+    return sign + short + 'e' + (short ? Number(exp || 0) - (part || '').length + digits.length - short.length : 0);
+  };
+  const numbers = json.replace(/"[^"\\\\]*(?:\\\\.[^"\\\\]*)*"/g, '""').match(/-?\\d[\\d.eE+-]*/g) || [];
+  return numbers.every((n) => {
+    const read = Number(n);
+    return Number.isFinite(read) && (!Number.isInteger(read) || Number.isSafeInteger(read)) && value(n) === value(String(read));
+  });
+}
+function askOffice(data) {
+  const payload = JSON.parse(data);
+  const sock = process.env.HIVE_SOCK;
+  if (!sock || !process.env.AGENT_ID || !payload || payload.hook_event_name !== 'PermissionRequest') return noDecision();
+  if (!payload.agent_id) payload.agent_id = process.env.AGENT_ID;
+  payload.hive_agent = process.env.AGENT_ID;
+  // Not shown whole is not answered from a phone: the office lets the engine ask.
+  if (frameBytes(payload) > HOOK_FRAME_ROOM || !keepsNumbers(data)) delete payload.tool_input;
+  let resp = '';
+  const c = net.createConnection(sock, () => c.write(JSON.stringify(payload) + '\\n'));
+  // The office writes a first byte as soon as it holds the request. Without one there is nothing to wait for.
+  const heard = setTimeout(noDecision, ${HOOK_PHASE_TIMEOUT_MS});
+  c.setEncoding('utf8');
+  c.on('data', (d) => {
+    clearTimeout(heard);
+    resp += d;
+    if (resp.length > 65536) noDecision();
+  });
+  c.on('end', () => {
+    let out = '';
+    try { out = decisionOf(resp); } catch (_) {}
+    if (!out) return noDecision();
+    process.stdout.on('error', noDecision);
+    process.stdout.write(out, noDecision);
+  });
+  c.on('error', noDecision);
+  c.on('close', (failed) => { if (failed || !resp.trim()) noDecision(); });
+}`;
 export const HOOK_SHIM = `#!/usr/bin/env node
 'use strict';
 const net = require('net');
 ${HOOK_STDIN_READER}
 const isStatus = process.argv.includes('--status');
+${PERMISSION_SCRIPT}
 // Under the listener's 256 KB frame limit (core/hookServer.ts MAX_HOOK_FRAME_BYTES).
 const HOOK_FRAME_ROOM = 200 * 1024;
+/** Endless when it is nested too deeply to be written out: what the tool was asked is dropped then too. */
+function frameBytes(payload) {
+  try { return Buffer.byteLength(JSON.stringify(payload)); } catch (_) { return Infinity; }
+}
 readHookStdin(isStatus ? ${HOOK_STATUS_PHASE_TIMEOUT_MS} : ${HOOK_PHASE_TIMEOUT_MS}, (data) => {
+  if (isPermission) { try { askOffice(data); } catch (_) { noDecision(); } return; }
   let payload = {};
   try { payload = JSON.parse(data || '{}'); } catch (_) {}
   if (!payload.agent_id) payload.agent_id = process.env.AGENT_ID || null;
+  // agent_id is a sub agent's own when one sent the hook. This one is always the agent's.
+  payload.hive_agent = process.env.AGENT_ID || null;
   // What a tool gave back is never read by the app, and an image or a PDF read made the frame 310 to 327 KB,
   // over the listener's 256 KB, so the whole event was refused. It goes nowhere now. A payload still too large (a
   // very long prompt, a tool asked to write a large file) keeps the prompt's end, which proves it was taken, and
   // drops what the tool was asked: the event itself always arrives.
   if (payload && typeof payload === 'object') {
     delete payload.tool_response;
-    if (Buffer.byteLength(JSON.stringify(payload)) > HOOK_FRAME_ROOM) {
+    if (frameBytes(payload) > HOOK_FRAME_ROOM) {
       delete payload.tool_input;
       if (typeof payload.prompt === 'string') payload.prompt = payload.prompt.slice(-4096);
       if (typeof payload.last_assistant_message === 'string') payload.last_assistant_message = payload.last_assistant_message.slice(-4096);
@@ -5214,7 +5599,7 @@ function fitFrame(p) {
   return p;
 }`;
 
-// ─── agy-hook shim (written to <hive>/bin/agy-hook.cjs) ──────────────────────
+// ─── agy-hook shim (written to <private>/bin/agy-hook.cjs) ──────────────────────
 // Antigravity's `agy` CLI fires lifecycle hooks (PreToolUse/PostToolUse/Stop/
 // PreInvocation/PostInvocation) but with a DIFFERENT stdin shape than Claude
 // (conversationId / toolCall{name,args} / workspacePaths, and no hook_event_name
@@ -5397,7 +5782,7 @@ export const HiveBridge = async () => {
 export default HiveBridge;
 `;
 
-// ─── proxy-bridge sidecar (written to <hive>/bin/hive-proxy.cjs) ─────────────
+// ─── proxy-bridge sidecar (written to <private>/bin/hive-proxy.cjs) ─────────────
 // One per proxy-tier agent (qwen). A dependency-free, loopback-only reverse
 // proxy: the agent's CLI is pointed at this (via ANTHROPIC_BASE_URL/OPENAI_BASE_URL),
 // and it forwards every request to the user's real upstream UNCHANGED (headers,
@@ -5698,7 +6083,7 @@ export function grokHookCommand(launcher: string | null, shim: string, platform:
   return `${launcher ? `"${launcher}"` : 'node'} "${shim}"`;
 }
 
-// ─── grok-hook shim (written to <hive>/bin/grok-hook.cjs) ───────────────────
+// ─── grok-hook shim (written to <private>/bin/grok-hook.cjs) ───────────────────
 // Grok's lifecycle events and decisions are Claude-compatible, but the wire
 // payload is camelCase and uses snake_case event values. Normalize the input for
 // HookServer and translate its Claude-style permission denial into Grok's direct

@@ -18,6 +18,227 @@
     "restarting": "redémarrage…",
     "add": "ajouter"
   },
+  "phone": {
+    "link": {
+      "connecting": "Connexion en cours",
+      "connected": "Connecté",
+      "offline": "Connexion impossible",
+      "lastContact": "Dernier contact {{time}}",
+      "quit": "Fermé à {{time}}",
+      "sleep": "Mis en veille à {{time}}",
+      "off": "L’accès par téléphone a été désactivé à {{time}}",
+      "replaced": "Ouvert ailleurs",
+      "openHere": "Ouvrir ici",
+      "removed": "Ce téléphone a été retiré",
+      "outdated": "Mettez à jour l’application sur votre ordinateur"
+    },
+    "old": "L’affichage n’est peut-être plus à jour.",
+    "forgetFailed": "Impossible de supprimer les données enregistrées. Réessayez, ou effacez les données de ce site dans les réglages du navigateur.",
+    "storageRefused": "Ce navigateur ne peut rien enregistrer. En navigation privée, ouvrez la page dans une fenêtre normale.",
+    "gone": "Cet élément n’existe plus. Il est terminé ou a été supprimé.",
+    "onComputer": "Ce fichier est sur l’ordinateur",
+    "atComputer": "Répondez sur l’ordinateur",
+    "held": {
+      "behind": "« {{title}} » a été interrompue. {{who}} ne commencera pas celle-ci tant que vous ne l’aurez pas reprise, ou fermée sur l’ordinateur.",
+      "see": "Ouvrir cette demande",
+      "waiting": "en attente",
+      "tag": {
+        "approval": "En attente d’approbation",
+        "terminal": "En attente sur l’ordinateur",
+        "queued": "En file d’attente"
+      },
+      "approval": "{{agent}} attend une approbation",
+      "terminal": "{{agent}} attend une réponse sur l’ordinateur",
+      "queuedApproval": "{{agent}} attend une approbation sur une autre demande. Celle-ci passe après",
+      "queuedTerminal": "{{agent}} attend une réponse sur l’ordinateur pour une autre demande. Celle-ci passe après",
+      "notTaken": "{{agent}} n'a pas encore pris ceci. Regarde l'ordinateur",
+      "officeClosed": "Le bureau n'est pas ouvert sur l'ordinateur. Ouvrez-le et {{agent}} recevra ceci"
+    },
+    "approval": {
+      "title": "Approbation",
+      "open": "Ouvrir l’approbation",
+      "helperOf": "Un assistant de {{agent}}",
+      "workspace": "Espace de travail",
+      "action": "Ce qui sera fait",
+      "end": "Fin de ce qui sera fait",
+      "meaning": "Ce que cela signifie",
+      "agentSays": "Les mots de l’agent",
+      "timeLeft": "Le téléphone peut encore répondre pendant {{minutes}}:{{seconds}}",
+      "timeLeftMinutes": "Le téléphone peut encore répondre pendant environ {{minutes}} min",
+      "same": "Demandes identiques en attente : {{count}}. Cette réponse ne vaut que pour l’une d’elles",
+      "allow": "Autoriser une fois",
+      "deny": "Refuser",
+      "allowWaits": "Autoriser s’active une seconde après que la fin a été affichée",
+      "handed": "Transmis au moteur",
+      "applied": {
+        "allow": "Votre autorisation a été appliquée",
+        "deny": "Votre refus a été appliqué"
+      },
+      "unknown": "Transmis au moteur, mais on ne sait pas ce qui s’est passé ensuite",
+      "back": "Vous êtes de retour, répondez donc dans le terminal",
+      "noPermission": "Quelqu’un attend une approbation. Ce téléphone n’a pas le droit de la voir ni d’y répondre.",
+      "reconnect": "Connectez-vous pour voir la demande.",
+      "cannotShow": "L’action ne peut pas être affichée en entier et ne peut donc pas être autorisée ici. Répondez sur l’ordinateur.",
+      "literal": "Pas du texte",
+      "empty": "(vide)",
+      "rtl": "Contient des caractères écrits de droite à gauche. Affiché de gauche à droite, dans l’ordre d’écriture.",
+      "field": {
+        "command": "Commande",
+        "patch": "Correctif",
+        "file": "Fichier",
+        "oldText": "Ancien texte",
+        "newText": "Nouveau texte",
+        "content": "Contenu"
+      },
+      "means": {
+        "command": "Exécute cette commande sur votre ordinateur, avec vos droits",
+        "file": "Modifie ce fichier",
+        "mcp": "Utilise {{tool}} de {{server}}. L’application ne peut pas savoir ce qui se passera",
+        "other": "L’application ne peut pas savoir ce qui se passera"
+      },
+      "why": {
+        "needs-more": "Autoriser ou refuser ne suffit pas, répondez sur l’ordinateur",
+        "cannot-show": "L’action ne peut pas être affichée en entier, répondez sur l’ordinateur",
+        "not-proven": "Il n’est pas prouvé qu’on puisse répondre depuis le téléphone, répondez sur l’ordinateur",
+        "no-hook": "Le téléphone ne peut pas répondre à cette question, répondez sur l’ordinateur",
+        "engine": "Ce moteur ne permet pas de répondre depuis le téléphone, répondez sur l’ordinateur",
+        "at-desk": "Vous êtes devant l’ordinateur, répondez dans le terminal",
+        "timed-out": "Le temps est écoulé. Répondez dans le terminal",
+        "not-held": "Aucun téléphone ne pouvait répondre à son arrivée, répondez sur l’ordinateur",
+        "dropped": "Codex n’attend plus et rien n’a été exécuté. Redemandez-le-lui",
+        "not-taken": "Le chef n'a pas encore pris ta demande. Regarde l'ordinateur : quelque chose la bloque peut-être",
+        "office-closed": "Le bureau n'est pas ouvert sur votre ordinateur. Ouvrez-le et votre demande ira au patron"
+      },
+      "card": {
+        "title": "{{agent}} attend une approbation",
+        "terminal": "Répondre dans le terminal",
+        "returned": "Le terminal de {{agent}} pose la question maintenant",
+        "dropped": "{{agent}} n’attend plus cette réponse et rien n’a été exécuté. Redemandez-le-lui."
+      }
+    },
+    "earlier": "Réponses précédentes",
+    "need": {
+      "approval": "Approbation",
+      "question": "Question",
+      "terminal": "En attente au terminal",
+      "held": "Arrêté par les Bobs",
+      "reply": "Vous attend"
+    },
+    "agent": {
+      "engine": "Moteur",
+      "state": "État",
+      "work": "Travaille sur",
+      "states": {
+        "working": "Au travail",
+        "idle": "Inactif",
+        "waiting": "Vous attend",
+        "asleep": "Endormi",
+        "gone": "Absent",
+        "unknown": "Inconnu"
+      },
+      "paused": "En pause",
+      "stopping": "S’arrête après cette étape",
+      "steers": "Notes en attente : {{count}}"
+    },
+    "pair": {
+      "title": "Se connecter à l’ordinateur",
+      "intro": "Sur l’ordinateur, ouvrez Réglages puis Téléphone, et scannez le code QR affiché.",
+      "scan": "Scanner le code QR",
+      "noCamera": "La caméra est inutilisable. Saisissez le code ci-dessous.",
+      "otherCode": "Ce n’est pas un code de ce bureau.",
+      "code": "Code (8 chiffres)",
+      "go": "Connecter",
+      "connecting": "Connexion…",
+      "compare": "Vérifiez que ces quatre chiffres sont ceux affichés sur l’ordinateur, puis appuyez là-bas sur Associer.",
+      "unsupported": "Ce navigateur ne peut pas être utilisé avec Office Species. Ouvrez cette page dans un autre navigateur.",
+      "installTitle": "Ajoutez d’abord l’application à l’écran d’accueil",
+      "install": "Si vous associez ici, l’application de l’écran d’accueil ne le saura pas. Ajoutez-la ainsi, puis scannez le code dans l’application.",
+      "failed": {
+        "code": "Ce code est faux ou a expiré. Créez-en un nouveau sur l’ordinateur.",
+        "auth": "L’ordinateur n’a pas pu vérifier ce téléphone. Réessayez.",
+        "full": "Cinq téléphones sont déjà associés. Retirez-en un sur l’ordinateur.",
+        "declined": "L’ordinateur a refusé ou créé un nouveau code.",
+        "lost": "La connexion a été perdue. Réessayez.",
+        "storage": "Ce navigateur ne peut pas enregistrer la clé, l’association est impossible. Ouvrez la page dans une fenêtre normale."
+      }
+    },
+    "settings": {
+      "title": "Réglages",
+      "name": "Nom de ce téléphone",
+      "can": "Ce que ce téléphone peut faire",
+      "read": "Voir ce qui se passe",
+      "command": "Donner des instructions",
+      "approve": "Répondre aux approbations",
+      "setup": "Étapes d’installation",
+      "remove": "Comment le retirer",
+      "forget": "Oublier ce bureau",
+      "forgetSure": "Les données enregistrées sur ce téléphone sont supprimées. L’ordinateur garde le téléphone dans sa liste : retirez-le aussi là-bas, dans Réglages puis Téléphone.",
+      "forgetYes": "Oublier"
+    },
+    "alerts": {
+      "title": "Alertes",
+      "intro": "Elles arrivent quand l’écran de l’ordinateur est verrouillé, ou que personne n’y a touché depuis 2 minutes. Aucun nom ni détail n’est affiché.",
+      "decision": "Quand une réponse est attendue",
+      "failure": "Quand une tâche n’a pas abouti",
+      "delivery": "Quand une tâche est livrée",
+      "on": "Activé",
+      "off": "Désactivé",
+      "busy": "Configuration…",
+      "failed": "Impossible d’activer les alertes. Réessayez.",
+      "denied": "Les notifications ne sont pas autorisées.",
+      "unsupported": "Ce navigateur ne peut pas recevoir d’alertes.",
+      "stopped": "Les alertes sont arrêtées. Touchez un interrupteur pour les réactiver.",
+      "androidOff": "Si rien n’arrive, vérifiez les notifications de Chrome dans les Paramètres d’Android. Cette application ne peut pas savoir si elles y sont désactivées."
+    },
+    "command": {
+      "tell": {
+        "title": "Demander au chef",
+        "label": "De quoi l'ours doit-il se charger ?",
+        "send": "Demander"
+      },
+      "answer": {
+        "note": "Autre chose, ou une note (facultatif)",
+        "text": "Votre réponse",
+        "send": "Envoyer la réponse"
+      },
+      "steer": {
+        "label": "Une note pour sa prochaine étape",
+        "send": "Envoyer la note"
+      },
+      "pause": "Mettre en pause",
+      "resume": "Reprendre",
+      "stop": "Arrêter",
+      "stopSure": "Il s'arrêtera après l'étape en cours. L'arrêter ?",
+      "stopYes": "Oui, arrêter",
+      "openJob": "Ouvrir la mission",
+      "stage": {
+        "sending": "Envoi…",
+        "acknowledged": "Le bureau l'a reçu",
+        "applied": "C’est fait",
+        "unknown": "L'application s'est fermée en cours de route : impossible de savoir si c'est fait"
+      },
+      "nextStep": "Prise en compte à la prochaine étape",
+      "nextTurn": "Arrivera à son prochain tour",
+      "answeredPhone": "Déjà répondu depuis ce téléphone ({{time}})",
+      "answeredDesktop": "Déjà répondu à l'ordinateur ({{time}})",
+      "refused": {
+        "expired": "C'était trop long, rien n'a été fait. Réessayez",
+        "gone": "Ceci n'existe plus",
+        "changed": "Le contenu a changé, rien n'a été fait. Vérifiez la page et réessayez",
+        "not-permitted": "Ce téléphone n'a pas le droit de donner des instructions",
+        "not-available": "Impossible pour le moment",
+        "invalid": "Le bureau n'a pas pu l'accepter",
+        "problems": "Impossible de continuer",
+        "failed": "Le bureau n'a pas pu l'enregistrer, rien n'a été fait",
+        "never-arrived": "Ce n'est pas arrivé au bureau. Renvoyez-le"
+      }
+    },
+    "reply": {
+      "line": "{{who}} s’est arrêté alors que cette tâche est encore ouverte.",
+      "label": "Votre réponse",
+      "send": "Envoyer la réponse"
+    }
+  },
   "commandBar": {
     "free": "libre",
     "skill": "/skill",
@@ -201,7 +422,9 @@
       "empty": "Aucun. Un agent Codex dont le dossier a ses propres paramètres Codex attend votre accord avant de démarrer.",
       "waitingTitle": "En attente de votre accord",
       "waitingDesc": "Un intérimaire, ou un agent embauché à la voix, a tenté de démarrer dans ces dossiers. Il n'a aucun écran pour vous demander, il n'a donc pas démarré. N'autorisez un dossier que si vous faites confiance à son dépôt.",
-      "allow": "autoriser"
+      "allow": "autoriser",
+      "startTitle": "Agents en attente de votre accord",
+      "startDesc": "Ils n’ont pas démarré, faute de terminal pour vous demander. Si vous autorisez, démarrez-les à nouveau."
     },
     "title": "PARAMÈTRES",
     "changeHomeTitle": "CHANGER DE DOSSIER PRINCIPAL",
@@ -220,7 +443,8 @@
       "agentsModels": "Agents et modèles",
       "autonomyBudgets": "Autonomie et budgets",
       "voice": "Voix de l'orchestrateur",
-      "memoryKnowledge": "Mémoire et connaissances"
+      "memoryKnowledge": "Mémoire et connaissances",
+      "phone": "Téléphone"
     },
     "changeHome": {
       "newHome": "Nouveau dossier principal",
@@ -742,6 +966,138 @@
           "empty": "Donnez-lui un nom."
         }
       }
+    },
+    "phone": {
+      "title": "Téléphone",
+      "intro": "Suivez le bureau depuis un téléphone associé. Tout passe par votre propre réseau, sans rien héberger.",
+      "asleep": "Rien n’arrive au téléphone quand l’ordinateur est en veille.",
+      "keepAwake": "Ouvrir le réglage anti-veille",
+      "listening": "À l’écoute sur",
+      "waitingForAddress": "En attente de l’adresse {{address}}.",
+      "stepsLabel": "Étapes de configuration",
+      "step": {
+        "address": "Adresse",
+        "trust": "Confiance",
+        "pair": "Associer",
+        "confirm": "Confirmer"
+      },
+      "noAddress": "Aucune adresse privée disponible. Connectez-vous à un réseau.",
+      "vpn": "VPN (recommandé : à la maison comme ailleurs)",
+      "lan": "Réseau local",
+      "noVpn": "Avec un VPN, cela fonctionne aussi à l’extérieur.",
+      "guide": "Lire les étapes NetBird",
+      "own": {
+        "title": "Utiliser mon propre certificat",
+        "note": "Indiquez le nom que les téléphones utiliseront, la chaîne de certificats et le fichier de clé.",
+        "name": "Nom",
+        "chain": "Fichier de chaîne de certificats",
+        "key": "Fichier de clé",
+        "using": "Votre certificat pour {{name}} est utilisé.",
+        "drop": "Ne plus utiliser mon propre certificat",
+        "half": "Indiquez le nom et les deux fichiers, ou laissez tel quel."
+      },
+      "changeWarning": "Changer d’adresse oblige chaque téléphone à refaire la confiance et l’association. Les téléphones listés seront supprimés.",
+      "useAddress": "Utiliser cette adresse",
+      "fingerprint": "Empreinte du certificat (SHA-256)",
+      "trust": {
+        "own": "Votre certificat pour {{name}} est utilisé : rien à régler sur le téléphone.",
+        "scan": "Scannez ce code QR avec le téléphone et suivez les étapes. Vérifiez que l’empreinte est la même.",
+        "qr": "Code QR de la page de configuration",
+        "show": "Réafficher le code QR",
+        "moved": "Le port {{usual}} était occupé : cette page est donc sur le port {{port}}. Si votre réseau ne laisse passer que certains ports, autorisez aussi celui-ci.",
+        "file": "Cette adresse n’est pas sur un VPN : enregistrez le certificat dans un fichier et envoyez-le par AirDrop ou par câble.",
+        "saveIos": "Enregistrer pour iPhone",
+        "saveAndroid": "Enregistrer pour Android"
+      },
+      "pair": {
+        "scan": "Scannez ce code QR avec le téléphone. Sur iPhone, ajoutez d’abord l’app à l’écran d’accueil et scannez depuis celle-ci.",
+        "qr": "Code QR d’association",
+        "digits": "Si la caméra est inutilisable, saisissez ces chiffres.",
+        "renews": "Le code se renouvelle tout seul.",
+        "newCode": "Nouveau code"
+      },
+      "confirm": {
+        "waiting": "En attente du code envoyé par un téléphone.",
+        "asks": "Un téléphone ({{kind}}) demande à s’associer.",
+        "match": "Vérifiez que ces quatre chiffres sont les mêmes que sur le téléphone.",
+        "name": "Nom du téléphone",
+        "pair": "Associer",
+        "decline": "Différents, annuler"
+      },
+      "phones": "Téléphones associés",
+      "kind": {
+        "ios": "iPhone",
+        "android": "Android",
+        "other": "Autre appareil"
+      },
+      "row": {
+        "connected": "Connecté",
+        "lastSeen": "Dernière connexion : {{time}}",
+        "never": "Jamais connecté",
+        "alertsOn": "Alertes activées",
+        "alertsOff": "Alertes désactivées",
+        "alertsStopped": "Alertes arrêtées",
+        "rename": "Renommer",
+        "remove": "Supprimer",
+        "removeAsk": "Supprimer {{name}} ? Un téléphone hors ligne garde ce qu’il a vu en dernier jusqu’à sa reconnexion ou la suppression de l’app."
+      },
+      "permission": {
+        "command": "Peut donner des instructions",
+        "approve": "Peut répondre aux autorisations",
+        "allow": "Autoriser",
+        "commandAsk": "{{name}} pourra confier du travail à l’ours, répondre aux questions, donner des consignes aux agents, les mettre en pause et les arrêter.",
+        "approveAsk": "{{name}} pourra autoriser ou refuser quand un agent demande par exemple à exécuter une commande. Ce que vous autorisez s’exécute sur cet ordinateur."
+      },
+      "removeAll": "Tout supprimer",
+      "removeAllAsk": "Supprime tous les téléphones associés, les clés, les certificats et l’historique des commandes depuis les téléphones, et désactive l’accès.",
+      "error": {
+        "no-sealing": "Cet ordinateur ne peut pas chiffrer les clés. Sous Linux, installez gnome-keyring ou KWallet, déverrouillez-le et relancez l’application.",
+        "damaged": "La liste des téléphones était endommagée. Elle a été mise de côté et l’accès désactivé. Réactivez-le et associez de nouveau.",
+        "no-address": "Cette adresse ne peut pas être utilisée.",
+        "port": "Impossible d’ouvrir le port. Vérifiez qu’aucune autre application ne l’utilise.",
+        "certificate": "Impossible de créer le certificat.",
+        "own-unreadable": "Fichier de certificat ou de clé illisible.",
+        "own-mismatch": "Le certificat et la clé ne correspondent pas.",
+        "own-name": "Le certificat ne correspond pas à ce nom.",
+        "own-expired": "Le certificat a expiré.",
+        "not-saved": "Enregistrement impossible. Réessayez.",
+        "floor": "Un étage supplémentaire n’a pas d’accès par téléphone. Utilisez les réglages du premier bureau.",
+        "failed": "Impossible de démarrer l’accès par téléphone.",
+        "not-confirmed": "Cela supprimerait les téléphones associés : votre confirmation est nécessaire."
+      },
+      "record": {
+        "title": "Commandes depuis les téléphones",
+        "none": "Aucune pour l’instant",
+        "what": {
+          "tell-bear": "Demande au chef",
+          "answer": "Réponse à une question",
+          "steer": "Note",
+          "pause": "Pause",
+          "resume": "Reprise",
+          "stop": "Arrêt",
+          "go-on": "Poursuite",
+          "approve": "Autorisation"
+        },
+        "stage": {
+          "acknowledged": "Reçue",
+          "applied": "Faite",
+          "refused": "Non exécutée",
+          "unknown": "Inconnu"
+        },
+        "reason": {
+          "expired": "trop tard",
+          "answered": "déjà répondu",
+          "gone": "n’existe plus",
+          "changed": "avait changé",
+          "not-permitted": "non autorisé",
+          "not-available": "impossible alors",
+          "invalid": "non valide",
+          "problems": "un obstacle",
+          "failed": "non enregistrée",
+          "never-arrived": "jamais arrivée"
+        }
+      },
+      "approvalsAtDesk": "Cet ordinateur ne peut pas savoir si vous êtes absent, les approbations se traitent donc ici."
     }
   },
   "commandCenter": {
@@ -1178,7 +1534,17 @@
     "allowAll": "autoriser ces dossiers et démarrer",
     "trust": "Autorisez-le seulement si vous faites confiance à ce dépôt. Vous pouvez retirer cette autorisation dans Paramètres, Agents et modèles.",
     "allow": "autoriser ce dossier et démarrer",
-    "notNow": "pas maintenant"
+    "notNow": "pas maintenant",
+    "start": {
+      "title": "{{agent}} attend votre accord pour démarrer.",
+      "line": "Personne n’a défini cette ligne de commande. Elle s’exécuterait sur votre ordinateur, hors du bac à sable de l’agent :",
+      "folder": "Vous n’avez pas choisi ce dossier. L’agent pourrait tout y modifier :",
+      "files": "Claude Code exécuterait le contenu de ces fichiers, hors du bac à sable de l’agent :",
+      "trust": "Les agents peuvent modifier les fichiers du bureau et du projet. N’autorisez que si vous savez que c’est correct. Sinon, choisissez « pas maintenant » et choisissez à nouveau le moteur de l’agent dans Modifier.",
+      "allow": "autoriser et démarrer",
+      "engine": "Le programme démarre avec ce moteur. Seuls Claude Code et Codex ont un bac à sable :",
+      "scroll": "Faites défiler jusqu’à la fin pour autoriser."
+    }
   },
   "history": {
     "prompt": "PROMPT",
@@ -2447,5 +2813,144 @@
     "unsafeSegment": "le chemin encode un séparateur ou ..",
     "loading": "chargement",
     "decodeFailed": "décodage impossible"
+  },
+  "levels": {
+    "name": {
+      "routine": "Routine",
+      "normal": "Normal",
+      "hard": "Difficile"
+    },
+    "settings": {
+      "title": "Niveaux des intérimaires",
+      "desc": "Le modèle et l’effort qu’un intérimaire reçoit selon le niveau de sa tâche. L’agent qui le demande choisit le niveau.",
+      "allowed": "Utiliser sans demander",
+      "allowedHint": "Un intérimaire au-dessus de ce niveau attend votre réponse dans « Demandez-moi ». Il attend aussi si l’agent nomme un modèle, ou un effort plus élevé, absent des lignes jusqu’à ce niveau, même si le modèle est moins cher.",
+      "hardNote": "« Difficile » ne couvre que le contenu de ce tableau. Un modèle qu’un agent nomme lui-même peut encore faire l’objet d’une question.",
+      "level": "Niveau",
+      "model": "Modèle",
+      "effort": "Effort",
+      "modelFor": "Modèle pour {{engine}}, {{level}}",
+      "effortFor": "Effort pour {{engine}}, {{level}}",
+      "ownModel": "Modèle propre à {{engine}}",
+      "ownEffort": "Son propre effort",
+      "sameAsNow": "Comme maintenant ({{model}})",
+      "notListed": "{{model}} (non répertorié)",
+      "savedEffort": "Enregistré : {{saved}}. Ce modèle ne l’accepte pas, {{used}} est donc utilisé.",
+      "savedEffortNone": "Enregistré : {{saved}}. Ce modèle ne l’accepte pas, son propre effort est donc utilisé.",
+      "reset": "Valeur par défaut",
+      "resetFor": "Valeur par défaut pour {{engine}}, {{level}}",
+      "recheck": "Revérifier",
+      "checking": "Vérification…",
+      "unchecked": "Impossible de vérifier {{engine}} : les efforts qu’il accepte sont inconnus. Vous pouvez garder celui enregistré ou utiliser le sien.",
+      "notInstalled": "{{engine}} n’est pas installé.",
+      "pinsModel": "Choisir un effort enregistre aussi le modèle actuel pour ce niveau."
+    },
+    "temp": {
+      "ownModel": "modèle propre au moteur",
+      "effort": "effort {{effort}}",
+      "ownEffort": "effort par défaut",
+      "why": "Raison donnée : {{why}}",
+      "reason": {
+        "no-levels": "Ce moteur n’a pas de niveaux",
+        "pinned": "Son modèle est fixé",
+        "override": "Sa demande précise le modèle ou l’effort",
+        "level": "Le niveau demandé",
+        "default": "Aucun niveau demandé, donc Normal"
+      },
+      "note": {
+        "unlisted": "le moteur ne répertorie pas ce modèle",
+        "effort-lowered": "effort abaissé à une valeur acceptée par le modèle",
+        "level-model-gone": "le modèle du niveau n’existe plus, celui de Normal est utilisé",
+        "no-effort-flag": "effort omis, car cette version de Claude Code ne peut pas le régler"
+      }
+    },
+    "finished": {
+      "title": "Terminés",
+      "intro": "Les plus récents d’abord. Les essais d’une même tâche sont regroupés.",
+      "estimated": "Les coûts sont estimés au tarif public.",
+      "empty": "Aucun intérimaire terminé pour l’instant.",
+      "more": "Afficher plus",
+      "asked": "demandé : {{value}}",
+      "took": "durée {{time}}",
+      "attempt": "Essai {{n}}",
+      "total": "Total : {{cost}}",
+      "priceUnknown": "prix inconnu",
+      "underCent": "moins de {{amount}}",
+      "result": {
+        "done": "terminé",
+        "stuck": "bloqué",
+        "tokenCap": "limite de jetons dépassée",
+        "idle": "inactif",
+        "stopped": "arrêté",
+        "exited": "s’est terminé seul"
+      },
+      "attempts_one": "{{count}} essai",
+      "attempts_other": "{{count}} essais",
+      "atLeast_one": "au moins {{amount}}, prix d’un essai inconnu",
+      "atLeast_other": "au moins {{amount}}, prix de {{count}} essais inconnu",
+      "atLeastUnder_one": "moins de {{amount}} connu, prix d’un essai inconnu",
+      "atLeastUnder_other": "moins de {{amount}} connu, prix de {{count}} essais inconnu"
+    }
+  },
+  "interval": {
+    "off": "désactivé",
+    "weekly": "hebdomadaire",
+    "weeks": "{{n}} sem.",
+    "days": "{{n}} j",
+    "hours": "{{n}} h",
+    "minutes": "{{n}} min",
+    "seconds": "{{n}} s",
+    "months": "{{n}} mois",
+    "now": "maintenant"
+  },
+  "native": {
+    "phone": {
+      "setup": {
+        "title": "Configurer votre téléphone",
+        "download": "Télécharger le certificat",
+        "fingerprint": "Empreinte du certificat (SHA-256). Vérifiez qu’elle correspond à celle de l’ordinateur.",
+        "other": {
+          "ios": "Étapes pour iPhone",
+          "android": "Étapes pour Android"
+        }
+      },
+      "steps": {
+        "ios": {
+          "download": "Touchez « Télécharger le certificat », puis « Autoriser ».",
+          "install": "Dans l’app Réglages, ouvrez « Profil téléchargé » et installez-le. Il est indiqué « Non signé », c’est normal.",
+          "trust": "Dans Réglages, Général, Informations, Réglages des certificats, activez le certificat Office Species. Sinon, Safari indique « Cette connexion n’est pas privée ».",
+          "home": "Dans Safari, touchez Partager (sur les iOS récents, d’abord « … »), puis « Sur l’écran d’accueil ». Si l’option n’apparaît pas, touchez Afficher plus. S’il y a un réglage « Ouvrir comme app web », laissez-le activé.",
+          "open": "Ouvrez Office Species depuis l’écran d’accueil.",
+          "scan": "Dans l’application, scannez le code QR affiché sur l’ordinateur.",
+          "alerts": "En activant les notifications, choisissez « Autoriser ». Pour changer, allez dans Réglages, Notifications, Office Species.",
+          "alertsOff": "Dans Réglages, Notifications, Office Species, désactivez les notifications.",
+          "removeApp": "Maintenez le doigt sur Office Species sur l’écran d’accueil, puis touchez « Supprimer le signet ».",
+          "removeTrust": "Dans Réglages, Général, VPN et gestion de l’appareil, supprimez le profil Office Species."
+        },
+        "android": {
+          "download": "Touchez « Télécharger le certificat », puis « Conserver ». Si Android affiche un message à propos des paramètres, fermez-le.",
+          "install": "Dans Paramètres, cherchez « certificat CA » et installez le fichier enregistré. Ouvrez ensuite « Identifiants de confiance », « Utilisateur », et vérifiez que son empreinte correspond à celle de l’ordinateur. Sinon, supprimez-le.",
+          "warning": "Android avertira que vos données ne seront pas privées, puis que le réseau peut être surveillé. C’est normal pour un certificat que vous ajoutez vous-même. Celui-ci ne vaut que pour la seule adresse de votre ordinateur.",
+          "open": "Dans Chrome, ouvrez la page du code QR affiché sur l’ordinateur.",
+          "app": "Dans le menu de Chrome, choisissez « Installer l’application » si l’option est proposée.",
+          "shortcut": "« Ajouter à l’écran d’accueil », dans le menu du navigateur, place une icône Office Species sur votre téléphone.",
+          "alerts": "En activant les notifications, choisissez « Autoriser ». Si vous avez refusé, touchez l’icône à côté de l’adresse, puis « Autorisations » et « Réinitialiser les autorisations ». Si cela ne suffit pas, activez les notifications de Chrome dans les Paramètres d’Android, sous « Applications ».",
+          "alertsOff": "Désactivez les notifications dans les réglages de l’application.",
+          "removeApp": "Désinstallez Office Species depuis l’écran d’accueil.",
+          "removeTrust": "Dans Paramètres, cherchez « Identifiants de confiance » et supprimez le certificat Office Species sous « Utilisateur »."
+        }
+      },
+      "alerts": {
+        "decision": "Quelqu’un attend une réponse",
+        "failure": "Une tâche n’a pas abouti",
+        "delivery": "Une tâche a été livrée"
+      },
+      "task": "Tâche de l'humain",
+      "reply": "Réponse au sujet de « {{job}} »"
+    },
+    "notify": {
+      "startHeld": "Pas démarré. Il attend votre accord dans son terminal.",
+      "startHeldSettings": "Pas démarré. Il attend votre accord dans Paramètres, Agents et modèles."
+    }
   }
 }

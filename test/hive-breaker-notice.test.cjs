@@ -52,6 +52,7 @@ function breakerBeat(hive, decisions) {
       appendLog: (...args) => hive.appendLog(...args)
     },
     breaker: { tick: () => decisions },
+    attention: { noteBreaker: () => {} },
     // 0.6.0 beat inputs. No live sample and no token limits, so only the
     // decision handling under test runs.
     isLive: () => true,

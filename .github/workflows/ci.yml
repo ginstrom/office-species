@@ -34,7 +34,7 @@ jobs:
     # Linux only: there's no Mac in CI. macOS is checked by hand (docs/roadmap.md).
     name: App
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40 # it takes 21 to 28; demo-phone.cjs stops itself after 12, so that it says where it hung
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -75,6 +75,12 @@ jobs:
         run: xvfb-run -a node tools/demo-stopped.cjs
       - name: The same, when the CLI won't open a session again
         run: xvfb-run -a node tools/demo-stopped.cjs --refused
+      - name: The phone app
+        run: xvfb-run -a node tools/demo-phone.cjs
+      - name: A long command run with md-run, and a crash in the middle
+        run: xvfb-run -a node tools/demo-runs.cjs
+      - name: A temp above the allowed level waits for an answer in Ask Me
+        run: xvfb-run -a node tools/demo-levels.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -88,7 +94,10 @@ jobs:
             out/cast
             out/souvenirs
             out/jokes
+            out/phone-demo
             out/endings
             out/closing
             out/stopped
+            out/runs
+            out/levels
           if-no-files-found: ignore

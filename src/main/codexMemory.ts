@@ -82,13 +82,14 @@ export type CodexMemorySync = 'written' | 'unchanged' | 'removed' | 'none';
  */
 export function syncCodexMemory(
   agentDir: string,
+  codexHome: string,
   agentId: string,
   on: boolean,
   open: OpenSqlite,
   clean?: (text: string) => string
 ): CodexMemorySync {
   if (!on) return removeCodexMemory(agentDir) ? 'removed' : 'none';
-  const text = codexMemoryMarkdown(agentId, readCodexMemories(join(agentDir, '.codex'), open), clean);
+  const text = codexMemoryMarkdown(agentId, readCodexMemories(codexHome, open), clean);
   if (text === null) return removeCodexMemory(agentDir) ? 'removed' : 'none';
   const path = join(agentDir, CODEX_MEMORY_FILE);
   if (isFile(path)) {

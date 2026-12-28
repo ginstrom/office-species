@@ -63,6 +63,9 @@ export function buildPtyEnv(
   for (const [k, v] of Object.entries(parentEnv)) {
     if (v === undefined) continue;
     if (CLAUDE_MARKER_RE.test(k) && !CLAUDE_CONFIG_KEEP.has(k)) continue;
+    // An app launched from an agent's terminal has that agent's broker grant.
+    // An agent gets its own, in `agentEnv`, or none.
+    if (/^MD_BROKER_/i.test(k)) continue;
     if (fromNpmRun && (/^npm_/.test(k) || k === 'INIT_CWD')) continue;
     // Windows keeps the search path as `Path`, and its environment ignores case,
     // so an inherited `Path` beside the `PATH` below is two copies of one

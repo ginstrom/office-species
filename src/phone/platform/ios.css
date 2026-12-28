@@ -1,0 +1,42 @@
+/* The iPhone track's own styles, under :root[data-platform='ios']. */
+
+/*
+ * The phone's text size (Settings, Display & Brightness, Text Size, and the larger
+ * ones under Accessibility). Safari follows it only where one of Apple's text
+ * styles is asked for, and every size in phone.css is in rem, so this is enough.
+ */
+@supports (font: -apple-system-body) {
+  :root[data-platform='ios'] { font: -apple-system-body; }
+}
+/* The smallest settings would go under the 16px that body text needs. */
+:root[data-platform='ios'] body { font-size: max(1rem, 16px); }
+/* The four digits to compare stay on one line at the largest sizes. */
+:root[data-platform='ios'] .digits { font-size: min(2.5rem, 18vw); }
+
+:root[data-platform='ios'] {
+  /* Turning the phone on its side doesn't enlarge the text by itself. */
+  -webkit-text-size-adjust: 100%;
+}
+/* The page stays put at its ends: nothing here is pulled down to refresh. */
+:root[data-platform='ios'],
+:root[data-platform='ios'] body { overscroll-behavior-y: none; }
+/* No line starts with a small kana or a mark that belongs to the one before. */
+:root[data-platform='ios']:lang(ja) body { line-break: strict; }
+
+/* On the Home Screen the status bar blurs what is just under it. */
+@media (display-mode: standalone) {
+  :root[data-platform='ios'] .top { padding-top: 1.75rem; }
+}
+
+/* ios.ts keeps the approval buttons still: WebKit's own anchoring, where it has it, would move the page as well. */
+:root[data-platform='ios']:has([data-deny]),
+:root[data-platform='ios']:has([data-deny]) body { overflow-anchor: none; }
+
+/*
+ * At the largest text sizes a rem is over 50px. The text is as large as was asked for, and what
+ * surrounds a command isn't: on a narrow phone it left three letters to a line.
+ */
+:root[data-platform='ios'] #root { padding-left: max(min(0.75rem, 4vw), env(safe-area-inset-left)); padding-right: max(min(0.75rem, 4vw), env(safe-area-inset-right)); }
+:root[data-platform='ios'] .code { padding-inline: min(0.5rem, 2vw); }
+:root[data-platform='ios'] .numbered .ln { padding-left: min(2.5rem, 12vw); }
+:root[data-platform='ios'] .numbered .ln::before { width: min(2rem, 10vw); font-size: min(1em, 5vw); }

@@ -141,6 +141,9 @@ export function storeHasSession(spec: SessionStoreSpec, sid: string, list: DirLi
  * here: every id fits, as before.
  */
 export function sessionIdFits(provider: AgentProvider | undefined, sid: string): boolean {
+  // Agents can write registry.json. An "id" with a dash in front would be an option to the engine, and Windows may
+  // start the engine through cmd.exe.
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_.:@+/-]*$/.test(sid)) return false;
   if (provider === 'opencode') return /^ses_[0-9A-Za-z]+$/.test(sid);
   // The proxy bridge stamps its hooks with an id of its own (proxy-<agent>-<hash>, hive.ts). It is never a Qwen
   // session: `qwen --resume` cannot open it, and recorded it flipped the key against Qwen's own id from the usage

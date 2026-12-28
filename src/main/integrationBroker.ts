@@ -63,6 +63,8 @@ interface Capability {
   grantedAt: number;
 }
 
+interface RouteAnswer { status: number; body: unknown }
+
 export interface IntegrationBrokerDeps {
   /** Resolve an integration record by id (injected — the registry). */
   getRecord: (id: string) => IntegrationRecord | undefined;
@@ -83,7 +85,13 @@ export interface IntegrationBrokerDeps {
    * the one the token was granted to, NEVER anything in the body. Absent: the
    * routes are 404.
    */
-  secrets?: (workerId: string, route: 'list' | 'read', body: unknown) => { status: number; body: unknown } | Promise<{ status: number; body: unknown }>;
+  secrets?: (workerId: string, route: 'list' | 'read', body: unknown) => RouteAnswer | Promise<RouteAnswer>;
+  /**
+   * `md-run` asks the app to report a long run (main/runWatch.ts): `POST
+   * /runs/watch` with {"workspace", "n"}. The worker id is the token's, as for
+   * `secrets`. Absent: the route is 404.
+   */
+  runs?: (workerId: string, body: unknown) => RouteAnswer | Promise<RouteAnswer>;
   /**
    * 0.5.9 (limits-bar): each engine's usage limits, for `md-limits`
    * (shared/mdLimitsScript.ts). `GET /limits` answers this object as JSON:
@@ -128,8 +136,8 @@ export interface ConnectionCallEvent {
 /** The code each broker error answer carried, for the call's log line. */
 const errorCodes = new WeakMap<ServerResponse, string>();
 
-/** A secrets request is one name. */
-const MAX_SECRETS_BODY_BYTES = 4 * 1024;
+/** A secrets request is one name, and a run is a workspace and a number. */
+const MAX_SMALL_BODY_BYTES = 4 * 1024;
 
 /** True for IPv4 loopback (127.0.0.0/8) and IPv6 ::1 (incl. v4-mapped). Mirrors slack.ts. */
 function isLoopback(addr: string): boolean {
@@ -267,7 +275,13 @@ export class IntegrationBroker {
       const route = secretsRoute[1] === 'read' ? 'read' : 'list';
       if (route === 'read' && method !== 'POST') return IntegrationBroker.sendError(res, 405, 'method_not_allowed', 'POST {"name": "<NAME>"}');
       if (route === 'list' && method !== 'GET' && method !== 'POST') return IntegrationBroker.sendError(res, 405, 'method_not_allowed', 'GET /secrets lists the names');
-      void this.secretsRequest(req, res, cap.workerId, route);
+      void this.jsonRequest(req, res, (body) => this.deps.secrets!(cap.workerId, route, body), ['secrets_failed', 'the key could not be read']);
+      return;
+    }
+    if (/^\/runs\/watch\/?(?:\?[^#]*)?$/.test(rawUrl)) {
+      if (!this.deps.runs) return IntegrationBroker.sendError(res, 404, 'not_found', 'runs are not watched here');
+      if ((req.method ?? 'GET').toUpperCase() !== 'POST') return IntegrationBroker.sendError(res, 405, 'method_not_allowed', 'POST {"workspace", "n"}');
+      void this.jsonRequest(req, res, (body) => this.deps.runs!(cap.workerId, body), ['internal', 'the run could not be noted']);
       return;
     }
     // 2a'') 0.5.9: the engines' usage limits (md-limits), and 0.5.8 (hire-defaults-058) the engines and their
@@ -361,13 +375,12 @@ export class IntegrationBroker {
     });
   }
 
-  /** One keys and secrets request: at most one short JSON body, handed to
-   *  main with the worker id the token resolved to. The answer may hold a
-   *  value, so it is never cached and never logged here. */
-  private async secretsRequest(req: IncomingMessage, res: ServerResponse, workerId: string, route: 'list' | 'read'): Promise<void> {
+  /** One request that main answers: at most one short JSON body. The answer
+   *  may hold a key's value, so it is never cached and never logged here. */
+  private async jsonRequest(req: IncomingMessage, res: ServerResponse, answer: (body: unknown) => RouteAnswer | Promise<RouteAnswer>, failure: [code: string, message: string]): Promise<void> {
     let body: unknown = {};
     try {
-      const raw = await readBodyCapped(req, MAX_SECRETS_BODY_BYTES);
+      const raw = await readBodyCapped(req, MAX_SMALL_BODY_BYTES);
       const text = raw.toString('utf8').trim();
       body = text ? JSON.parse(text) : {};
     } catch (e) {
@@ -375,12 +388,12 @@ export class IntegrationBroker {
       return IntegrationBroker.sendError(res, 400, 'bad_request', 'the body must be JSON');
     }
     try {
-      const r = await this.deps.secrets!(workerId, route, body);
+      const r = await answer(body);
       if (res.headersSent) return;
       res.writeHead(r.status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       res.end(JSON.stringify(r.body));
     } catch {
-      IntegrationBroker.sendError(res, 500, 'secrets_failed', 'the key could not be read');
+      IntegrationBroker.sendError(res, 500, ...failure);
     }
   }
 

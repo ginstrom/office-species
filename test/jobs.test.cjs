@@ -137,6 +137,25 @@ test('work with no job named belongs to the turn it was made in', async (t) => {
   assert.deepEqual(['job-2', 'job-3'].flatMap((id) => o.job(id).pieces), []);
 });
 
+test('which job the bear\'s turn is about, while it lasts', async (t) => {
+  const o = await office(t);
+  assert.equal(o.jobs.turn(), undefined);
+  o.ask('Fix the login page');
+  assert.equal(o.jobs.turn(), 'job-1');
+  o.stop();
+  assert.equal(o.jobs.turn(), undefined);
+});
+
+test('asked in the middle of a turn, the bear may be on either job: it names neither', async (t) => {
+  const o = await office(t);
+  o.ask('Fix the login page');
+  o.ask('Buy a domain');
+  assert.equal(o.jobs.turn(), undefined);
+  o.stop();
+  o.ask('Summarise the README');
+  assert.equal(o.jobs.turn(), 'job-3');
+});
+
 test('blocked, and waiting for an answer', async (t) => {
   const o = await office(t);
   o.ask('Buy a domain');
@@ -159,7 +178,8 @@ test('the bear works alone, and idle or empty is not delivered', async (t) => {
   o.say('bear', { to: 'human', act: 'note', subject: 'half way', job: 'job-1' });
   assert.equal(o.job('job-1').state, 'open');
   o.say('bear', { to: 'human', act: 'done', subject: 'It is an office of animals', job: 'job-1' });
-  assert.deepEqual(o.kinds('job-1'), ['requested', 'delivered']);
+  // His turn ended without a "done", so for a while it waited for the person.
+  assert.deepEqual(o.kinds('job-1'), ['requested', 'asks', 'delivered']);
 });
 
 test('the bear cannot deliver while work is open, unless he says to drop it', async (t) => {
@@ -316,4 +336,35 @@ test('titles are short and hold no secrets, and old jobs are forgotten', () => {
   for (let i = 0; i < JOBS_KEPT + 20; i++) book.request(`ask ${i}`);
   assert.equal(book.data.jobs.length, JOBS_KEPT);
   assert.ok(book.data.jobs.includes(kept), 'an open one stays');
+});
+
+test('a reply to a job that waits reaches the bear through the hive, about that job', async (t) => {
+  const o = await office(t);
+  o.ask('Make the release');
+  o.jobs.onHook('bear', 'Stop', undefined, undefined, undefined, { said: 'Cancel, or run it again?' });
+  // Two beats: the moment before it's said to wait has to pass.
+  o.hive.routeOnce();
+  o.hive.routeOnce();
+  assert.equal(o.job('job-1').asks.text, 'Cancel, or run it again?');
+  o.hive.send({ to: 'god', act: 'inform', subject: 'Answer about job-1', body: 'Run it again', job: 'job-1' }, 'human');
+  assert.equal(o.job('job-1').asks, undefined);
+  assert.equal(o.jobs.since().jobs.length, 1);
+  const { mail, text } = o.wake('bear');
+  assert.equal(mail[0].body, 'Run it again');
+  assert.match(text, /This turn is about job-1\b/);
+  o.say('bear', { to: 'human', act: 'done', subject: 'Released', job: 'job-1' });
+  assert.equal(o.job('job-1').state, 'delivered');
+});
+
+test('the bear can say through his outbox that what was typed is a new request', async (t) => {
+  const o = await office(t);
+  o.ask('Make the release');
+  o.jobs.onHook('bear', 'Stop', undefined, undefined, undefined, { said: 'Which branch?' });
+  // Two beats: the moment before it's said to wait has to pass.
+  o.hive.routeOnce();
+  o.hive.routeOnce();
+  o.ask('Also write the changelog');
+  o.say('bear', { to: 'human', act: 'note', job: 'job-1', new_job: true, subject: 'Write the changelog' });
+  assert.equal(o.job('job-2').title, 'Write the changelog');
+  assert.equal(o.job('job-1').asks.text, 'Which branch?');
 });

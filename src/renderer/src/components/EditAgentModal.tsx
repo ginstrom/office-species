@@ -44,6 +44,8 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     inferAgentProvider(agent.command, agent.provider)
   );
   const [model, setModel] = useState<string | undefined>(agent.model);
+  /** A provider or model was pressed here, the one it already had included. */
+  const [picked, setPicked] = useState(false);
   const [description, setDescription] = useState(agent.description);
   const [goal, setGoal] = useState(agent.goal ?? '');
 
@@ -58,12 +60,14 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     setAccent(agent.accent);
     setProvider(inferAgentProvider(agent.command, agent.provider));
     setModel(agent.model);
+    setPicked(false);
     setDescription(agent.description);
     setGoal(agent.goal ?? '');
   }, [agent.id]);
 
   const pickProvider = (id: AgentProvider) => {
     setProvider(id);
+    setPicked(true);
     if (!config) {
       setModel(undefined);
       return;
@@ -94,6 +98,8 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
       description: trimmedDescription,
       goal: trimmedGoal || undefined
     });
+    // Only a pick made here. A card that was merely opened may hold what an agent wrote in roster.json.
+    if (config && picked) void window.cth.agentSetLaunch(agent.id, { command, provider, model }).catch(() => false);
     onClose();
   };
 
@@ -215,7 +221,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                         <button
                           key={m.label}
                           type="button"
-                          onClick={() => setModel(m.id)}
+                          onClick={() => { setModel(m.id); setPicked(true); }}
                           title={m.id ?? t('editAgent.cliDefault')}
                           style={{
                             padding: '3px 8px 1px',

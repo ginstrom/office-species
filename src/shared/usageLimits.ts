@@ -100,6 +100,23 @@ export function limitWindowName(w: LimitWindow): string {
   return w.kind === '5h' ? '5 hour' : w.kind === 'weekly' ? 'weekly' : w.name ?? 'other';
 }
 
+/** How long a full window with no reset time counts as full, from its reading. */
+const WINDOW_MS: Record<LimitWindowKind, number> = { '5h': 5 * 3600_000, weekly: 7 * 86_400_000, other: 86_400_000 };
+
+/** The full window that stops a start on this engine, or null. One that has
+ *  reset since the reading doesn't, nor does one of a model group the model
+ *  isn't known to be in. Of several, the one that resets last. */
+export function fullWindow(snap: UsageLimitsSnapshot | null, engine: string | undefined, model: string | undefined, now: number): LimitWindow | null {
+  const found = snap?.engines.find((e) => e.engine === engine);
+  if (!found || found.state !== 'ok' || found.asOf === null) return null;
+  const until = (w: LimitWindow): number => w.resetsAt ?? found.asOf! + WINDOW_MS[w.kind];
+  const family = model?.toLowerCase().match(/[a-z]+/)?.[0];
+  return found.windows
+    .filter((w) => w.usedPercent >= 100 && until(w) > now)
+    .filter((w) => !w.group || (!!family && w.group.toLowerCase().split(/[^a-z]+/).includes(family)))
+    .sort((a, b) => until(b) - until(a))[0] ?? null;
+}
+
 /** The windows of an engine in reading order, Antigravity's by model group: 5 hour, weekly, then any other. */
 export function windowGroups(e: EngineLimits): Array<{ group: string | null; windows: LimitWindow[] }> {
   const rank = (w: LimitWindow): number => (w.kind === '5h' ? 0 : w.kind === 'weekly' ? 1 : 2);

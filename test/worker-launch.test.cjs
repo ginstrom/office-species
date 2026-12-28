@@ -164,3 +164,73 @@ test('main and renderer split with the SAME tokenizer (shared module)', () => {
   // renderer's. One example locks the routing through the shared function.
   assert.deepEqual(tokenizeCommand(`a "b c" 'd e' f`), ['a', 'b c', 'd e', 'f']);
 });
+
+// ─── A level's model and effort (cost-10, A9) ────────────────────────────────
+
+const args = (requestCommand, choice, over = {}) => launch({ requestCommand, choice, ...over }).args;
+
+test('one --model for every form a line can name it in', () => {
+  for (const line of ['claude --model=sonnet', 'claude --model sonnet', 'codex -m sonnet', 'codex -msonnet', 'codex --model=sonnet', 'codex -c model=sonnet']) {
+    assert.deepEqual(args(line, undefined, { requestModel: 'opus' }), line.split(' ').slice(1), line);
+  }
+});
+
+test('a choice goes right after the program name, before the line\'s own arguments and any --', () => {
+  assert.deepEqual(args('claude --verbose -- "do it"', { model: 'haiku', effort: 'low' }),
+    ['--model', 'haiku', '--effort', 'low', '--verbose', '--', 'do it']);
+  assert.deepEqual(args('claude --append-system-prompt', { model: 'opus' }, { requestModel: 'sonnet' }),
+    ['--model', 'opus', '--append-system-prompt']);
+});
+
+test('Codex takes its effort as a config key, never as --effort', () => {
+  assert.deepEqual(args('codex', { effort: 'low' }), ['-c', 'model_reasoning_effort=low']);
+  assert.deepEqual(args('codex --effort high', { effort: 'high' }), ['-c', 'model_reasoning_effort=high']);
+});
+
+test('what the line already says stays where the agent wrote it', () => {
+  assert.deepEqual(args('claude --verbose --model sonnet --effort=low', { model: 'sonnet', effort: 'low' }),
+    ['--verbose', '--model', 'sonnet', '--effort=low']);
+  assert.deepEqual(args('codex --search -c model_reasoning_effort="low"', { effort: 'low' }),
+    ['--search', '-c', 'model_reasoning_effort="low"']);
+});
+
+test('a lowered effort replaces the line\'s, and the model stays put', () => {
+  assert.deepEqual(args('claude --verbose --model sonnet --effort max', { model: 'sonnet', effort: 'high' }),
+    ['--effort', 'high', '--verbose', '--model', 'sonnet']);
+});
+
+test('what the choice leaves out comes off the line', () => {
+  assert.deepEqual(args('claude --model sonnet --effort high --verbose', { model: 'sonnet' }), ['--model', 'sonnet', '--verbose']);
+  assert.deepEqual(args('codex -c model_reasoning_effort=high --search', {}), ['--search']);
+  assert.deepEqual(args('claude', {}, { fallbackModel: 'sonnet' }), []);
+});
+
+test('a choice leaves one model on a Codex line, whatever forms it had', () => {
+  assert.deepEqual(args('codex -m a --config=model=b --search', { model: 'c' }), ['--model', 'c', '--search']);
+  assert.deepEqual(args('codex -m c -c model=c', { model: 'c' }), ['--model', 'c']);
+});
+
+test('the command shown and restored says what was passed', () => {
+  assert.equal(launch({ requestCommand: 'claude', choice: { model: 'haiku' } }).command, 'claude --model haiku');
+  assert.equal(launch({ requestCommand: 'claude --verbose', choice: {} }).command, 'claude --verbose');
+});
+
+test('A9: the flags for each level on each engine', async () => {
+  const { resolveTempLevel } = loadTs('src/main/levelGate.ts');
+  const list = async (engine) => ({ engine, source: 'app', models: [], readAt: 0 });
+  const catalog = { read: list, effortFlag: async () => true, appList: list };
+  const table = {
+    claude: { routine: ['--model', 'haiku'], normal: ['--model', 'opus'], hard: ['--model', 'opus', '--effort', 'xhigh'] },
+    codex: { routine: ['-c', 'model_reasoning_effort=low'], normal: [], hard: ['-c', 'model_reasoning_effort=xhigh'] }
+  };
+  for (const [engine, levels] of Object.entries(table)) {
+    for (const [level, flags] of Object.entries(levels)) {
+      const gate = await resolveTempLevel({
+        request: { level }, engine: {}, cloneCard: null, forRole: () => 'opus', catalog,
+        config: { defaultCommand: engine, levels: { allowed: 'hard' } }
+      });
+      // A Claude `normal` adds nothing here: the spawn path adds its model, as before.
+      assert.deepEqual(gate.launch.args, engine === 'claude' && level === 'normal' ? [] : flags, `${engine} ${level}`);
+    }
+  }
+});

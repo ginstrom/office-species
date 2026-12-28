@@ -12,10 +12,13 @@
  * any other file. hive.ts links that sessions dir under ~/.codex/sessions;
  * realpath resolves both sides, so the check holds through the link.
  */
-import { open, realpath } from 'node:fs/promises';
+import type { Stats } from 'node:fs';
+import { open, realpath, type FileHandle } from 'node:fs/promises';
 import { READ_FLAGS, guardHolds } from '../core/guardedFile';
 import { basename, extname, isAbsolute, join, relative } from 'node:path';
 import { parseCodexRateLimitsTail } from '../shared/usageLimits';
+import { countCall, type CallTally } from './telemetry';
+import { knownCallCost } from './pricing';
 
 export interface CodexUsageTail {
   input: number;
@@ -33,34 +36,42 @@ function tokenCount(value: unknown): value is number {
     && Number.isInteger(value) && value >= 0;
 }
 
+/** The totals a parsed row holds, when it is a valid token_count event. */
+function tokenCountRow(row: unknown): CodexUsageTail | null {
+  if (!row || typeof row !== 'object') return null;
+  const event = row as { timestamp?: unknown; type?: unknown; payload?: unknown };
+  if (event.type !== 'event_msg' || !event.payload || typeof event.payload !== 'object') return null;
+  const payload = event.payload as { type?: unknown; info?: unknown };
+  if (payload.type !== 'token_count' || !payload.info || typeof payload.info !== 'object') return null;
+  const usage = (payload.info as { total_token_usage?: unknown }).total_token_usage;
+  if (!usage || typeof usage !== 'object') return null;
+  const totals = usage as Record<string, unknown>;
+  const inputTokens = totals.input_tokens;
+  const cachedTokens = totals.cached_input_tokens;
+  const outputTokens = totals.output_tokens;
+  const cacheWriteTokens = totals.cache_write_input_tokens ?? 0;
+  const ts = typeof event.timestamp === 'string' ? Date.parse(event.timestamp) : NaN;
+  if (!tokenCount(inputTokens) || !tokenCount(cachedTokens) || !tokenCount(outputTokens)
+    || !tokenCount(cacheWriteTokens) || cachedTokens + cacheWriteTokens > inputTokens || !Number.isFinite(ts)) return null;
+  // OpenAI's input_tokens holds both the cache reads and the cache writes
+  // (developers.openai.com/api/docs/guides/prompt-caching, checked 26 Dec 2026).
+  return {
+    input: inputTokens - cachedTokens - cacheWriteTokens,
+    output: outputTokens,
+    cacheRead: cachedTokens,
+    cacheCreation: cacheWriteTokens,
+    ts
+  };
+}
+
 /** Parse the newest valid cumulative token_count event in a JSONL tail. */
 export function parseCodexUsageTail(text: string): CodexUsageTail | null {
   const lines = text.split(/\r?\n/);
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     let row: unknown;
     try { row = JSON.parse(lines[i]); } catch { continue; }
-    if (!row || typeof row !== 'object') continue;
-    const event = row as { timestamp?: unknown; type?: unknown; payload?: unknown };
-    if (event.type !== 'event_msg' || !event.payload || typeof event.payload !== 'object') continue;
-    const payload = event.payload as { type?: unknown; info?: unknown };
-    if (payload.type !== 'token_count' || !payload.info || typeof payload.info !== 'object') continue;
-    const usage = (payload.info as { total_token_usage?: unknown }).total_token_usage;
-    if (!usage || typeof usage !== 'object') continue;
-    const totals = usage as Record<string, unknown>;
-    const inputTokens = totals.input_tokens;
-    const cachedTokens = totals.cached_input_tokens;
-    const outputTokens = totals.output_tokens;
-    const cacheWriteTokens = totals.cache_write_input_tokens ?? 0;
-    const ts = typeof event.timestamp === 'string' ? Date.parse(event.timestamp) : NaN;
-    if (!tokenCount(inputTokens) || !tokenCount(cachedTokens) || !tokenCount(outputTokens)
-      || !tokenCount(cacheWriteTokens) || cachedTokens > inputTokens || !Number.isFinite(ts)) continue;
-    return {
-      input: inputTokens - cachedTokens,
-      output: outputTokens,
-      cacheRead: cachedTokens,
-      cacheCreation: cacheWriteTokens,
-      ts
-    };
+    const found = tokenCountRow(row);
+    if (found) return found;
   }
   return null;
 }
@@ -80,22 +91,135 @@ export function readCodexRateLimits(path: string, agentCodexHome?: string): Prom
   return readCodexTail(path, agentCodexHome, parseCodexRateLimitsTail);
 }
 
+/** Open a session file for reading, only when it is a regular .jsonl file inside the agent's own sessions. */
+async function openOwnRollout(path: string, agentCodexHome: string | undefined): Promise<{ file: FileHandle; opened: Stats } | null> {
+  const resolvedPath = await realpath(path);
+  if (extname(resolvedPath).toLowerCase() !== '.jsonl') return null;
+
+  if (!agentCodexHome) return null;
+  const resolvedRoot = await realpath(join(agentCodexHome, 'sessions'));
+  if (!isWithin(resolvedRoot, resolvedPath)) return null;
+
+  // Never a plain open: a named pipe swapped in for the file would hold it for good.
+  const file = await open(resolvedPath, READ_FLAGS);
+  try {
+    const opened = await file.stat();
+    // A regular file only, asked of the opened handle (src/core/guardedFile.ts).
+    if (guardHolds(path, opened)) return { file, opened };
+  } catch (e) {
+    await file.close();
+    throw e;
+  }
+  await file.close();
+  return null;
+}
+
+/** What one session file has said about a temp so far, and how far it was read. */
+export interface CodexAttemptFile {
+  /** Bytes read, up to the last whole line. */
+  offset: number;
+  ino: number;
+  /** The newest totals, and their input + output: a row that raises it is a call. */
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number } | null;
+  total: number;
+  tally: CallTally;
+  /** The list price of the calls so far, each priced by itself. */
+  usd: number;
+  /** Set when a call could not be priced: `usd` then leaves it out. */
+  unpriced: boolean;
+  /** From the newest turn_context. */
+  model: string;
+  effort: string;
+}
+
+/** A line longer than this is skipped. It holds neither of the rows wanted. */
+const MAX_LINE_BYTES = 8 * 1024 * 1024;
+
+function noteAttemptLine(state: CodexAttemptFile, line: string): void {
+  if (!line.includes('token_count') && !line.includes('turn_context')) return;
+  let row: unknown;
+  try { row = JSON.parse(line); } catch { return; }
+  if (!row || typeof row !== 'object') return;
+  const event = row as { type?: unknown; payload?: { model?: unknown; effort?: unknown } };
+  if (event.type === 'turn_context') {
+    if (typeof event.payload?.model === 'string') state.model = event.payload.model;
+    state.effort = typeof event.payload?.effort === 'string' ? event.payload.effort : '';
+    return;
+  }
+  const found = tokenCountRow(row);
+  if (!found) return;
+  state.tokens = { input: found.input, output: found.output, cacheRead: found.cacheRead, cacheWrite: found.cacheCreation };
+  const total = found.input + found.cacheRead + found.cacheCreation + found.output;
+  if (total > state.total) {
+    countCall(state.tally, state.model, state.effort);
+    const cost = callCost(state.model, row, total - state.total);
+    if (cost === null) state.unpriced = true;
+    else state.usd += cost;
+  }
+  state.total = total;
+}
+
+/** What the call behind a token_count row cost, from its `last_token_usage`. Null when
+ *  the model has no price, or those figures don't account for all the total rose by. */
+function callCost(model: string, row: unknown, rose: number): number | null {
+  const { payload } = row as { payload: { info: { last_token_usage?: unknown } } };
+  const last = tokenCountRow({ ...(row as object), payload: { ...payload, info: { total_token_usage: payload.info.last_token_usage } } });
+  if (!last || last.input + last.cacheRead + last.cacheCreation + last.output !== rose) return null;
+  return knownCallCost(model, {
+    inputTokens: last.input, outputTokens: last.output, cacheReadTokens: last.cacheRead, cacheWriteTokens: last.cacheCreation
+  });
+}
+
+/** Read on from `prior` (or from the start) with the same guards as the tail
+ *  reads. `prior` is left as it was. Null when the file may not be read. */
+export async function readCodexAttempt(path: string, agentCodexHome: string | undefined, prior?: CodexAttemptFile): Promise<CodexAttemptFile | null> {
+  try {
+    const own = await openOwnRollout(path, agentCodexHome);
+    if (!own) return null;
+    const { file, opened } = own;
+    try {
+      const goOn = prior && prior.ino === opened.ino && prior.offset <= opened.size ? prior : undefined;
+      const state: CodexAttemptFile = goOn
+        ? { ...goOn, tally: new Map([...goOn.tally].map(([m, v]) => [m, { calls: v.calls, efforts: new Map(v.efforts) }])) }
+        : { offset: 0, ino: opened.ino, tokens: null, total: 0, tally: new Map(), usd: 0, unpriced: false, model: '', effort: '' };
+      let position = state.offset;
+      let carry: Buffer[] = [];
+      let carried = 0;
+      const block = Buffer.allocUnsafe(READ_BLOCK_BYTES);
+      while (position < opened.size) {
+        const { bytesRead } = await file.read(block, 0, Math.min(block.length, opened.size - position), position);
+        if (!bytesRead) break;
+        let start = 0;
+        for (let end = block.indexOf(10); end !== -1 && end < bytesRead; end = block.indexOf(10, start)) {
+          if (carried <= MAX_LINE_BYTES) noteAttemptLine(state, Buffer.concat([...carry, block.subarray(start, end)]).toString('utf8'));
+          carry = [];
+          carried = 0;
+          start = end + 1;
+          state.offset = position + start;
+        }
+        if (start < bytesRead) {
+          carried += bytesRead - start;
+          if (carried <= MAX_LINE_BYTES) carry.push(Buffer.from(block.subarray(start, bytesRead)));
+          else carry = [];
+        }
+        position += bytesRead;
+      }
+      return state;
+    } finally {
+      await file.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
 /** The newest row `parse` finds in the final 1 MiB, confined to the agent's own sessions. */
 async function readCodexTail<T>(path: string, agentCodexHome: string | undefined, parse: (text: string) => T | null): Promise<T | null> {
   try {
-    const resolvedPath = await realpath(path);
-    if (extname(resolvedPath).toLowerCase() !== '.jsonl') return null;
-
-    if (!agentCodexHome) return null;
-    const resolvedRoot = await realpath(join(agentCodexHome, 'sessions'));
-    if (!isWithin(resolvedRoot, resolvedPath)) return null;
-
-    // Never a plain open: a named pipe swapped in for the file would hold it for good.
-    const file = await open(resolvedPath, READ_FLAGS);
+    const own = await openOwnRollout(path, agentCodexHome);
+    if (!own) return null;
+    const { file, opened } = own;
     try {
-      const opened = await file.stat();
-      // A regular file only, asked of the opened handle (src/core/guardedFile.ts).
-      if (!guardHolds(path, opened)) return null;
       const size = opened.size;
       const firstByte = Math.max(0, size - MAX_TAIL_BYTES);
       let position = size;

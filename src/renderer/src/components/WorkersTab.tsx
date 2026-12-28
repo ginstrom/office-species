@@ -4,6 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
 import { useStore } from '@/store/store';
 import { spanWords } from '@/i18n/time';
+import type { CatalogAnswer } from '@shared/levels';
+import { FinishedTemps } from './temps/FinishedTemps';
+import { fmtTokens, modelLabel, relAge } from './temps/words';
 
 /**
  * WORKERS — live god-triggered ephemeral Slack workers (the Phase-1 spawn loop):
@@ -20,22 +23,6 @@ type WorkerSnapshot = WorkersData['live'][number];
 type PreservedWorktreeSnapshot = WorkersData['preserved'][number];
 
 const POLL_MS = 2000;
-
-function relAge(ms: number): string {
-  if (ms < 1000) return '0s';
-  const s = Math.round(ms / 1000);
-  if (s < 90) return `${s}s`;
-  const m = Math.round(s / 60);
-  if (m < 90) return `${m}m`;
-  const h = Math.round(m / 60);
-  return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
-}
-
-function fmtTokens(n: number): string {
-  if (n < 1000) return String(n);
-  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
-  return `${(n / 1_000_000).toFixed(2)}M`;
-}
 
 const card: React.CSSProperties = {
   background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
@@ -66,11 +53,35 @@ function StatusBadge({ w }: { w: WorkerSnapshot }) {
   );
 }
 
+/** The level, model, effort and reason a running temp was started on. */
+function LevelLines({ w, catalogs }: { w: WorkerSnapshot; catalogs: CatalogAnswer[] }) {
+  const { t } = useTranslation();
+  const parts = [
+    w.level && t(`levels.name.${w.level}`),
+    w.levelReason !== 'no-levels' && (w.model ? modelLabel(catalogs, w.model) : t('levels.temp.ownModel')),
+    w.levelReason !== 'no-levels' && (w.effort ? t('levels.temp.effort', { effort: w.effort }) : t('levels.temp.ownEffort')),
+    w.levelReason && t(`levels.temp.reason.${w.levelReason}`)
+  ].filter(Boolean);
+  const notes = w.levelNotes ?? [];
+  const line: React.CSSProperties = { fontFamily: 'var(--cth-font-ui)', fontSize: 11, lineHeight: '16px', color: 'var(--cth-ink-700)', overflowWrap: 'anywhere' };
+  return (
+    <div data-level-lines style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      {parts.length > 0 && <div style={{ ...line, color: 'var(--cth-ink-900)' }}>{parts.join(' · ')}</div>}
+      {notes.map((note) => <div key={note} style={line}>{t(`levels.temp.note.${note}`)}</div>)}
+      {w.why && <div dir="auto" style={line}>{t('levels.temp.why', { why: w.why })}</div>}
+    </div>
+  );
+}
+
 export function WorkersTab() {
   const { t } = useTranslation();
   const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? defaultGodName();
   const [data, setData] = useState<WorkersData | null>(null);
   const [stopping, setStopping] = useState<Record<string, boolean>>({});
+
+  const [catalogs, setCatalogs] = useState<CatalogAnswer[]>([]);
+  // For the models' names. Without them the IDs are shown.
+  useEffect(() => { window.cth.engineCatalog().then(setCatalogs).catch(() => { /* IDs then */ }); }, []);
 
   const refresh = useCallback(() => {
     window.cth.listWorkers().then(setData).catch(() => { /* main not ready */ });
@@ -135,6 +146,7 @@ export function WorkersTab() {
                     {w.releasing || stopping[w.workerId] ? t('workersTab.stoppingEllipsis') : t('workersTab.stop')}
                   </PixelButton>
                 </div>
+                <LevelLines w={w} catalogs={catalogs} />
                 <div style={metaRow}>
                   <span title={t('workersTab.workerIdTitle')}>{w.workerId}</span>
                   <span title={t('workersTab.baseBranchTitle')}>{t('workersTab.base', { branch: w.baseBranch })}</span>
@@ -151,6 +163,8 @@ export function WorkersTab() {
           </div>
         )}
       </div>
+
+      <FinishedTemps catalogs={catalogs} heading={sectionHead} />
 
       {preserved.length > 0 && (
         <div>

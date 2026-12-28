@@ -1,7 +1,7 @@
 /**
  * THE FLOOR LOCK (0.5.3, B23 part 2, Creed 23 Sep 2026). One floor per hive.
  *
- * A hive's hook socket (`<hive>/hooks.sock`) is bound by whichever process
+ * A hive's hook socket (`hooks.sock`, hivePrivate.ts) is bound by whichever process
  * opened the hive last: HookServer.start() removes an existing socket file as
  * stale and listens on the path, and stop() removes it again. With two floors
  * (two app processes, each with its own userData) on ONE hive, the second

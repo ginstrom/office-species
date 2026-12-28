@@ -17,7 +17,7 @@
  *
  * 🔒 PII: raw OTel records carry `user.email`, `user.account_id/uuid`,
  * `organization.id` and a hashed `user.id`. We read ONLY an allowlist of keys
- * ({agent.id, session.id, model, token type, cost, tool fields}) and never
+ * ({agent.id, session.id, model, effort, token type, cost, tool fields}) and never
  * persist a raw record — so everything this module emits is PII-free BY
  * CONSTRUCTION. Downstream durable stores (Lane A's cost-ledger, Lane B's
  * SQLite) inherit that guarantee and must never persist a raw record either.
@@ -55,6 +55,8 @@ export interface AgentUsageSample {
   usd: number;
   /** `usd` leaves out a model with no price (transcript fallback only). */
   usdUnknown?: boolean;
+  /** One model made all these tokens (transcript fallback only). */
+  oneModel?: boolean;
 }
 
 /** Breaker state, emitted by Lane A's policy on `control:breakerState` and
@@ -107,6 +109,50 @@ interface SessionAccum {
   usd: number;
 }
 
+/** The model calls one agent has made, from its `api_request` logs. */
+export interface AgentCalls {
+  calls: number;
+  /** The model with the most calls, and the effort most of those ran at. */
+  model?: string;
+  effort?: string;
+  /** How many different models were called. */
+  models: number;
+}
+
+/** model → calls, and how many of them ran at each effort. */
+export type CallTally = Map<string, { calls: number; efforts: Map<string, number> }>;
+
+export function countCall(tally: CallTally, model: string, effort: string): void {
+  let row = tally.get(model);
+  if (!row) { row = { calls: 0, efforts: new Map() }; tally.set(model, row); }
+  row.calls += 1;
+  if (effort) row.efforts.set(effort, (row.efforts.get(effort) ?? 0) + 1);
+}
+
+/** One summary of several tallies (an agent's Codex session files). */
+export function summarizeCalls(tallies: Iterable<CallTally>): AgentCalls | null {
+  const all: CallTally = new Map();
+  for (const tally of tallies) {
+    for (const [model, { calls, efforts }] of tally) {
+      let row = all.get(model);
+      if (!row) { row = { calls: 0, efforts: new Map() }; all.set(model, row); }
+      row.calls += calls;
+      for (const [effort, n] of efforts) row.efforts.set(effort, (row.efforts.get(effort) ?? 0) + n);
+    }
+  }
+  if (!all.size) return null;
+  const most = <T>(entries: [string, T][], size: (v: T) => number): [string, T] | undefined =>
+    entries.sort((a, b) => size(b[1]) - size(a[1]))[0];
+  const named = [...all].filter(([model]) => model);
+  const [model, row] = most(named, (v) => v.calls) ?? [undefined, undefined];
+  return {
+    calls: [...all.values()].reduce((n, v) => n + v.calls, 0),
+    model,
+    effort: row && most([...row.efforts], (n) => n)?.[0],
+    models: named.length
+  };
+}
+
 const MAX_BODY_BYTES = 8 * 1024 * 1024; // OTLP batches are small; cap unauth peers.
 const SPAN_RING_CAP = 200; // rich spans retained per agent for the waterfall.
 
@@ -145,6 +191,10 @@ export class TelemetryCollector {
   private readonly agentSessions = new Map<string, Set<string>>();
   /** agentId → ring buffer of recent tool spans. */
   private readonly spans = new Map<string, ToolSpan[]>();
+  /** agentId → its model calls, and when a call and a metric last arrived. */
+  private readonly agentCalls = new Map<string, CallTally>();
+  private readonly lastCallAt = new Map<string, number>();
+  private readonly lastMetricAt = new Map<string, number>();
   /** Push subscribers (Lane A breaker + dashboard). */
   private readonly usageSubs = new Set<(s: AgentUsageSample) => void>();
   /** api_error subscribers — feeds Lane A's breaker error-storm trip (#6), which
@@ -238,6 +288,20 @@ export class TelemetryCollector {
     }
     this.agentSessions.delete(agentId);
     this.spans.delete(agentId);
+    this.agentCalls.delete(agentId);
+    this.lastCallAt.delete(agentId);
+    this.lastMetricAt.delete(agentId);
+  }
+
+  /** The agent's model calls so far, or null when none were reported. */
+  getAgentCalls(agentId: string): AgentCalls | null {
+    const tally = this.agentCalls.get(agentId);
+    return tally ? summarizeCalls([tally]) : null;
+  }
+
+  /** True when both a model call and a metric arrived at or after `since`. */
+  figuresSince(agentId: string, since: number): boolean {
+    return (this.lastCallAt.get(agentId) ?? -1) >= since && (this.lastMetricAt.get(agentId) ?? -1) >= since;
   }
 
   /** Recent tool spans for the per-agent waterfall (#7B.2), oldest→newest. */
@@ -345,7 +409,10 @@ export class TelemetryCollector {
         }
       }
     }
-    for (const agentId of touched) this.publishUsage(agentId);
+    for (const agentId of touched) {
+      this.lastMetricAt.set(agentId, Date.now());
+      this.publishUsage(agentId);
+    }
   }
 
   private ingestLogs(body: unknown): void {
@@ -360,7 +427,12 @@ export class TelemetryCollector {
           const agentId = str(attrs['agent.id']) || str(resAttrs['agent.id']);
           const sessionId = str(attrs['session.id']);
           if (!agentId) continue;
-          if (name === 'tool_result') {
+          if (name === 'api_request' || name === 'claude_code.api_request') {
+            let tally = this.agentCalls.get(agentId);
+            if (!tally) { tally = new Map(); this.agentCalls.set(agentId, tally); }
+            countCall(tally, normalizeModel(str(attrs['model'])), str(attrs['effort']));
+            this.lastCallAt.set(agentId, Date.now());
+          } else if (name === 'tool_result') {
             const span: ToolSpan = {
               agentId,
               sessionId,
@@ -461,7 +533,8 @@ export class TelemetryCollector {
       cacheCreation: u.cacheWriteTokens,
       model: u.model ?? '',
       usd: u.estimatedCostUsd,
-      usdUnknown: u.costUnknown
+      usdUnknown: u.costUnknown,
+      oneModel: u.oneModel
     };
   }
 
@@ -552,7 +625,7 @@ interface ResourceLogs { resource?: { attributes?: OtelKV[] }; scopeLogs?: { log
  *  user.email, user.account_id/uuid, organization.id, user.id) is ignored, so
  *  nothing this module emits can carry identity. */
 const ATTR_ALLOWLIST = new Set([
-  'agent.id', 'agent.name', 'session.id', 'model', 'type',
+  'agent.id', 'agent.name', 'session.id', 'model', 'effort', 'type',
   'tool_name', 'success', 'duration_ms', 'decision', 'event.name', 'error', 'message'
 ]);
 

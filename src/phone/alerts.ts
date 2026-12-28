@@ -1,0 +1,193 @@
+/**
+ * ALERTS ON THIS PHONE (design 4.7): the switch for each kind, and keeping the
+ * office's copy of the subscription current.
+ *
+ * Asking for alerts and reading the subscription can reject, or never answer (it
+ * does on the iPhone simulator), so each has a time limit and says it failed.
+ *
+ * No React, no DOM: the connection, the platform and the timer are handed in.
+ */
+import type { AlertKind } from '../shared/phone/protocol';
+import type { StepId } from '../shared/phone/trust';
+import type { PhoneView } from './connection';
+import type { PhonePlatform } from './platform/types';
+
+export type AlertProblem = { why: 'failed' | 'denied' | 'needs-install' | 'unsupported'; steps: StepId[] };
+export interface AlertsState {
+  busy: boolean;
+  /** The kinds that are on and can arrive. */
+  on: AlertKind[];
+  /** Turned on, and nothing can arrive: a tap sets it up again. */
+  stopped: boolean;
+  problem: AlertProblem | null;
+}
+
+export interface AlertsDeps {
+  connection: {
+    view(): PhoneView;
+    subscribe(cb: () => void): () => void;
+    setAlerts(kinds: AlertKind[], subscription: PushSubscriptionJSON | null): void;
+  };
+  platform: Pick<PhonePlatform, 'askForAlerts' | 'currentSubscription'>;
+  clock: { setTimeout(cb: () => void, ms: number): unknown; clearTimeout(handle: unknown): void };
+  /** Is the app on screen? It also connects behind another app, and what nobody saw has to stay. */
+  visible(): boolean;
+  /** Take away the alerts this app has shown. */
+  clear(): void;
+  /** Give up the subscription itself. */
+  unsubscribe(): Promise<void>;
+}
+
+/** The permission question is inside it, so there is time to read it. */
+const LIMIT_MS = 60_000;
+
+export class PhoneAlerts {
+  private listeners = new Set<() => void>();
+  private busy = false;
+  /** This phone has no subscription to give. */
+  private lost = false;
+  private problem: AlertProblem | null = null;
+  private connected = false;
+  /** Sent, and not yet in a `welcome`. */
+  private asked: AlertKind[] | null = null;
+  private heard: PhoneView['alerts'] = null;
+  /** The last subscription this phone was seen to have. */
+  private known: PushSubscriptionJSON | null = null;
+  /** Rises at each tap, so that what was being looked up before it is not sent after it. */
+  private taps = 0;
+  private current: AlertsState;
+
+  constructor(private deps: AlertsDeps) {
+    this.current = this.worked();
+    deps.connection.subscribe(() => this.changed());
+    this.changed();
+  }
+
+  state(): AlertsState { return this.current; }
+
+  subscribe(cb: () => void): () => void {
+    this.listeners.add(cb);
+    return () => { this.listeners.delete(cb); };
+  }
+
+  private worked(): AlertsState {
+    const alerts = this.deps.connection.view().alerts;
+    const stopped = !!alerts?.kinds.length && (alerts.stopped || this.lost);
+    return { busy: this.busy, on: stopped ? [] : alerts?.kinds ?? [], stopped, problem: this.problem };
+  }
+
+  private update(): void {
+    const next = this.worked();
+    if (JSON.stringify(next) === JSON.stringify(this.current)) return;
+    this.current = next;
+    for (const cb of [...this.listeners]) cb();
+  }
+
+  private changed(): void {
+    const { link, alerts } = this.deps.connection.view();
+    if (alerts !== this.heard) {
+      this.heard = alerts;
+      // The office's answer to what was sent: it takes only Apple's and Google's push services.
+      if (this.asked && alerts && !this.asked.every((k) => alerts.kinds.includes(k))) this.problem = { why: 'failed', steps: [] };
+      this.asked = null;
+    }
+    const connected = link === 'connected';
+    const opened = connected && !this.connected;
+    this.connected = connected;
+    this.update();
+    if (opened) void this.open();
+  }
+
+  /** What the person last asked for: the office's answer may not be here yet. */
+  private wanted(): AlertKind[] {
+    return this.asked ?? this.deps.connection.view().alerts?.kinds ?? [];
+  }
+
+  private limited<T>(work: Promise<T>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const late = this.deps.clock.setTimeout(() => reject(new Error('no answer')), LIMIT_MS);
+      work.then(resolve, reject).finally(() => this.deps.clock.clearTimeout(late));
+    });
+  }
+
+  /** The app came to the front, or left it. */
+  front(visible: boolean): void {
+    if (visible && this.connected) this.deps.clear();
+  }
+
+  /** Each time it connects: alerts are cleared if somebody is looking, and the office hears of a new subscription. */
+  private async open(): Promise<void> {
+    if (this.deps.visible()) this.deps.clear();
+    if (!this.wanted().length || this.busy) return;
+    const taps = this.taps;
+    let subscription: PushSubscriptionJSON | null = null;
+    try {
+      subscription = await this.limited(this.deps.platform.currentSubscription());
+    } catch {
+      this.problem = { why: 'failed', steps: [] };
+    }
+    if (taps !== this.taps) return this.update();
+    this.lost = !subscription;
+    if (subscription && this.wanted().length) this.send(this.wanted(), subscription);
+    this.update();
+  }
+
+  private send(kinds: AlertKind[], subscription: PushSubscriptionJSON | null): void {
+    if (this.deps.connection.view().link !== 'connected') return;
+    this.asked = kinds;
+    this.known = subscription ?? this.known;
+    this.deps.connection.setAlerts(kinds, subscription);
+  }
+
+  /** A tap on a switch. Turning on has to ask before anything is awaited, while the tap counts. */
+  set(kind: AlertKind, on: boolean): void {
+    const alerts = this.deps.connection.view().alerts;
+    if (!alerts || this.busy) return;
+    const others = this.wanted().filter((k) => k !== kind);
+    this.taps++;
+    this.problem = null;
+    if (!on && others.length === 0) {
+      this.lost = false;
+      this.send([], null);
+      return this.update();
+    }
+    this.busy = true;
+    void (on ? this.turnOn([...others, kind]) : this.turnOff(others)).finally(() => {
+      this.busy = false;
+      this.update();
+    });
+    this.update();
+  }
+
+  private async turnOn(kinds: AlertKind[]): Promise<void> {
+    try {
+      const answer = await this.limited(this.deps.platform.askForAlerts(this.deps.connection.view().alerts!.key));
+      if (!answer.ok) {
+        this.problem = { why: answer.why, steps: answer.steps };
+        return;
+      }
+      this.lost = false;
+      this.send(kinds, answer.subscription);
+    } catch {
+      this.problem = { why: 'failed', steps: [] };
+    }
+  }
+
+  /** The kinds that stay need a subscription: none is sent only with none left. */
+  private async turnOff(kinds: AlertKind[]): Promise<void> {
+    let subscription: PushSubscriptionJSON | null = null;
+    try {
+      subscription = await this.limited(this.deps.platform.currentSubscription());
+    } catch { /* the one heard last, then */ }
+    subscription ??= this.known;
+    if (subscription) this.send(kinds, subscription);
+    else this.problem = { why: 'failed', steps: [] };
+  }
+
+  /** "Forget this office". One that can't be dropped is found gone by the push service, or stays unused. */
+  async forget(): Promise<void> {
+    this.taps++;
+    this.known = null;
+    await this.limited(this.deps.unsubscribe()).catch(() => {});
+  }
+}

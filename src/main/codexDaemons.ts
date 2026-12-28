@@ -3,7 +3,7 @@
  * ends, when the app quits, and at launch for the ones an earlier run left.
  *
  * enableCodexRemoteForSpawn (index.ts) runs `codex app-server daemon start`
- * with CODEX_HOME set to a short alias (/tmp/mdc/<8 hex>, codexRemote.ts).
+ * with CODEX_HOME set to a short alias (~/.office-species/c/<8 hex>, codexRemote.ts).
  * Codex detaches that daemon at once, so it never dies with the agent or the
  * app. Nothing stopped it: measured on one Mac, 13 idle daemons and 13 helper
  * loops, about 1 GB, none with a terminal attached.
@@ -27,7 +27,7 @@
 import { execFile } from 'node:child_process';
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { codexRemoteAliasPath, CODEX_REMOTE_ALIAS_ROOT } from '../shared/codexRemote';
+import { codexRemoteAliasPath, CODEX_REMOTE_OLD_ALIAS_ROOT } from '../shared/codexRemote';
 import { isRecordedCodex, stopProcesses, theProcesses, type Processes, type RecordedCodex } from './agentCommands';
 import { parsePsIdentities, type ProcessIdentity } from './staleAgents';
 
@@ -134,6 +134,13 @@ export class CodexDaemons {
     return this.left.get(agentId)?.find((this.deps.sys ?? theProcesses).alive) ?? null;
   }
 
+  /** Before a fresh start: stop what this home's pid files name, remembered or not, so the daemon that
+   *  serves the agent is started with this spawn's environment. Answers what is still there. */
+  async replace(agentId: string, home: string): Promise<number[]> {
+    this.refs.delete(agentId);
+    return (await stopCodexDaemon({ home }, this.deps, { now: true })).left;
+  }
+
   /** The agent ended for good: stop its daemon. Fire and forget for callers.
    *  `now` when the command it is running has to go too. */
   stop(agentId: string, now = false): Promise<void> {
@@ -155,16 +162,18 @@ export class CodexDaemons {
   /** Launch: daemons an earlier run left (a crash, a force quit, an older
    *  build). Only links the app made for an agent of THIS hive, checked by
    *  recomputing the alias; links into another hive belong to another app.
-   *  An agent that is live, or started by this run, is skipped. One at a time. */
-  sweep(o: { hiveRoot: string; live: ReadonlySet<string>; aliasRoot?: string }): Promise<string[]> {
+   *  An agent that is live, or started by this run, is skipped. One at a time.
+   *  An older build's links are under /tmp and lead to homes in the hive, which
+   *  were moved out of it just before with their pid files (hivePrivate.ts).
+   *  `after` runs before any start that waits for the sweep. */
+  sweep(o: { agentsDir: string; live: ReadonlySet<string>; aliasRoot: string; old?: { agentsDir: string; aliasRoot?: string }; after?: () => void }): Promise<string[]> {
     const run = async (): Promise<string[]> => {
       if ((this.deps.platform ?? process.platform) === 'win32') return [];
-      const root = o.aliasRoot ?? CODEX_REMOTE_ALIAS_ROOT;
-      const agentsDir = resolve(o.hiveRoot, 'agents') + sep;
-      let names: string[] = [];
-      try { names = readdirSync(root); } catch { return []; }
       const stopped: string[] = [];
-      for (const name of names) {
+      const places = [{ root: o.aliasRoot, agentsDir: resolve(o.agentsDir) + sep }];
+      if (o.old) places.push({ root: o.old.aliasRoot ?? CODEX_REMOTE_OLD_ALIAS_ROOT, agentsDir: resolve(o.old.agentsDir) + sep });
+      const links = places.flatMap((p) => { try { return readdirSync(p.root).map((name) => ({ ...p, name })); } catch { return []; } });
+      for (const { root, agentsDir, name } of links) {
         const alias = join(root, name);
         let target: string;
         try {
@@ -177,7 +186,7 @@ export class CodexDaemons {
         if (!agentId || o.live.has(agentId) || this.refs.has(agentId)) continue;
         if (codexRemoteAliasPath(target, agentId, root) !== alias) continue;
         try {
-          const r = await stopCodexDaemon({ home: alias }, this.deps, { now: true });
+          const r = await stopCodexDaemon({ home: join(o.agentsDir, agentId, '.codex') }, this.deps, { now: true });
           if (r.left.length) this.left.set(agentId, r.left);
           if (r.ran) stopped.push(agentId);
         } catch (e) { this.deps.log?.('[codex-daemon] sweep error:', e); }
@@ -185,7 +194,7 @@ export class CodexDaemons {
       if (stopped.length) this.deps.log?.('[codex-daemon] launch sweep stopped leftovers of', stopped);
       return stopped;
     };
-    const p = run();
+    const p = run().then((stopped) => { o.after?.(); return stopped; });
     this.sweeping = p.catch(() => undefined);
     return p;
   }

@@ -184,7 +184,22 @@ they follow the same shape: a brokered, credential-free call discoverable at run
 time. Pair them with the temporal skills above — resolve the date window first,
 then pass those concrete ISO bounds to the integration query.
 
-## 4. Usage limits — `md-limits`
+## 4. Running tests — `md-run`
+
+`md-run` keeps a command's whole output in the hive and prints a short receipt:
+the result, and the names of the tests that failed. Run tests with it, pass run
+numbers and not pasted logs, and don't poll.
+
+    md-run [--timeout 30m] [--label "unit tests"] -- <command>
+    md-run show <n> [--lines A-B] [--grep <pattern>] [--failure <id>]
+    md-run list
+
+It runs the command without a shell, so a pipe or `&&` needs
+`md-run -- sh -c '...'`. In ask-first mode `md-run` asks like any other command.
+
+<!-- md-run:when-it-ends -->
+
+## 5. Usage limits — `md-limits`
 
 `md-limits` prints each engine's usage limits: Claude Code, Codex,
 Antigravity (per model group) and OpenCode: the percent used of each window
@@ -202,7 +217,7 @@ the engine reports, when it resets, and how old the reading is.
   is not zero. "not available" means the engine reports no limits (OpenCode, or
   Codex signed in with an API key).
 
-## 5. Engines and models — `md-models`
+## 6. Engines and models — `md-models`
 
 `md-models` lists every engine this app can start an agent on, with its
 models, and says which engines are installed and signed in on this computer.
@@ -213,13 +228,30 @@ same as JSON, every model included.
   spawn request (`spawn-requests/`).
 - `"provider"` is the id in quotes (`"claude"`, `"codex"`); `"model"` is one
   of that engine's model ids. Leave `"model"` out for the engine's default.
+- A temp runs one of these engines and nothing else. A `"command"` that is a
+  path, a script or a wrapper is refused. A flag other than the model and
+  effort needs the human's yes, or is refused, so leave flags out.
+- A temp's `"cwd"` is a project the human has picked, or a folder in the office.
+  Any other folder waits for their yes in Settings, Agents & Models. So does one
+  whose own Claude Code or Codex files would run programs (hooks, MCP servers).
+  Tell the human, and send the request again under a new id once they allow it.
+- For a temp, give a `"level"` and a short `"why"` rather than a model:
+  `routine` for a mechanical job with a clear check, `normal` (the default) for
+  everything else, `hard` for diagnosis `normal` couldn't finish or a job the
+  human calls hard. For `hard`, or any model or higher effort not in the
+  allowed rows, even a cheaper one, the app asks the human in ASK ME. Don't ask in chat as well.
+- The app starts a stuck temp's job again one level up. Don't start a second
+  temp for it: its `done` reaches you as a note, and a report comes at the end.
+  If a finished answer is wrong, send a request that has only
+  `{"retryOf": "<id>", "because": "<what is wrong>"}`.
+- If a job is only running a command, use `md-run` and start no temp.
 - Pick an engine that is installed and signed in. One that is signed out
   needs the human to sign it in first; one not installed cannot start.
 - "sign in not known" means the engine has no status the app can read; it
   may well work. It is never a reason to guess a different engine.
 - It shows no key, token or account, and costs nothing to run.
 
-## 6. Boundaries
+## 7. Boundaries
 
 - **Contacting the user is opt in.** Use email, Slack direct messages, Telegram
   or another external channel only when the user explicitly chose that channel

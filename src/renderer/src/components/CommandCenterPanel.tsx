@@ -33,6 +33,7 @@ import { isComposingKey } from '@shared/imeGuard';
 import { useRtl } from '@/i18n/useDirection';
 import { CommandField } from './CommandField';
 import { planAgentRestart } from '@shared/agentRestart';
+import { typedLaunch, type AgentLaunch } from '@shared/agentLaunch';
 import { withModel, type RecommendedModel } from '@shared/recommendedModel';
 import { applyFloorDelivery } from './floorDelivery';
 import { mainText, caughtText } from '@/i18n';
@@ -428,6 +429,10 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
       /** The exact line to run, from the agent's command box. Unset rebuilds
        *  the line from the model pick, as a model change always has. */
       command?: string;
+      /** What the person chose just now: this model, or what they typed
+       *  (`typedLaunch`). A plain restart runs what the card says, which an
+       *  agent may have written. */
+      launch?: AgentLaunch | 'picked' | null;
     } = {}
   ) => {
     if (!a.ptyId) return;
@@ -503,6 +508,9 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
       const command = opts.command ?? buildSpawnCommand(cfg, model, provider);
       if (opts.command) updateAgent(a.id, { command: command.trim(), model });
       const [exe, ...args] = tokenizeCommand(command.trim());
+      // Before the start: it runs only what a person set, or a plain line.
+      const launch = opts.launch === 'picked' ? { command: command.trim(), provider, model } : opts.launch;
+      if (launch) await window.cth.agentSetLaunch(a.id, launch, opts.launch === 'picked' ? {} : { over: a.command }).catch(() => false);
       const hive = {
         id: a.id,
         name: a.name,
@@ -869,7 +877,8 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                   void restartWithModel(a, choice.model, {
                     provider: choice.provider,
                     resume: choice.provider === agentProvider,
-                    resumeOptional: true
+                    resumeOptional: true,
+                    launch: 'picked'
                   });
                 }}
               >
@@ -912,7 +921,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                   variant="secondary"
                   size="sm"
                   disabled={runBlocked}
-                  onClick={() => restartWithModel(a, plan.model, { resume: true, resumeOptional: draftDirty, command: plan.command })}
+                  onClick={() => restartWithModel(a, plan.model, { resume: true, resumeOptional: draftDirty, command: plan.command, launch: typedLaunch(storedLine, draftLine, agentProvider) })}
                 >
                   <span title={t('commandCenter.restartContinueTitle', { name: a.name })}>
                     {t('commandCenter.restartContinue')}
@@ -939,7 +948,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                   variant={draftDirty ? 'primary' : 'secondary'}
                   size="sm"
                   disabled={runBlocked}
-                  onClick={() => restartWithModel(a, plan.model, { resume: true, resumeOptional: true, command: plan.command })}
+                  onClick={() => restartWithModel(a, plan.model, { resume: true, resumeOptional: true, command: plan.command, launch: typedLaunch(storedLine, draftLine, agentProvider) })}
                 >
                   {restarting === a.id ? t('common.restarting') : t('commandCenter.restartOnLine')}
                 </PixelButton>

@@ -13,12 +13,13 @@ const { inboxNudgeText } = loadTs('src/shared/hiveNudge.ts');
 function office(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'office-stopped-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const o = { told: [], gone: new Set(), clock: Date.parse('2026-12-25T00:00:00Z'), n: 0 };
+  const o = { said: [], told: [], gone: new Set(), clock: Date.parse('2026-12-25T00:00:00Z'), n: 0 };
+  o.root = root;
   o.start = () => {
     o.jobs = new JobHistory({
       root: () => root, godId: () => 'bear', cards: () => [], personTyped: () => true, people: () => new Set(['human']), seesPickup: () => true,
       canWake: (id) => !o.gone.has(id), nameOf: (id) => ({ pig: 'Miltom' })[id],
-      notify: (subject, body, job, to = 'god') => o.told.push({ to, subject, body, job }), announce() {}, now: () => (o.clock += 1000)
+      notify: (subject, body, job, to = 'god') => o.told.push({ to, subject, body, job }), announce: (change) => o.said.push(change), now: () => (o.clock += 1000)
     });
   };
   o.start();
@@ -220,4 +221,111 @@ test('finished, blocked and closed work is not waiting for anybody', (t) => {
   assert.equal(o.jobs.holds('frog'), false);
   o.start();
   assert.equal(o.job().stopped, undefined);
+});
+
+// ── A new job behind one that waits for the person ───────────────────────────
+
+test('a job asked while somebody is held says which one it waits behind, and only then', (t) => {
+  const o = office(t);
+  const ask = (id, body) => o.jobs.onMail({ id, from: 'human', to: 'bear', act: 'request', subject: 'Task', body }, ['bear']);
+  ask('h1', 'Fix the login page');
+  o.read('bear', 'h1');
+  assert.deepEqual(o.jobs.behind(), {});
+  o.start();
+  ask('h2', 'Buy more milk');
+  assert.deepEqual(o.jobs.behind(), { 'job-2': { job: 'job-1', agent: 'bear' } });
+  assert.deepEqual(o.jobs.since().behind, o.jobs.behind());
+  assert.ok(o.jobs.dismiss('job-1'));
+  assert.deepEqual(o.jobs.behind(), {});
+});
+
+test('work given to somebody held waits behind their job, and nothing is said of a job others can get on with', (t) => {
+  const o = busy(t);
+  o.start();
+  o.ask('Release it');
+  // The bear was typed to, and he holds nothing up.
+  assert.deepEqual(o.jobs.behind(), {});
+  o.give('frog', 'Test the release', 'job-2');
+  assert.deepEqual(o.jobs.behind(), { 'job-2': { job: 'job-1', agent: 'frog' } });
+  o.give('kangaroo', 'Write it up', 'job-2');
+  assert.deepEqual(o.jobs.behind(), {});
+});
+
+// Closing files mail unread, so only what certainly belongs to the closed job.
+test('closing takes back what the person asked and what names the job, not a hand-out counted under it on a guess', (t) => {
+  const o = office(t);
+  o.jobs.onMail({ id: 'h1', from: 'human', to: 'bear', act: 'request', subject: 'Task', body: 'Fix it' }, ['bear']);
+  o.read('bear', 'h1');
+  // No job named and no thread: it is counted under the job his turn is about, and may be other work.
+  const guessed = o.give('pig', 'Order the cake');
+  assert.equal(o.job().pieces[0].mail[0], guessed);
+  const takes = o.jobs.takenBack('job-1');
+  assert.equal(takes({ id: 'h1', act: 'request' }), true);
+  assert.equal(takes({ id: 'x', act: 'request', job: 'job-1' }), true);
+  assert.equal(takes({ id: guessed, act: 'request' }), false);
+  assert.equal(takes({ id: 'y', act: 'inform', job: 'job-1' }), false);
+  assert.equal(o.jobs.takenBack('job-9')({ id: 'z', act: 'request' }), false);
+});
+
+test('closing takes back the requests of the jobs joined into it', (t) => {
+  const o = office(t);
+  const ask = (id, body) => o.jobs.onMail({ id, from: 'human', to: 'bear', act: 'request', subject: 'Task', body }, ['bear']);
+  ask('h1', 'Fix the login page');
+  ask('h2', 'And the logout page');
+  ask('h3', 'And the signup page');
+  const join = (job, joins) => o.jobs.onMail({ id: `j-${job}`, from: 'bear', to: 'human', act: 'note', subject: 'one job', job, joins }, []);
+  join('job-3', 'job-2');
+  join('job-2', 'job-1');
+  const takes = o.jobs.takenBack('job-1');
+  for (const id of ['h1', 'h2', 'h3']) assert.equal(takes({ id, act: 'request' }), true, id);
+  assert.equal(takes({ id: 'x', act: 'request', job: 'job-3' }), true);
+});
+
+test('the job in a worker\'s way is one that holds them, not one that only still lists them', (t) => {
+  const o = office(t);
+  o.ask('Old thing');
+  o.give('frog', 'Look at it', 'job-1');
+  o.ask('Real thing');
+  o.give('frog', 'Do it', 'job-2');
+  o.stop();
+  o.start();
+  // Nothing of the frog's is left on the first job, though it still lists them.
+  const file = path.join(o.root, 'jobs.json');
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  data.jobs[0].pieces[0].state = 'finished';
+  data.jobs[0].stopped = ['frog'];
+  fs.writeFileSync(file, JSON.stringify(data));
+  o.start();
+  o.ask('Third thing');
+  o.give('frog', 'Do that', 'job-3');
+  assert.deepEqual(o.jobs.behind()['job-3'], { job: 'job-2', agent: 'frog' });
+});
+
+test('the windows are told when typing frees somebody, though no job changes', (t) => {
+  const o = busy(t);
+  o.start();
+  o.ask('Release it');
+  o.give('frog', 'Test the release', 'job-2');
+  assert.deepEqual(o.said.at(-1).behind, { 'job-2': { job: 'job-1', agent: 'frog' } });
+  const seq = o.jobs.since().seq;
+  o.jobs.onHook('frog', 'UserPromptSubmit', 'carry on');
+  assert.equal(o.jobs.since().seq, seq);
+  assert.deepEqual(o.said.at(-1).behind, {});
+});
+
+test('a window takes who waits behind what from a change with no events', async (t) => {
+  let push;
+  const before = globalThis.window;
+  t.after(() => { globalThis.window = before; });
+  const start = { seq: 1, events: [], jobs: [], stamps: 0, behind: { 'job-2': { job: 'job-1', agent: 'frog' } } };
+  globalThis.window = { cth: { jobsSince: async () => start, onJobsChanged: (cb) => { push = cb; } } };
+  const store = loadTs('src/renderer/src/store/jobs.ts');
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const shown = () => renderToStaticMarkup(React.createElement(() => React.createElement('p', null, Object.keys(store.useBehind()).join())));
+  store.onJobEvents(() => {});
+  await new Promise((r) => setImmediate(r));
+  assert.equal(shown(), '<p>job-2</p>');
+  push({ seq: 1, events: [], jobs: [], stamps: 0, behind: {} });
+  assert.equal(shown(), '<p></p>');
 });

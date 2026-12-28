@@ -60,6 +60,7 @@ const NOT_SHOWN = {
   'src/renderer/src/realtime/session.ts': 'the voice model\'s instructions',
   'src/renderer/src/realtime/voiceMemory.ts': 'words a search ignores',
   'src/renderer/src/components/askMeActions.ts': 'messages to agents',
+  'src/shared/answerNotice.ts': 'messages to agents',
   'src/renderer/src/hooks/useHive.ts': 'messages to agents',
   'src/renderer/src/hooks/queueDelivery.ts': 'messages to agents',
   'src/renderer/src/store/mockEvents.ts': 'sample agents, for work on the window alone'
@@ -94,7 +95,7 @@ function hardcodedText(file, text) {
   if (NOT_SHOWN[file]) return [];
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.ES2022, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const found = new Map();
-  const main = !file.startsWith('src/renderer/');
+  const main = !/^src\/(renderer|phone)\//.test(file);
   const add = (node, value) => {
     if (isKnown(value)) return;
     const said = value.replaceAll(FILLED, ' ').replace(/\\n|\s+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -194,8 +195,8 @@ function checkCode(repo = REPO) {
     .filter((file) => /\.tsx?$/.test(file) && fs.existsSync(path.join(repo, file)))
     .flatMap((file) => {
       const text = fs.readFileSync(path.join(repo, file), 'utf8');
-      const literal = /^src\/(renderer|main|core)\//.test(file) ? hardcodedText(file, text) : [];
-      return [...(file.startsWith('src/renderer/') ? keyProblems(file, text, has, under) : keyProblems(file, text, has)), ...literal.map(([line, said]) => `${file}:${line} is hardcoded: ${said.slice(0, 120)}`)];
+      const literal = /^src\/(renderer|main|core|phone)\//.test(file) ? hardcodedText(file, text) : [];
+      return [...(/^src\/(renderer|phone)\//.test(file) ? keyProblems(file, text, has, under) : keyProblems(file, text, has)), ...literal.map(([line, said]) => `${file}:${line} is hardcoded: ${said.slice(0, 120)}`)];
     });
 }
 

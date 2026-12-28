@@ -109,3 +109,10 @@ test('locale: UTF-8 defaults on darwin, the user\'s exported locale wins, win32 
   assert.ok(!('LANG' in win));
   assert.ok(!('LC_CTYPE' in win));
 });
+
+test('the broker of an agent terminal the app was launched in is not passed on', () => {
+  const inherited = { MD_BROKER_URL: 'http://127.0.0.1:1', MD_BROKER_TOKEN: 'another agent' };
+  assert.equal(buildPtyEnv(inherited, '/bin', undefined, 'darwin').MD_BROKER_TOKEN, undefined);
+  assert.equal(buildPtyEnv(inherited, '/bin', undefined, 'darwin').MD_BROKER_URL, undefined);
+  assert.equal(buildPtyEnv(inherited, '/bin', { MD_BROKER_TOKEN: 'own' }, 'darwin').MD_BROKER_TOKEN, 'own');
+});

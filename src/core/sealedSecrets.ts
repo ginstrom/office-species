@@ -49,6 +49,8 @@ export type SecretUse =
   | { kind: 'env' }
   /** Read by the app itself, never sent on an agent's word. */
   | { kind: 'app' }
+  /** A paired phone's records (src/main/phone/devices.ts). */
+  | { kind: 'phone' }
   /** Waiting for the person's yes; becomes `http` for this address. */
   | { kind: 'held'; url: string }
   /** Waiting for the person's yes; becomes `env`. */
@@ -91,7 +93,7 @@ function sameUse(sealed: SecretUse, asked: SecretUse): boolean {
 function cleanUse(u: unknown): SecretUse | null {
   if (!u || typeof u !== 'object') return null;
   const kind = (u as { kind?: unknown }).kind;
-  if (kind === 'env' || kind === 'app' || kind === 'held-env') return { kind };
+  if (kind === 'env' || kind === 'app' || kind === 'phone' || kind === 'held-env') return { kind };
   if (kind === 'http' || kind === 'held') {
     const url = baseAddress((u as { url?: unknown }).url);
     return url === null ? null : { kind, url };

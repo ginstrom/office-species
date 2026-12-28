@@ -27,7 +27,7 @@ Office Species keeps that harness and replaces the show. The joke is *Office Spa
 | R11 | Looks like a cute JRPG: pixel art with an anime feel | Every character and tile follows the style rules in section 5 |
 | R12 | Has sound effects and background music, both easy to turn off | Every sound in section 5 plays in the app. Music and effects have separate volumes and mutes under a master volume, and one control mutes both |
 
-**Not in scope:** the paid Munder Difflin features (remote office, cloud office, teams), our own hosting, selectable themes, a landing page, and Windows builds.
+**Not in scope:** the paid Munder Difflin features (upstream's hosted remote office, cloud office, teams), our own hosting, selectable themes, a landing page, and Windows builds. A paired phone on your own network is in scope, with nothing hosted: see [phone support](phone.md).
 
 ## 3. Current system
 
@@ -366,6 +366,8 @@ Office Species gets its own app ID, name, URL scheme, data folder and default of
 
 Removed: the PostHog client, the remote settings card, sponsor content, and links to upstream's paid plans. The model list ships with the app. Update checks look at this repo's releases.
 
+Phone access ([design](phone.md)) is off until turned on, and then listens on one private address. With alerts on, the computer also sends to Apple's or Google's push service.
+
 ### Platforms
 
 "Natively" is taken to mean a packaged desktop app, with no browser, container or VM. Electron does that. A Tauri or Swift version would mean rewriting the 46,000-line main process to gain a smaller download.
@@ -381,6 +383,7 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 ## 6. Consequences
 
 - **Security.** The app runs agents with the user's own logins, and can run them without asking first. We inherit that along with upstream's protections. Upstream starts with auto mode on. Ours starts with it off, and we pass each CLI its ask-first flags, because leaving the flags out isn't enough: Claude Code's own default is now a mode that approves most things itself.
+- **Phone access.** A paired phone with the approval permission can let an agent run any command it asks for, as you. It's off by default, each permission is granted on the computer, and only a tap on "Allow once" is an allow. The risks and what's left of them are in [phone support, section 6](phone.md#6-consequences), and in [the guide](../phone.md#what-this-doesnt-protect-against).
 - **Parody.** We don't use the film's title, logo, footage, or its actors' likenesses or voices. We don't copy its dialogue either, with one deliberate nod: the bear's "...that would be great," an ordinary phrase that the film made famous. The name *Office Species* is still an obvious pun on the title. I think that's reasonable for a free parody, but it's a judgment, not legal advice.
 
   I took the second look in December 2026. A web search found no product called Office Species. It didn't settle whether *Office Space* is registered as a trademark, and I didn't search the trademark registers. The US Supreme Court's 2023 decision in [Jack Daniel's v. VIP Products](https://www.dwt.com/insights/2023/06/scotus-jack-daniels-trademark-rogers-test) matters here: a parody used as a product's own name gets no special protection, only the ordinary test of whether people would be confused. I don't think anyone would take a free developer tool full of animals for the film, and the README says it's unofficial. So the name stays for now. Before charging for anything or putting it in an app store, search the registers and ask a lawyer. Renaming a repo is easy. Renaming a product with users isn't.
@@ -398,7 +401,7 @@ Removed: the PostHog client, the remote settings card, sponsor content, and link
 | R6 | Install the packaged app on a clean Mac and a clean Omarchy machine |
 | R7 | Upstream's Windows logic tests keep passing on Linux in CI, and on a Mac by hand |
 | R8 | `sprite build --check` confirms the exported art matches its sources. CI also compares asset folders with `LICENSES.json`, and rejects the known LimeZu files by hash |
-| R9 | Search the build for upstream hosts, then record the packaged app's network requests from launch through one task |
+| R9 | Search the build for upstream hosts, then record the packaged app's network requests from launch through one task. With phone alerts on, requests to Apple's and Google's push services are expected |
 | R10 | Read the credits screen, and check that both notices are in the packaged app |
 | R11 | Contact sheet of all art, checked against the style rules and at the size the app shows it |
 | R12 | Trigger every cue. Then leave the app running through a working day with sound on, and see if anyone turns it off |

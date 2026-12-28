@@ -23,17 +23,19 @@ import { linkWorktreeDeps } from '../main/worktreeDeps';
 import { seedSessionTranscript } from '../main/transcript';
 import { analytics } from '../main/analytics';
 import { customSecretEnv, customSecretNames } from '../shared/customSecrets';
-import { withCodexFolder } from '../shared/codexRemote';
+import { withCodexFolder, withCodexResume } from '../shared/codexRemote';
+import { runsEngine } from '../shared/engineWords';
 import { pickResumableSession } from '../shared/resumeKey';
 import { chooseResumeSession, providerSessionStore, sessionIdFits, type DirLister, type StoreContext } from '../shared/resumeStore';
 import { slowSpawnDelayMs } from '../shared/restoreSlow';
-import { argsWithAskFirstFlag } from '../shared/askFirst';
+import { argsWithAskFirstFlag, asksFirst } from '../shared/askFirst';
 import { argsWithAutoModeFlag, inferAgentProvider, isClaudeProvider, nonInteractiveEnvForProvider, providerPreset, installInfoForProvider } from '../shared/agentProvider';
 import { buildMissingCliScript, chooseInstallRung, describeMissingCli } from '../main/cliInstall';
 import { isPrintModeRun, type CliSetupState } from '../shared/cliSetup';
 import { checkSignedIn, hasSignInCheck } from '../main/cliReadiness';
 import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from '../main/nodeInstall';
 import type { PtyOwner } from './host';
+import type { StartAsk } from '../main/startGate';
 import type { PtyManager, SpawnOptions } from '../main/pty';
 import type { HiveManager, AgentMeta } from '../main/hive';
 import type { HookTransport } from '../main/hookTransport';
@@ -47,6 +49,7 @@ import type { HarnessConfig } from '../main/config';
 import type * as ConfigModule from '../main/config';
 import type * as IntegrationsModule from '../main/integrations';
 import { githubStartEnv, githubToken } from '../shared/githubToken';
+import { floorModel } from '../main/workerLaunch';
 import type { AgentProvider } from '../shared/agentProvider';
 import type { CliMissingState } from '../shared/cliMissing';
 import { knownText } from '../shared/knownText';
@@ -88,7 +91,11 @@ export type AgentSpawnOptions = SpawnOptions & { hive?: AgentMeta; isolate?: boo
   /** 0.5.6: this spawn may not run in the folder it was given (a clone, in its
    *  source agent's folder). When no worktree can be made for it, it is refused
    *  and nothing is started. */
-  ownWorktreeOnly?: boolean };
+  ownWorktreeOnly?: boolean;
+  /** Main checked this command line, or a person said yes to it. Never taken from a window (startGate.ts). */
+  vetted?: boolean;
+  /** A temp whose level names no model: none is added for it. */
+  engineModel?: boolean };
 
 export type SpawnResult = { ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean; resumed?: boolean; seedPrompt?: string; cliMissing?: CliMissingState; signedIn?: boolean; codexFolders?: string[] };
 
@@ -131,6 +138,8 @@ export interface SpawnDeps<O extends PtyOwner> {
   findCodexHomeForSession: (sessionId: string, siblingsRoot: string) => string | null;
   spawnFailReason: (error?: string) => SpawnFailReason;
   claudeHookTransport: (command: string, cwd: string) => Promise<HookTransport>;
+  /** Is the permission hook registered for this engine? Not said: no. */
+  holdsApprovals?: (command: string, provider: AgentProvider) => Promise<boolean>;
   readConfig: () => HarnessConfig;
   ensureClaudePermissionsAccepted: typeof ConfigModule.ensureClaudePermissionsAccepted;
   modelForRole: typeof ConfigModule.modelForRole;
@@ -144,11 +153,24 @@ export interface SpawnDeps<O extends PtyOwner> {
     probe: (opts: AgentSpawnOptions) => unknown[] | null;
     commit: (id: string, probe: unknown[], held: AgentSpawnOptions, owner: O | null, card: boolean) => SpawnResult;
   };
+  /** What has to be a person's before anything starts (main/startGate.ts). `probe` puts the checked line on the options,
+   *  or answers what to ask; `hold` keeps the start until then. Absent: nothing is asked. */
+  startGate?: {
+    probe: (opts: AgentSpawnOptions) => StartAsk | null;
+    hold: (ask: StartAsk, held: AgentSpawnOptions, owner: O | null, card: boolean) => SpawnResult;
+    end: (id: string) => void;
+  };
   /** 0.5.6: a session starts now, on no work yet (shared/switchClear.ts). Absent: nothing to note. */
   noteSpawn?: (agentId: string) => void;
   /** 0.5.6: the skill folders an agent was started with turned off, told at its start (the app keeps them
    *  for the capabilities sheet). */
   startedWithSkillsOff?: (agentId: string, folders: string[]) => void;
+}
+
+/** A start to run again later, without the Install press it may have come from. */
+function withoutInstall(opts: AgentSpawnOptions): AgentSpawnOptions {
+  const { installNow: _i, guidedSetup: _g, ...rest } = opts;
+  return rest;
 }
 
 /** The spawn path bound to its host. Returns the 0.5.5 `spawnAgentCore`. */
@@ -159,7 +181,7 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
     endCliSetup, sendCliSetup, hive, workerWake, memory, knowledge,
     worktreePaths, worktreeOrigins, worktreeBases, worktreeFinalizing, brokerGrants, BACKEND_KEY_ENV,
     providerKeyRef, syncKeepAwake, breakerToast, skillsResourceDir, findCodexHomeForSession,
-    spawnFailReason, claudeHookTransport, readConfig, ensureClaudePermissionsAccepted, modelForRole, integrations
+    spawnFailReason, claudeHookTransport, holdsApprovals, readConfig, ensureClaudePermissionsAccepted, modelForRole, integrations
   } = d;
 
   /** 0.5.6: the skills turned off for this agent, as names on disk; told to the host first. */
@@ -184,6 +206,12 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
     // returned to the caller so the renderer records the same absolute path.
     opts.cwd = expandTilde(opts.cwd);
     if (opts.hive) opts.hive = { ...opts.hive, cwd: expandTilde(opts.hive.cwd) };
+    // Before anything runs, an installer or a sign-in check included. The sign-in step is for a start that passed.
+    const card = owner !== null && !(opts.installNow === true && opts.guidedSetup !== true);
+    const gate = opts.loginScript === undefined ? d.startGate : undefined;
+    const asked = gate?.probe(opts);
+    if (asked) return gate!.hold(asked, withoutInstall(opts), owner, card);
+    gate?.end(opts.id);
     // The spawn as asked for, before the steps below add to it (the hive's args
     // and env, a worktree): what a later "start agent" re-runs (agentRuns).
     const asGiven: AgentSpawnOptions = { ...opts };
@@ -323,10 +351,8 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
     // for (a voice hire: no owner; a temp: installNow without guidedSetup) puts
     // its folders on the waiting list in Settings instead.
     const codexHold = !!d.codexHold && provider === 'codex' && !!opts.hive && hive.enabled() && opts.loginScript === undefined;
-    const codexCard = owner !== null && !(asGiven.installNow === true && asGiven.guidedSetup !== true);
     if (codexHold) {
-      const { installNow: _i, guidedSetup: _g, ...held } = asGiven;
-      const refused = d.codexHold!.hold(opts, held, owner, codexCard);
+      const refused = d.codexHold!.hold(opts, withoutInstall(asGiven), owner, card);
       if (refused) return refused;
     }
     // Git isolation: when requested and the cwd is a real repo, give this agent
@@ -385,23 +411,28 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
     // stays, and the start is held in it as before. The card goes up only after
     // the take back: an Allow while it runs would start the agent in a folder
     // being deleted.
-    if (codexHold && opts.cwd !== asGiven.cwd && worktreePaths.get(opts.id) === opts.cwd) {
-      const { installNow: _i, guidedSetup: _g, ...held } = asGiven;
+    // The same goes for what its files would make Claude Code run.
+    const holdAgain = async (): Promise<SpawnResult | null> => {
+      const ask = gate?.probe(opts);
+      const probe = !ask && codexHold ? d.codexHold!.probe(opts) : null;
+      if (!ask && !probe) return null;
+      const held = withoutInstall(asGiven);
+      const commit = (o: AgentSpawnOptions): SpawnResult => (ask ? gate!.hold(ask, o, owner, card) : d.codexHold!.commit(opts.id, probe!, o, owner, card));
       const wt = opts.cwd;
-      const origin = worktreeOrigins.get(opts.id) ?? asGiven.cwd;
-      const base = worktreeBases.get(opts.id) ?? 'main';
-      const probe = d.codexHold!.probe(opts);
-      if (probe) {
-        const gone = await discardNewWorktree(origin, wt, base);
-        if (!gone.ok) {
-          console.error('[worktree] a held start could not take its new worktree back:', gone.error);
-          return d.codexHold!.commit(opts.id, probe, { ...held, cwd: wt, isolate: false }, owner, codexCard);
-        }
-        worktreePaths.delete(opts.id);
-        worktreeOrigins.delete(opts.id);
-        worktreeBases.delete(opts.id);
-        return d.codexHold!.commit(opts.id, probe, held, owner, codexCard);
+      if (wt === asGiven.cwd || worktreePaths.get(opts.id) !== wt) return commit(held);
+      const gone = await discardNewWorktree(worktreeOrigins.get(opts.id) ?? asGiven.cwd, wt, worktreeBases.get(opts.id) ?? 'main');
+      if (!gone.ok) {
+        console.error('[worktree] a held start could not take its new worktree back:', gone.error);
+        return commit({ ...held, cwd: wt, isolate: false });
       }
+      worktreePaths.delete(opts.id);
+      worktreeOrigins.delete(opts.id);
+      worktreeBases.delete(opts.id);
+      return commit(held);
+    };
+    if (opts.cwd !== asGiven.cwd && worktreePaths.get(opts.id) === opts.cwd) {
+      const refused = await holdAgain();
+      if (refused) return refused;
     }
     // Proxy-tier CLIs (qwen/crush) route their LLM traffic through a loopback sidecar
     // whose UPSTREAM is read from the preset's bridge.baseUrlEnv inside hive.ensureAgent.
@@ -449,6 +480,7 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
             // expands to nothing, so every knowledge-graph instruction was dead on a
             // Windows floor. Empty when the KG is off (the line isn't emitted then).
             kgCliPath: knowledge.env().KG_CLI,
+            askFirst: asksFirst(opts.args ?? [], provider),
             theme: readConfig().terminalTheme ?? 'light',
             outputStyle: readConfig().claudeOutputStyle,
             // W3 — MCP consent, resolved for THIS agent: its own rows in
@@ -464,7 +496,8 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
             // The shared palace is mutated by the agent's own `mempalace` calls, so
             // the OS sandbox must let it through (empty when memory is off).
             extraWritableDirs: [memory.env().MEMPALACE_PALACE_PATH].filter((p): p is string => !!p),
-            hookTransport
+            hookTransport,
+            holdsApprovals: await holdsApprovals?.(opts.command, provider)
           }
         );
         opts.args = [...(opts.args ?? []), ...inj.args];
@@ -477,8 +510,13 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
         // enterprise knowledge store (both no-ops / empty when their flags are off).
         opts.env = { ...(opts.env ?? {}), ...inj.env, ...memory.env(), ...knowledge.env() };
       } catch (e) {
-        // Hive provisioning is best-effort; never block a spawn on it.
+        // Its engine would open an empty home, or the person's own (main/hivePrivate.ts).
+        if (e instanceof Error && e.name === 'EngineFilesNotMoved') return { ok: false, error: knownText(e.message, nativeText) };
         console.error('[hive] ensureAgent failed:', e);
+        // Its sandbox is in what was being written, and agents can write in that folder too.
+        if (provider === 'claude' || provider === 'codex') {
+          return { ok: false, error: `${opts.hive.name} wasn't started, because its settings couldn't be written: ${e instanceof Error ? e.message : String(e)}` };
+        }
       }
     }
     // Batch 2: the sign in step after an install. Here, and not earlier, because
@@ -488,6 +526,8 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
     // is never mapped to one (its exit archives nothing) and nothing is resumed.
     if (opts.loginScript !== undefined) {
       const bin = opts.command.trim().split(/\s+/)[0] || opts.command;
+      // `python3 login` would run a file called `login` in the agent's folder.
+      if (!opts.manualSetup && !runsEngine(bin, provider)) return { ok: true, cwd: opts.cwd };
       const binPath = ptyManager.commandPath(bin) ?? bin;
       const checkEnv = ptyManager.childEnv(opts.env);
       // (e): a CLI that says it is signed in (with this agent's own home) needs
@@ -527,9 +567,9 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
       // GOD is special-cased: it has its own engine config (godProvider/godModel), so
       // modelForRole resolves it and that wins over the worker-oriented defaultModel.
       if (!args.includes('--model')) {
-        const m = opts.hive.isGod
-          ? modelForRole(opts.hive, cfg)
-          : cfg.defaultModel ?? modelForRole(opts.hive, cfg);
+        // `engineModel`: a temp whose level names no model runs the engine's own.
+        const hive = opts.hive;
+        const m = opts.engineModel ? undefined : floorModel(hive, cfg.defaultModel, () => modelForRole(hive, cfg));
         if (m) args.push('--model', m);
       }
       // Name the Remote Control session after the agent (Michael, Jim, Dev1…) so it
@@ -575,7 +615,8 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
           // agent process may still be exiting, or the session was sent to the
           // background; free it first (claudeSessionRelease.ts).
           const claudeDir = opts.env?.CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
-          const released = await releaseClaudeSession(sid, claudeDir, resolveCliCommand(opts.command || 'claude'));
+          // A wrapper given `stop <id>` would run a file called `stop`.
+          const released = await releaseClaudeSession(sid, claudeDir, resolveCliCommand(runsEngine(opts.command, 'claude') ? opts.command : 'claude'));
           if (released.length > 0) console.warn(`[resume] ${opts.hive.id}: freed session ${sid}: ${released.join(', ')}`);
         } else {
           // A session was on record and none of it is on disk. We start FRESH rather
@@ -670,15 +711,21 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
           console.warn(`[resume] no recorded codex session found in any agent CODEX_HOME - starting fresh`);
           resumeNotFound = true;
         } else {
-          if (ownerHome !== myHome) opts.env = { ...(opts.env ?? {}), CODEX_HOME: ownerHome };
           const args = opts.args ?? [];
           // Positional order matters: `codex resume [OPTIONS] [SESSION_ID] [PROMPT]`.
           // The hive identity prompt rides in `args` as a POSITIONAL (codex has no
           // prompt flag), so the id must come BEFORE it — appending the id last made
           // codex read the prompt as SESSION_ID ("No saved session found with ID
           // You are \"Dev2\"…") and the id as the prompt.
-          if (args[0] !== rsub) { opts.args = [rsub, sid, ...args]; didResume = true; resumedSession = sid; }
-          console.log('[resume] codex resume', sid, 'in', ownerHome);
+          const resumed = args[0] === rsub ? args : withCodexResume(opts.command, args, sid);
+          if (!resumed) {
+            console.warn(`[resume] ${opts.hive.id}: its program isn't Codex itself, so its session can't be resumed - starting a fresh one`);
+            resumeNotFound = true;
+          } else {
+            if (ownerHome !== myHome) opts.env = { ...(opts.env ?? {}), CODEX_HOME: ownerHome };
+            if (resumed !== args) { opts.args = resumed; didResume = true; resumedSession = sid; }
+            console.log('[resume] codex resume', sid, 'in', ownerHome);
+          }
         }
       }
     }
@@ -689,6 +736,10 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
         ...(resumeNotFound ? { resumeNotFound: true } : {})
       };
     }
+    // Once more, as preparing the start took a while and agents could write in the folder. For Claude Code nothing below
+    // waits, so this is what gets trusted and started.
+    const changed = await holdAgain();
+    if (changed) return changed;
     // Remember which agent owns this PTY so closing the tab can archive it. A
     // live terminal means active — ensureAgent above already cleared `archived`.
     if (opts.hive?.id) {
@@ -699,6 +750,7 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
       // initial orientation prompt is never mistaken for an idle agent.
       workerWake.noteSpawn(opts.id);
     }
+    // Only here, past the start gate: a trusted folder's own hooks and servers run with no question.
     // Pre-accept Claude Code's bypass-mode warning + folder-trust dialog so the
     // agent (spawned with --permission-mode bypassPermissions) doesn't stall on an
     // interactive prompt it can't answer and exit code 1. Best-effort, never blocks.
@@ -774,13 +826,21 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
       const github = githubStartEnv(githubToken(integrations.listRecords?.() ?? [], (ref, use) => integrations.getSecret(ref, use)), { GIT_CONFIG_COUNT: process.env.GIT_CONFIG_COUNT, ...(opts.env ?? {}) });
       if (Object.keys(github).length > 0) opts.env = { ...(opts.env ?? {}), ...github };
     }
+    // 0.5.5: every hive agent gets the integration broker, lasting agents and a
+    // restore included (only temps did before). Granted here, after every step
+    // that could still refuse the spawn, so a refusal leaves no live token, and
+    // before the Codex daemon below, which keeps the env it is started with. A
+    // restore mints a new grant against this launch's port. Not in asGiven, so a
+    // later restart is granted fresh too.
+    if (opts.hive) opts.env = { ...(opts.env ?? {}), ...brokerGrants.grant(opts.id, opts.env?.AGENT_DIR) };
     // Codex Remote is daemon-based (there is no `/remote-control` slash command).
     // Start/enable the daemon under this agent's isolated CODEX_HOME and connect
     // the TUI to it so the thread is visible in ChatGPT mobile. Best-effort: an
     // unavailable/older Codex install still gets a normal local terminal.
     if (provider === 'codex' && opts.hive?.id) {
-      opts.args = withCodexFolder(opts.args ?? [], opts.cwd);
-      await enableCodexRemoteForSpawn(opts, opts.hive.id);
+      opts.args = withCodexFolder(opts.args ?? [], opts.cwd, opts.command);
+      // The daemon is started as `<program> app-server …`.
+      if (runsEngine(opts.command, 'codex')) await enableCodexRemoteForSpawn(opts, opts.hive.id);
     }
     // The dev stagger, immediately before the real spawn and after every
     // step that could still refuse it, so a refused spawn does not wait for
@@ -790,12 +850,6 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
       console.log(`[dev] MD_RESTORE_SLOW_MS: spawn ${opts.id} waits ${wait} ms`);
       await new Promise((r) => setTimeout(r, wait));
     }
-    // 0.5.5: every hive agent gets the integration broker, lasting agents and a
-    // restore included (only temps did before). Granted here, after every step
-    // that could still refuse the spawn, so a refusal leaves no live token. A
-    // restore mints a new grant against this launch's port. Not in asGiven, so a
-    // later restart is granted fresh too.
-    if (opts.hive) opts.env = { ...(opts.env ?? {}), ...brokerGrants.grant(opts.id, opts.env?.AGENT_DIR) };
     const res = ptyManager.spawn(opts, owner);
     if (!res.ok && opts.hive) brokerGrants.release(opts.id);
     if (res.ok) analytics.track('agent_spawned', { provider });

@@ -18,14 +18,24 @@
 
 const assert = require('assert');
 
-// ── redactSecrets — MIRROR of src/main/hive.ts redactSecrets() ───────────────
+// ── redactSecrets — MIRROR of src/shared/redactSecrets.ts ────────────────────
 function redactSecrets(text) {
   if (typeof text !== 'string' || !text) return typeof text === 'string' ? text : '';
   let s = text;
   // 1. PEM private-key blocks (RSA/EC/OPENSSH/PGP — header through footer).
-  s = s.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, '[redacted]');
+  //    With no footer after a header, the second branch takes the rest of the text, unchanged: no later header has one
+  //    either, and looking from each of a great many would take minutes.
+  s = s.replace(
+    /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:[\s\S]*?(-----END [A-Z0-9 ]*PRIVATE KEY-----)|[\s\S]*)/g,
+    (all, footer) => (footer ? '[redacted]' : all)
+  );
   // 2. JSON Web Tokens — three base64url segments separated by dots.
-  s = s.replace(/\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}/g, '[redacted]');
+  //    Looked for once from the start of each run of such characters, and only where two more segments follow it: from
+  //    every `eyJ` of a long `eyJ-eyJ-…` run it would take minutes. What's before the `eyJ` in the run is kept.
+  s = s.replace(
+    /(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6})([A-Za-z0-9_-]*?)\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}/g,
+    '$1[redacted]'
+  );
   // 3. Known credential prefixes: OpenAI/Anthropic (sk-, sk-ant-), Slack
   //    (xoxb/xoxp/xoxa/xoxr/xoxs-, xapp-), GitHub (ghp_/gho_/ghu_/ghs_/ghr_,
   //    github_pat_), AWS access-key ids (AKIA…), Google API keys (AIza…).
@@ -41,10 +51,14 @@ function redactSecrets(text) {
   //    is all word chars, so a bare `\b(secret)\b` never sees it. Listing
   //    secret_access_key / private_key alone is not enough — the prefix run is
   //    what lets `aws_secret_access_key=…` (no AKIA shape on the value) redact.
+  //    The quote after the key is JSON's: `"token":"…"`, the form of .cloud and .broker (F14).
   s = s.replace(
-    /\b((?:[a-z0-9]+[_-])*(?:api[_-]?key|secret[_-]?access[_-]?key|secret|token|password|passwd|pwd|access[_-]?token|refresh[_-]?token|client[_-]?secret|signing[_-]?secret|webhook[_-]?secret|auth[_-]?token|bot[_-]?token|private[_-]?key))(\s*[:=]\s*)(["']?)[^\s"',}]{6,}\3/gi,
+    /(api[_-]?key|secret[_-]?access[_-]?key|secret|token|password|passwd|pwd|access[_-]?token|refresh[_-]?token|client[_-]?secret|signing[_-]?secret|webhook[_-]?secret|auth[_-]?token|bot[_-]?token|private[_-]?key)(?=["']?\s*[:=])(?<=(?<![A-Za-z0-9_])(?:[A-Za-z0-9]+_)*\1)["']?(\s*[:=]\s*)(["']?)[^\s"',}]{6,}\3/gi,
     (_m, k) => `${k}=[redacted]`
   );
+  // 6. A known prefix key cut at the very end (a subject or a preview cut from a longer text): too short for 3 to know,
+  //    still a piece of a key. Not after a letter, digit, _ or -, so `task-1234` is a word, not a key.
+  s = s.replace(/(?<![A-Za-z0-9_-])(?:sk-(?:ant-)?|xox[bpaors]-|xapp-|gh[posru]_|github_pat_|AKIA|AIza|eyJ)[A-Za-z0-9_-]{4,}$/, '[redacted]');
   return s;
 }
 
@@ -241,6 +255,85 @@ test('redact: tolerates non-string input', () => {
   assert.strictEqual(redactSecrets(null), '');
   assert.strictEqual(redactSecrets(42), '');
   assert.strictEqual(redactSecrets(''), '');
+});
+
+// The real one, to hold the mirror to it.
+const real = require('./load-ts.cjs')('src/shared/redactSecrets.ts').redactSecrets;
+
+// What counts as a key in front of `=`: the word alone, or after `name_` and `name-` parts.
+const KEYS = [
+  ['gcp_prod_token=abcdef123456', 'gcp_prod_token=[redacted]'],
+  ['my-app-api_key: abcdef123456', 'my-app-api_key=[redacted]'],
+  ['__a-b_secret=abcdef123456', '__a-b_secret=[redacted]'],
+  ['password_token="abcdef123456"', 'password_token=[redacted]'],
+  ['url?user=me&password=abcdef123456', 'url?user=me&password=[redacted]'],
+  ['x_-token=abcdef123456', 'x_-token=[redacted]'],
+  ['mytoken=abcdef123456', 'mytoken=abcdef123456'],
+  ['a__token=abcdef123456', 'a__token=abcdef123456'],
+  ['_token=abc,pwd=abcdef123456', '_token=abc,pwd=[redacted]']
+];
+test('redact: the same keys, with or without a name in front, by both copies', () => {
+  for (const [input, out] of KEYS) {
+    assert.strictEqual(redactSecrets(input), out);
+    assert.strictEqual(real(input), out);
+  }
+});
+
+// Where a token starts: at any word boundary before `eyJ`, and what's in front of it stays.
+const PART = 'abcdef123456';
+const JWTS = [
+  [`eyJ${PART}.${PART}.${PART}`, '[redacted]'],
+  [`id-eyJ-x-eyJ${PART}.${PART}.${PART}, then`, 'id-[redacted], then'],
+  [`a.eyJ${PART}.${PART}.${PART}.eyJ${PART}.${PART}.${PART}`, 'a.[redacted].[redacted]'],
+  [`xeyJ${PART}.${PART}.${PART}`, `xeyJ${PART}.${PART}.${PART}`],
+  [`eyJab.${PART}.${PART}`, `eyJab.${PART}.${PART}`],
+  [`eyJ${PART}.${PART}.abc`, `eyJ${PART}.${PART}.abc`]
+];
+test('redact: the same tokens, wherever in a run they start, by both copies', () => {
+  for (const [input, out] of JWTS) {
+    assert.strictEqual(redactSecrets(input), out);
+    assert.strictEqual(real(input), out);
+  }
+});
+
+// A block ends at the first footer after its header. A header with no footer after it stays.
+const HEAD = '-----BEGIN PRIVATE KEY-----';
+const FOOT = '-----END PRIVATE KEY-----';
+const PEMS = [
+  [`${HEAD}a${FOOT} b ${HEAD}c${FOOT}`, '[redacted] b [redacted]'],
+  [`${HEAD}a${HEAD}b${FOOT} c`, '[redacted] c'],
+  [`${HEAD}a${FOOT} ${HEAD} c`, `[redacted] ${HEAD} c`],
+  [`${FOOT} ${HEAD} c`, `${FOOT} ${HEAD} c`],
+  [`-----BEGIN OPENSSH PRIVATE KEY-----\na\n-----END RSA PRIVATE KEY-----`, '[redacted]']
+];
+test('redact: the same key blocks, by both copies', () => {
+  for (const [input, out] of PEMS) {
+    assert.strictEqual(redactSecrets(input), out);
+    assert.strictEqual(real(input), out);
+  }
+});
+
+test('redact: many key headers with no footer take time in step with their length', () => {
+  for (const [name, redact] of [['mirror', redactSecrets], ['real', real]]) {
+    const text = HEAD.repeat(Math.ceil(1_000_000 / HEAD.length));
+    const from = performance.now();
+    assert.strictEqual(redact(text), text);
+    const took = performance.now() - from;
+    assert.ok(took < 3000, `${name}: ${Math.round(took)} ms`);
+  }
+});
+
+// Time that grows with the square of the length takes many seconds here; linear takes a few ms.
+test('redact: a long run of name_ and name- parts takes time in step with its length', () => {
+  for (const [name, redact] of [['mirror', redactSecrets], ['real', real]]) {
+    for (const part of ['a-', 'a_', 'token-', 'token_', 'eyJ-']) {
+      const text = part.repeat(200_000 / part.length);
+      const from = performance.now();
+      assert.strictEqual(redact(`${text}=1`), `${text}=1`);
+      const ms = performance.now() - from;
+      assert.ok(ms < 1500, `${name} ${part}: ${Math.round(ms)} ms`);
+    }
+  }
 });
 
 console.log(`\n${failures ? failures + ' FAILED' : 'all passed'}.`);

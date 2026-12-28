@@ -11,19 +11,20 @@ const { ROOT, launch, sleep, words } = require('./app-driver.cjs');
 const loadTs = require('../test/load-ts.cjs');
 
 const { inboxNudgeText } = loadTs('src/shared/hiveNudge.ts');
-const { shortHookSockPath, hookSockTooLong } = loadTs('src/core/hookSockPlace.ts');
+const { hiveSockPath, privateRootOf } = loadTs('src/main/hivePrivate.ts');
 
 /**
  * Start the app, and return the parts an agent would play. `home` is an earlier
  * run's folder, to start again in. `out` is where the pictures go. `config` adds
  * settings, and `onPage` is run in the window before anybody sits down. `workers` are
  * species, and each one's species is its agent ID. `seconds` is for the whole run.
+ * `env` is added to the app's environment.
  */
-async function office({ code, out, home, still = false, config: more = {}, watch: also = () => '', onPage, workers = ['pig', 'frog'], seconds = 100 }) {
+async function office({ code, out, home, env, still = false, config: more = {}, watch: also = () => '', onPage, workers = ['pig', 'frog'], seconds = 100 }) {
   const text = words(code);
   const cast = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/locales', code, 'flavor.json'), 'utf8')).cast;
   const ui = await launch({
-    home, seconds,
+    home, seconds, env,
     // Loaded in the main process: minimises the window while a file is there. CI's
     // display has no window manager, so nothing there can be minimised, only hidden.
     watch: (at) => `let down = false;
@@ -42,8 +43,7 @@ async function office({ code, out, home, still = false, config: more = {}, watch
   });
   const { at, run, send, until } = ui;
   const root = at('office', 'hive');
-  const own = path.join(root, 'hooks.sock');
-  const sock = hookSockTooLong(own) ? shortHookSockPath(root) : own;
+  const sock = hiveSockPath(root, at('.office-species'));
   /** What an agent's CLI tells the app. */
   const hook = (id, event, more = {}) => new Promise((resolve, reject) => {
     let answer = '';
@@ -86,7 +86,7 @@ async function office({ code, out, home, still = false, config: more = {}, watch
   await run(`(() => { window.cutIns = []; const seen = new WeakSet(); new MutationObserver(() => { for (const e of document.querySelectorAll('.cth-cutin')) if (!seen.has(e)) { seen.add(e); window.cutIns.push([e.dataset.kind, e.querySelector('.cth-cutin-who').textContent, e.querySelector('.cth-cutin-task').textContent].join(' | ')); } }).observe(document.body, { childList: true, subtree: true }); })()`);
   let shots = fs.readdirSync(out).length;
   const shot = (name) => ui.picture(path.join(out, `${String(++shots).padStart(2, '0')}-${name}.png`));
-  return { ...ui, hook, mail, wake, root, jobs, kinds, reaches, shot, cutIns: () => run('window.cutIns') };
+  return { ...ui, hook, mail, wake, root, sock, own: privateRootOf(root, at('.office-species')), jobs, kinds, reaches, shot, cutIns: () => run('window.cutIns') };
 }
 
 /** Main's own notices, which nothing in a healthy office would send. Pass it as `watch`,

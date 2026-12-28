@@ -1,0 +1,10 @@
+{
+  "name": "Office Species",
+  "short_name": "Office Species",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6efe0",
+  "theme_color": "#f6efe0",
+  "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png" }]
+}

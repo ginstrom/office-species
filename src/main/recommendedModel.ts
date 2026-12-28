@@ -14,35 +14,55 @@ import { runEngine, runPrint } from './usageLimits';
 export const ASK_MODEL_TIMEOUT_MS = 10_000;
 const MAX_OUTPUT = 1024 * 1024;
 
-/** `model/list` from `codex app-server`, or null. */
-function codexModels(bin: string, env: Record<string, string>, cwd: string, timeoutMs: number): Promise<unknown> {
+/** Run a CLI that answers one JSON line per message: send these, and give what
+ *  `pick` returns for the first line it knows. Null when there is no answer. */
+export function askOverStdio(
+  bin: string, args: string[], env: Record<string, string>, cwd: string,
+  messages: readonly object[], pick: (line: Record<string, unknown>) => unknown, timeoutMs: number
+): Promise<unknown> {
   return new Promise((resolve) => {
-    const { child, stop } = runEngine(bin, ['app-server'], env, cwd, true);
-    const done = (answer: unknown) => { clearTimeout(timer); stop(); resolve(answer); };
+    const { child, stop } = runEngine(bin, args, env, cwd, true);
+    let settled = false;
+    const done = (answer: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      // A wrapper's own child isn't killed with it, but it does see its input end.
+      child?.stdin?.destroy();
+      stop();
+      resolve(answer);
+    };
     const timer = setTimeout(() => done(null), timeoutMs);
     if (!child) { done(null); return; }
     let text = '';
+    let seen = 0;
     child.on('error', () => done(null));
     child.on('close', () => done(null));
     child.stdin?.on('error', () => done(null));
     child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+      seen += chunk.length;
+      if (seen > MAX_OUTPUT) { done(null); return; }
       text += chunk;
-      if (text.length > MAX_OUTPUT) { done(null); return; }
       const lines = text.split('\n');
       text = lines.pop() ?? '';
       for (const line of lines) {
         try {
-          const message = JSON.parse(line) as { id?: unknown; result?: unknown };
-          if (message.id === 2) done(message.result ?? null); // an error has no result
+          const answer = pick(JSON.parse(line) as Record<string, unknown>);
+          if (answer !== undefined) done(answer);
         } catch { /* not a message */ }
       }
     });
-    for (const message of [
-      { id: 1, method: 'initialize', params: { clientInfo: { name: 'office-species', version: '1' } } },
-      { method: 'initialized' },
-      { id: 2, method: 'model/list', params: {} }
-    ]) child.stdin?.write(`${JSON.stringify(message)}\n`);
+    for (const message of messages) child.stdin?.write(`${JSON.stringify(message)}\n`);
   });
+}
+
+/** `model/list` from `codex app-server`, or null. */
+export function codexModels(bin: string, env: Record<string, string>, cwd: string, timeoutMs: number): Promise<unknown> {
+  return askOverStdio(bin, ['app-server'], env, cwd, [
+    { id: 1, method: 'initialize', params: { clientInfo: { name: 'office-species', version: '1' } } },
+    { method: 'initialized' },
+    { id: 2, method: 'model/list', params: {} }
+  ], (message) => (message.id === 2 ? message.result ?? null : undefined), timeoutMs); // an error has no result
 }
 
 /** Never throws, and never takes much longer than `timeoutMs`. */

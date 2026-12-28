@@ -516,7 +516,19 @@ export function useHive(config: HarnessConfig | null): void {
         () => ({ answered: false, ids: [] as string[] })
       );
       if (godRunning(listing, GOD_PTY) === 'yes') { // already running — keep restored entry
-        if (!cancelled) { fixGodCard(); useStore.getState().setGodStatus('ready'); }
+        if (!cancelled) fixGodCard();
+        // With no row (main started him, or the start-up pass dropped it), he gets one: without it he is
+        // neither drawn nor typed to.
+        if (!cancelled && !useStore.getState().agents.some((a) => a.id === GOD_ID)) {
+          const reg = await window.cth.hiveRegistry().catch(() => null);
+          const provider = config.godProvider ?? 'claude';
+          const card = agentFromSpawned({
+            id: GOD_ID, ptyId: GOD_PTY, name: resolveGodName(reg?.agents?.[GOD_ID]?.name), cwd: config.harnessHome!, provider, model: config.godModel,
+            command: effectiveGodCommand(config.godCommand, buildSpawnCommand(config, config.godModel, provider), provider)
+          }, OFFICE_CAST, DEFAULT_CHARACTER, GOD_ID);
+          useStore.getState().addAgent({ ...card, accent: 'lemon', description: i18n.t('sidebarMore.orchestratorJob'), action: '' }, { keepSelection: useStore.getState().selectedId !== null });
+        }
+        if (!cancelled) useStore.getState().setGodStatus('ready');
         return;
       }
       // Dev switch (main: `--no-god`): a UI check must not spend money on an
@@ -960,6 +972,9 @@ export function useHive(config: HarnessConfig | null): void {
           // nudge can never fuse onto whatever the human is typing. The inbox
           // itself is untouched — the mail waits for the hold to lift.
           if (a.onHold) continue;
+          // Cut off: nobody is woken until the person says so. What was nudged for is forgotten, so that all of it
+          // wakes once they do, by whichever way.
+          if (await window.cth.hiveWakeHeld(a.id)) { delete nudged.current[a.id]; continue; }
           const inbox = await window.cth.hiveInbox(a.id);
           // Nudge on any id we have not nudged for yet (#130's per-id Set).
           // Draining shrinks the set and introduces nothing new, so this POLL
@@ -1087,7 +1102,9 @@ export function useHive(config: HarnessConfig | null): void {
         || !isTerminalAutomationSafe(ptyId, now)
         || useStore.getState().messageQueues[a.id]?.[0]?.id !== head.id;
       if (held) { forced.delete(head.id); return; }
-      void window.cth.writePty(ptyId, '\x1b');
+      // Not a key of the person's (`wake`): the agent is at work, and nobody has seen its terminal.
+      // Refused while a permission request waits there: unmarked, so a later pass tries again.
+      if (!(await window.cth.writePty(ptyId, '\x1b', false)).ok) forced.delete(head.id);
     };
 
 
@@ -1641,11 +1658,15 @@ export function useHive(config: HarnessConfig | null): void {
         // Soft-reset the pooled xterm in place (no-op if none): re-arm input and
         // clear the stale frame so the revived TUI paints clean — like the button.
         resetTerminal(deadId);
-        const provider = inferAgentProvider(a.command, a.provider);
+        // The orchestrator's line is in the settings, as at boot.
+        const god = a.id === GOD_ID;
+        const provider = god ? cfg.godProvider ?? 'claude' : inferAgentProvider(a.command, a.provider);
         // Prefer the agent's exact recorded command (same model/flags); fall back to
         // a rebuilt one only if it predates the persisted `command` field.
         // On the model last seen running (0.5.3 bug 2), same rule as the restore.
-        const command = commandWithModel(a.command, a.model, provider) || buildSpawnCommand(cfg, a.model, provider);
+        const command = god
+          ? effectiveGodCommand(cfg.godCommand, buildSpawnCommand(cfg, cfg.godModel, provider), provider)
+          : commandWithModel(a.command, a.model, provider) || buildSpawnCommand(cfg, a.model, provider);
         const [exe, ...args] = tokenizeCommand(command);
         const hive = a.isGod
           ? { id: a.id, name: a.name, cwd, provider, isGod: true, role: roleForHiveSpawn(a) }

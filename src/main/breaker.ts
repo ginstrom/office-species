@@ -278,7 +278,7 @@ export class CircuitBreaker {
     try {
       inp = JSON.stringify(toolInput, (_k, v) =>
         typeof v === 'string' && v.length > 4096 ? v.slice(0, 4096) : v) ?? '';
-    } catch { inp = String(toolInput); }
+    } catch { inp = 'too deep to be written out'; }
     return `${toolName ?? '?'}:${createHash('sha256').update(inp).digest('hex')}`;
   }
 

@@ -14,7 +14,7 @@ import { commonBinDirs, findCommandOnPath, forgetShellLookups, isSafeCommandName
  *  with shared/consoleInput.ts so both agree on which console reads the input. */
 export const PTY_USE_CONPTY_DLL = false;
 
-/** APPEND the hive's bundled-node dir (`<HIVE_ROOT>/bin/runtime`, which holds a
+/** APPEND the hive's bundled-node dir (the agent's HIVE_BIN, which holds a
  *  shim literally named `node`) to a child's PATH.
  *
  *  Layer 1 routed the commands WE generate through `hive-node`. This covers the
@@ -25,11 +25,9 @@ export const PTY_USE_CONPTY_DLL = false;
  *  APPENDED, never prepended: a user who has their own node keeps it, and we are
  *  only the fallback. Prepending would silently swap the node version under the
  *  user's own projects for Electron's, which is a different (and wrong) product
- *  decision. No-ops when there is no hive root or the dir was never written. */
-export function withHiveRuntimeFallback(path: string, hiveRoot?: string): string {
-  if (!hiveRoot) return path;
-  const dir = join(hiveRoot, 'bin', 'runtime');
-  if (!existsSync(dir)) return path;
+ *  decision. No-ops when there is no hive or the dir was never written. */
+export function withHiveRuntimeFallback(path: string, dir?: string): string {
+  if (!dir || !existsSync(dir)) return path;
   const entries = path.split(delimiter).filter(Boolean);
   if (entries.includes(dir)) return path; // re-spawn of a live agent
   return [...entries, dir].join(delimiter);
@@ -627,7 +625,7 @@ export class PtyManager {
   childEnv(agentEnv?: Record<string, string>): Record<string, string> {
     const userPath = withHiveRuntimeFallback(
       process.platform === 'win32' ? (process.env.PATH || '') : userShellPath(),
-      agentEnv?.HIVE_ROOT
+      agentEnv?.HIVE_BIN
     );
     return buildPtyEnv(process.env, userPath, agentEnv);
   }
@@ -806,7 +804,7 @@ export class PtyManager {
       // on EVERY spawn.
       const userPath = withHiveRuntimeFallback(
         process.platform === 'win32' ? (process.env.PATH || '') : userShellPath(),
-        opts.env?.HIVE_ROOT
+        opts.env?.HIVE_BIN
       );
 
       // On Windows, .cmd/.bat files (and extensionless shims) cannot be executed

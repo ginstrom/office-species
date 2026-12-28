@@ -123,7 +123,7 @@ export function inboundJob(title: string, message: string): string {
  *  under .done or .failed. */
 function requestExists(dir: string, requestId: string): boolean {
   const file = `${requestId}.json`;
-  return existsSync(join(dir, file)) || existsSync(join(dir, '.done', file)) || existsSync(join(dir, '.failed', file));
+  return ['', '.done', '.failed', '.asking'].some((sub) => existsSync(join(dir, sub, file)));
 }
 
 /**

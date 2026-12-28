@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** Codex stores its rollout transcripts under a PER-AGENT CODEX_HOME
- *  (<hive>/agents/<id>/.codex/sessions/<Y>/<M>/<D>/rollout-*-<sessionId>.jsonl).
+ *  (<private>/agents/<id>/.codex/sessions/<Y>/<M>/<D>/rollout-*-<sessionId>.jsonl).
  *  A NEWLY added agent gets an empty CODEX_HOME, so `codex resume <sid>` finds
  *  nothing and silently opens a BLANK session — which is exactly what the Add
  *  Agent "resume session" field looked like it was doing. Find the agent whose

@@ -18,6 +18,227 @@
     "restarting": "startet neu…",
     "add": "hinzufügen"
   },
+  "phone": {
+    "link": {
+      "connecting": "Verbindung wird aufgebaut",
+      "connected": "Verbunden",
+      "offline": "Keine Verbindung",
+      "lastContact": "Letzter Kontakt {{time}}",
+      "quit": "Um {{time}} beendet",
+      "sleep": "Um {{time}} in den Ruhezustand gegangen",
+      "off": "Der Handyzugriff wurde um {{time}} ausgeschaltet",
+      "replaced": "An anderer Stelle geöffnet",
+      "openHere": "Hier öffnen",
+      "removed": "Dieses Handy wurde entfernt",
+      "outdated": "Aktualisiere die App auf deinem Computer"
+    },
+    "old": "Die Anzeige ist vielleicht veraltet.",
+    "forgetFailed": "Die gespeicherten Daten konnten nicht gelöscht werden. Versuche es noch einmal oder lösche die Daten dieser Website in den Browsereinstellungen.",
+    "storageRefused": "Dieser Browser kann nichts speichern. Öffne die Seite statt im privaten in einem normalen Fenster.",
+    "gone": "Das gibt es nicht mehr. Es ist erledigt oder wurde entfernt.",
+    "onComputer": "Diese Datei liegt auf dem Computer",
+    "atComputer": "Antworte am Computer",
+    "held": {
+      "behind": "„{{title}}“ wurde unterbrochen. {{who}} beginnt diesen erst, wenn du jenen fortsetzt oder am Computer schließt.",
+      "see": "Auftrag öffnen",
+      "waiting": "wartet",
+      "tag": {
+        "approval": "Wartet auf Freigabe",
+        "terminal": "Wartet am Computer",
+        "queued": "In der Warteschlange"
+      },
+      "approval": "{{agent}} wartet auf eine Freigabe",
+      "terminal": "{{agent}} wartet am Computer auf eine Antwort",
+      "queuedApproval": "{{agent}} wartet bei einem anderen Auftrag auf eine Freigabe. Dieser kommt danach",
+      "queuedTerminal": "{{agent}} wartet bei einem anderen Auftrag am Computer auf eine Antwort. Dieser kommt danach",
+      "notTaken": "{{agent}} hat das noch nicht übernommen. Sieh am Computer nach",
+      "officeClosed": "Das Büro ist auf dem Computer nicht geöffnet. Öffne es, dann bekommt {{agent}} das"
+    },
+    "approval": {
+      "title": "Freigabe",
+      "open": "Freigabe öffnen",
+      "helperOf": "Ein Helfer von {{agent}}",
+      "workspace": "Arbeitsbereich",
+      "action": "Was ausgeführt wird",
+      "end": "Hier endet, was ausgeführt wird",
+      "meaning": "Was das bedeutet",
+      "agentSays": "Worte des Agenten",
+      "timeLeft": "Das Telefon kann noch {{minutes}}:{{seconds}} antworten",
+      "timeLeftMinutes": "Das Telefon kann noch etwa {{minutes}} Min. antworten",
+      "same": "Identische Anfragen warten: {{count}}. Diese Antwort gilt nur für eine davon",
+      "allow": "Einmal erlauben",
+      "deny": "Ablehnen",
+      "allowWaits": "Erlauben geht, sobald du das Ende gesehen hast, nach einer Sekunde",
+      "handed": "An die Engine übergeben",
+      "applied": {
+        "allow": "Deine Erlaubnis wurde angewendet",
+        "deny": "Deine Ablehnung wurde angewendet"
+      },
+      "unknown": "An die Engine übergeben, aber was daraus wurde, ist unbekannt",
+      "back": "Du bist wieder am Rechner, also antworte im Terminal",
+      "noPermission": "Jemand wartet auf eine Freigabe. Dieses Telefon darf sie weder sehen noch beantworten.",
+      "reconnect": "Verbinde dich, um die Anfrage zu sehen.",
+      "cannotShow": "Die Aktion kann nicht vollständig gezeigt werden und daher hier nicht erlaubt werden. Antworte am Rechner.",
+      "literal": "Kein Text",
+      "empty": "(leer)",
+      "rtl": "Enthält Zeichen mit Schreibrichtung von rechts nach links. Angezeigt von links nach rechts, in der geschriebenen Reihenfolge.",
+      "field": {
+        "command": "Befehl",
+        "patch": "Patch",
+        "file": "Datei",
+        "oldText": "Alter Text",
+        "newText": "Neuer Text",
+        "content": "Inhalt"
+      },
+      "means": {
+        "command": "Führt diesen Befehl auf deinem Rechner mit deinen Rechten aus",
+        "file": "Ändert diese Datei",
+        "mcp": "Verwendet {{tool}} von {{server}}. Die App weiß nicht, was passieren wird",
+        "other": "Die App weiß nicht, was passieren wird"
+      },
+      "why": {
+        "needs-more": "Erlauben oder Ablehnen reicht hier nicht, also antworte am Rechner",
+        "cannot-show": "Die Aktion kann nicht vollständig gezeigt werden, also antworte am Rechner",
+        "not-proven": "Dass eine Antwort vom Telefon hier wirkt, ist nicht belegt, also antworte am Rechner",
+        "no-hook": "Diese Rückfrage kann das Telefon nicht beantworten, also antworte am Rechner",
+        "engine": "Diese Engine lässt sich nicht vom Telefon beantworten, also antworte am Rechner",
+        "at-desk": "Du bist am Rechner, also antworte im Terminal",
+        "timed-out": "Die Zeit ist abgelaufen. Antworte im Terminal",
+        "not-held": "Als die Anfrage kam, konnte kein Telefon antworten, also antworte am Rechner",
+        "dropped": "Codex wartet nicht mehr, und nichts wurde ausgeführt. Bitte erneut darum",
+        "not-taken": "Der Chef hat deine Anfrage noch nicht übernommen. Sieh am Computer nach: Dort hält sie vielleicht etwas auf",
+        "office-closed": "Das Büro ist auf deinem Computer nicht geöffnet. Öffne es dort, dann geht deine Anfrage an den Chef"
+      },
+      "card": {
+        "title": "{{agent}} wartet auf eine Freigabe",
+        "terminal": "Im Terminal antworten",
+        "returned": "Das Terminal von {{agent}} fragt jetzt",
+        "dropped": "{{agent}} wartet nicht mehr darauf, und nichts wurde ausgeführt. Bitte erneut darum."
+      }
+    },
+    "earlier": "Frühere Antworten",
+    "need": {
+      "approval": "Freigabe",
+      "question": "Frage",
+      "terminal": "Wartet im Terminal",
+      "held": "Von den Bobs gestoppt",
+      "reply": "Wartet auf dich"
+    },
+    "agent": {
+      "engine": "Engine",
+      "state": "Status",
+      "work": "Arbeitet an",
+      "states": {
+        "working": "Arbeitet",
+        "idle": "Untätig",
+        "waiting": "Wartet auf dich",
+        "asleep": "Schläft",
+        "gone": "Weg",
+        "unknown": "Unbekannt"
+      },
+      "paused": "Pausiert",
+      "stopping": "Hört nach diesem Schritt auf",
+      "steers": "Wartende Notizen: {{count}}"
+    },
+    "pair": {
+      "title": "Mit dem Computer verbinden",
+      "intro": "Öffne am Computer die Einstellungen, dann Handy, und scanne den angezeigten QR-Code.",
+      "scan": "QR-Code scannen",
+      "noCamera": "Die Kamera lässt sich nicht verwenden. Gib den Code unten ein.",
+      "otherCode": "Das ist kein Code für dieses Büro.",
+      "code": "Code (8 Ziffern)",
+      "go": "Verbinden",
+      "connecting": "Verbinde…",
+      "compare": "Prüfe, ob diese vier Ziffern mit denen am Computer übereinstimmen, und drücke dort auf Koppeln.",
+      "unsupported": "Dieser Browser kann nicht mit Office Species verwendet werden. Öffne diese Seite in einem anderen Browser.",
+      "installTitle": "Füge es zuerst zum Home-Bildschirm hinzu",
+      "install": "Wenn du hier koppelst, weiß die App auf dem Home-Bildschirm nichts davon. Füge sie so hinzu und scanne den Code dann in der App.",
+      "failed": {
+        "code": "Der Code ist falsch oder abgelaufen. Erzeuge am Computer einen neuen.",
+        "auth": "Der Computer konnte dieses Handy nicht prüfen. Versuche es noch einmal.",
+        "full": "Es sind schon fünf Handys gekoppelt. Entferne eines am Computer.",
+        "declined": "Der Computer hat abgelehnt oder einen neuen Code erzeugt.",
+        "lost": "Die Verbindung ging verloren. Versuche es noch einmal.",
+        "storage": "Dieser Browser kann den Schlüssel nicht speichern, daher ist kein Koppeln möglich. Öffne die Seite in einem normalen Fenster."
+      }
+    },
+    "settings": {
+      "title": "Einstellungen",
+      "name": "Name dieses Handys",
+      "can": "Was dieses Handy darf",
+      "read": "Sehen, was passiert",
+      "command": "Anweisungen geben",
+      "approve": "Freigaben beantworten",
+      "setup": "Schritte zur Einrichtung",
+      "remove": "So entfernst du es",
+      "forget": "Dieses Büro vergessen",
+      "forgetSure": "Damit werden die Daten auf diesem Handy gelöscht. Am Computer steht das Handy weiter in der Liste, entferne es also auch dort unter Einstellungen, Handy.",
+      "forgetYes": "Vergessen"
+    },
+    "alerts": {
+      "title": "Benachrichtigungen",
+      "intro": "Sie kommen, wenn der Bildschirm des Computers gesperrt ist oder ihn 2 Minuten lang niemand berührt hat. Namen und Inhalte werden nicht angezeigt.",
+      "decision": "Wenn jemand eine Antwort braucht",
+      "failure": "Wenn ein Auftrag nicht geklappt hat",
+      "delivery": "Wenn ein Auftrag geliefert wurde",
+      "on": "An",
+      "off": "Aus",
+      "busy": "Wird eingerichtet…",
+      "failed": "Benachrichtigungen konnten nicht eingeschaltet werden. Versuche es noch einmal.",
+      "denied": "Benachrichtigungen sind nicht erlaubt.",
+      "unsupported": "Dieser Browser kann keine Benachrichtigungen empfangen.",
+      "stopped": "Die Benachrichtigungen wurden angehalten. Tippe auf einen Schalter, um sie wieder einzuschalten.",
+      "androidOff": "Kommt nichts an, prüfe in den Android-Einstellungen die Benachrichtigungen für Chrome. Sind sie dort ausgeschaltet, kann diese App das nicht erkennen."
+    },
+    "command": {
+      "tell": {
+        "title": "Den Chef bitten",
+        "label": "Was soll der Bär übernehmen?",
+        "send": "Bitten"
+      },
+      "answer": {
+        "note": "Etwas anderes oder eine Notiz (optional)",
+        "text": "Deine Antwort",
+        "send": "Antwort senden"
+      },
+      "steer": {
+        "label": "Eine Notiz für den nächsten Schritt",
+        "send": "Notiz senden"
+      },
+      "pause": "Pausieren",
+      "resume": "Fortsetzen",
+      "stop": "Stoppen",
+      "stopSure": "Nach dem aktuellen Schritt ist Schluss. Stoppen?",
+      "stopYes": "Ja, stoppen",
+      "openJob": "Auftrag öffnen",
+      "stage": {
+        "sending": "Wird gesendet…",
+        "acknowledged": "Das Büro hat es angenommen",
+        "applied": "Erledigt",
+        "unknown": "Die App wurde mittendrin beendet. Ob das ausgeführt wurde, ist unklar"
+      },
+      "nextStep": "Wirkt beim nächsten Schritt",
+      "nextTurn": "Kommt mit der nächsten Runde an",
+      "answeredPhone": "Schon von diesem Handy beantwortet ({{time}})",
+      "answeredDesktop": "Schon am Computer beantwortet ({{time}})",
+      "refused": {
+        "expired": "Es hat zu lange gedauert und wurde nicht ausgeführt. Bitte erneut versuchen",
+        "gone": "Das gibt es nicht mehr",
+        "changed": "Es hat sich geändert und wurde nicht ausgeführt. Bitte prüfen und erneut versuchen",
+        "not-permitted": "Dieses Handy darf keine Anweisungen geben",
+        "not-available": "Das geht gerade nicht",
+        "invalid": "Das Büro konnte das nicht annehmen",
+        "problems": "Es ging nicht weiter",
+        "failed": "Das Büro konnte es nicht speichern und hat es nicht ausgeführt",
+        "never-arrived": "Es ist nicht im Büro angekommen. Bitte erneut senden"
+      }
+    },
+    "reply": {
+      "line": "{{who}} hat angehalten, obwohl dieser Auftrag noch offen ist.",
+      "label": "Deine Antwort",
+      "send": "Antwort senden"
+    }
+  },
   "commandBar": {
     "free": "frei",
     "skill": "/skill",
@@ -201,7 +422,9 @@
       "empty": "Keine. Ein Codex-Agent, dessen Ordner eigene Codex-Einstellungen hat, wartet vor dem Start auf dein OK.",
       "waitingTitle": "Wartet auf dein OK",
       "waitingDesc": "Eine Aushilfe oder ein per Sprache eingestellter Agent wollte in diesen Ordnern starten. Ohne Bildschirm konnte er dich nicht fragen und ist deshalb nicht gestartet. Erlaube einen Ordner nur, wenn du seinem Repository vertraust.",
-      "allow": "erlauben"
+      "allow": "erlauben",
+      "startTitle": "Agenten, die auf dein OK warten",
+      "startDesc": "Sie wurden nicht gestartet, weil es kein Terminal gab, um dich zu fragen. Wenn du es erlaubst, starte sie danach erneut."
     },
     "title": "EINSTELLUNGEN",
     "changeHomeTitle": "STAMMORDNER ÄNDERN",
@@ -220,7 +443,8 @@
       "agentsModels": "Agenten & Modelle",
       "autonomyBudgets": "Autonomie & Budgets",
       "voice": "Stimme des Orchestrators",
-      "memoryKnowledge": "Gedächtnis & Wissen"
+      "memoryKnowledge": "Gedächtnis & Wissen",
+      "phone": "Smartphone"
     },
     "changeHome": {
       "newHome": "Neuer Stammordner",
@@ -742,6 +966,138 @@
           "empty": "Gib einen Namen ein."
         }
       }
+    },
+    "phone": {
+      "title": "Smartphone",
+      "intro": "Sieh auf einem gekoppelten Smartphone, was im Büro passiert. Alles läuft über dein eigenes Netzwerk, nichts wird gehostet.",
+      "asleep": "Während der Computer schläft, erreicht das Smartphone nichts.",
+      "keepAwake": "Einstellung gegen den Ruhezustand öffnen",
+      "listening": "Erreichbar unter",
+      "waitingForAddress": "Warten, bis die Adresse {{address}} verfügbar ist.",
+      "stepsLabel": "Einrichtungsschritte",
+      "step": {
+        "address": "Adresse",
+        "trust": "Vertrauen",
+        "pair": "Koppeln",
+        "confirm": "Bestätigen"
+      },
+      "noAddress": "Es gibt keine private Adresse. Verbinde dich mit einem Netzwerk.",
+      "vpn": "VPN (empfohlen: funktioniert zu Hause und unterwegs)",
+      "lan": "Lokales Netzwerk",
+      "noVpn": "Mit einem VPN geht es auch unterwegs.",
+      "guide": "NetBird-Anleitung lesen",
+      "own": {
+        "title": "Eigenes Zertifikat verwenden",
+        "note": "Gib den Namen an, den die Smartphones verwenden, sowie die Zertifikatskette und die Schlüsseldatei.",
+        "name": "Name",
+        "chain": "Datei der Zertifikatskette",
+        "key": "Schlüsseldatei",
+        "using": "Dein Zertifikat für {{name}} wird verwendet.",
+        "drop": "Eigenes Zertifikat nicht mehr verwenden",
+        "half": "Gib den Namen und beide Dateien an oder lass alles unverändert."
+      },
+      "changeWarning": "Wird die Adresse geändert, muss jedes Smartphone das Vertrauen neu einrichten und neu gekoppelt werden. Die jetzt aufgeführten werden entfernt.",
+      "useAddress": "Diese Adresse verwenden",
+      "fingerprint": "Fingerabdruck des Zertifikats (SHA-256)",
+      "trust": {
+        "own": "Dein Zertifikat für {{name}} wird verwendet, am Smartphone ist nichts einzurichten.",
+        "scan": "Scanne diesen QR-Code mit dem Smartphone und folge den Schritten. Der Fingerabdruck muss mit diesem übereinstimmen.",
+        "qr": "QR-Code der Einrichtungsseite",
+        "show": "QR-Code erneut anzeigen",
+        "moved": "Port {{usual}} war belegt, daher liegt diese Seite auf Port {{port}}. Lässt dein Netzwerk nur bestimmte Ports durch, gib auch diesen frei.",
+        "file": "Diese Adresse ist in keinem VPN. Speichere das Zertifikat als Datei und sende es per AirDrop oder Kabel an das Smartphone.",
+        "saveIos": "Für iPhone speichern",
+        "saveAndroid": "Für Android speichern"
+      },
+      "pair": {
+        "scan": "Scanne diesen QR-Code mit dem Smartphone. Beim iPhone zuerst zum Home-Bildschirm hinzufügen und in der App scannen.",
+        "qr": "QR-Code zum Koppeln",
+        "digits": "Geht die Kamera nicht, gib diese Ziffern ein.",
+        "renews": "Der Code wird von selbst erneuert.",
+        "newCode": "Neuer Code"
+      },
+      "confirm": {
+        "waiting": "Warten, bis ein Smartphone den Code sendet.",
+        "asks": "Ein Smartphone ({{kind}}) möchte sich koppeln.",
+        "match": "Prüfe, ob diese vier Ziffern mit denen auf dem Smartphone übereinstimmen.",
+        "name": "Name des Smartphones",
+        "pair": "Koppeln",
+        "decline": "Stimmt nicht, abbrechen"
+      },
+      "phones": "Gekoppelte Smartphones",
+      "kind": {
+        "ios": "iPhone",
+        "android": "Android",
+        "other": "Anderes Gerät"
+      },
+      "row": {
+        "connected": "Verbunden",
+        "lastSeen": "Zuletzt verbunden: {{time}}",
+        "never": "Noch nie verbunden",
+        "alertsOn": "Benachrichtigungen an",
+        "alertsOff": "Benachrichtigungen aus",
+        "alertsStopped": "Benachrichtigungen angehalten",
+        "rename": "Umbenennen",
+        "remove": "Entfernen",
+        "removeAsk": "{{name}} entfernen? Ein Smartphone ohne Verbindung behält, was es zuletzt gesehen hat, bis es sich wieder verbindet oder du die App löschst."
+      },
+      "permission": {
+        "command": "Darf Anweisungen geben",
+        "approve": "Darf Freigaben beantworten",
+        "allow": "Erlauben",
+        "commandAsk": "{{name}} kann dann dem Bären Aufgaben geben, Fragen beantworten, Agenten anweisen sowie sie anhalten und stoppen.",
+        "approveAsk": "{{name}} kann dann erlauben oder ablehnen, wenn ein Agent etwa einen Befehl ausführen will. Was du erlaubst, läuft auf diesem Computer."
+      },
+      "removeAll": "Alles entfernen",
+      "removeAllAsk": "Dies löscht alle gekoppelten Smartphones, die Schlüssel und Zertifikate sowie das Protokoll der Befehle von Handys und schaltet den Zugriff aus.",
+      "error": {
+        "no-sealing": "Dieser Computer kann Schlüssel nicht verschlüsselt speichern. Installiere unter Linux gnome-keyring oder KWallet, entsperre ihn und starte die App neu.",
+        "damaged": "Die Liste der Smartphones war beschädigt. Sie wurde beiseitegelegt und der Zugriff ausgeschaltet. Schalte ihn ein und kopple neu.",
+        "no-address": "Diese Adresse kann nicht verwendet werden.",
+        "port": "Der Port konnte nicht geöffnet werden. Prüfe, ob eine andere App ihn nutzt.",
+        "certificate": "Das Zertifikat konnte nicht erstellt werden.",
+        "own-unreadable": "Die Zertifikats- oder Schlüsseldatei ist nicht lesbar.",
+        "own-mismatch": "Zertifikat und Schlüssel passen nicht zusammen.",
+        "own-name": "Das Zertifikat gilt nicht für diesen Namen.",
+        "own-expired": "Das Zertifikat ist abgelaufen.",
+        "not-saved": "Speichern fehlgeschlagen. Versuche es erneut.",
+        "floor": "Eine zusätzliche Etage hat keinen Smartphone-Zugriff. Nutze die Einstellungen des ersten Büros.",
+        "failed": "Der Smartphone-Zugriff konnte nicht gestartet werden.",
+        "not-confirmed": "Dies würde die gekoppelten Smartphones entfernen und braucht deine Bestätigung."
+      },
+      "record": {
+        "title": "Befehle von Handys",
+        "none": "Noch keine",
+        "what": {
+          "tell-bear": "Den Chef gebeten",
+          "answer": "Frage beantwortet",
+          "steer": "Notiz",
+          "pause": "Pausieren",
+          "resume": "Fortsetzen",
+          "stop": "Stoppen",
+          "go-on": "Weitermachen",
+          "approve": "Genehmigung"
+        },
+        "stage": {
+          "acknowledged": "Angenommen",
+          "applied": "Erledigt",
+          "refused": "Nicht ausgeführt",
+          "unknown": "Unbekannt"
+        },
+        "reason": {
+          "expired": "zu spät",
+          "answered": "schon beantwortet",
+          "gone": "nicht mehr da",
+          "changed": "geändert",
+          "not-permitted": "nicht erlaubt",
+          "not-available": "nicht möglich",
+          "invalid": "ungültig",
+          "problems": "etwas war im Weg",
+          "failed": "nicht gespeichert",
+          "never-arrived": "nie angekommen"
+        }
+      },
+      "approvalsAtDesk": "Dieser Rechner erkennt nicht, ob du weg bist, daher werden Freigaben hier beantwortet."
     }
   },
   "commandCenter": {
@@ -1178,7 +1534,17 @@
     "allowAll": "diese Ordner erlauben und starten",
     "trust": "Erlaube das nur, wenn du diesem Repository vertraust. Du kannst es unter Einstellungen, Agenten & Modelle widerrufen.",
     "allow": "diesen Ordner erlauben und starten",
-    "notNow": "nicht jetzt"
+    "notNow": "nicht jetzt",
+    "start": {
+      "title": "{{agent}} wartet auf dein OK zum Starten.",
+      "line": "Diese Befehlszeile hat niemand festgelegt. Sie würde auf deinem Computer außerhalb der Sandbox des Agenten laufen:",
+      "folder": "Diesen Ordner hast du nicht ausgewählt. Der Agent könnte alles darin ändern:",
+      "files": "Claude Code würde ausführen, was in diesen Dateien steht, außerhalb der Sandbox des Agenten:",
+      "trust": "Agenten können die Dateien des Büros und des Projekts ändern. Erlaube es nur, wenn du weißt, dass es stimmt. Sonst wähle „nicht jetzt“ und wähle die Engine des Agenten unter Bearbeiten neu.",
+      "allow": "erlauben und starten",
+      "engine": "Das Programm startet als diese Engine. Nur Claude Code und Codex bekommen eine Sandbox:",
+      "scroll": "Scrolle bis zum Ende, um es zu erlauben."
+    }
   },
   "history": {
     "prompt": "PROMPT",
@@ -2447,5 +2813,144 @@
     "unsafeSegment": "der Pfad kodiert ein Trennzeichen oder ..",
     "loading": "wird geladen",
     "decodeFailed": "konnte nicht dekodiert werden"
+  },
+  "levels": {
+    "name": {
+      "routine": "Routine",
+      "normal": "Normal",
+      "hard": "Schwer"
+    },
+    "settings": {
+      "title": "Stufen für Aushilfen",
+      "desc": "Welches Modell und welchen Aufwand eine Aushilfe je nach Stufe des Auftrags bekommt. Die Stufe wählt der Agent, der die Aushilfe anfordert.",
+      "allowed": "Ohne Rückfrage verwenden",
+      "allowedHint": "Eine Aushilfe über dieser Stufe wartet unter „Frag mich“ auf deine Antwort. Das gilt auch, wenn der Agent ein Modell oder einen höheren Aufwand nennt, die nicht in den Zeilen bis zu dieser Stufe stehen, selbst bei einem günstigeren Modell.",
+      "hardNote": "„Schwer“ gilt nur für den Inhalt dieser Tabelle. Nennt ein Agent selbst ein Modell, kann trotzdem nachgefragt werden.",
+      "level": "Stufe",
+      "model": "Modell",
+      "effort": "Aufwand",
+      "modelFor": "Modell für {{engine}}, {{level}}",
+      "effortFor": "Aufwand für {{engine}}, {{level}}",
+      "ownModel": "Eigenes Modell von {{engine}}",
+      "ownEffort": "Eigener Aufwand",
+      "sameAsNow": "Wie bisher ({{model}})",
+      "notListed": "{{model}} (nicht aufgeführt)",
+      "savedEffort": "Gespeichert: {{saved}}. Dieses Modell unterstützt das nicht, daher wird {{used}} verwendet.",
+      "savedEffortNone": "Gespeichert: {{saved}}. Dieses Modell unterstützt das nicht, daher gilt sein eigener Aufwand.",
+      "reset": "Zurücksetzen",
+      "resetFor": "Standard für {{engine}}, {{level}} verwenden",
+      "recheck": "Erneut prüfen",
+      "checking": "Wird geprüft…",
+      "unchecked": "{{engine}} konnte nicht geprüft werden, daher sind die möglichen Aufwände unbekannt. Du kannst einen gespeicherten behalten oder den eigenen verwenden.",
+      "notInstalled": "{{engine}} ist nicht installiert.",
+      "pinsModel": "Wenn du einen Aufwand wählst, wird auch das heutige Modell für diese Stufe gespeichert."
+    },
+    "temp": {
+      "ownModel": "eigenes Modell der Engine",
+      "effort": "Aufwand {{effort}}",
+      "ownEffort": "Standardaufwand",
+      "why": "Angegebener Grund: {{why}}",
+      "reason": {
+        "no-levels": "Diese Engine hat keine Stufen",
+        "pinned": "Das Modell ist festgelegt",
+        "override": "Die Anfrage nennt Modell oder Aufwand",
+        "level": "Die angeforderte Stufe",
+        "default": "Keine Stufe angegeben, daher Normal"
+      },
+      "note": {
+        "unlisted": "die Engine führt dieses Modell nicht auf",
+        "effort-lowered": "Aufwand auf einen Wert gesenkt, den das Modell unterstützt",
+        "level-model-gone": "das Modell der Stufe gibt es nicht mehr, daher das von Normal",
+        "no-effort-flag": "Aufwand weggelassen, weil diese Version von Claude Code ihn nicht setzen kann"
+      }
+    },
+    "finished": {
+      "title": "Beendet",
+      "intro": "Neueste zuerst. Versuche am selben Auftrag stehen zusammen.",
+      "estimated": "Kosten sind nach Listenpreis geschätzt.",
+      "empty": "Noch keine beendeten Aushilfen.",
+      "more": "Mehr anzeigen",
+      "asked": "angefordert: {{value}}",
+      "took": "Dauer {{time}}",
+      "attempt": "Versuch {{n}}",
+      "total": "Gesamt: {{cost}}",
+      "priceUnknown": "Preis unbekannt",
+      "underCent": "weniger als {{amount}}",
+      "result": {
+        "done": "fertig",
+        "stuck": "kam nicht weiter",
+        "tokenCap": "Token-Limit überschritten",
+        "idle": "untätig",
+        "stopped": "gestoppt",
+        "exited": "von selbst beendet"
+      },
+      "attempts_one": "{{count}} Versuch",
+      "attempts_other": "{{count}} Versuche",
+      "atLeast_one": "mindestens {{amount}}, Preis eines Versuchs unbekannt",
+      "atLeast_other": "mindestens {{amount}}, Preis von {{count}} Versuchen unbekannt",
+      "atLeastUnder_one": "weniger als {{amount}} bekannt, Preis eines Versuchs unbekannt",
+      "atLeastUnder_other": "weniger als {{amount}} bekannt, Preis von {{count}} Versuchen unbekannt"
+    }
+  },
+  "interval": {
+    "off": "aus",
+    "weekly": "wöchentlich",
+    "weeks": "{{n}} Wo.",
+    "days": "{{n}} T",
+    "hours": "{{n}} Std.",
+    "minutes": "{{n}} Min.",
+    "seconds": "{{n}} s",
+    "months": "{{n}} Mon.",
+    "now": "jetzt"
+  },
+  "native": {
+    "phone": {
+      "setup": {
+        "title": "Handy einrichten",
+        "download": "Zertifikat herunterladen",
+        "fingerprint": "Fingerabdruck des Zertifikats (SHA-256). Prüfe, ob er mit dem am Computer übereinstimmt.",
+        "other": {
+          "ios": "Schritte für iPhone",
+          "android": "Schritte für Android"
+        }
+      },
+      "steps": {
+        "ios": {
+          "download": "Tippe auf „Zertifikat herunterladen“ und dann auf „Zulassen“.",
+          "install": "Öffne in der App Einstellungen „Profil geladen“ und installiere es. Dass es als „Nicht signiert“ angezeigt wird, ist normal.",
+          "trust": "Aktiviere unter Einstellungen, Allgemein, Info, Zertifikatsvertrauenseinstellungen das Zertifikat von Office Species. Sonst meldet Safari „Diese Verbindung ist nicht privat“.",
+          "home": "Tippe in Safari auf „Teilen“ (bei neuerem iOS zuerst auf „…“) und dann auf „Zum Home-Bildschirm“. Falls du das nicht siehst, tippe auf „Mehr anzeigen“. Gibt es den Schalter „Als Web-App öffnen“, lass ihn eingeschaltet.",
+          "open": "Öffne Office Species vom Home-Bildschirm.",
+          "scan": "Scanne in der App den QR-Code auf deinem Computer.",
+          "alerts": "Wähle beim Einschalten der Mitteilungen „Erlauben“. Später änderst du das unter Einstellungen, Mitteilungen, Office Species.",
+          "alertsOff": "Schalte unter Einstellungen, Mitteilungen, Office Species die Mitteilungen aus.",
+          "removeApp": "Halte Office Species auf dem Home-Bildschirm gedrückt und tippe auf „Lesezeichen löschen“.",
+          "removeTrust": "Entferne unter Einstellungen, Allgemein, VPN und Geräteverwaltung das Profil von Office Species."
+        },
+        "android": {
+          "download": "Tippe auf „Zertifikat herunterladen“ und dann auf „Behalten“. Zeigt Android eine Meldung zu den Einstellungen, schließe sie.",
+          "install": "Suche in den Einstellungen nach „CA-Zertifikat“ und installiere die gespeicherte Datei. Öffne dann „Vertrauenswürdige Anmeldedaten“, „Nutzer“, und prüfe, ob der Fingerabdruck mit dem am Computer übereinstimmt. Wenn nicht, entferne es.",
+          "warning": "Android warnt, dass deine Daten nicht privat sind, und später, dass das Netzwerk überwacht werden kann. Das ist bei einem selbst hinzugefügten Zertifikat normal. Dieses gilt nur für die eine Adresse deines Computers.",
+          "open": "Öffne in Chrome die Seite aus dem QR-Code auf deinem Computer.",
+          "app": "Wähle im Menü von Chrome „App installieren“, falls es angezeigt wird.",
+          "shortcut": "Mit „Zum Startbildschirm hinzufügen“ im Menü des Browsers legst du ein Symbol für Office Species an.",
+          "alerts": "Wähle beim Einschalten der Benachrichtigungen „Zulassen“. Hast du abgelehnt, tippe auf das Symbol neben der Adresse, dann auf „Berechtigungen“ und „Berechtigungen zurücksetzen“. Reicht das nicht, schalte in den Android-Einstellungen unter „Apps“ die Benachrichtigungen für Chrome ein.",
+          "alertsOff": "Schalte die Benachrichtigungen in den Einstellungen der App aus.",
+          "removeApp": "Deinstalliere Office Species vom Startbildschirm.",
+          "removeTrust": "Suche in den Einstellungen nach „Vertrauenswürdige Anmeldedaten“ und entferne unter „Nutzer“ das Zertifikat von Office Species."
+        }
+      },
+      "alerts": {
+        "decision": "Jemand wartet auf eine Antwort",
+        "failure": "Ein Auftrag hat nicht geklappt",
+        "delivery": "Ein Auftrag wurde geliefert"
+      },
+      "task": "Aufgabe vom Menschen",
+      "reply": "Antwort zu „{{job}}“"
+    },
+    "notify": {
+      "startHeld": "Nicht gestartet. Wartet im Terminal auf dein OK.",
+      "startHeldSettings": "Nicht gestartet. Wartet auf dein OK unter Einstellungen, Agenten & Modelle."
+    }
   }
 }

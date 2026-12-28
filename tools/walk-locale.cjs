@@ -25,9 +25,10 @@ const say = (key) => key.split('.').reduce((node, part) => node[part], text);
 const OUT = path.join(ROOT, 'out', 'walk', code);
 
 /** Names, paths, keyboard keys and examples: the same in every language. */
-const SAME = new Set(`opus sonnet fable model Office Species Claude Code Codex Grok Kimi Antigravity Qwen OpenCode Crush Copilot Cursor Gemini Anthropic OpenAI Google
+const SAME = new Set(`opus sonnet fable haiku model Office Species Claude Code Codex Grok Kimi Antigravity Qwen OpenCode Crush Copilot Cursor Gemini Anthropic OpenAI Google
   OpenRouter Groq GitHub Slack Telegram Linear Webhook Docker Node Python MemPalace MCP Opus Sonnet Haiku Fable GPT Codex Pro Flash Lite Mini Max
   xAI IDE JSON REST API HTTP HTTPS URL CLI GPU CPU RAM npm npx git gh uv uvx brew claude codex pty god api stand-in agent smoke office tmp var folders
+  low medium high xhigh max ultra
   Esc Ctrl Shift Cmd HEAD Issue tok main px Aa ab sk xoxb xapp MY_API_TOKEN com example https http localhost Ollama Composer Auto`.split(/\s+/));
 
 // Text nodes and the attributes people read, in what can be seen. Terminals and
@@ -35,7 +36,7 @@ const SAME = new Set(`opus sonnet fable model Office Species Claude Code Codex G
 // paste into another AI is in English.
 const COLLECT = `(() => {
   const found = [];
-  const skip = (e) => e.closest('.xterm, .monaco-editor, .cm-editor, script, style, svg, code, pre, [data-log], [data-for-ai], button[lang]');
+  const skip = (e) => e.closest('.xterm, .monaco-editor, .cm-editor, script, style, svg, code, pre, time, [data-log], [data-for-ai], button[lang]');
   const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const nodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (nodes.nextNode()) { const e = nodes.currentNode.parentElement; if (e && !skip(e) && seen(e)) found.push(nodes.currentNode.data); }
@@ -153,9 +154,23 @@ async function firstRun() {
   } finally { await ui.close(); }
 }
 
+/** Temps that have finished, so that the Finished list has something to say: two
+ *  attempts at one job, with one price unknown, and a row from before levels.
+ *  The words in them are names, which are the same in every language. */
+function pastTemps(at) {
+  const row = (id, more) => ({ id, workerId: `worker-${id}`, reqId: id, name: 'smoke', job: 'smoke', baseBranch: 'main', hasSlack: false, spawnedAt: Date.now() - 90_000, endedAt: Date.now(), tokensUsed: 1234, tokenCap: null, result: 'done', ok: true, worktree: null, ...more });
+  const rows = [
+    row('a-a2', { chain: 'a', attempt: 2, level: 'normal', why: 'smoke', model: 'opus', effort: 'high', modelUsed: 'claude-sonnet-5-6', effortUsed: 'medium' }),
+    row('a', { chain: 'a', attempt: 1, level: 'routine', model: 'haiku', stuck: true, ok: false, usd: 0.12, usdFrom: 'list-price' }),
+    row('old', { result: 'token-cap', ok: false })
+  ];
+  fs.mkdirSync(path.dirname(at('data', 'x')), { recursive: true });
+  fs.writeFileSync(at('data', 'worker-history.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+}
+
 /** An office that's already set up. */
 async function office() {
-  const ui = await launch({ config: (at) => ({ ...languageOnly, onboardingComplete: true, harnessHome: at('office') }), seconds: 100, watch });
+  const ui = await launch({ config: (at) => { pastTemps(at); return { ...languageOnly, onboardingComplete: true, harnessHome: at('office') }; }, seconds: 100, watch });
   try {
     await ui.until('the office picker', () => ui.run(`document.body.textContent.includes(${JSON.stringify(say('hivePicker.title'))})`));
     await look(ui, 'office-picker');
@@ -173,9 +188,15 @@ async function office() {
       }
     }
     await press(ui, 'shell.settings');
-    for (const [section, key] of [['general', 'settings.nav.general'], ['prerequisites', 'settings.nav.prerequisites'], ['agents', 'settings.nav.agentsModels'], ['autonomy', 'settings.nav.autonomyBudgets'], ['integrations', 'integrations.screen.title'], ['mcp', 'settings.nav.mcpServers'], ['voice', 'settings.nav.voice'], ['memory', 'settings.nav.memoryKnowledge'], ['credits', 'settings.nav.credits']]) {
+    for (const [section, key] of [['general', 'settings.nav.general'], ['prerequisites', 'settings.nav.prerequisites'], ['agents', 'settings.nav.agentsModels'], ['autonomy', 'settings.nav.autonomyBudgets'], ['integrations', 'integrations.screen.title'], ['mcp', 'settings.nav.mcpServers'], ['voice', 'settings.nav.voice'], ['memory', 'settings.nav.memoryKnowledge'], ['phone', 'settings.nav.phone'], ['credits', 'settings.nav.credits']]) {
       await press(ui, key);
       await look(ui, `settings-${section}`);
+      // The first step of phone setup. Nothing is turned on: no address is chosen.
+      if (section === 'phone') {
+        await ui.until('the phone switch', () => ui.run(`(() => { const b = document.querySelector('[data-phone-switch] button'); b?.click(); return !!b; })()`));
+        await ui.until('the addresses', () => ui.run(`!!document.querySelector('[data-phone-use], [data-phone-unsealed]')`));
+        await look(ui, 'settings-phone-address');
+      }
     }
     await press(ui, 'settings.close');
     await press(ui, 'agentStrip.addAgent');

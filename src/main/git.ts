@@ -640,6 +640,20 @@ export async function deleteBranchIfNothingAhead(
   return del.ok ? { ahead: 0, deleted: true } : { ahead: 0, deleted: false, error: del.error };
 }
 
+/** What a temp left in its worktree, looked at without changing anything: its
+ *  branch when that holds work, and its folder when that is still there with
+ *  files that aren't committed. For a temp the app didn't put away itself. */
+export async function findTempBranch(at: { repo: string; folder: string; base: string }): Promise<{ branch?: string; folder?: string }> {
+  if (existsSync(at.folder)) {
+    const work = await worktreeHasUnintegratedWork(at.folder, at.base);
+    return work.keep ? { branch: work.branch, ...(work.dirty ? { folder: at.folder } : {}) } : {};
+  }
+  const branch = agentBranchFor(at.folder);
+  if (!isSafeRev(branch) || !isSafeRev(at.base)) return {};
+  const ahead = await runGit(at.repo, ['rev-list', '--count', `${at.base}..${branch}`, '--']);
+  return ahead.ok && parseInt(ahead.stdout.trim(), 10) > 0 ? { branch } : {};
+}
+
 /** Take back a worktree made moments ago for a start that is now
  *  held: the folder through removeWorktree, then the branch the app made for
  *  it when it holds nothing (never a branch that was there before). */

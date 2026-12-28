@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-title" content="S1 test">
+<title>Office Species S1</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon.png">
+<style>
+  :root { color-scheme: light dark; }
+  body { font: -apple-system-body; line-height: 1.7; margin: 0;
+    padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  h1 { font-size: 1.2em; margin: 0 0 8px; }
+  section { border-top: 1px solid #8886; padding: 10px 0; }
+  h2 { font-size: 1em; margin: 0; }
+  p { margin: 4px 0; overflow-wrap: anywhere; }
+  .en { opacity: .75; }
+  .state { font-weight: bold; }
+  .ok { color: #178a3a; }
+  .ng { color: #d4342c; }
+  button { font: inherit; min-height: 48px; width: 100%; margin-top: 6px; border-radius: 10px; border: 1px solid #888; }
+  video { width: 100%; border-radius: 10px; margin-top: 6px; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<h1>Office Species S1 テスト</h1>
+<p class="en">S1 test. Go down the page and press each button.</p>
+
+<section id="home">
+  <h2>1. ホーム画面から開いている</h2><p class="en">Opened from the Home Screen</p>
+  <p class="state">…</p>
+  <p id="install" hidden>Safari の共有ボタン →「ホーム画面に追加」して、そのアイコンから開いてください。<br>
+    <span class="en">In Safari: Share → Add to Home Screen, then open it from that icon.</span></p>
+</section>
+
+<section id="sw">
+  <h2>2. Service Worker の登録</h2><p class="en">Service worker registered</p>
+  <p class="state">…</p>
+</section>
+
+<section id="key">
+  <h2>3. 取り出せない鍵</h2><p class="en">A key that can't be exported, still there after closing and restarting</p>
+  <p class="state">…</p>
+  <button type="button" id="makeKey">鍵を作る / Make a key</button>
+</section>
+
+<section id="camera">
+  <h2>4. カメラで QR コードを読む</h2><p class="en">The camera reads the QR code on the Mac's screen</p>
+  <p class="state">…</p>
+  <video playsinline muted hidden></video>
+  <button type="button" id="scan">カメラで読み取る / Scan</button>
+</section>
+
+<section id="alerts">
+  <h2>5. 通知を許可する</h2><p class="en">Allow alerts. One comes 15 seconds later: lock the phone and wait.</p>
+  <p class="state">…</p>
+  <p id="apple"></p>
+  <button type="button" id="allow">通知を許可して送る / Allow alerts and send one</button>
+</section>
+
+<section id="closed">
+  <h2>6a. 通知をタップ(アプリ終了時)</h2><p class="en">Tapping the alert opens the app, when the app was closed</p>
+  <p class="state">…</p>
+</section>
+
+<section id="open">
+  <h2>6b. 通知をタップ(アプリ起動中)</h2><p class="en">Tapping the alert, when the app was open</p>
+  <p class="state">…</p>
+</section>
+
+<section id="badge">
+  <h2>7. アイコンのバッジ</h2><p class="en">The number on the icon. Look at the Home Screen after pressing.</p>
+  <p class="state">…</p>
+  <button type="button" id="setBadge">バッジを 3 にする / Set badge to 3</button>
+  <button type="button" id="clearBadge">バッジを消す / Clear the badge</button>
+</section>
+
+<script src="/jsqr.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

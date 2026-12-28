@@ -31,3 +31,14 @@ export type FloorState = 'awaiting-hive-selection' | 'open';
 export function isFloorState(v: unknown): v is FloorState {
   return v === 'awaiting-hive-selection' || v === 'open';
 }
+
+/** How long after the office opens the boss's start is the window's alone: it types what a new one is told. */
+export const BOSS_BOOT_MS = 15_000;
+
+/**
+ * May main start somebody because mail waits for them? Not until the office is open: the window that draws
+ * them and types to them isn't there before that, so they would run unseen and never be told anything.
+ */
+export function mayStartOnDemand(floor: { state: FloorState | 'starting'; openedAt: number }, now: number, isGod: boolean): boolean {
+  return floor.state === 'open' && (!isGod || now - floor.openedAt >= BOSS_BOOT_MS);
+}

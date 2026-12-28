@@ -94,3 +94,34 @@ test('a long prompt pays the long context rate for the whole request', () => {
   assert.equal(cost('gpt-6.1-sol', 300_000), '16.200000');
   assert.equal(cost('gpt-5.2', 300_000), '14.525000');
 });
+
+const { knownPrice } = loadTs('src/main/pricing.ts');
+
+test('knownPrice: an exact ID, with or without its variant suffix', () => {
+  assert.deepEqual(knownPrice('claude-opus-4-8'), row(5, 25, 0.5, 6.25));
+  assert.deepEqual(knownPrice('claude-sonnet-4-6[1m]'), row(3, 15, 0.3, 3.75));
+  assert.deepEqual(knownPrice('claude-haiku-4-5-20251001'), row(1, 5, 0.1, 1.25));
+  assert.deepEqual(knownPrice('gpt-5.4-mini'), row(0.75, 4.5, 0.075, 0.75));
+});
+
+test('knownPrice: an ID that is not listed has no price, however much it looks like one', () => {
+  for (const id of [
+    'claude-nova-1', 'claude-sonnet-4-7', 'claude-sonnet-4-6-20990101', 'anthropic/claude-sonnet-4.5',
+    'us.anthropic.claude-sonnet-4-6', 'CLAUDE-OPUS-4-8', 'gpt-5.4-mini-preview', 'sonnet', '', null, undefined
+  ]) assert.equal(knownPrice(id), null, String(id));
+});
+
+test('knownPrice: a model priced by prompt length cannot be priced from totals', () => {
+  for (const id of ['claude-haiku-5-5', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-5.5']) {
+    assert.equal(knownPrice(id), null, id);
+  }
+});
+
+const { knownCallCost } = loadTs('src/main/pricing.ts');
+
+test('knownCallCost: one call to an exact ID, at the rate its prompt length takes', () => {
+  const call = (inputTokens) => ({ inputTokens, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 });
+  assert.equal(knownCallCost('claude-haiku-5-5', call(100_000)).toFixed(4), '0.0100');
+  assert.equal(knownCallCost('claude-haiku-5-5', call(200_000)).toFixed(4), '0.1000');
+  assert.equal(knownCallCost('gpt-5.5-preview', call(1)), null);
+});
