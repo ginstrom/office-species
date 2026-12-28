@@ -147,6 +147,7 @@ The phone uses the office's language and changes with it.
 ```
 
 - **Waiting for you** lists, oldest first: approvals, questions on cards, agents stopped at a prompt only the desk can answer, and agents the Bobs have stopped. Jobs that were cut off when the app closed come after those, with 「再開」 (Go on).
+- **A new job behind a cut off one** says so instead of its stage, on the phone and on the computer, and names the job in its way. Nobody is nudged for its mail until that job is gone on with, closed on the computer, or its agent is typed to. Then all of it is nudged for. Closing a job files its unread requests (what you asked, and hand-outs that name the job), so they aren't run afterwards. A hand-out that names no job stays.
 - **Active jobs** show the title, the stage from [`stageOf`](../../src/shared/jobShow.ts), and the faces and names of whoever has work.
 - **Recent results** lists the last 10 that were delivered or failed, with the bear's one-line result. "Show all" gives the rest of the history.
 - **When nobody needs you,** the bear says so, in a line from `flavor.json`.

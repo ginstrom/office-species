@@ -31,3 +31,10 @@ export function HeldLine({ held, snapshot }: { held: JobHeld; snapshot: PhoneSna
   const key = held.queued ? (held.kind === 'approval' ? 'queuedApproval' : 'queuedTerminal') : held.kind;
   return <span className="line">{t(`phone.held.${key}`, { agent: nameOf(snapshot.agents, held.agent) })}</span>;
 }
+
+/** A job nobody will start until another, cut off when the app closed, is gone on with or closed. */
+export function BehindLine({ behind, snapshot }: { behind: NonNullable<PhoneJob['behind']>; snapshot: PhoneSnapshot }) {
+  const { t } = useTranslation();
+  const title = snapshot.jobs.find((j) => j.id === behind.job)?.title || behind.job;
+  return <span className="line">{t('phone.held.behind', { title, who: nameOf(snapshot.agents, behind.agent) })}</span>;
+}

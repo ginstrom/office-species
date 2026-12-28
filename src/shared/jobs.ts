@@ -128,7 +128,14 @@ export interface JobData {
 }
 
 /** What changed, and the jobs it changed. */
-export interface JobChange { seq: number; events: JobEvent[]; jobs: Job[]; stamps: number }
+export interface JobChange {
+  seq: number; events: JobEvent[]; jobs: Job[]; stamps: number;
+  /** `JobBook.behind`, as things stand. */
+  behind?: Record<string, JobBehind>;
+}
+
+/** Who holds a new job up, and the job of theirs that waits for the person. */
+export interface JobBehind { job: string; agent: string }
 
 /** The parts of a hive message this reads. */
 export interface JobMail {
@@ -260,7 +267,41 @@ export class JobBook {
 
   /** Is this agent waiting for the person to say go on? One word about any of its jobs lets it work. */
   holds(agent: string, godId: string): boolean {
-    return !this.going.has(agent) && this.open().some((j) => j.stopped?.includes(agent) && (agent === godId || j.pieces.some((p) => p.owner === agent && unfinished(p))));
+    return !this.going.has(agent) && this.open().some((j) => this.stops(j, agent, godId));
+  }
+
+  private stops(job: Job, agent: string, godId: string): boolean {
+    return !!job.stopped?.includes(agent) && (agent === godId || job.pieces.some((p) => p.owner === agent && unfinished(p)));
+  }
+
+  /**
+   * The open jobs that nobody will start until the person goes on with another, or closes it: asked of the
+   * bear while he is held, or given out only to people who are.
+   */
+  behind(godId: string): Record<string, JobBehind> {
+    const blocker = (agent: string): Job | undefined => (this.holds(agent, godId) ? this.open().find((j) => this.stops(j, agent, godId)) : undefined);
+    const behind: Record<string, JobBehind> = {};
+    for (const job of this.open()) {
+      if (job.stopped || job.by) continue;
+      const live = job.pieces.filter((p) => p.state !== 'dropped');
+      // One he was typed to about, with no mail, let him go already.
+      const who = !live.length ? (job.mail ? [godId] : []) : live.every((p) => p.state === 'assigned' && p.owner) ? live.map((p) => p.owner!) : [];
+      if (who.length && who.every(blocker)) behind[job.id] = { job: blocker(who[0])!.id, agent: who[0] };
+    }
+    return behind;
+  }
+
+  /**
+   * Which unread mail goes with a job being closed, and with those joined into it: what the person asked, and
+   * requests that name it. A hand-out that names no job was only counted under one on a guess, so it stays.
+   */
+  takenBack(id: string): (msg: { id?: string; job?: string; act?: string }) => boolean {
+    const jobs = this.find(id) ? [id] : [];
+    // A joined job may have had others joined into it first.
+    for (let i = 0; i < jobs.length; i++) for (const j of this.data.jobs) if (j.joined === jobs[i]) jobs.push(j.id);
+    // Not `find`, which answers for a joined job with the one it was joined into.
+    const asked = new Set(this.data.jobs.filter((j) => jobs.includes(j.id)).map((j) => j.mail));
+    return (msg) => (!!msg.id && asked.has(msg.id)) || (msg.act === 'request' && !!msg.job && jobs.includes(msg.job));
   }
 
   /** The jobs where this agent's work still waits for the person. */

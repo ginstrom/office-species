@@ -809,3 +809,15 @@ test('the app\'s own Escape is not typed where a request waits, and is tried aga
   assert.match(read('src/main/index.ts'), /if \(agentId && wake === false && data === '\\x1b' && approvals\.holdsInput\(agentId\)\) return \{ ok: false, error: 'held' \};\s+if \(agentId\) approvals\.noteKeys/);
   assert.match(read('src/renderer/src/hooks/useHive.ts'), /if \(!\(await window\.cth\.writePty\(ptyId, '\\x1b', false\)\)\.ok\) forced\.delete\(head\.id\);/);
 });
+
+// The window's own part is run in the real app: node tools/demo-stopped.cjs en --mail=close
+test('closing a job takes its mail back, and held mail is nudged for again once it is let go', () => {
+  const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+  const main = read('src/main/index.ts');
+  // Never on a guess: what jobs.takenBack says, from each inbox as it stands.
+  assert.match(main, /const takes = jobs\.takenBack\(id\);\s+for \(const agent of Object\.keys\(hive\.registry\(\)\.agents\)\) \{\s+const mail = new Set\(hive\.inbox\(agent\)\.filter\(takes\)\.map\(\(m\) => m\.id\)\);\s+hive\.settleInbox\(agent, Number\.POSITIVE_INFINITY, mail, 'job-closed'\);/);
+  assert.match(main, /ipcMain\.handle\('hive:wakeHeld', [^\n]*onlyWaits\(id\)/);
+  assert.match(main, /if \(jobs\.holds\(agentId\)\) workerWake\.unannounce\(agentId\);/);
+  assert.match(main, /behind: \(\) => jobs\.behind\(\)/);
+  assert.match(read('src/renderer/src/hooks/useHive.ts'), /if \(await window\.cth\.hiveWakeHeld\(a\.id\)\) \{ delete nudged\.current\[a\.id\]; continue; \}/);
+});

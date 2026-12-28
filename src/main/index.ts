@@ -1698,6 +1698,7 @@ const phone = createPhone({
     office: () => ({ name: officeTitle(), lang: currentLanguage() }),
     jobs: () => jobs.all(),
     turn: () => jobs.turn(),
+      behind: () => jobs.behind(),
     cards: () => { const cards = (hive.tasks() as { tasks?: unknown } | null)?.tasks; return Array.isArray(cards) ? cards : []; },
     registry: () => hive.registry(),
     card: (agentId) => savedCardOf(roster.read(), agentId),
@@ -6197,7 +6198,17 @@ ipcMain.handle('jobs:carryOn', (_evt, id: unknown, how: unknown) => {
   };
   return goOn.go(id, clean);
 });
-ipcMain.handle('jobs:dismiss', (_evt, id: unknown) => typeof id === 'string' && jobs.dismiss(id));
+ipcMain.handle('jobs:dismiss', (_evt, id: unknown) => {
+  if (typeof id !== 'string') return false;
+  if (!jobs.dismiss(id)) return false;
+  // Closed, so nothing that asked for it may reach anybody as if it were live. Filed, not deleted.
+  const takes = jobs.takenBack(id);
+  for (const agent of Object.keys(hive.registry().agents)) {
+    const mail = new Set(hive.inbox(agent).filter(takes).map((m) => m.id));
+    hive.settleInbox(agent, Number.POSITIVE_INFINITY, mail, 'job-closed');
+  }
+  return true;
+});
 ipcMain.handle('hive:ticketPrefix', () => hive.ticketMeta(hive.tasks()).prefix);
 ipcMain.handle('hive:tasksArchive', () => hive.tasksArchive());
 ipcMain.handle('hive:log', (_evt, n: unknown) => hive.logTail(typeof n === 'number' ? n : 200));
@@ -6556,6 +6567,8 @@ ipcMain.handle('worktrees:remove', (_evt, path: unknown, confirmed: unknown) => 
 // 0.5.6: the wake as it is to be typed right now, asked for by the renderer's
 // drain at delivery. Null: nothing is pending that an earlier wake has not
 // already carried, so the queued wake is dropped.
+/** Nothing is nudged for while this says so: the person has to go on with what was cut off. */
+ipcMain.handle('hive:wakeHeld', (_evt, id: unknown) => typeof id === 'string' && onlyWaits(id));
 ipcMain.handle('hive:wakeText', (_evt, id: unknown) => (typeof id === 'string' ? inboxWakeFor(id) : null));
 // trigger-prompt-058: mail a wake typed with no proof it was taken (WakeFiling.unconfirmed). Said on the agent's
 // queue, and typed again only on the person's word (Type again): the watchdog's next wake prints it, once.
@@ -8898,6 +8911,8 @@ function runWorkerWakeBeat(): void {
     const ptyId = ptyForAgent(agentId);
     if (!ptyId) continue;
     const snap = control.snapshot(agentId);
+    // What was announced before they were held wakes them again once they're let go.
+    if (jobs.holds(agentId)) workerWake.unannounce(agentId);
     // 0.5.6: the mail that wakes. Not what an earlier wake already carried
     // (the turn end files it), and not one of the app's notes about a temp
     // still inside its 30 minutes: that rides the next wake (wakesReceiver).

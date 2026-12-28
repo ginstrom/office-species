@@ -39,6 +39,8 @@
     "onComputer": "Bu dosya bilgisayarda",
     "atComputer": "Bilgisayardan yanıtlayın",
     "held": {
+      "behind": "“{{title}}” yarıda kaldı. Sen onu sürdürene ya da bilgisayarda kapatana kadar {{who}} buna başlamaz.",
+      "see": "O işi aç",
       "waiting": "bekliyor",
       "tag": {
         "approval": "Onay bekliyor",

@@ -2302,7 +2302,7 @@ export class HiveManager {
    * mail a wake printed in full when that turn ends (main/wakeFiling.ts), and
    * everything else in the inbox is left where it is.
    */
-  settleInbox(id: string, before = Number.POSITIVE_INFINITY, only?: ReadonlySet<string>): SettledInbox {
+  settleInbox(id: string, before = Number.POSITIVE_INFINITY, only?: ReadonlySet<string>, why: 'turn-end' | 'job-closed' = 'turn-end'): SettledInbox {
     const out: SettledInbox = { moved: 0, kept: 0, unanswered: [] };
     const root = this.root();
     if (!root) return out;
@@ -2334,8 +2334,8 @@ export class HiveManager {
     }
     if (out.moved > 0) {
       try {
-        this.appendLog({ kind: 'inbox-settled', agentId: id, count: out.moved, ...(only ? { why: 'turn-end' } : {}) });
-        this.commit(only ? `hive: file ${out.moved} message(s) of ${id} at its turn end` : `hive: settle inbox of ${id} (${out.moved} unread)`);
+        this.appendLog({ kind: 'inbox-settled', agentId: id, count: out.moved, ...(only ? { why } : {}) });
+        this.commit(only ? `hive: file ${out.moved} message(s) of ${id} ${why === 'turn-end' ? 'at its turn end' : 'of a closed job'}` : `hive: settle inbox of ${id} (${out.moved} unread)`);
       } catch { /* best-effort */ }
     }
     return out;

@@ -39,6 +39,8 @@
     "onComputer": "Diese Datei liegt auf dem Computer",
     "atComputer": "Antworte am Computer",
     "held": {
+      "behind": "„{{title}}“ wurde unterbrochen. {{who}} beginnt diesen erst, wenn du jenen fortsetzt oder am Computer schließt.",
+      "see": "Auftrag öffnen",
       "waiting": "wartet",
       "tag": {
         "approval": "Wartet auf Freigabe",

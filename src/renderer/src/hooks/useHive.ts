@@ -960,6 +960,9 @@ export function useHive(config: HarnessConfig | null): void {
           // nudge can never fuse onto whatever the human is typing. The inbox
           // itself is untouched — the mail waits for the hold to lift.
           if (a.onHold) continue;
+          // Cut off: nobody is woken until the person says so. What was nudged for is forgotten, so that all of it
+          // wakes once they do, by whichever way.
+          if (await window.cth.hiveWakeHeld(a.id)) { delete nudged.current[a.id]; continue; }
           const inbox = await window.cth.hiveInbox(a.id);
           // Nudge on any id we have not nudged for yet (#130's per-id Set).
           // Draining shrinks the set and introduces nothing new, so this POLL

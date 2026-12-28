@@ -39,6 +39,8 @@
     "onComputer": "Questo file è sul computer",
     "atComputer": "Rispondi dal computer",
     "held": {
+      "behind": "«{{title}}» è stato interrotto. {{who}} non inizierà questo finché non lo riprendi o lo chiudi al computer.",
+      "see": "Apri quel lavoro",
       "waiting": "in attesa",
       "tag": {
         "approval": "In attesa di approvazione",

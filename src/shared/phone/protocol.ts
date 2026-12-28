@@ -77,6 +77,8 @@ export interface PhoneJob {
   sent?: string;
   /** The bear's current turn is about this one. */
   turn?: boolean;
+  /** Nobody starts this one until that job is gone on with, or closed at the computer. */
+  behind?: { job: string; agent: string };
   pieces: { id: string; title: string; owner?: string; state: PieceState; attempt: number; question?: boolean }[];
   events: JobEvent[];
 }
@@ -230,6 +232,7 @@ const job = object<PhoneJob>({
   stopped: optional(object<NonNullable<PhoneJob['stopped']>>({ agents: list(str), seq: num })),
   sent: optional(str),
   turn: optional(bool),
+  behind: optional(object<NonNullable<PhoneJob['behind']>>({ job: str, agent: str })),
   pieces: list(object<PhoneJob['pieces'][number]>({
     id: str,
     title: str,

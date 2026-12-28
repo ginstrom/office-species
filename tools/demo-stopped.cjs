@@ -3,6 +3,8 @@
 //
 //   npm run build && node tools/demo-stopped.cjs [ja|en]
 //   node tools/demo-stopped.cjs ja --refused      the CLI won't open a session it has
+//   node tools/demo-stopped.cjs en --mail=close   the bear cut off, then asked for more, and the old job closed
+//   node tools/demo-stopped.cjs en --mail=typed   the same, and the person types to the bear instead
 //
 // Fails if anybody goes on before you say so, is told twice, or gets a new session
 // or a changed folder without you being asked, or if a command the first one had
@@ -16,6 +18,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { ROOT, sleep, words } = require('./app-driver.cjs');
 const { office } = require('./demo-office.cjs');
+const loadTs = require('../test/load-ts.cjs');
+const { inboxNudgeText } = loadTs('src/shared/hiveNudge.ts');
 
 const code = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'ja';
 const refused = process.argv.includes('--refused');
@@ -25,7 +29,72 @@ const L = code === 'ja'
   ? { login: 'ログインページの不具合を直して', form: 'ログインフォームを直す', notes: 'リリースノートを書いて', draft: '下書きを作る', safari: 'Safariで確認して', test: 'Safariで試す', phone: '携帯でも確認して', small: '携帯で試す' }
   : { login: 'Fix the login page', form: 'Fix the login form', notes: 'Write the release notes', draft: 'Draft the notes', safari: 'Check it in Safari', test: 'Try it in Safari', phone: 'Check it on a phone', small: 'Try it on a phone' };
 
+/** The bear stopped mid-turn on one job, then asked for another: it is typed to nobody until the first is over. */
+async function held(route) {
+  const out = path.join(ROOT, 'out', 'stopped', `${code}-${route}`);
+  fs.rmSync(out, { recursive: true, force: true });
+  fs.mkdirSync(out, { recursive: true });
+  const [OLD, NEW] = ['Fix the login page', 'Buy more milk'];
+  // A stand-in shows no prompt for the submitter to type at, so what the window hands to it is noted and taken.
+  const setup = {
+    code, out, workers: [], seconds: 150, config: { autoUpdate: false },
+    watch: (at) => `
+      const { ipcMain } = require('electron');
+      const handle = ipcMain.handle.bind(ipcMain);
+      ipcMain.handle = (channel, fn) => handle(channel, channel !== 'pty:submit' ? fn : (_e, ...args) => {
+        require('node:fs').appendFileSync(${JSON.stringify(at('typed-god'))}, JSON.stringify(args) + '\\n');
+        return { outcome: 'submitted', ms: 1 };
+      });`
+  };
+  let o;
+  try {
+    const typed = () => { try { return fs.readFileSync(o.at('typed-god'), 'utf8'); } catch { return ''; } };
+    const ask = (words) => o.run(`window.cth.hiveSend({ to: 'god', act: 'request', subject: 'Task', body: ${JSON.stringify(words)} }, 'human').then((r) => r.ok)`);
+    o = await office(setup);
+    await ask(OLD);
+    await o.until('the first wake', async () => typed().includes(OLD));
+    const inbox = path.join(o.root, 'agents', 'god', 'inbox');
+    const letters = fs.readdirSync(inbox).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(inbox, f), 'utf8')));
+    await o.hook('god', 'UserPromptSubmit', { prompt: inboxNudgeText(letters, inbox, {}) });
+    const home = o.at();
+    await o.close(true); // killed in the middle of the turn
+    fs.rmSync(path.join(home, 'typed-god'));
+
+    o = await office({ ...setup, home });
+    assert.deepEqual(o.jobs().map((j) => j.stopped), [['god']]);
+    await ask(NEW);
+    await o.until('the new job', async () => o.jobs().length === 2);
+    await sleep(14_000);
+    assert.ok(!typed().includes(NEW), 'the bear was woken while the first job was cut off');
+    await o.shot('held');
+    await o.until('the desktop to say so', async () => { await o.press(words(code).commandCenter.tabs.jobs); return o.run("!!document.querySelector('[data-held-notice]')"); });
+    await sleep(500); await o.shot('said');
+    if (route === 'close') {
+      assert.equal(await o.run("window.cth.jobsDismiss('job-1')"), true);
+    } else {
+      await o.run("window.cth.writePty('pty-god', 'carry on\\r', true)");
+      await sleep(500);
+      await o.hook('god', 'UserPromptSubmit', { prompt: 'carry on' });
+      await o.until('the first job to be let go', async () => !o.jobs()[0].stopped);
+      await o.hook('god', 'Stop');
+    }
+    await o.until('the new job to reach the bear', async () => typed().includes(NEW));
+    if (route === 'close') assert.ok(!typed().includes(OLD), 'the closed job\'s request was typed again');
+    await o.until('nothing left to say', () => o.run("!document.querySelector('[data-held-notice]')"));
+    assert.deepEqual(o.errors, []);
+    console.log(`Held mail delivered after ${route} (${code}). Pictures: ${out}`);
+  } catch (error) {
+    await o?.shot('failed').catch(() => {});
+    console.error(`${error.stack}\n--- app log ---\n${o?.log().slice(-1500)}`);
+    process.exitCode = 1;
+  }
+  await o?.close();
+  process.exit();
+}
+
 (async () => {
+  const route = ['close', 'typed'].find((r) => process.argv.includes(`--mail=${r}`));
+  if (route) return held(route);
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(OUT, { recursive: true });
   const setup = { code, out: OUT, seconds: 90, workers: ['pig', 'frog', 'colt'], config: { autoUpdate: false } };
@@ -168,6 +237,7 @@ require('node:fs').writeFileSync(process.env.HOME + '/shell', String(c.pid)); se
   } catch (error) {
     await o?.shot('failed').catch(() => {});
     console.error(`${error.stack}\n--- app log ---\n${o?.log().slice(-1500)}`);
+    try { console.error('TYPED', JSON.stringify(fs.readFileSync(o.at('typed-god'),'utf8').slice(-600)), fs.readdirSync(o.at()).join()); console.error(await o.run('JSON.stringify(window.cth && 1)')); } catch (e) { console.error(e.message); }
     process.exitCode = 1;
   }
   await o?.close();

@@ -1150,6 +1150,7 @@ const api = {
   hiveInboxPath: (id: string): Promise<string | null> => ipcRenderer.invoke('hive:inboxPath', id),
   /** The inbox wake as it is to be typed right now (0.5.6): every pending
    *  message no earlier wake has carried. Null when there is none. */
+  hiveWakeHeld: (id: string): Promise<boolean> => ipcRenderer.invoke('hive:wakeHeld', id),
   hiveWakeText: (id: string): Promise<string | null> => ipcRenderer.invoke('hive:wakeText', id),
   /** Mail a wake typed to this agent with no proof it was taken (trigger-prompt-058): its ids. Never typed again by itself. */
   hiveWakeUnconfirmed: (id: string): Promise<string[]> => ipcRenderer.invoke('hive:wakeUnconfirmed', id),

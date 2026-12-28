@@ -24,7 +24,8 @@ questions. It can't see terminals, transcripts, diffs or your files.
 Two more things are off until you allow them for that phone, on the computer:
 
 - **Can give instructions:** ask the boss for something, answer questions, send an agent a note, pause, resume and
-  stop, and go on with a job that was cut off.
+  stop, and go on with a job that was cut off. A job you send while one is cut off waits for it, and says so:
+  go on with the old one, or close it on the computer.
 - **Can answer approvals:** allow or deny when an agent asks to run a command or the like. **What you allow runs on
   your computer, as you.** This needs the permission above too.
 

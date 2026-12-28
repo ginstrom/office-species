@@ -423,3 +423,16 @@ test('the job\'s row and its page say it waits at the computer, instead of only 
   assert.match(page(JOB, { snapshot: waiting }).html, /phone\.held\.tag\.approval/);
   assert.match(page('#/job/job-2', { snapshot: waiting }).html, /phone\.held\.queuedApproval/);
 });
+
+test('a job behind a cut off one says so, with the way to it, instead of that somebody is looking', () => {
+  const cut = newJob('job-1', { title: 'Fix the page', stopped: { agents: ['god'], seq: 3 } });
+  const behind = newJob('job-2', { behind: { job: 'job-1', agent: 'god' } });
+  const snapshot = { ...waiting, approvals: [], needs: [], jobs: [cut, behind] };
+  const home = page(HOME, { snapshot }).html;
+  assert.match(home, /jobs\.held\.badge/);
+  assert.match(home, /phone\.held\.behind/);
+  assert.doesNotMatch(home, /jobs\.stage\.asked/);
+  const job = page('#/job/job-2', { snapshot }).html;
+  assert.match(job, /phone\.held\.behind[\s\S]*href="#\/job\/job-1"/);
+  assert.doesNotMatch(job, /jobs\.stage\.asked/);
+});

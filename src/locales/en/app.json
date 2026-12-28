@@ -40,6 +40,8 @@
     "onComputer": "This file is on the computer",
     "atComputer": "Answer this at your computer",
     "held": {
+      "behind": "“{{title}}” was cut off. {{who}} won’t start this one until you go on with it, or close it at the computer.",
+      "see": "Open that job",
       "waiting": "waiting",
       "tag": {
         "approval": "Waiting for approval",
@@ -2246,6 +2248,7 @@
     }
   },
   "jobs": {
+    "held": {"badge": "Waiting for an unfinished job", "line": "“{{title}}” was cut off. {{who}} won’t start this one until you go on with it or close it.", "see": "Show that job"},
     "open_one": "{{count}} open job",
     "open_other": "{{count}} open jobs",
     "none": "Nothing is open. Ask {{godName}} for something, and you can follow it here.",

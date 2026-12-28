@@ -10,7 +10,7 @@ import { atWork, homeLists, jobHeld, nameOf, questionOf } from '../model';
 import { hrefOf } from '../routes';
 import { Said, useTime } from '../text';
 import { TellBear } from './Commands';
-import { HeldLine, heldTag } from './Held';
+import { BehindLine, HeldLine, heldTag } from './Held';
 
 export function Home({ snapshot }: { snapshot: PhoneSnapshot }) {
   const { t } = useTranslation();
@@ -83,16 +83,17 @@ function JobRow({ job, snapshot }: { job: PhoneJob; snapshot: PhoneSnapshot }) {
   const { t } = useTranslation();
   const time = useTime();
   const who = job.state === 'open' && !job.stopped ? atWork(job) : [];
-  const held = jobHeld(job, snapshot);
+  const held = job.behind ? null : jobHeld(job, snapshot);
   return (
     <li>
       <a className="row" href={hrefOf('job', job.id)}>
         <span className="grow">
           <Said className="line strong">{job.title || job.id}</Said>
           {job.state !== 'open' && job.result && <Said className="line">{job.result}</Said>}
-          <span className="tag">{t(job.stopped && job.state === 'open' ? 'jobs.stopped.badge' : heldTag(held, job.stage))}</span>
+          <span className="tag">{t(job.stopped && job.state === 'open' ? 'jobs.stopped.badge' : job.behind ? 'jobs.held.badge' : heldTag(held, job.stage))}</span>
           {job.closedAt && <span className="quiet"> {time(job.closedAt)}</span>}
           {held && <HeldLine held={held} snapshot={snapshot} />}
+          {job.behind && <BehindLine behind={job.behind} snapshot={snapshot} />}
           {who.length > 0 && (
             <span className="faces">
               {who.map((id) => (

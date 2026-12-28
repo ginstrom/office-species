@@ -39,6 +39,8 @@
     "onComputer": "Ce fichier est sur l’ordinateur",
     "atComputer": "Répondez sur l’ordinateur",
     "held": {
+      "behind": "« {{title}} » a été interrompue. {{who}} ne commencera pas celle-ci tant que vous ne l’aurez pas reprise, ou fermée sur l’ordinateur.",
+      "see": "Ouvrir cette demande",
       "waiting": "en attente",
       "tag": {
         "approval": "En attente d’approbation",

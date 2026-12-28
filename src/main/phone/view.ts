@@ -30,6 +30,8 @@ export interface OfficeViewDeps {
   jobs(): readonly Job[];
   /** `JobHistory.turn()`. */
   turn?(): string | undefined;
+  /** `JobHistory.behind()`. */
+  behind?(): Record<string, { job: string; agent: string }>;
   /** phone-12's `CommandGate.sentBy`. */
   sentBy?(mail: string): { device: string; id: string } | undefined;
   /** The board's cards: `hive.tasks().tasks`. */
@@ -205,6 +207,7 @@ export function createOfficeView(deps: OfficeViewDeps): OfficeView {
     const { name, lang } = deps.office();
     const jobs = deps.jobs();
     const turn = deps.turn?.();
+    const behind = deps.behind?.() ?? {};
     const registry = deps.registry();
     const roster = Object.entries(registry.agents).filter(([, a]) => !a.archived);
     const attention = deps.attention.now();
@@ -216,7 +219,7 @@ export function createOfficeView(deps: OfficeViewDeps): OfficeView {
         needs: attention.needs.map((n) => phoneNeed(n, refFor)),
         questions,
         approvals: phoneApprovals(deps.approvals?.list() ?? []),
-        jobs: jobs.map((j) => ({ ...phoneJob(j), ...(j.id === turn ? { turn: true } : {}) })),
+        jobs: jobs.map((j) => ({ ...phoneJob(j), ...(j.id === turn ? { turn: true } : {}), ...(behind[j.id] ? { behind: behind[j.id] } : {}) })),
         agents: roster.map((entry) => phoneAgent(entry, registry.godId, jobs)),
         controls: roster.flatMap(([id]) => control(id)),
         features

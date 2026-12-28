@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { stageOf, type JobStage } from '@shared/jobShow';
-import { unfinished, type GoOnHow, type GoOnProblem, type Job, type JobPiece } from '@shared/jobs';
-import { useJobs } from '@/store/jobs';
+import { unfinished, type GoOnHow, type GoOnProblem, type Job, type JobBehind, type JobPiece } from '@shared/jobs';
+import { useBehind, useJobs } from '@/store/jobs';
 import { useStore } from '@/store/store';
 import { PixelButton } from './PixelButton';
 import { JobLink, usePeople } from './ResultsCard';
@@ -22,6 +22,7 @@ const RECENT = 10;
 export function JobsTab() {
   const { t } = useTranslation();
   const jobs = useJobs();
+  const behind = useBehind();
   const [all, setAll] = useState(false);
   const [going, setGoing] = useState<ReadonlySet<string>>(new Set());
   const [problems, setProblems] = useState<Record<string, GoOnProblem[]>>({});
@@ -43,7 +44,7 @@ export function JobsTab() {
       <Heading>{t('jobs.open', { count: open.length })}</Heading>
       {stopped.length > 1 && <div><PixelButton size="sm" onClick={() => { for (const j of stopped) void goOn(j.id); }}>{t('jobs.stopped.goOnAll', { count: stopped.length })}</PixelButton></div>}
       {open.length === 0 && <p style={{ margin: 0, fontSize: 13, color: 'var(--cth-ink-700)' }}>{t('jobs.none')}</p>}
-      {open.map((job) => <JobCard key={job.id} job={job} stopped={job.stopped && <Stopped job={job} problems={problems[job.id] ?? NONE} busy={going.has(job.id)} goOn={(how) => void goOn(job.id, how)} />} />)}
+      {open.map((job) => <JobCard key={job.id} job={job} behind={behind[job.id] && <Behind job={job} behind={behind[job.id]} title={jobs.find((j) => j.id === behind[job.id].job)?.title || behind[job.id].job} />} waits={!!behind[job.id]} stopped={job.stopped && <Stopped job={job} problems={problems[job.id] ?? NONE} busy={going.has(job.id)} goOn={(how) => void goOn(job.id, how)} />} />)}
       {shown.length > 0 && <Heading>{t('jobs.closed')}</Heading>}
       {shown.map((job) => <JobCard key={job.id} job={job} />)}
       {(hidden > 0 || all) && (
@@ -66,7 +67,7 @@ const Badge = ({ state, children }: { state: JobStage | JobPiece['state']; child
 const NONE: GoOnProblem[] = [];
 const clockIn = (language: string): Intl.DateTimeFormat => new Intl.DateTimeFormat(language === 'qps' ? 'en' : language, { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-function JobCard({ job, stopped }: { job: Job; stopped?: React.ReactNode }) {
+function JobCard({ job, stopped, behind, waits }: { job: Job; stopped?: React.ReactNode; behind?: React.ReactNode; waits?: boolean }) {
   const { t, i18n } = useTranslation();
   const people = usePeople();
   const [history, setHistory] = useState(false);
@@ -79,9 +80,10 @@ function JobCard({ job, stopped }: { job: Job; stopped?: React.ReactNode }) {
     <section data-job={job.id} style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8, background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)' }}>
       <header style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
         <span style={{ flex: 1, minWidth: 0, fontSize: 14, lineHeight: '20px', fontWeight: 700, overflowWrap: 'anywhere' }}>{job.title || job.id}</span>
-        <Badge state={job.stopped ? 'blocked' : stage}>{t(job.stopped ? 'jobs.stopped.badge' : `jobs.stage.${stage}`)}</Badge>
+        <Badge state={job.stopped || waits ? 'blocked' : stage}>{t(job.stopped ? 'jobs.stopped.badge' : waits ? 'jobs.held.badge' : `jobs.stage.${stage}`)}</Badge>
       </header>
       {stopped}
+      {behind}
       {job.result && (job.state === 'failed' ? <p style={{ margin: 0, fontSize: 13, lineHeight: '20px', overflowWrap: 'anywhere' }}>{job.result}</p> : <CoverSheet><p style={{ margin: 0, fontSize: 13, lineHeight: '20px', overflowWrap: 'anywhere' }}>{job.result}</p></CoverSheet>)}
       {job.joined && <p style={{ margin: 0, fontSize: 12 }}>{t('jobs.joinedTo', { job: job.joined })}</p>}
       {job.pieces.map((piece) => (
@@ -111,6 +113,19 @@ function JobCard({ job, stopped }: { job: Job; stopped?: React.ReactNode }) {
         </ol>
       )}
     </section>
+  );
+}
+
+/** Nobody starts this one until the job in its way is gone on with or closed, which is done on that job's card. */
+function Behind({ job, behind, title }: { job: Job; behind: JobBehind; title: string }) {
+  const { t } = useTranslation();
+  const people = usePeople();
+  const see = (): void => { document.querySelector(`[data-job="${behind.job}"]`)?.scrollIntoView({ block: 'nearest' }); };
+  return (
+    <div data-held-notice style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 6, fontSize: 13, lineHeight: '20px' }}>
+      <span>{t('jobs.held.line', { title, who: people.name(job, behind.agent) })}</span>
+      <PixelButton variant="secondary" size="sm" onClick={see}>{t('jobs.held.see')}</PixelButton>
+    </div>
   );
 }
 

@@ -39,6 +39,8 @@
     "onComputer": "此文件在电脑上",
     "atComputer": "请在电脑上回答",
     "held": {
+      "behind": "“{{title}}”已中断。在你继续它或在电脑上关闭它之前，{{who}}不会开始这个任务。",
+      "see": "打开那个任务",
       "waiting": "等待中",
       "tag": {
         "approval": "等待批准",

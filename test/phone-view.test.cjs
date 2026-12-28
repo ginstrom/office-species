@@ -702,3 +702,11 @@ test('a question goes with its last 5 earlier answers, and long text is cut afte
   assert.ok(emoji.q.isWellFormed(), 'no half of a character');
   assert.ok(!JSON.stringify(snapshot).includes('a1b2'), 'no part of a key');
 });
+
+test('a job that waits behind a cut off one says which', () => {
+  const behind = { job: 'job-1', agent: 'god' };
+  const o = office({ extra: { behind: () => ({ 'job-2': behind }) } });
+  o.book.request('Fix it', 'm1');
+  o.book.request('Buy milk', 'm2');
+  assert.deepEqual(welcome(o).snapshot.jobs.map((j) => j.behind), [undefined, behind]);
+});

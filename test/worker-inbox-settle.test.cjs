@@ -135,3 +135,11 @@ test('the ephemeral-worker tick settles the inbox on the done path, up to the do
   assert.ok(source.indexOf('informGod(', report) < kill, 'the report goes through informGod');
   assert.equal(source.indexOf('hive.settleInbox', kill), -1, 'neither the token-cap nor the idle reap settles — they never signaled completion');
 });
+
+test('mail filed because its job was closed is not logged as read at a turn end', async (t) => {
+  const { hive } = await floor(t);
+  hive.send({ to: 'worker-phyllis', act: 'request', subject: 'x', body: 'y' }, 'god-1');
+  const [file] = jsonFiles(inboxDir(hive, 'worker-phyllis'));
+  hive.settleInbox('worker-phyllis', Number.POSITIVE_INFINITY, new Set([file.slice(0, -'.json'.length)]), 'job-closed');
+  assert.deepEqual(entries(hive, 'inbox-settled').map((e) => e.why), ['job-closed']);
+});

@@ -8,7 +8,7 @@
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { wakeIds } from '../shared/hiveNudge';
-import { type Job, emptyJobs, goOnText, isJobData, JobBook, directContext, jobContext, newSessionContext, unfinished, type WorkPlace, type JobCard, type JobChange, type JobMail } from '../shared/jobs';
+import { type Job, emptyJobs, goOnText, isJobData, JobBook, directContext, jobContext, newSessionContext, unfinished, type WorkPlace, type JobBehind, type JobCard, type JobChange, type JobMail } from '../shared/jobs';
 
 export interface JobHistoryDeps {
   root: () => string | null;
@@ -44,6 +44,8 @@ const SAW_EVERY_MS = 10_000;
 
 export class JobHistory {
   private book: JobBook | null = null;
+  /** What the windows were last told waits behind what. */
+  private waits = '{}';
   private loadedFrom: string | null = null;
   /** The job the bear's turn is about. Not saved: after a restart he has no turn. */
   private current: string | null = null;
@@ -151,7 +153,8 @@ export class JobHistory {
       seq: book.data.seq,
       events: book.data.jobs.flatMap((j) => j.events).filter((e) => e.seq > seq).sort((a, b) => a.seq - b.seq),
       jobs: structuredClone(book.data.jobs),
-      stamps: book.stamps
+      stamps: book.stamps,
+      behind: book.behind(this.deps.godId())
     };
   }
 
@@ -171,6 +174,14 @@ export class JobHistory {
   /** Is this agent waiting for the person to say go on? Mail doesn't wake it until then. */
   holds(agent: string): boolean {
     return this.load()?.holds(agent, this.deps.godId()) ?? false;
+  }
+
+  behind(): Record<string, JobBehind> {
+    return this.load()?.behind(this.deps.godId()) ?? {};
+  }
+
+  takenBack(id: string): ReturnType<JobBook['takenBack']> {
+    return this.load()?.takenBack(id) ?? (() => false);
   }
 
   /** Is this mail about work that still waits, for somebody who has other work to go on with? */
@@ -320,9 +331,13 @@ export class JobHistory {
       }
     }
     const events = book.take();
-    if (!events.length) return;
+    // Who waits behind what can change with no job changing: typing to somebody frees them.
+    const behind = book.behind(this.deps.godId());
+    const waits = JSON.stringify(behind);
+    if (!events.length && waits === this.waits) return;
+    this.waits = waits;
     const touched = new Set(events.map((e) => e.job));
-    this.deps.announce({ seq: book.data.seq, stamps: book.stamps, events, jobs: structuredClone(book.data.jobs.filter((j) => touched.has(j.id) || (j.joined && touched.has(j.joined)))) });
+    this.deps.announce({ seq: book.data.seq, stamps: book.stamps, behind, events, jobs: structuredClone(book.data.jobs.filter((j) => touched.has(j.id) || (j.joined && touched.has(j.joined)))) });
   }
   private saved = '';
   private sawAt = 0;
