@@ -50,7 +50,9 @@
       "approval": "{{agent}} está esperando uma aprovação",
       "terminal": "{{agent}} está esperando uma resposta no computador",
       "queuedApproval": "{{agent}} está esperando uma aprovação em outro trabalho. Este vem depois",
-      "queuedTerminal": "{{agent}} está esperando uma resposta no computador em outro trabalho. Este vem depois"
+      "queuedTerminal": "{{agent}} está esperando uma resposta no computador em outro trabalho. Este vem depois",
+      "notTaken": "{{agent}} ainda não pegou isto. Verifique o computador",
+      "officeClosed": "O escritório não está aberto no computador. Abra-o e {{agent}} receberá isto"
     },
     "approval": {
       "title": "Aprovação",
@@ -103,7 +105,9 @@
         "at-desk": "Você está no computador, então responda no terminal",
         "timed-out": "O tempo acabou. Responda no terminal",
         "not-held": "Quando chegou, nenhum celular podia responder, então responda no computador",
-        "dropped": "O Codex parou de esperar e nada foi executado. Peça de novo"
+        "dropped": "O Codex parou de esperar e nada foi executado. Peça de novo",
+        "not-taken": "O chefe ainda não pegou seu pedido. Verifique o computador: algo lá pode estar segurando",
+        "office-closed": "O escritório não está aberto no seu computador. Abra-o e seu pedido chegará ao chefe"
       },
       "card": {
         "title": "{{agent}} aguarda aprovação",
@@ -117,7 +121,8 @@
       "approval": "Aprovação",
       "question": "Pergunta",
       "terminal": "Esperando no terminal",
-      "held": "Parado pelos Bobs"
+      "held": "Parado pelos Bobs",
+      "reply": "Esperando você"
     },
     "agent": {
       "engine": "Motor",
@@ -227,6 +232,11 @@
         "failed": "O escritório não conseguiu salvar e não foi feito",
         "never-arrived": "Não chegou ao escritório. Envie de novo"
       }
+    },
+    "reply": {
+      "line": "{{who}} parou com este trabalho ainda aberto.",
+      "label": "Sua resposta",
+      "send": "Enviar resposta"
     }
   },
   "commandBar": {
@@ -2935,7 +2945,8 @@
         "failure": "Um trabalho não deu certo",
         "delivery": "Um trabalho foi entregue"
       },
-      "task": "Tarefa do humano"
+      "task": "Tarefa do humano",
+      "reply": "Resposta sobre “{{job}}”"
     },
     "notify": {
       "startHeld": "Não iniciado. Aguarda sua permissão no terminal.",

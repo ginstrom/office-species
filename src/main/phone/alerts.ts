@@ -151,6 +151,10 @@ const reachable = (d: PhoneDevice): AlertKind[] => {
 
 /** A need's number is new with each run of the app; a question stays the one it was. */
 const eventOfNeed = (need: Need): string => {
+  // Stable from one run to the next: the job still waits after a restart.
+  if (need.reply) return `reply:${need.job}:${need.since}`;
+  // Told once for the job: it comes and goes as the bear does.
+  if (need.why === 'not-taken' || need.why === 'office-closed') return `${need.why}:${need.job}`;
   if (!need.question) return `need:${need.id}`;
   const { taskId, ref } = need.question;
   return `question:${createHash('sha256').update(JSON.stringify([taskId, ref.askedAt, ref.nth, ref.q])).digest('base64url')}`;
@@ -226,7 +230,7 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
     const add = (e: Event): void => { events.set(`${e.kind} ${e.event}`, e); };
     for (const need of deps.needs()) {
       // A piece still marked as waiting on a question that has been answered has nothing to answer.
-      if (need.kind === 'question' && !need.question) continue;
+      if (need.kind === 'question' && !need.question && !need.reply) continue;
       add({
         kind: 'decision', event: eventOfNeed(need), need: need.id, at: need.since,
         ...(need.job ? { job: need.job } : {}), ...(need.approval ? { approval: need.approval } : {})

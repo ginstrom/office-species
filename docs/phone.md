@@ -23,8 +23,8 @@ questions. It can't see terminals, transcripts, diffs or your files.
 
 Two more things are off until you allow them for that phone, on the computer:
 
-- **Can give instructions:** ask the boss for something, answer questions, send an agent a note, pause, resume and
-  stop, and go on with a job that was cut off. A job you send while one is cut off waits for it, and says so:
+- **Can give instructions:** ask the boss for something, answer questions, reply to the boss when he's stopped to
+  ask you something, send an agent a note, pause, resume and stop, and go on with a job that was cut off. A job you send while one is cut off waits for it, and says so:
   go on with the old one, or close it on the computer.
 - **Can answer approvals:** allow or deny when an agent asks to run a command or the like. **What you allow runs on
   your computer, as you.** This needs the permission above too.
@@ -51,6 +51,8 @@ Two things to know before you start:
 
 - **The computer has to be awake.** A sleeping computer sends nothing. Settings → Phone links to the setting that keeps
   it awake while agents work.
+- **The office has to be open.** While the computer still asks which office to open, or its window is closed with no agent running, nobody works. The phone says so,
+  and what you sent is delivered once you open it.
 - **The address stays.** The certificate is for one address. If you choose another, every phone has to trust and pair
   again. A VPN address doesn't change when you move, which is another reason to use one.
 
@@ -112,6 +114,25 @@ The phone takes over only while you're **away**.
 While a request waits for the phone, every page of the app says so at the top, with a link to it. A job whose agent is
 waiting, for the phone or at the computer, says so. When the app knows that this job is what waits, it says it in place
 of how far it got, and a job asked after it says it comes next.
+
+**When the boss doesn't take what you sent,** because something at the computer is holding him, the job and the home
+page say so after half a minute, and the phone alerts you under the usual rules. Look at the computer: a prompt, a
+half typed line or an open menu in the boss's terminal are the likely reasons. The app never answers a prompt to get
+your message in. Closing a job doesn't answer or dismiss anything in a terminal either.
+
+**In Claude Code, an agent writes its own "done" or "can't be done" report without asking.** Only that: a new file
+in its own outbox, written with the Write tool, addressed to you, about a job that is its to report, with no link and
+no other field. Anything else is asked about as before, and your own deny and ask rules still hold. Codex agents are
+asked as before.
+
+**When the boss stops and the job isn't finished,** the job says it's waiting for you, with the last thing he said, on
+the phone and on the computer. It counts as someone needing an answer, so it alerts like one. Reply from the phone, and it goes on as
+the same job. So does what you type in the boss's terminal when he ended on a question in the last 30 minutes and you've asked for
+nothing since. Otherwise what you type is a new request, as before. It shows a few seconds after his turn ends, and
+only when nothing else would move the job: no agent on a piece of it, no background task or scheduled wake of the
+boss's own, and no message waiting for him. He doesn't have to have asked anything. If he finished and forgot to say
+so, or just answered you in the terminal, the job waits the same way. Read what he said, then tell him it's done, or
+close the job on the computer.
 
 Silence is never a yes. A timeout, an error, a lost connection, a restart or turning phone access off all leave the
 question in the terminal.
@@ -180,6 +201,8 @@ approvals.
 - **A question with a hidden part can't be answered from the phone.** If something in it looks like a password or a
   key, the phone shows it with that part hidden, and you answer at the computer.
 - **Once a request is gone,** the page can show why an earlier prompt of the same agent went to the computer.
+- **Codex as the boss** doesn't say what it has running in the background, so a job can show as waiting for you while
+  a command of its own is still going. Other engines may not send what was last said.
 - **Only the first office.** Extra floors aren't shown.
 - **Only the text in Japanese and English was written with care.** The other languages' text for the phone is a draft
   that nobody who reads them has checked.

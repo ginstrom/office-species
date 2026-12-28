@@ -50,7 +50,9 @@
       "approval": "{{agent}} wartet auf eine Freigabe",
       "terminal": "{{agent}} wartet am Computer auf eine Antwort",
       "queuedApproval": "{{agent}} wartet bei einem anderen Auftrag auf eine Freigabe. Dieser kommt danach",
-      "queuedTerminal": "{{agent}} wartet bei einem anderen Auftrag am Computer auf eine Antwort. Dieser kommt danach"
+      "queuedTerminal": "{{agent}} wartet bei einem anderen Auftrag am Computer auf eine Antwort. Dieser kommt danach",
+      "notTaken": "{{agent}} hat das noch nicht übernommen. Sieh am Computer nach",
+      "officeClosed": "Das Büro ist auf dem Computer nicht geöffnet. Öffne es, dann bekommt {{agent}} das"
     },
     "approval": {
       "title": "Freigabe",
@@ -103,7 +105,9 @@
         "at-desk": "Du bist am Rechner, also antworte im Terminal",
         "timed-out": "Die Zeit ist abgelaufen. Antworte im Terminal",
         "not-held": "Als die Anfrage kam, konnte kein Telefon antworten, also antworte am Rechner",
-        "dropped": "Codex wartet nicht mehr, und nichts wurde ausgeführt. Bitte erneut darum"
+        "dropped": "Codex wartet nicht mehr, und nichts wurde ausgeführt. Bitte erneut darum",
+        "not-taken": "Der Chef hat deine Anfrage noch nicht übernommen. Sieh am Computer nach: Dort hält sie vielleicht etwas auf",
+        "office-closed": "Das Büro ist auf deinem Computer nicht geöffnet. Öffne es dort, dann geht deine Anfrage an den Chef"
       },
       "card": {
         "title": "{{agent}} wartet auf eine Freigabe",
@@ -117,7 +121,8 @@
       "approval": "Freigabe",
       "question": "Frage",
       "terminal": "Wartet im Terminal",
-      "held": "Von den Bobs gestoppt"
+      "held": "Von den Bobs gestoppt",
+      "reply": "Wartet auf dich"
     },
     "agent": {
       "engine": "Engine",
@@ -227,6 +232,11 @@
         "failed": "Das Büro konnte es nicht speichern und hat es nicht ausgeführt",
         "never-arrived": "Es ist nicht im Büro angekommen. Bitte erneut senden"
       }
+    },
+    "reply": {
+      "line": "{{who}} hat angehalten, obwohl dieser Auftrag noch offen ist.",
+      "label": "Deine Antwort",
+      "send": "Antwort senden"
     }
   },
   "commandBar": {
@@ -2935,7 +2945,8 @@
         "failure": "Ein Auftrag hat nicht geklappt",
         "delivery": "Ein Auftrag wurde geliefert"
       },
-      "task": "Aufgabe vom Menschen"
+      "task": "Aufgabe vom Menschen",
+      "reply": "Antwort zu „{{job}}“"
     },
     "notify": {
       "startHeld": "Nicht gestartet. Wartet im Terminal auf dein OK.",

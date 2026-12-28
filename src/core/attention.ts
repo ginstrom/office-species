@@ -22,6 +22,8 @@ import { RESPONSE_STYLE_TAG } from '../shared/responseStyle';
 const QUIET_MS = 12_000;
 /** How long a need that was there before a reload keeps its ID while it's away. */
 const RELOAD_MS = 60_000;
+/** How long a person's message may sit untaken by an idle bear before it needs them. */
+export const TAKEN_MS = 30_000;
 /** What the window types in front of a message for an engine without hooks. */
 const STANDING = new RegExp(`^\\s*(?:<(${RESPONSE_STYLE_TAG}|goal)>[\\s\\S]*?</\\1>\\s*)+`);
 
@@ -60,6 +62,8 @@ export interface AttentionHost {
   cards(): ReadonlyArray<{ id?: unknown; status?: unknown; humanQA?: unknown }>;
   /** When the agent's terminal last printed, or undefined. */
   lastOutputAt(agentId: string): number | undefined;
+  /** A person's message about a job that the agent hasn't taken. `closed`: the office isn't open for them to take it. */
+  untaken?(): { agent: string; job: string; closed?: boolean } | null;
 }
 
 interface Agent { status: string; up: boolean; exited?: boolean; breaker?: string }
@@ -79,6 +83,8 @@ export function createAttention(host: AttentionHost): Attention {
   const run = host.now().toString(36);
   let made = 0;
   const listeners = new Set<(now: AttentionNow) => void>();
+  /** Since when the message about this job has been seen waiting for an agent that isn't at work. */
+  let waiting: { job: string; since: number } | null = null;
   let current: AttentionNow = { agents: {}, needs: [], people: 0 };
   let line: Glance = { working: 0, needYou: 0, jobs: 0 };
   let told = JSON.stringify([current, line]);
@@ -95,6 +101,10 @@ export function createAttention(host: AttentionHost): Attention {
     let cards: ReturnType<AttentionHost['cards']> | undefined;
     for (const job of jobs) {
       if (job.state !== 'open') continue;
+      if (job.asks) {
+        const { at, by } = job.asks;
+        out.push({ key: `reply:${job.id}:${at}`, kind: 'question', reply: true, job: job.id, agent: by, since: Date.parse(at) });
+      }
       for (const piece of job.pieces) {
         if (!piece.question || piece.state !== 'blocked') continue;
         cards ??= host.cards();
@@ -146,6 +156,23 @@ export function createAttention(host: AttentionHost): Attention {
       }
     }
     found.push(...questionNeeds(jobs));
+
+    const untaken = host.untaken?.();
+    const its = untaken && counted.find((c) => c.id === untaken.agent);
+    if (!untaken || !its || (!untaken.closed && AT_WORK.has(its.status))) waiting = null;
+    else {
+      // The wait to be taken starts when the office opens.
+      if (untaken.closed) waiting = null;
+      else if (waiting?.job !== untaken.job) waiting = { job: untaken.job, since: host.now() };
+      // A prompt that is shown already says why.
+      const shown = found.some((n) => n.agent === untaken.agent && (n.kind !== 'question'));
+      const why = untaken.closed ? 'office-closed' : waiting && host.now() - waiting.since >= TAKEN_MS ? 'not-taken' : undefined;
+      if (!shown && why) {
+        found.push({ key: `${why}:${untaken.job}`, kind: 'terminal', agent: untaken.agent, job: untaken.job, why, ...(waiting ? { since: waiting.since } : {}) });
+        its.status = 'waiting';
+        states[untaken.agent] = 'waiting';
+      }
+    }
 
     const kept = new Set<string>();
     const needs = found.map(({ key, since, ...need }): Need => {

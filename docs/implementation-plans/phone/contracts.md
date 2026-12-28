@@ -9,7 +9,7 @@ Additions to the design's types are marked `// added`.
 *Made by 04. Used by everything.*
 
 ```ts
-export const PHONE_PROTOCOL = 1;
+export const PHONE_PROTOCOL = 4;   // 2: the `reply` stage, events `asks` and `resumed`, the `reply` command. 3: reason `not-taken`. 4: reason `office-closed`
 export type PhoneKind = 'ios' | 'android' | 'other';
 /** Reading needs neither. 'approve' is only given together with 'command'. */
 export type Permission = 'command' | 'approve';
@@ -43,7 +43,8 @@ export type Command =
   | { a: 'steer'; agent: string; start: string; text: string }
   | { a: 'pause' | 'resume' | 'stop'; agent: string; start: string }
   | { a: 'go-on'; job: string; stoppedSeq: number; fresh?: string[] }
-  | { a: 'approve'; approval: string; digest: string; decision: 'allow' | 'deny' };
+  | { a: 'approve'; approval: string; digest: string; decision: 'allow' | 'deny' }
+  | { a: 'reply'; job: string; since: string; text: string };   // added: answers a job that waits (PhoneJob.asks.at)
 
 export type Stage = 'acknowledged' | 'applied' | 'refused' | 'unknown';
 export type RefusedWhy = 'expired' | 'answered' | 'gone' | 'changed' | 'not-permitted' | 'not-available'
@@ -51,7 +52,7 @@ export type RefusedWhy = 'expired' | 'answered' | 'gone' | 'changed' | 'not-perm
 /** `handed`: an approval's answer reached the engine. The stage is still 'acknowledged'. */
 export interface OutcomeDetail { handed?: boolean; by?: 'desktop' | 'phone'; at?: string; problems?: GoOnProblem[] }
 
-export type DeskReason = 'needs-more' | 'cannot-show' | 'not-proven' | 'no-hook' | 'engine' | 'at-desk' | 'timed-out' | 'not-held' | 'dropped';
+export type DeskReason = 'needs-more' | 'cannot-show' | 'not-proven' | 'no-hook' | 'engine' | 'at-desk' | 'timed-out' | 'not-held' | 'dropped' | 'not-taken' | 'office-closed';
 
 export interface PhoneSnapshot {
   office: { name: string; lang: string };
@@ -67,6 +68,8 @@ export interface PhoneJob {
   sent?: string;                        // this phone's own command ID, if it sent the job
   /** The bear's current turn is about this one (`JobHistory.turn()`, handed to the view as `turn()`). */
   turn?: boolean;
+  /** It waits for the person's reply (stage 'reply'). */
+  asks?: { at: string; text?: string };
   pieces: { id: string; title: string; owner?: string; state: PieceState; attempt: number; question?: boolean }[];
   events: JobEvent[];
 }
@@ -235,7 +238,7 @@ export function createDeviceStore(deps: { dir: string; cipher: () => SecretCiphe
 ```ts
 export type NeedKind = 'approval' | 'question' | 'terminal' | 'held';
 export interface Need { id: string; kind: NeedKind; agent?: string; job?: string; since: number;
-  approval?: string; question?: { taskId: string; ref: HumanQARef }; why?: DeskReason }           // why added
+  approval?: string; question?: { taskId: string; ref: HumanQARef }; why?: DeskReason; reply?: true }   // why, reply added
 export interface AttentionNow { agents: Record<string, 'working' | 'idle' | 'waiting' | 'asleep' | 'gone' | 'unknown'>; needs: Need[]; people: number }
 
 export interface Attention {

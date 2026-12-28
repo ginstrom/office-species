@@ -63,7 +63,7 @@ const update = (change) => ({ t: 'update', n: 3, change });
 const outcome = (detail) => ({ t: 'outcome', id: ID, stage: 'refused', reason: 'problems', detail });
 
 const FROM_OFFICE = {
-  hello: { t: 'hello', v: 1, office: 'o', run: 'r', nonce: b64(43), lang: 'en' },
+  hello: { t: 'hello', v: 3, office: 'o', run: 'r', nonce: b64(43), lang: 'en' },
   no: { t: 'no', why: 'declined' },
   pairing: { t: 'pairing', check: '0042' },
   paired: { t: 'paired', device: 'device-01', name: 'Pixel' },
@@ -255,7 +255,8 @@ test('askedAt is whatever string the card holds, blank included', () => {
 });
 
 test('the signed text is fixed', () => {
-  assert.equal(PHONE_PROTOCOL, 1);
+  // 4: a page from before the reason `office-closed` can't read a need that has it.
+  assert.equal(PHONE_PROTOCOL, 4);
   assert.equal(
     signedText({ office: 'office-1', run: 'run-2', nonce: 'nonce-3', device: 'device-4', origin: 'https://100.64.0.1:47820' }),
     'office-species-phone-1\noffice-1\nrun-2\nnonce-3\ndevice-4\nhttps://100.64.0.1:47820'

@@ -36,6 +36,7 @@ export function slotOf(c: Target): string {
     case 'answer': return `answer ${c.taskId} ${JSON.stringify([c.ref?.q, c.ref?.askedAt, c.ref?.nth, c.ref?.labels])}`;
     case 'pause': case 'resume': return `pause ${c.agent}`;
     case 'go-on': return `go-on ${c.job}`;
+    case 'reply': return `reply ${c.job}`;
     case 'approve': return `approve ${c.approval}`;
     default: return `${c.a} ${c.agent}`;
   }
@@ -178,7 +179,7 @@ export class PhoneCommands {
   /** A button is off from the first tap until there's an answer: for an answer, an approval and a go-on, the final one. */
   busy(target: Target): boolean {
     const last = this.latest(target);
-    return !!last && (last.stage === 'sending' || (last.stage === 'acknowledged' && (last.a === 'answer' || last.a === 'approve' || last.a === 'go-on')));
+    return !!last && (last.stage === 'sending' || (last.stage === 'acknowledged' && (last.a === 'answer' || last.a === 'approve' || last.a === 'go-on' || last.a === 'reply')));
   }
 
   draft(target: Target): Draft { return this.drafts.get(slotOf(target)) ?? EMPTY; }

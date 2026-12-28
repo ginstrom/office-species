@@ -60,7 +60,9 @@ function NeedRow({ need, snapshot }: { need: Need; snapshot: PhoneSnapshot }) {
   const agent = snapshot.agents.find((a) => a.id === need.agent);
   const question = need.question ? questionOf(snapshot.questions, need) : undefined;
   const approval = snapshot.approvals.find((a) => a.id === need.approval);
-  const href = question ? hrefOf('question', need.id)
+  const asks = need.reply ? snapshot.jobs.find((j) => j.id === need.job)?.asks : undefined;
+  const href = need.reply && need.job ? hrefOf('job', need.job)
+    : question ? hrefOf('question', need.id)
     : need.approval ? hrefOf('approval', need.approval)
     : agent ? hrefOf('agent', agent.id)
       : need.job ? hrefOf('job', need.job) : undefined;
@@ -68,7 +70,9 @@ function NeedRow({ need, snapshot }: { need: Need; snapshot: PhoneSnapshot }) {
     <>
       {agent && <Face character={agent.character} />}
       <span className="grow">
-        <span className="tag">{t(`phone.need.${need.kind}`)}</span> {agent && <Said>{agent.name}</Said>}
+        <span className="tag">{t(`phone.need.${need.reply ? 'reply' : need.kind}`)}</span> {agent && <Said>{agent.name}</Said>}
+        {/* The question is at the end of it. */}
+        {asks?.text && <Said className="line">{inOneLine(asks.text.split('\n').filter((l) => l.trim()).at(-1) ?? '')}</Said>}
         {question && <Said className="line">{question.q || question.card}</Said>}
         {/* What for, only to a phone that may answer it. */}
         {approval?.action && <Said className="line">{inOneLine(approval.tool)}</Said>}

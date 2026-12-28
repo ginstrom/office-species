@@ -274,25 +274,74 @@ async function realApp() {
     await phone.tell('look', { name: 'going-on' });
   }
 
+  /** Denied from the phone, the bear asks what to do instead and stops. The phone says so, and answers him. */
+  async function askedBack() {
+    const title = 'リリースを公開して';
+    const QUESTION = '公開のコマンドは許可されませんでした。\n中止しますか、それとももう一度実行しますか？';
+    const REPLY = '今回は中止して、下書きのままにしてください';
+    // He reads what the phone sent him earlier, which would otherwise start another turn.
+    await ui.wake('god');
+    await hook('god', 'Stop');
+    away(false);
+    await hook('god', 'UserPromptSubmit', { prompt: title });
+    const job = () => ui.jobs().find((j) => j.title === title);
+    await ui.until('the job', async () => !!job());
+    away(true);
+    const asked = ask('gh release create v1.2', 'god');
+    await read(asked);
+    await phone.tell('press', { text: approval.deny });
+    assert.match(await asked.printed(), /"behavior":"deny"/);
+    // He asks what to do instead, and his turn ends there.
+    await hook('god', 'Stop', { last_assistant_message: QUESTION, background_tasks: [], session_crons: [] });
+    await phone.tell('says', { text: approval.applied.deny });
+    await ui.until('the job to wait for the person', async () => !!job().asks);
+    const id = job().id;
+
+    await phone.tell('go', { to: '#/', selector: `a[href="#/job/${id}"]` });
+    await phone.tell('says', { text: text.phone.need.reply });
+    await phone.tell('look', { name: 'asked-home' });
+    await pressNamed(text.commandCenter.tabs.jobs);
+    await ui.until('the question on the desktop', () => ui.run(`(document.querySelector('[data-job="${id}"] [data-asks]')?.textContent ?? '').includes('中止しますか')`));
+    await ui.run(`(document.querySelector('[data-job="${id}"]').scrollIntoView(), true)`);
+    await ui.shot('asked-desktop');
+    await phone.tell('go', { to: `#/job/${id}`, selector: 'article textarea' });
+    await phone.tell('type', { text: REPLY });
+    await phone.tell('look', { name: 'asked-job' });
+    const before = ui.jobs().length;
+    await phone.tell('press', { text: text.phone.reply.send });
+    await phone.tell('says', { text: command.stage.applied });
+    await ui.until('the question to be answered', async () => !job().asks);
+    assert.equal(ui.jobs().length, before, 'the reply opened a new job');
+    await phone.tell('look', { name: 'asked-replied' });
+
+    await ui.wake('god');
+    ui.mail('god', { to: 'human', act: 'done', job: id, subject: '公開せず、下書きのままにしました' });
+    await ui.reaches(id, 'delivered');
+    await hook('god', 'Stop');
+    await phone.tell('says', { text: '公開せず、下書きのままにしました' });
+    await phone.tell('look', { name: 'asked-delivered' });
+    away(false);
+  }
+
   // ── Approvals (A13, A14, A20) ──────────────────────────────────────────────
   const ALLOW = '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}';
   const away = (yes) => (yes ? fs.writeFileSync(ui.at('away'), '') : fs.rmSync(ui.at('away'), { force: true }));
   /** The command line the app registered for the pig's `PermissionRequest`, in the hive's private folder. */
-  function hookLine() {
-    const settings = JSON.parse(fs.readFileSync(path.join(ui.own, 'agents', 'pig', 'settings.json'), 'utf8'));
+  function hookLine(agent) {
+    const settings = JSON.parse(fs.readFileSync(path.join(ui.own, 'agents', agent, 'settings.json'), 'utf8'));
     const line = settings.hooks?.PermissionRequest?.[0]?.hooks?.[0]?.command;
     assert.ok(line, 'the app registered no PermissionRequest hook for the pig');
     assert.ok(line.includes(path.join(ui.own, 'bin')), `the hook runs from outside the private folder: ${line}`);
     return line;
   }
   /** The pig asks, through the script, as Claude Code would run it. `printed` is all it said when it ended. */
-  function ask(command) {
+  function ask(command, agent = 'pig') {
     const input = { command, description: '月次の資料を送る' };
-    const child = spawn('/bin/sh', ['-c', hookLine()], { env: { PATH: process.env.PATH, HOME: ui.at(), AGENT_ID: 'pig', HIVE_SOCK: ui.sock }, stdio: ['pipe', 'pipe', 'inherit'] });
+    const child = spawn('/bin/sh', ['-c', hookLine(agent)], { env: { PATH: process.env.PATH, HOME: ui.at(), AGENT_ID: agent, HIVE_SOCK: ui.sock }, stdio: ['pipe', 'pipe', 'inherit'] });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     const ended = new Promise((resolve, reject) => child.on('close', (code, signal) => (code === 0 || signal === 'SIGKILL' ? resolve(out) : reject(new Error(`the hook ended with ${code}`)))));
-    child.stdin.end(JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'demo-pig', cwd: ui.at('office'), tool_name: 'Bash', tool_input: input }));
+    child.stdin.end(JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: `demo-${agent}`, cwd: ui.at('office'), tool_name: 'Bash', tool_input: input }));
     return { input, printed: () => within(`the hook to end for “${command}”`, ended, 30_000), kill: () => child.kill('SIGKILL') };
   }
   const ran = (asked) => hook('pig', 'PostToolUse', { tool_name: 'Bash', tool_input: asked.input, tool_response: '' });
@@ -330,6 +379,13 @@ async function realApp() {
     await click('[data-phone-confirm] button');
     await ui.until('the permission', () => ui.run(`document.querySelectorAll('[data-phone-row] input[type="checkbox"]')[1]?.checked`));
     await pressNamed(text.settings.close);
+    // The jobs' own "close" is the same word, so Settings' is found by where it is.
+    await ui.until('Settings to close', () => ui.run(`(() => {
+      if (!document.querySelector('[data-phone-section]')) return true;
+      [...document.querySelectorAll('button')].find((b) => !b.closest('[data-job]') && b.textContent.trim() === ${JSON.stringify(text.settings.close)})?.click();
+      return false;
+    })()`));
+    await askedBack();
     await phone.tell('go', { to: '#/', selector: 'textarea' });
     away(true);
 

@@ -68,6 +68,8 @@ export interface GateOffice {
   enabled(): boolean;
   /** A request to the bear from the person. */
   tellBear(text: string): { id: string };
+  /** The person's answer to a job that waits for one. */
+  reply(job: Job, text: string): void;
   answer: typeof answerAsPerson;
   control: Pick<ControlRegistry, 'steer' | 'haltWhile' | 'shouldHalt' | 'pause' | 'resume' | 'snapshot' | 'onChange' | 'onDropped'>;
   onLanded: HookServer['onLanded'];
@@ -263,6 +265,15 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     }
   }
 
+  function reply(command: Extract<Command, { a: 'reply' }>): Run | Refusal {
+    const job = office.jobs().find((j) => j.id === command.job);
+    if (job?.state !== 'open') return refused('gone');
+    if (!job.asks) return refused('answered', { by: 'desktop' });
+    if (job.asks.at !== command.since) return refused('changed');
+    if (!office.enabled()) return refused('not-available');
+    return () => (office.reply(job, command.text), applied);
+  }
+
   function goOn(command: Extract<Command, { a: 'go-on' }>): Run | Refusal {
     const job = office.jobs().find((j) => j.id === command.job);
     if (job?.state !== 'open') return refused('gone');
@@ -312,6 +323,7 @@ export function createCommandGate(deps: GateDeps): CommandGate {
           return applied;
         };
       case 'answer': return answer(command);
+      case 'reply': return reply(command);
       case 'go-on': return goOn(command);
       case 'approve': return approve(command);
       default: return atAgent(command);
@@ -325,7 +337,7 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     switch (command.a) {
       case 'tell-bear': return named(office.registry().godId);
       case 'answer': return clean(command.taskId);
-      case 'go-on': return clean(command.job);
+      case 'go-on': case 'reply': return clean(command.job);
       case 'approve': return named(heldAs(command)?.agent);
       default: return named(command.agent);
     }

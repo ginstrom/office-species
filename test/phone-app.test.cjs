@@ -15,6 +15,7 @@ const QRCode = require('qrcode');
 const loadTs = require('./load-ts.cjs');
 
 const { PhoneConnection } = loadTs('src/phone/connection.ts');
+const { PHONE_PROTOCOL } = loadTs('src/shared/phone/protocol.ts');
 const SERVE = path.resolve(__dirname, '..', 'tools/phone-fixture/serve.cjs');
 
 async function until(what, check, ms = 15_000) {
@@ -342,9 +343,9 @@ test('the same phone open twice does not fight over the connection', async (t) =
 
 test('a version that differs reloads once, then asks for an update', async (t) => {
   const f = await fixture(t, ['--auto-pair']);
-  let v = 1;
+  let v = PHONE_PROTOCOL;
   const p = await paired(t, f, { hear: (m) => (m.t === 'hello' ? { ...m, v } : m) });
-  v = 2;
+  v += 1;
   p.connection.offline();
   p.connection.online();
   await until('a reload', () => p.reload.count === 1);

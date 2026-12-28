@@ -50,7 +50,9 @@
       "approval": "{{agent}} aspetta un’approvazione",
       "terminal": "{{agent}} aspetta una risposta al computer",
       "queuedApproval": "{{agent}} aspetta un’approvazione per un altro lavoro. Questo viene dopo",
-      "queuedTerminal": "{{agent}} aspetta una risposta al computer per un altro lavoro. Questo viene dopo"
+      "queuedTerminal": "{{agent}} aspetta una risposta al computer per un altro lavoro. Questo viene dopo",
+      "notTaken": "{{agent}} non l'ha ancora presa. Controlla il computer",
+      "officeClosed": "L'ufficio non è aperto sul computer. Aprilo e {{agent}} la riceverà"
     },
     "approval": {
       "title": "Approvazione",
@@ -103,7 +105,9 @@
         "at-desk": "Sei al computer, quindi rispondi nel terminale",
         "timed-out": "Tempo scaduto. Rispondi nel terminale",
         "not-held": "Quando è arrivata nessun telefono poteva rispondere, quindi rispondi al computer",
-        "dropped": "Codex ha smesso di aspettare e non è stato eseguito nulla. Chiediglielo di nuovo"
+        "dropped": "Codex ha smesso di aspettare e non è stato eseguito nulla. Chiediglielo di nuovo",
+        "not-taken": "Il capo non ha ancora preso la tua richiesta. Controlla il computer: qualcosa potrebbe bloccarla",
+        "office-closed": "L'ufficio non è aperto sul tuo computer. Aprilo e la tua richiesta arriverà al capo"
       },
       "card": {
         "title": "{{agent}} attende un’approvazione",
@@ -117,7 +121,8 @@
       "approval": "Approvazione",
       "question": "Domanda",
       "terminal": "In attesa al terminale",
-      "held": "Fermato dai Bob"
+      "held": "Fermato dai Bob",
+      "reply": "Aspetta te"
     },
     "agent": {
       "engine": "Motore",
@@ -227,6 +232,11 @@
         "failed": "L'ufficio non ha potuto salvarlo e non è stato fatto",
         "never-arrived": "Non è arrivato all'ufficio. Invialo di nuovo"
       }
+    },
+    "reply": {
+      "line": "{{who}} si è fermato con questo lavoro ancora aperto.",
+      "label": "La tua risposta",
+      "send": "Invia risposta"
     }
   },
   "commandBar": {
@@ -2935,7 +2945,8 @@
         "failure": "Un lavoro non è riuscito",
         "delivery": "Un lavoro è stato consegnato"
       },
-      "task": "Attività dall'umano"
+      "task": "Attività dall'umano",
+      "reply": "Risposta su «{{job}}»"
     },
     "notify": {
       "startHeld": "Non avviato. Attende il tuo consenso nel suo terminale.",

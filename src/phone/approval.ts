@@ -165,7 +165,7 @@ export function decide({ commands, now, id, digest, decision, ready }: {
  */
 export function reasonFor(needs: readonly Need[], agent: string, sent: Pick<SentCommand, 'stage' | 'reason'> | undefined): DeskReason | undefined {
   if (sent && (sent.stage !== 'refused' || sent.reason === 'answered')) return undefined;
-  return needs.find((n) => n.kind === 'terminal' && n.agent === agent && n.why)?.why;
+  return needs.find((n) => n.kind === 'terminal' && n.agent === agent && n.why && n.why !== 'not-taken' && n.why !== 'office-closed')?.why;
 }
 
 /** The words for how far an answer got. The stage is looked at first: `handed` stays to the end. */

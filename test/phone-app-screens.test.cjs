@@ -436,3 +436,54 @@ test('a job behind a cut off one says so, with the way to it, instead of that so
   assert.match(job, /phone\.held\.behind[\s\S]*href="#\/job\/job-1"/);
   assert.doesNotMatch(job, /jobs\.stage\.asked/);
 });
+
+const asked = newJob('job-1', { stage: 'reply', asks: { at: 'then', text: 'Cancel, or run it again?' } });
+const replying = { ...waiting, approvals: [], needs: [{ id: 'need-9', kind: 'question', reply: true, job: 'job-1', agent: 'god', since: 0 }], jobs: [asked] };
+
+test('a job that waits for a reply shows what was said, and takes one', () => {
+  const { html } = page(JOB, { snapshot: replying });
+  assert.match(html, /phone\.reply\.line/);
+  assert.match(html, /Cancel, or run it again\?/);
+  assert.match(html, /<textarea/);
+  assert.equal(button(html, 'phone.reply.send').off, true, 'nothing written yet');
+  const home = page(HOME, { snapshot: replying }).html;
+  assert.match(home, /href="#\/job\/job-1"[^>]*>[\s\S]*?phone\.need\.reply[\s\S]*?Cancel, or run it again\?/);
+  assert.match(home, /jobs\.stage\.reply/);
+});
+
+test('a phone that may only look is told to answer at the computer', () => {
+  const { html } = page(JOB, { snapshot: replying, can: [] });
+  assert.match(html, /Cancel, or run it again\?/);
+  assert.match(html, /phone\.atComputer/);
+  assert.doesNotMatch(html, /<textarea/);
+});
+
+test('an alert for a reply opens its job', () => {
+  assert.equal(loadTs('src/phone/model.ts').openTarget({ need: 'need-9', job: 'job-1' }, replying), '#/job/job-1');
+});
+
+test('a request the bear has not taken says so on its job and on Home', () => {
+  const need = { id: 'n', kind: 'terminal', agent: 'god', job: 'job-1', why: 'not-taken', since: 0 };
+  const snapshot = { ...atTerminal, needs: [need], jobs: [newJob('job-1')] };
+  assert.equal(jobHeld(snapshot.jobs[0], snapshot).notTaken, true);
+  // Waiting on a temp, the bear holds nothing of the job, and what was sent about it still waits for him.
+  const away = newJob('job-1', { stage: 'waiting', pieces: [{ id: 'job-1.1', title: 'p', owner: 'pig', state: 'assigned', attempt: 1 }] });
+  assert.equal(jobHeld(away, { ...snapshot, jobs: [away] }).notTaken, true);
+  const home = page(HOME, { snapshot }).html;
+  assert.match(home, /phone\.held\.notTaken/);
+  assert.match(home, /phone\.approval\.why\.not-taken/);
+  assert.doesNotMatch(home, /phone\.held\.terminal/);
+  assert.match(page('#/job/job-1', { snapshot }).html, /phone\.held\.notTaken/);
+});
+
+test('a request made while the office is not open says so, on its job and on Home', () => {
+  const need = { id: 'n', kind: 'terminal', agent: 'god', job: 'job-1', why: 'office-closed', since: 0 };
+  const snapshot = { ...atTerminal, needs: [need], jobs: [newJob('job-1')] };
+  assert.equal(jobHeld(snapshot.jobs[0], snapshot).closed, true);
+  const away = newJob('job-1', { stage: 'waiting', pieces: [{ id: 'job-1.1', title: 'p', owner: 'pig', state: 'assigned', attempt: 1 }] });
+  assert.equal(jobHeld(away, { ...snapshot, jobs: [away] }).closed, true);
+  const home = page(HOME, { snapshot }).html;
+  assert.match(home, /phone\.held\.officeClosed/);
+  assert.match(home, /phone\.approval\.why\.office-closed/);
+  assert.match(page('#/job/job-1', { snapshot }).html, /phone\.held\.officeClosed/);
+});

@@ -346,6 +346,9 @@ async function createOffice({ home, lang }) {
           book.mail(m, context);
           return m;
         },
+        reply: (job, text) => {
+          book.mail(hive.send({ to: BEAR, act: 'inform', subject: 'Answer', body: text, job: job.id }, 'human'), context);
+        },
         answer: (o) => {
           const got = answerAsPerson(o);
           if (got.ok) hive.patchTask(o.taskId, { status: 'doing' });

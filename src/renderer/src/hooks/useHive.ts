@@ -516,7 +516,19 @@ export function useHive(config: HarnessConfig | null): void {
         () => ({ answered: false, ids: [] as string[] })
       );
       if (godRunning(listing, GOD_PTY) === 'yes') { // already running — keep restored entry
-        if (!cancelled) { fixGodCard(); useStore.getState().setGodStatus('ready'); }
+        if (!cancelled) fixGodCard();
+        // With no row (main started him, or the start-up pass dropped it), he gets one: without it he is
+        // neither drawn nor typed to.
+        if (!cancelled && !useStore.getState().agents.some((a) => a.id === GOD_ID)) {
+          const reg = await window.cth.hiveRegistry().catch(() => null);
+          const provider = config.godProvider ?? 'claude';
+          const card = agentFromSpawned({
+            id: GOD_ID, ptyId: GOD_PTY, name: resolveGodName(reg?.agents?.[GOD_ID]?.name), cwd: config.harnessHome!, provider, model: config.godModel,
+            command: effectiveGodCommand(config.godCommand, buildSpawnCommand(config, config.godModel, provider), provider)
+          }, OFFICE_CAST, DEFAULT_CHARACTER, GOD_ID);
+          useStore.getState().addAgent({ ...card, accent: 'lemon', description: i18n.t('sidebarMore.orchestratorJob'), action: '' }, { keepSelection: useStore.getState().selectedId !== null });
+        }
+        if (!cancelled) useStore.getState().setGodStatus('ready');
         return;
       }
       // Dev switch (main: `--no-god`): a UI check must not spend money on an

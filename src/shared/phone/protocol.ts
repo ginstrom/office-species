@@ -20,7 +20,7 @@ import {
 
 export type { DeskReason } from '../attention';
 
-export const PHONE_PROTOCOL = 1;
+export const PHONE_PROTOCOL = 4;
 export type PhoneKind = 'ios' | 'android' | 'other';
 /** Reading needs neither. 'approve' is only given together with 'command'. */
 export type Permission = 'command' | 'approve';
@@ -54,6 +54,8 @@ export type Command =
   | { a: 'steer'; agent: string; start: string; text: string }
   | { a: 'pause' | 'resume' | 'stop'; agent: string; start: string }
   | { a: 'go-on'; job: string; stoppedSeq: number; fresh?: string[] }
+  /** To a job that waits for one. `since` is when the question the phone showed was asked. */
+  | { a: 'reply'; job: string; since: string; text: string }
   | { a: 'approve'; approval: string; digest: string; decision: 'allow' | 'deny' };
 
 export type Stage = 'acknowledged' | 'applied' | 'refused' | 'unknown';
@@ -77,6 +79,8 @@ export interface PhoneJob {
   sent?: string;
   /** The bear's current turn is about this one. */
   turn?: boolean;
+  /** It waits for the person's reply: since when, and the end of what the bear said. */
+  asks?: { at: string; text?: string };
   /** Nobody starts this one until that job is gone on with, or closed at the computer. */
   behind?: { job: string; agent: string };
   pieces: { id: string; title: string; owner?: string; state: PieceState; attempt: number; question?: boolean }[];
@@ -146,6 +150,7 @@ const command: Reader<Command> = tagged<Command>('a', {
   pause: agentCommand('pause'),
   resume: agentCommand('resume'),
   stop: agentCommand('stop'),
+  reply: object<Extract<Command, { a: 'reply' }>>({ a: exactly('reply'), job: name, since: name, text: words(PHONE_LIMITS.answerChars) }),
   'go-on': object<Extract<Command, { a: 'go-on' }>>({ a: exactly('go-on'), job: name, stoppedSeq: whole(), fresh: optional(list(name, 100)) }),
   approve: object<Extract<Command, { a: 'approve' }>>({
     a: exactly('approve'), approval: id, digest: matching(/^[A-Za-z0-9_-]{1,128}$/),
@@ -189,8 +194,9 @@ const need = object<Need>({
   approval: optional(str),
   question: optional(object<{ taskId: string; ref: HumanQARef }>({ taskId: str, ref })),
   why: optional(oneOf<DeskReason>({
-    'needs-more': true, 'cannot-show': true, 'not-proven': true, 'no-hook': true, engine: true, 'at-desk': true, 'timed-out': true, 'not-held': true, dropped: true
-  }))
+    'needs-more': true, 'cannot-show': true, 'not-proven': true, 'no-hook': true, engine: true, 'at-desk': true, 'timed-out': true, 'not-held': true, dropped: true, 'not-taken': true, 'office-closed': true
+  })),
+  reply: optional(bool as Reader<true>)
 });
 
 const phoneQuestion = object<PhoneQuestion>({
@@ -220,7 +226,7 @@ const job = object<PhoneJob>({
   state: oneOf<JobState>(jobState),
   stage: oneOf<JobStage>({
     delivered: true, failed: true, dismissed: true, joined: true, lapsed: true,
-    asked: true, waiting: true, working: true, blocked: true, question: true, finishing: true
+    asked: true, waiting: true, working: true, blocked: true, question: true, finishing: true, reply: true,
   }),
   openedAt: str,
   closedAt: optional(str),
@@ -232,6 +238,7 @@ const job = object<PhoneJob>({
   stopped: optional(object<NonNullable<PhoneJob['stopped']>>({ agents: list(str), seq: num })),
   sent: optional(str),
   turn: optional(bool),
+  asks: optional(object<NonNullable<PhoneJob['asks']>>({ at: str, text: optional(str) })),
   behind: optional(object<NonNullable<PhoneJob['behind']>>({ job: str, agent: str })),
   pieces: list(object<PhoneJob['pieces'][number]>({
     id: str,
@@ -247,7 +254,8 @@ const job = object<PhoneJob>({
     job: str,
     kind: oneOf<JobEventKind>({
       requested: true, assigned: true, taken: true, blocked: true, question: true, unblocked: true, finished: true, returned: true,
-      retried: true, dropped: true, delivered: true, failed: true, dismissed: true, joined: true, lapsed: true, stopped: true, continued: true
+      retried: true, dropped: true, delivered: true, failed: true, dismissed: true, joined: true, lapsed: true, stopped: true, continued: true,
+      asks: true, resumed: true
     }),
     piece: optional(str),
     agent: optional(str),

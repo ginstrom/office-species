@@ -118,6 +118,34 @@ export function AnswerControls({ question, need }: { question: PhoneQuestion; ne
   );
 }
 
+/** What the bear said when he stopped, and the box that answers him. */
+export function ReplyControls({ job, snapshot }: { job: PhoneJob; snapshot: PhoneSnapshot }) {
+  const { t } = useTranslation();
+  const can = useCommands();
+  const bear = snapshot.agents.find((a) => a.bear)?.name ?? '';
+  const target: Target = { a: 'reply', job: job.id };
+  const asks = job.state === 'open' ? job.asks : undefined;
+  const last = can?.commands.latest(target);
+  if (!asks) return last ? <Line command={last} /> : null;
+  const text = can?.commands.draft(target).text ?? '';
+  return (
+    <section>
+      <p className="notice">{t('phone.reply.line', { who: bear })}</p>
+      {asks.text && <p className="question said"><Said>{asks.text}</Said></p>}
+      {can ? (
+        <>
+          <Box label={t('phone.reply.label')} value={text} max={PHONE_LIMITS.answerChars} write={(next) => can.commands.write(target, { text: next })} />
+          <button type="button" disabled={can.offOr(target) || !text.trim()}
+            onClick={() => can.commands.send({ a: 'reply', job: job.id, since: asks.at, text: text.trim() })}>
+            {t('phone.reply.send')}
+          </button>
+          <Line command={last} />
+        </>
+      ) : <p className="quiet">{t('phone.atComputer')}</p>}
+    </section>
+  );
+}
+
 /** How the answers sent from a question's page went, which it goes on saying after the question is gone. */
 export function AnswerLines({ need }: { need: string }) {
   const can = useCommands();

@@ -28,7 +28,7 @@ export const heldTag = (held: JobHeld | null, stage: PhoneJob['stage']): string 
 
 export function HeldLine({ held, snapshot }: { held: JobHeld; snapshot: PhoneSnapshot }) {
   const { t } = useTranslation();
-  const key = held.queued ? (held.kind === 'approval' ? 'queuedApproval' : 'queuedTerminal') : held.kind;
+  const key = held.closed ? 'officeClosed' : held.notTaken ? 'notTaken' : held.queued ? (held.kind === 'approval' ? 'queuedApproval' : 'queuedTerminal') : held.kind;
   return <span className="line">{t(`phone.held.${key}`, { agent: nameOf(snapshot.agents, held.agent) })}</span>;
 }
 

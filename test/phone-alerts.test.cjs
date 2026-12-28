@@ -716,3 +716,59 @@ test('while a dropped request stands, a new prompt is told once and the old drop
   await env.run(MINUTE);
   assert.equal(sent(), before + 4);
 });
+
+test('a job that waits for a reply makes one alert, with general text', async (t) => {
+  const env = setup(t, { phones: 1 });
+  env.ask('need-r-1', { job: 'job-1', reply: true, question: undefined });
+  await env.run();
+  await env.run(10 * MINUTE);
+  assert.equal(service.received.length, 1);
+  assert.equal(service.received[0].message.notification.body, 'text:alerts.decision');
+});
+
+test('a job that still waits for a reply is not said again after a restart, and is when it asks again', async (t) => {
+  const env = setup(t);
+  env.ask('need-r-1', { job: 'job-1', reply: true, question: undefined });
+  await env.run();
+  env.restart();
+  env.needs[0] = { ...env.needs[0], id: 'need-s-1' };
+  await env.run(MINUTE);
+  assert.equal(service.received.length, 1);
+  env.needs[0] = { ...env.needs[0], id: 'need-s-2', since: env.needs[0].since + MINUTE };
+  await env.run(MINUTE);
+  assert.equal(service.received.length, 2);
+});
+
+test('a request the bear has not taken is told once for its job, however often it comes and goes', async (t) => {
+  const env = setup(t);
+  await env.run();
+  env.turnOn();
+  await env.run(SECOND);
+  const need = (id) => [{ id, kind: 'terminal', agent: 'god', job: 'job-1', why: 'not-taken', since: env.at }];
+  env.needs = need('need-a-1');
+  await env.run(MINUTE);
+  assert.equal(service.received.length, 1);
+  env.needs = [];
+  await env.run(SECOND);
+  env.needs = need('need-a-2');
+  await env.run(MINUTE);
+  assert.equal(service.received.length, 1);
+});
+
+test('a request made with the office not open is told once, and not taken after that is told too', async (t) => {
+  const env = setup(t);
+  await env.run();
+  env.turnOn();
+  await env.run(SECOND);
+  const need = (id, why) => [{ id, kind: 'terminal', agent: 'god', job: 'job-1', why, since: env.at }];
+  env.needs = need('need-a-1', 'office-closed');
+  await env.run(MINUTE);
+  env.needs = [];
+  await env.run(SECOND);
+  env.needs = need('need-a-2', 'office-closed');
+  await env.run(MINUTE);
+  assert.equal(service.received.length, 1);
+  env.needs = need('need-a-3', 'not-taken');
+  await env.run(MINUTE);
+  assert.equal(service.received.length, 2);
+});

@@ -39,6 +39,7 @@ import { renderResponseStyle } from '../shared/responseStyle';
 import type { HookHttpEndpoint } from '../main/hookTransport';
 import { nativeText } from '../shared/language';
 import type { ApprovalRoute } from './permissionHook';
+import type { TurnEnd } from '../main/jobHistory';
 
 /** Maximum JSON payload bytes in one newline-delimited hook frame. */
 const MAX_HOOK_FRAME_BYTES = 256 * 1024;
@@ -60,6 +61,11 @@ interface HookPayload {
   tool_name?: string;
   tool_input?: unknown;
   stop_hook_active?: boolean;
+  /** On Stop: what the agent said last (Claude Code and Codex). */
+  last_assistant_message?: unknown;
+  /** On Stop, Claude Code only: its own work still running, and wakes it has scheduled. */
+  background_tasks?: unknown;
+  session_crons?: unknown;
   prompt?: string;
   source?: string;
   notification_type?: string;
@@ -75,6 +81,12 @@ interface HookPayload {
   output?: number;
   cache_read?: number;
   cache_creation?: number;
+}
+
+function turnEnd(p: HookPayload): TurnEnd {
+  const some = (v: unknown): boolean => Array.isArray(v) && v.length > 0;
+  const said = typeof p.last_assistant_message === 'string' ? p.last_assistant_message : undefined;
+  return { said, waits: some(p.background_tasks) || some(p.session_crons) };
 }
 
 /** Live health of the hook socket — the ONE endpoint every lifecycle hook,
@@ -236,13 +248,19 @@ export class HookServer {
     this.onFacts = cb;
   }
   /** What to add to an agent's prompt about its jobs (main/jobHistory.ts). */
-  private jobs?: (agentId: string, event: string, prompt?: string, source?: string, tool?: string) => string | null;
-  setJobs(cb: ((agentId: string, event: string, prompt?: string, source?: string, tool?: string) => string | null) | undefined): void {
+  private jobs?: (agentId: string, event: string, prompt?: string, source?: string, tool?: string, end?: TurnEnd) => string | null;
+  setJobs(cb: ((agentId: string, event: string, prompt?: string, source?: string, tool?: string, end?: TurnEnd) => string | null) | undefined): void {
     this.jobs = cb;
   }
   /** Usage limits (DATA.md, limits-bar): a Claude agent's status line `rate_limits`, as sent, for
    *  main/usageLimits.ts to parse and keep. Fire and forget; it never changes the hook reply. */
   private onRateLimits?: (agentId: string | undefined, rateLimits: unknown) => void;
+  /** May the agent use this tool without being asked (core/ownReport.ts)? */
+  private ownReport?: (agentId: string, tool: string | undefined, input: unknown) => boolean;
+  setOwnReport(cb: ((agentId: string, tool: string | undefined, input: unknown) => boolean) | undefined): void {
+    this.ownReport = cb;
+  }
+
   setRateLimitsObserver(cb: ((agentId: string | undefined, rateLimits: unknown) => void) | undefined): void {
     this.onRateLimits = cb;
   }
@@ -763,7 +781,7 @@ export class HookServer {
     let jobs: string | null = null;
     // A sub agent's hooks can carry its parent's ID, and its turns aren't the parent's.
     if (agentId && !p.agent_type) {
-      try { jobs = this.jobs?.(agentId, event, p.prompt, p.source, p.tool_name) ?? null; } catch (e) { console.error('[jobs] hook', e); }
+      try { jobs = this.jobs?.(agentId, event, p.prompt, p.source, p.tool_name, event === 'Stop' ? turnEnd(p) : undefined) ?? null; } catch (e) { console.error('[jobs] hook', e); }
     }
 
     if ((event === 'Stop' || event === 'SubagentStop') && agentId) {
@@ -795,6 +813,18 @@ export class HookServer {
           }
         };
       }
+    }
+
+    // An agent's own report on a job. After the gate above, which wins; the person's deny and ask rules still hold.
+    if (event === 'PreToolUse' && agentId && this.ownReport?.(agentId, p.tool_name, p.tool_input)) {
+      this.emit(agentId, event, p);
+      return {
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'allow',
+          permissionDecisionReason: 'Its own report on a job.'
+        }
+      };
     }
 
     // 7C.2 — mid-run steering: inject queued operator guidance as context on the

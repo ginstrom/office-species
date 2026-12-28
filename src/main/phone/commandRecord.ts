@@ -72,7 +72,7 @@ const optional = (check: (v: unknown) => boolean) => (v: unknown): boolean => v 
 const FIELDS: Record<keyof CommandRow, (v: unknown) => boolean> = {
   device: text, id: text, name: text,
   at: (v) => typeof v === 'number' && Number.isFinite(v),
-  a: optional(oneOf<Command['a']>({ 'tell-bear': true, answer: true, steer: true, pause: true, resume: true, stop: true, 'go-on': true, approve: true })),
+  a: optional(oneOf<Command['a']>({ 'tell-bear': true, answer: true, steer: true, pause: true, resume: true, stop: true, 'go-on': true, approve: true, reply: true })),
   stage: oneOf<Stage>({ acknowledged: true, applied: true, refused: true, unknown: true }),
   reason: optional(oneOf<RefusedWhy>({
     expired: true, answered: true, gone: true, changed: true, 'not-permitted': true, 'not-available': true,

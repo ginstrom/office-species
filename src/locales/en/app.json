@@ -51,7 +51,9 @@
       "approval": "{{agent}} is waiting for approval",
       "terminal": "{{agent}} is waiting for an answer at the computer",
       "queuedApproval": "{{agent}} is waiting for approval on another job. This one comes after it",
-      "queuedTerminal": "{{agent}} is waiting for an answer at the computer on another job. This one comes after it"
+      "queuedTerminal": "{{agent}} is waiting for an answer at the computer on another job. This one comes after it",
+      "notTaken": "{{agent}} hasn't taken this yet. Check the computer",
+      "officeClosed": "The office isn't open on the computer. Open it and {{agent}} will get this"
     },
     "approval": {
       "title": "Approval",
@@ -104,7 +106,9 @@
         "at-desk": "You are at your computer, so answer in the terminal",
         "timed-out": "Time ran out. Answer in the terminal",
         "not-held": "No phone could answer when it came, so answer at your computer",
-        "dropped": "Codex stopped waiting, and nothing ran. Ask it again"
+        "dropped": "Codex stopped waiting, and nothing ran. Ask it again",
+        "not-taken": "The boss hasn't taken your request. Check the computer: something there may be holding it",
+        "office-closed": "The office isn't open on your computer. Open it there, and your request goes to the boss"
       },
       "card": {
         "title": "{{agent}} is waiting for approval",
@@ -118,7 +122,8 @@
       "approval": "Approval",
       "question": "Question",
       "terminal": "Waiting at the terminal",
-      "held": "Stopped by the Bobs"
+      "held": "Stopped by the Bobs",
+      "reply": "Waiting for you"
     },
     "agent": {
       "engine": "Engine",
@@ -228,6 +233,11 @@
         "failed": "The office couldn't save it, so it was not done",
         "never-arrived": "It never reached the office. Send it again"
       }
+    },
+    "reply": {
+      "line": "{{who}} stopped with this job still open.",
+      "label": "Your reply",
+      "send": "Send reply"
     }
   },
   "commandBar": {
@@ -2281,7 +2291,8 @@
       "dismissed": "Closed",
       "joined": "Joined another job",
       "lapsed": "No work recorded",
-      "failed": "Couldn’t be done"
+      "failed": "Couldn’t be done",
+      "reply": "Waiting for you"
     },
     "piece": {
       "planned": "Unassigned",
@@ -2309,7 +2320,9 @@
       "lapsed": "The next request came with no work recorded for this one",
       "failed": "{{who}} said it couldn’t be done",
       "stopped": "The app closed in the middle of it",
-      "continued": "It went on again"
+      "continued": "It went on again",
+      "asks": "{{who}} stopped and is waiting for you",
+      "resumed": "No longer waiting for you"
     },
     "skip": "skip",
     "card": {
@@ -2358,6 +2371,10 @@
         "session": "{{who}}'s last session can't be opened again.",
         "failed": "{{who}} couldn't start: {{why}}"
       }
+    },
+    "reply": {
+      "line": "{{who}} stopped with this job still open.",
+      "how": "To answer, type in {{who}}’s terminal, or reply from your phone."
     }
   },
   "kanban": {
@@ -3074,7 +3091,8 @@
         "failure": "A job didn't work out",
         "delivery": "A job was delivered"
       },
-      "task": "Task from the human"
+      "task": "Task from the human",
+      "reply": "Answer about “{{job}}”"
     },
     "window": "Main Office",
     "floor": {

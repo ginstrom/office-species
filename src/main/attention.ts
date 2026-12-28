@@ -11,6 +11,8 @@ const TICK_MS = 4000;
 const SCREEN = new Set(['working', 'idle', 'waiting', 'blocked']);
 
 export interface AttentionSources {
+  /** A person's message about a job that the bear hasn't taken. */
+  untaken?(): { agent: string; job: string; closed?: boolean } | null;
   ipcMain: Pick<IpcMain, 'on' | 'handle'>;
   hive: {
     registry(): { agents: Record<string, { provider?: string; sleeping?: boolean; archived?: boolean }> };
@@ -48,7 +50,8 @@ export function startAttention(from: AttentionSources): MainAttention {
       const cards = (from.hive.tasks() as { tasks?: unknown } | null)?.tasks;
       return Array.isArray(cards) ? cards : [];
     },
-    lastOutputAt: (id) => from.lastOutputAt(id)
+    lastOutputAt: (id) => from.lastOutputAt(id),
+    untaken: () => from.untaken?.() ?? null
   });
   attention.onChange((now) => {
     try {

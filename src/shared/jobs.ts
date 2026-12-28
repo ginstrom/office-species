@@ -40,7 +40,9 @@ export type JobEventKind =
   | 'finished' | 'returned' | 'retried' | 'dropped'
   | 'delivered' | 'failed' | 'dismissed' | 'joined' | 'lapsed'
   /** The app closed in the middle of it, and later the person said to go on. */
-  | 'stopped' | 'continued';
+  | 'stopped' | 'continued'
+  /** The bear stopped with it still open, and later something moved it again. */
+  | 'asks' | 'resumed';
 
 export interface JobEvent {
   seq: number;
@@ -117,6 +119,28 @@ export interface Job {
   names?: Record<string, string>;
   /** Whose work was cut off when the app closed. Nobody's mail wakes them until the person says to go on. */
   stopped?: string[];
+  /** The bear ended a turn with this still open and nothing else to move it, so it waits for the person. */
+  asks?: JobAsks;
+  /** The bear's turn on it has ended, and it isn't clear yet whether it waits. Saved, so a restart keeps it. */
+  ending?: { at: string; text?: string };
+}
+
+/** Since when, who stopped, and the end of what they last said. */
+export interface JobAsks { at: string; by: string; text?: string }
+
+const ASKS_MAX = 1500;
+/** Events that say something is moving a job again, or that it's over. */
+const MOVED: ReadonlySet<JobEventKind> = new Set(['assigned', 'taken', 'blocked', 'question', 'retried', 'delivered', 'failed', 'dismissed', 'joined', 'lapsed', 'stopped']);
+
+/** Was there a question in the end of what was said? */
+export const askedSomething = (text: string | undefined): boolean => /[?？؟]/.test(text?.slice(-300) ?? '');
+
+/** The end of what an agent said, which is where the question is, with no secrets in it. */
+function lastWords(said: unknown): string | undefined {
+  // eslint-disable-next-line no-control-regex
+  const all = redactSecrets(typeof said === 'string' ? said : '').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]+/g, ' ').trim();
+  const letters = [...all];
+  return (letters.length > ASKS_MAX ? `…${letters.slice(1 - ASKS_MAX).join('')}` : all) || undefined;
 }
 
 export interface JobData {
@@ -154,6 +178,8 @@ export interface JobMail {
   link?: string;
   /** The conversation this request goes on from: the same work, tried again by another temp. */
   after?: string;
+  /** From the bear: what was taken as an answer about `job` is a new request. */
+  new_job?: boolean;
 }
 
 export interface JobCard {
@@ -428,6 +454,41 @@ export class JobBook {
     return true;
   }
 
+  // ── Waiting for the person ────────────────────────────────────────────────
+
+  /** Is there nothing left in this job that could move it without the person? */
+  canAsk(job: Job): boolean {
+    return job.state === 'open' && !job.by && !job.stopped && !job.pieces.some((p) => unfinished(p) || (p.state === 'blocked' && p.question));
+  }
+
+  /** His turn on it has ended with this said. */
+  endTurn(job: Job, said?: string): void {
+    const text = lastWords(said);
+    job.ending = { at: this.stamp(), ...(text ? { text } : {}) };
+  }
+
+  /** The bear stopped here, and this is what he last said. */
+  ask(job: Job, by: string, said?: string): void {
+    const text = lastWords(said);
+    this.waitsFor(job, { at: this.stamp(), by, ...(text ? { text } : {}) });
+  }
+
+  /** It waits again, for what it waited for before: the same question, asked when it was. */
+  waitsFor(job: Job, asks: JobAsks): void {
+    delete job.ending;
+    job.asks = asks;
+    this.add(job, 'asks', undefined, undefined, asks.by);
+  }
+
+  /** It doesn't wait any more. Returns what it was waiting with. */
+  resume(job: Job): JobAsks | undefined {
+    const was = job.asks;
+    if (!was) return undefined;
+    delete job.asks;
+    this.add(job, 'resumed');
+    return was;
+  }
+
   // ── Mail ──────────────────────────────────────────────────────────────────
 
   /** An agent was shown these messages. The bear's own answer: which job they
@@ -449,6 +510,14 @@ export class JobBook {
     const toGod = msg.to === 'god' || msg.to === 'human' || msg.to === ctx.godId;
     if (ctx.people.has(msg.from)) {
       if (toGod && msg.act === 'request' && !msg.in_reply_to) this.request(msg.body || msg.subject || '', msg.id);
+      else {
+        // An answer to a job that waits for one: not a new job.
+        const job = toGod ? this.find(msg.job) : undefined;
+        if (job?.asks) {
+          if (ctx.delivered.includes(ctx.godId)) pushCapped(job.replies, msg.id);
+          this.resume(job);
+        }
+      }
       return null;
     }
     if (msg.from === ctx.godId && msg.to === 'human') return this.toHuman(msg, ctx);
@@ -730,6 +799,8 @@ export class JobBook {
     }
     from.pieces = [];
     for (const id of [...from.replies, ...(from.mail ? [from.mail] : [])]) pushCapped(into.replies, id);
+    // More has been said about it, so it isn't waiting for that any more.
+    this.resume(into);
     from.joined = into.id;
     this.close(from, 'joined');
   }
@@ -754,6 +825,7 @@ export class JobBook {
     };
     job.events.push(event);
     this.fresh.push(event);
+    if (MOVED.has(kind)) { delete job.asks; delete job.ending; }
     if (job.stopped && piece) {
       // What was cut off is over some other way: finished after all, or given to somebody else.
       const over = new Set(job.events.filter((e) => e.agent && e.piece).map((e) => e.agent!));
@@ -809,6 +881,12 @@ export function jobContext(book: JobBook, current: string | null): string | null
   if (stopped.length) lines.push(`[STOPPED JOBS] ${stopped.map(brief).join(' | ')}. The app closed in the middle of these. Leave them, and give their work to nobody, until the human or the app says to go on.`);
   return lines.length ? lines.join('\n') : null;
 }
+
+/** Added to the bear's prompt when what the person typed is taken as the answer to a job that waited. */
+export const answerContext = (job: Job): string =>
+  `[ANSWER] ${job.id} "${job.title}" was waiting for the human, so this prompt is taken as their answer about it and opens no new job.`
+  + ` If it is a new request instead, first send {"to":"human","act":"note","job":"${job.id}","new_job":true,"subject":"<the new request in one line>"}, and the app opens a job for it.`
+  + ' Then leave "job" out of what you send about it, your "done" too.';
 
 const NEW_SESSION = 'This is a new session, not the one that work was done in. Read your memory and handoff files first.';
 

@@ -147,6 +147,9 @@ The phone uses the office's language and changes with it.
 ```
 
 - **Waiting for you** lists, oldest first: approvals, questions on cards, agents stopped at a prompt only the desk can answer, and agents the Bobs have stopped. Jobs that were cut off when the app closed come after those, with 「再開」 (Go on).
+- **A job the bear stopped on** says it waits for your reply, with the end of his last message, on the phone and on the computer (stage `reply`). It's set 6 s after his `Stop`, so a "done" routed just after the hook delivers the job first. It needs all of: the job was what that turn was about and is still open; it was asked of him, not of a worker; nobody has a piece assigned or working, and no card of it has an open question; it wasn't cut off; he has no sub agent, background task or scheduled wake (`background_tasks` and `session_crons` in Claude Code's `Stop` hook; Codex sends neither); no mail is about to wake him and his terminal asks nothing. It's a `question` need with `reply`, so it alerts once, and again if he stops on it again. A reply from the phone is mail to him naming the job. Whether it waits doesn't depend on what he said: a turn that finished the work without a "done", or only answered you, waits too. A temp of his still to start for the job (a request in `spawn-requests/` or `.asking/`, naming the job or none) holds it back, unless it is queued while temps are switched off. What's typed to him does: if the end of his message has a question mark, he asked within the last 30 minutes and no request has come since, it's taken as the answer, opens no new job, and he's told how to say it was a new request instead. Otherwise it's a new request as before, and his `joins` can put it back.
+- **A message the bear hasn't taken.** A person's request or reply that is still unread after 30 s with the bear not at work is a `terminal` need of his with `why: 'not-taken'` and the job, unless he already has a prompt's need. It alerts once for the job. Closing a job answers nothing in a terminal.
+- **The office not open.** While the computer shows the office picker, or no window is open (the app can run on without one), nobody is started for their mail: the window that draws them and types to them isn't there yet. Such a message is a need at once, with `why: 'office-closed'`, and the phone says to open the office. It's delivered once the office is open. The boss's start is then the window's for 15 s, after which a wake may start him.
 - **A new job behind a cut off one** says so instead of its stage, on the phone and on the computer, and names the job in its way. Nobody is nudged for its mail until that job is gone on with, closed on the computer, or its agent is typed to. Then all of it is nudged for. Closing a job files its unread requests (what you asked, and hand-outs that name the job), so they aren't run afterwards. A hand-out that names no job stays.
 - **Active jobs** show the title, the stage from [`stageOf`](../../src/shared/jobShow.ts), and the faces and names of whoever has work.
 - **Recent results** lists the last 10 that were delivered or failed, with the bear's one-line result. "Show all" gives the rest of the history.
@@ -405,7 +408,7 @@ Everything is in `<userData>/phone/`, folder 0700 and files 0600, written to a t
 One HTTPS server. `GET` serves the phone app's files. The WebSocket is at `/office`. Everything else is 404. Messages are JSON, at most 64 KB from the phone.
 
 ```ts
-export const PHONE_PROTOCOL = 1;
+export const PHONE_PROTOCOL = 4;
 
 // The office speaks first
 { t: 'hello', v, office, run, nonce }

@@ -710,3 +710,14 @@ test('a job that waits behind a cut off one says which', () => {
   o.book.request('Buy milk', 'm2');
   assert.deepEqual(welcome(o).snapshot.jobs.map((j) => j.behind), [undefined, behind]);
 });
+
+test('a job that waits for a reply carries what the bear said, and its need', () => {
+  const o = office();
+  const job = o.book.request('Make the release');
+  o.book.ask(job, 'god', 'Cancel, or run it again?');
+  o.attention.set({ agents: {}, people: 1, needs: [{ id: 'need-1', kind: 'question', reply: true, job: job.id, agent: 'god', since: 1 }] });
+  const { snapshot } = welcome(o);
+  assert.equal(snapshot.jobs[0].stage, 'reply');
+  assert.deepEqual(snapshot.jobs[0].asks, { at: job.asks.at, text: 'Cancel, or run it again?' });
+  assert.equal(snapshot.needs[0].reply, true);
+});

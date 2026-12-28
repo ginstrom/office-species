@@ -53,7 +53,7 @@ export interface PhoneHost {
   text: (key: string) => string;
   view: Omit<OfficeViewDeps, 'now' | 'later' | 'log' | 'sentBy'>;
   /** The desktop's own functions, which a phone's commands run. */
-  act: Pick<GateOffice, 'enabled' | 'tellBear' | 'answer' | 'control' | 'onLanded' | 'goOn' | 'approvals' | 'awaitingApproval'>;
+  act: Pick<GateOffice, 'enabled' | 'tellBear' | 'reply' | 'answer' | 'control' | 'onLanded' | 'goOn' | 'approvals' | 'awaitingApproval'>;
   /** The fixture's and the tests' way to hold a command before one of its steps. */
   at?: GateDeps['at'];
   /** web-push's `sendNotification`. */

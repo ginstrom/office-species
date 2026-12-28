@@ -129,6 +129,8 @@ function phoneJob(job: Job): PhoneJob {
     ...(job.names ? { names: Object.fromEntries(Object.entries(job.names).map(([id, name]) => [clean(id), clean(name)])) } : {}),
     ...(job.stopped?.length
       ? { stopped: { agents: job.stopped.map((a) => clean(a)), seq: job.events.filter((e) => e.kind === 'stopped').at(-1)?.seq ?? 0 } } : {}),
+    // Kept short and cleared of secrets when it was saved, and its lines matter.
+    ...(job.asks ? { asks: { at: job.asks.at, ...(job.asks.text ? { text: job.asks.text } : {}) } } : {}),
     pieces: job.pieces.map((p) => ({
       id: p.id, title: clean(p.title), ...said(p, 'owner'), state: p.state, attempt: p.attempt,
       ...(p.question ? { question: true } : {})
@@ -142,7 +144,8 @@ const phoneNeed = (n: Need, refFor: ReturnType<typeof phoneQuestions>['refFor'])
   id: n.id, kind: n.kind, ...said(n, 'agent', 'job'), since: n.since,
   ...(n.approval ? { approval: n.approval } : {}),
   ...(n.question ? { question: refFor(n.question.taskId, n.question.ref) } : {}),
-  ...(n.why ? { why: n.why } : {})
+  ...(n.why ? { why: n.why } : {}),
+  ...(n.reply ? { reply: true } : {})
 });
 
 /** The piece they're working on, or else the one that's stuck. */

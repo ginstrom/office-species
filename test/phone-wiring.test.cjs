@@ -821,3 +821,10 @@ test('closing a job takes its mail back, and held mail is nudged for again once 
   assert.match(main, /behind: \(\) => jobs\.behind\(\)/);
   assert.match(read('src/renderer/src/hooks/useHive.ts'), /if \(await window\.cth\.hiveWakeHeld\(a\.id\)\) \{ delete nudged\.current\[a\.id\]; continue; \}/);
 });
+
+test('the app feeds a turn\'s end to the jobs, and sends a phone\'s reply to the bear', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
+  assert.match(main, /setJobs\(\(agentId, event, prompt, source, tool, end\) => jobs\.onHook\(agentId, event, prompt, source, tool, end\)\)/);
+  assert.match(main, /resting: \(agent\) => !switchClear\.background\.open\(agent\) && !workerWake\.waitsOnPerson\(agent\) && !readyMail\(agent\)\.length/);
+  assert.match(main, /reply: \(job, text\) => \{[\s\S]{0,300}hive\.send\(\{ to: 'god', act: 'inform',[\s\S]{0,200}job: job\.id \}, 'human'\)/);
+});

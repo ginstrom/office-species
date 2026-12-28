@@ -1,5 +1,6 @@
 // First, for its side effect: the office's data folder is registered before any
 // other module here is evaluated (src/core/paths.ts).
+import { isOwnReport } from '../core/ownReport';
 import './electronPaths';
 import { AgentDemand } from '../core/agentDemand';
 import { localDemandAllowed } from '../shared/localDemand';
@@ -215,7 +216,7 @@ import { checkSignedIn, hasSignInCheck } from './cliReadiness';
 import { probeEngineFeatures } from './engineFeatures';
 import { CliLoginWatcher, WORK_EVENTS } from './cliLoginWatcher';
 import { loginLinkToOpen, type LoginEvent } from '../shared/cliLogin';
-import { isFloorState, type FloorState } from '../shared/hivePicker';
+import { isFloorState, mayStartOnDemand, type FloorState } from '../shared/hivePicker';
 import { freshAfterFailedResume, freshOrSignIn, resumeRefusal, withoutResume } from '../shared/resumeRetry';
 import { loadModelCatalog } from './modelCatalog';
 import { askRecommendedModel } from './recommendedModel';
@@ -1604,6 +1605,9 @@ const jobs = new JobHistory({
   canWake: (agent) => { const a = hive.registry().agents[agent]; return !!a && !a.archived && a.role !== 'temp' && !isTempAgentId(agent); },
   newSession: (agent) => newSince.has(agent),
   place: (agent) => { const pty = ptyForAgent(agent); const cwd = pty && ptyManager.list().find((p) => p.id === pty)?.cwd; return (cwd && placeOf(cwd)) || undefined; },
+  // His background commands are only in his Stop hook (hookServer.ts). These start a turn too.
+  resting: (agent) => !switchClear.background.open(agent) && !workerWake.waitsOnPerson(agent) && !readyMail(agent).length,
+  maySpawn: () => readConfig().orchestratorMaySpawn !== false,
   notify: (subject, body, job, to = 'god') => { hive.send({ to, act: 'inform', subject, body, ...(job ? { job } : {}) }, 'system'); },
   announce: (change) => { attention.refresh(); for (const w of allLiveWebContents()) { try { w.send('jobs:changed', change); } catch { /* window gone */ } } },
   log: (event) => { hive.appendLog(event); }
@@ -1620,13 +1624,32 @@ hive.setJobObservers((msg, delivered) => {
   // A stuck temp's work isn't finished while the app starts it again.
   jobs.onMail(msg.act === 'done' && levelChains.climbing(msg.from, Date.parse(msg.created_at)) ? { ...msg, act: 'note' } : temp && msg.subject === temp.name ? { ...msg, subject: temp.job } : msg, delivered);
 }, () => jobs.tick(), (msg) => jobs.isDirect(msg));
-hookServer.setJobs((agentId, event, prompt, source, tool) => jobs.onHook(agentId, event, prompt, source, tool));
+hookServer.setOwnReport((agent, tool, input) => {
+  const root = hive.root();
+  const { agents } = hive.registry();
+  if (!root || !Object.prototype.hasOwnProperty.call(agents, agent)) return false;
+  // Claude Code alone: no other engine was seen to take this answer.
+  if (inferAgentProvider(undefined, agents[agent].provider) !== 'claude') return false;
+  return isOwnReport({
+    root, agent, tool, input,
+    // The bear reports on any open job, anybody else on what was asked of them directly.
+    reports: (id) => jobs.all().some((j) => j.id === id && j.state === 'open' && (agents[agent].isGod || j.by === agent))
+  });
+});
+hookServer.setJobs((agentId, event, prompt, source, tool, end) => jobs.onHook(agentId, event, prompt, source, tool, end));
 /** Who needs the person (core/attention.ts). The tray's line comes from here. */
 const attention = startAttention({
   ipcMain,
   hive,
   jobs: () => jobs.all(),
   lastOutputAt: (agentId) => { const pty = ptyForAgent(agentId); return ptyManager.list().find((p) => p.id === pty)?.lastOutputAt; },
+  untaken: () => {
+    const bear = Object.entries(hive.registry().agents).find(([, a]) => a.isGod && !a.archived)?.[0];
+    // Cut-off work waits on purpose, and says so itself.
+    if (!bear || onlyWaits(bear)) return null;
+    const job = jobs.untaken(() => hive.inbox(bear));
+    return job ? { agent: bear, job: job.id, ...(floor.state === 'awaiting-hive-selection' ? { closed: true } : {}) } : null;
+  },
   send: (channel, now) => { for (const w of allLiveWebContents()) { try { w.send(channel, now); } catch { /* window gone */ } } },
   tray: (line) => tray.glance(line)
 });
@@ -1721,6 +1744,10 @@ const phone = createPhone({
       return sent;
     },
     answer: answerAsPerson,
+    reply: (job, text) => {
+      hive.send({ to: 'god', act: 'inform', subject: nativeText('native.phone.reply', { job: job.title }), body: text, job: job.id }, 'human');
+      analytics.trackMessageSent('hive');
+    },
     control: {
       steer: (id, text) => { const note = control.steer(id, text); analytics.trackMessageSent('steer'); return note; },
       haltWhile: (id, still) => control.haltWhile(id, still),
@@ -3180,12 +3207,27 @@ const costTotals = new CostLedgerTotals();
  *  growing log.jsonl look exactly like a live floor while nothing can spawn. The
  *  renderer reports this, and it is published in fleet.json and log.jsonl so the
  *  dead-but-healthy state is visible from outside the window (e.g. headless). */
-let floorState: FloorState | 'starting' = 'starting';
+const floor: { state: FloorState | 'starting'; openedAt: number } = { state: 'starting', openedAt: 0 };
 
-ipcMain.on('floor:state', (_evt, state: unknown) => {
+/** The windows that have said where the floor is, and are still here. */
+const floorWindows = new Set<number>();
+
+/** With none of them left nothing draws anybody or types to them, though the app may run on. */
+function floorWindowClosed(wcId: number): void {
+  if (!floorWindows.delete(wcId) || floorWindows.size > 0) return;
+  floor.state = 'awaiting-hive-selection';
+  attention.refresh();
+  writeFleetSnapshot();
+}
+
+ipcMain.on('floor:state', (evt, state: unknown) => {
   if (!isFloorState(state)) return;
-  if (state === floorState) return;
-  floorState = state;
+  floorWindows.add(evt.sender.id);
+  if (state === floor.state) return;
+  floor.state = state;
+  if (state === 'open') floor.openedAt = Date.now();
+  // What waits for the boss reads differently with the office shut.
+  attention.refresh();
   if (hive.enabled()) {
     hive.appendLog(state === 'open'
       ? { kind: 'floor-open' }
@@ -3204,7 +3246,7 @@ ipcMain.on('floor:state', (_evt, state: unknown) => {
 function writeFleetSnapshot(): void {
   // The body lives in src/core/fleet.ts; the window's
   // one contribution is the floor state.
-  writeFleet({ hive, telemetry, costTotals, breaker, hookHealth: () => hookServer.health(), contextFor: (id) => hookServer.contextFor(id), floor: () => floorState });
+  writeFleet({ hive, telemetry, costTotals, breaker, hookHealth: () => hookServer.health(), contextFor: (id) => hookServer.contextFor(id), floor: () => floor.state });
 }
 
 /** Arm the heartbeat with an adaptive, self-rescheduling cadence (recursive
@@ -4927,6 +4969,7 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
     if (hiddenWindows.delete(win)) tray.set(hiddenWindows.size > 0);
     // Its unsaved IDE text went with it, so the next quit must not ask about it.
     ideDirtyByWindow.forget(wcId);
+    floorWindowClosed(wcId);
     // A closed floor must not leave its terminals running headless. (Natural
     // onExit teardown — archive + worktree cleanup — still runs per PTY.)
     if (isFloor) { try { ptyManager.killByOwner(wc); } catch { /* best-effort */ } }
@@ -5161,6 +5204,8 @@ const agentDemand = new AgentDemand({
     return probe === undefined || probe?.safe === true;
   },
   start: async (id) => {
+    // Nothing would draw them or type to them (mayStartOnDemand).
+    if (floor.state !== 'open') throw new Error('the office is not open on this computer yet');
     const reg = hive.registry();
     const a = reg.agents[id];
     if (!localDemandAllowed(id, a, roster.read(), reg.godId)) throw new Error(`${id} is not on the current team`);
@@ -5217,6 +5262,8 @@ function wakeDemand(id: string): void {
   if (onlyWaits(id)) return;
   const reg = hive.registry();
   if (!localDemandAllowed(id, reg.agents[id], roster.read(), reg.godId)) return;
+  // Their mail waits for the office to open; the next beat after that starts them.
+  if (!mayStartOnDemand(floor, Date.now(), id === reg.godId)) return;
   // Asleep until a person has answered the card over its terminal. Its mail waits.
   if (startGate.holds(id)) return;
   void agentDemand.wake(id).catch((e) => console.warn('[agent-demand]', id, String(e)));
@@ -5502,7 +5549,13 @@ const ptySubmitter = new PtySubmitter({
   info: (id) => ptyManager.info(id),
   probe: (id, grid) => terminalProbes.request((rid) => ptyManager.sendToOwner(id, 'terminal:probe', { id: rid, ptyId: id, cols: grid.cols, rows: grid.rows })),
   proof: hookServer.proof,
-  inputHeld: (agentId) => !!agentId && (workerWake.holdsInput(agentId) || approvals.holdsInput(agentId)),
+  inputHeld: (agentId) => {
+    if (!agentId) return false;
+    const desk = approvals.holdsInput(agentId);
+    if (desk === true) return true;
+    const wake = workerWake.holdsInput(agentId, Date.now(), desk === 'look');
+    return wake === true || desk || wake;
+  },
   claudeVersion: async (id) => {
     const bin = ptyManager.info(id)?.command;
     return bin ? claudeVersionOnce(bin, ptyManager.childEnv()) : null;

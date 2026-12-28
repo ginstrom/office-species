@@ -50,7 +50,9 @@
       "approval": "{{agent}}正在等待批准",
       "terminal": "{{agent}}正在电脑上等待回答",
       "queuedApproval": "{{agent}}正在另一项任务中等待批准。此任务排在其后",
-      "queuedTerminal": "{{agent}}正在另一项任务中等待电脑上的回答。此任务排在其后"
+      "queuedTerminal": "{{agent}}正在另一项任务中等待电脑上的回答。此任务排在其后",
+      "notTaken": "{{agent}}还没有接到。请查看电脑",
+      "officeClosed": "电脑上还没有打开办公室。打开后{{agent}}就会收到"
     },
     "approval": {
       "title": "审批",
@@ -103,7 +105,9 @@
         "at-desk": "您在电脑前，请在终端中回答",
         "timed-out": "时间已到。请在终端中回答",
         "not-held": "请求到达时没有可回答的手机，请在电脑上回答",
-        "dropped": "Codex 已停止等待，没有执行任何操作。请让它再做一次"
+        "dropped": "Codex 已停止等待，没有执行任何操作。请让它再做一次",
+        "not-taken": "老板还没有接到你的请求。请查看电脑：可能有什么卡住了",
+        "office-closed": "电脑上还没有打开办公室。打开后你的请求会交给老板"
       },
       "card": {
         "title": "{{agent}} 正在等待审批",
@@ -117,7 +121,8 @@
       "approval": "等待批准",
       "question": "提问",
       "terminal": "在终端等待",
-      "held": "被鲍勃们叫停"
+      "held": "被鲍勃们叫停",
+      "reply": "等你回复"
     },
     "agent": {
       "engine": "引擎",
@@ -227,6 +232,11 @@
         "failed": "办公室无法保存，未执行",
         "never-arrived": "未送达办公室。请重新发送"
       }
+    },
+    "reply": {
+      "line": "这项工作尚未结束，{{who}}就停下了。",
+      "label": "你的回复",
+      "send": "发送回复"
     }
   },
   "commandBar": {
@@ -2934,7 +2944,8 @@
         "failure": "有一项任务没有成功",
         "delivery": "有一项任务已交付"
       },
-      "task": "来自人类的任务"
+      "task": "来自人类的任务",
+      "reply": "关于“{{job}}”的回复"
     },
     "notify": {
       "startHeld": "尚未启动，正在其终端等待你的许可。",

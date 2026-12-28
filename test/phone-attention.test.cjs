@@ -499,3 +499,84 @@ test('a null or a half written entry on a card is passed over', () => {
   attention.refresh();
   assert.deepEqual(attention.now().needs[0]?.question?.ref, { q: 'Which DB?', nth: 0, labels: [] });
 });
+
+test('a job the bear stopped on needs an answer, under one ID until he stops on it again', () => {
+  let jobs = [{ id: 'job-1', state: 'open', pieces: [], asks: { at: '2026-12-28T13:00:00.000Z', by: 'bear', text: 'Cancel, or again?' } }];
+  const attention = createAttention({ now: () => 5, roster: () => [{ id: 'bear', provider: 'claude' }], jobs: () => jobs, cards: () => [], lastOutputAt: () => undefined });
+  attention.refresh();
+  const [need] = attention.now().needs;
+  assert.deepEqual(need, { id: need.id, kind: 'question', reply: true, job: 'job-1', agent: 'bear', since: Date.parse('2026-12-28T13:00:00.000Z') });
+  attention.refresh();
+  assert.deepEqual(attention.now().needs.map((n) => n.id), [need.id]);
+  jobs = [{ ...jobs[0], asks: { at: '2026-12-28T13:05:00.000Z', by: 'bear' } }];
+  attention.refresh();
+  assert.notEqual(attention.now().needs[0].id, need.id);
+  jobs = [{ ...jobs[0], state: 'delivered' }];
+  attention.refresh();
+  assert.deepEqual(attention.now().needs, []);
+});
+
+test('a menu the bear puts up with AskUserQuestion or ExitPlanMode needs the person', () => {
+  for (const tool of ['AskUserQuestion', 'ExitPlanMode']) {
+    const attention = createAttention({ now: () => 5, roster: () => [{ id: 'bear', provider: 'claude' }], jobs: () => [], cards: () => [], lastOutputAt: () => undefined });
+    attention.noteTerminal('bear', true);
+    attention.noteHook('bear', 'PreToolUse', { tool });
+    assert.deepEqual(attention.now().needs.map((n) => [n.kind, n.agent]), [['terminal', 'bear']], tool);
+  }
+});
+
+test('the bear is one of the people who need you while a job waits for a reply', () => {
+  const asks = { at: '2026-12-28T13:00:00.000Z', by: 'bear' };
+  const jobs = [{ id: 'job-1', state: 'open', pieces: [], asks }, { id: 'job-2', state: 'open', pieces: [], asks }];
+  const attention = createAttention({ now: () => 5, roster: () => [{ id: 'bear', provider: 'claude' }], jobs: () => jobs, cards: () => [], lastOutputAt: () => undefined });
+  attention.refresh();
+  assert.equal(attention.now().people, 1);
+});
+
+test('a request the bear still hasn\'t taken after a while needs the person, unless he is at work or already asking', () => {
+  const { createAttention, TAKEN_MS } = loadTs('src/core/attention.ts');
+  let now = 1_000_000;
+  let waits = { agent: 'god', job: 'job-1' };
+  const attention = createAttention({
+    now: () => now, roster: () => [{ id: 'god' }], jobs: () => [], cards: () => [], lastOutputAt: () => undefined, untaken: () => waits
+  });
+  attention.noteTerminal('god', true);
+  const needs = () => { attention.refresh(); return attention.now().needs; };
+  const later = (ms) => { now += ms; return needs(); };
+  assert.deepEqual(needs(), []);
+  assert.deepEqual(later(TAKEN_MS - 1), []);
+  const [need] = later(1);
+  assert.deepEqual({ ...need, id: 'x' }, { id: 'x', kind: 'terminal', agent: 'god', job: 'job-1', why: 'not-taken', since: 1_000_000 });
+  assert.equal(attention.now().people, 1);
+  // At work, he'll get to it.
+  attention.noteHook('god', 'UserPromptSubmit');
+  assert.deepEqual(attention.now().needs, []);
+  assert.deepEqual(later(TAKEN_MS * 2), []);
+  attention.noteHook('god', 'Stop');
+  assert.deepEqual(later(TAKEN_MS - 1), []);
+  assert.equal(later(1).length, 1);
+  // A prompt that is already shown is not said twice.
+  attention.setDesk('god', 'at-desk');
+  assert.deepEqual(needs().map((n) => n.why), ['at-desk']);
+  attention.setDesk('god', null);
+  waits = null;
+  assert.deepEqual(needs(), []);
+});
+
+test('with the office not open, a request says so at once, and the wait to be taken starts when it opens', () => {
+  const { createAttention, TAKEN_MS } = loadTs('src/core/attention.ts');
+  let now = 1_000_000;
+  let closed = true;
+  const attention = createAttention({
+    now: () => now, roster: () => [{ id: 'god' }], jobs: () => [], cards: () => [], lastOutputAt: () => undefined,
+    untaken: () => ({ agent: 'god', job: 'job-1', ...(closed ? { closed: true } : {}) })
+  });
+  const needs = () => { attention.refresh(); return attention.now().needs.map((n) => [n.why, n.job]); };
+  assert.deepEqual(needs(), [['office-closed', 'job-1']]);
+  now += TAKEN_MS * 3;
+  closed = false;
+  attention.noteTerminal('god', true);
+  assert.deepEqual(needs(), []);
+  now += TAKEN_MS;
+  assert.deepEqual(needs(), [['not-taken', 'job-1']]);
+});

@@ -42,6 +42,10 @@ export function nameOf(agents: readonly PhoneAgent[], id: string | undefined, jo
 export interface JobHeld {
   kind: 'approval' | 'terminal';
   agent: string;
+  /** What was sent about the job hasn't reached them. */
+  notTaken?: boolean;
+  /** And can't: the office isn't open on the computer. */
+  closed?: boolean;
   /** The held request, to be answered from a phone. */
   approval?: string;
   /** This job is what they're stopped on. false: they wait, and nothing says it's about this one. */
@@ -60,19 +64,19 @@ const onIt = (job: PhoneJob, agent: string): boolean => job.state === 'open' && 
  * has no prompt left, and an agent the guardrails stopped isn't asking.
  */
 export function jobHeld(job: PhoneJob, { needs, agents, jobs }: Pick<PhoneSnapshot, 'needs' | 'agents' | 'jobs'>): JobHeld | null {
-  if (job.state !== 'open' || job.stopped || job.stage === 'question') return null;
+  if (job.state !== 'open' || job.stopped || job.stage === 'question' || job.stage === 'reply') return null;
   const bear = agents.find((a) => a.bear)?.id;
   // One asked of an agent directly is theirs; otherwise whoever has a piece, or else the bear.
   const working = job.by ? [job.by] : job.stage === 'asked' || job.stage === 'finishing' ? [] : atWork(job);
   const hands = [...(working.length ? working : bear ? [bear] : []), ...(job.turn && bear ? [bear] : [])];
-  const theirs = needs.filter((n) => n.agent !== undefined && hands.includes(n.agent));
+  const theirs = needs.filter((n) => n.agent !== undefined && (hands.includes(n.agent) || ((n.why === 'not-taken' || n.why === 'office-closed') && n.job === job.id)));
   const need = theirs.find((n) => n.kind === 'approval' && n.approval) ?? theirs.find((n) => n.kind === 'terminal' && n.why !== 'dropped');
   if (!need) return null;
   const agent = need.agent!;
   // Only the bear says which job its turn is about. Anybody else is placed by having just the one.
   const sure = agent === bear ? !!job.turn : onIt(job, agent) && jobs.filter((j) => onIt(j, agent)).length === 1;
   return {
-    kind: need.approval ? 'approval' : 'terminal', agent, ...(need.approval ? { approval: need.approval } : {}), sure,
+    kind: need.approval ? 'approval' : 'terminal', ...(need.why === 'not-taken' ? { notTaken: true } : {}), ...(need.why === 'office-closed' ? { closed: true } : {}), agent, ...(need.approval ? { approval: need.approval } : {}), sure,
     queued: job.stage === 'asked' && !job.by && agent === bear && !job.turn && jobs.some((j) => j.turn && j.state === 'open')
   };
 }
@@ -102,6 +106,7 @@ export function badgeFor({ ready, device, link, snapshot }: PhoneView): number |
 export function openTarget({ need, job }: Opened, { needs, jobs }: Pick<PhoneSnapshot, 'needs' | 'jobs'>): string {
   const waiting = needs.find((n) => n.id === need);
   if (waiting?.approval) return hrefOf('approval', waiting.approval);
+  if (waiting?.reply && waiting.job) return hrefOf('job', waiting.job);
   if (waiting) return waiting.kind === 'question' ? hrefOf('question', waiting.id) : waiting.agent ? hrefOf('agent', waiting.agent) : '#/';
   if (job && (jobs.some((j) => j.id === job) || !need)) return hrefOf('job', job);
   return need ? hrefOf('question', need) : '#/';

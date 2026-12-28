@@ -5,7 +5,7 @@ import { Face } from '../faces';
 import { jobHeld, nameOf, questionOf } from '../model';
 import { hrefOf } from '../routes';
 import { engineName, Said, useTime } from '../text';
-import { AgentControls, AnswerControls, AnswerLines, GoOnControls, useMayCommand, useSentFrom } from './Commands';
+import { AgentControls, AnswerControls, AnswerLines, GoOnControls, ReplyControls, useMayCommand, useSentFrom } from './Commands';
 import { BehindLine, HeldLine, heldTag } from './Held';
 
 /** The page's thing is over or was never here. */
@@ -46,6 +46,7 @@ export function JobPage({ job, snapshot }: { job: PhoneJob; snapshot: PhoneSnaps
         </p>
       )}
       {cutOff && <p>{t('jobs.stopped.what')}</p>}
+      <ReplyControls job={job} snapshot={snapshot} />
       <GoOnControls job={job} snapshot={snapshot} />
       {job.result && <p className="result"><Said>{job.result}</Said></p>}
       {job.link && <Link link={job.link} />}
@@ -103,8 +104,9 @@ export function AgentPage({ agent, snapshot }: { agent: PhoneAgent; snapshot: Ph
       <AgentControls agent={agent} snapshot={snapshot} />
       {waiting.map((need) => (
         <p key={need.id} className="notice">
-          <span className="tag">{t(`phone.need.${need.kind}`)}</span>{' '}
-          {need.approval ? <a className="open" href={hrefOf('approval', need.approval)}>{t('phone.approval.open')}</a>
+          <span className="tag">{t(`phone.need.${need.reply ? 'reply' : need.kind}`)}</span>{' '}
+          {need.reply && need.job ? <a className="open" href={hrefOf('job', need.job)}>{t('phone.held.see')}</a>
+            : need.approval ? <a className="open" href={hrefOf('approval', need.approval)}>{t('phone.approval.open')}</a>
             : need.why ? t(`phone.approval.why.${need.why}`)
               : need.kind !== 'question' && t('phone.atComputer')}
         </p>

@@ -1079,3 +1079,21 @@ test('Settings hears that this computer can’t tell when nobody is there', asyn
   o.tells = false;
   assert.equal((await o.call('phone:state')).approvalsAtDesk, true);
 });
+
+test('a reply goes to the office for the job as the phone saw it waiting', async (t) => {
+  const replies = [];
+  const o = await office(t);
+  o.deps.office.reply = (job, text) => { replies.push([job.id, text]); delete job.asks; };
+  o.open();
+  const job = o.book.request('Make the release');
+  o.book.ask(job, 'god', 'Cancel, or again?');
+  const command = { a: 'reply', job: job.id, since: job.asks.at, text: `Again ${WORD}` };
+  assert.equal((await o.take({ ...command, since: 'another' })).reason, 'changed', 'it asked again since');
+  assert.equal((await o.take({ ...command, job: 'job-99' })).reason, 'gone');
+  assert.deepEqual(await o.take(command), { stage: 'applied' });
+  assert.deepEqual(replies, [[job.id, command.text]]);
+  assert.equal((await o.take(command)).reason, 'answered', 'it does not wait any more');
+  assert.equal(replies.length, 1);
+  assert.equal(o.gate.record()[0].a, 'reply');
+  assert.doesNotMatch(fs.readFileSync(o.file, 'utf8'), new RegExp(WORD));
+});

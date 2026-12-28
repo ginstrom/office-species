@@ -11,7 +11,7 @@ import { SpritePortrait } from './SpritePortrait';
 
 const COLOR: Record<JobStage | JobPiece['state'], string> = {
   asked: 'var(--cth-cream-200)', waiting: 'var(--cth-cream-200)', assigned: 'var(--cth-cream-200)', planned: 'var(--cth-cream-200)',
-  working: 'var(--cth-sky)', finishing: 'var(--cth-lemon)', finished: 'var(--cth-mint)', delivered: 'var(--cth-mint)',
+  working: 'var(--cth-sky)', finishing: 'var(--cth-lemon)', reply: 'var(--cth-lemon)', finished: 'var(--cth-mint)', delivered: 'var(--cth-mint)',
   blocked: 'var(--cth-coral)', question: 'var(--cth-coral)', returned: 'var(--cth-coral)',
   failed: 'var(--cth-coral)', dropped: 'var(--cth-ink-100)', dismissed: 'var(--cth-ink-100)', joined: 'var(--cth-ink-100)', lapsed: 'var(--cth-ink-100)'
 };
@@ -84,6 +84,7 @@ function JobCard({ job, stopped, behind, waits }: { job: Job; stopped?: React.Re
       </header>
       {stopped}
       {behind}
+      {job.asks && job.state === 'open' && <Asks text={job.asks.text} who={name(job.asks.by)} />}
       {job.result && (job.state === 'failed' ? <p style={{ margin: 0, fontSize: 13, lineHeight: '20px', overflowWrap: 'anywhere' }}>{job.result}</p> : <CoverSheet><p style={{ margin: 0, fontSize: 13, lineHeight: '20px', overflowWrap: 'anywhere' }}>{job.result}</p></CoverSheet>)}
       {job.joined && <p style={{ margin: 0, fontSize: 12 }}>{t('jobs.joinedTo', { job: job.joined })}</p>}
       {job.pieces.map((piece) => (
@@ -113,6 +114,18 @@ function JobCard({ job, stopped, behind, waits }: { job: Job; stopped?: React.Re
         </ol>
       )}
     </section>
+  );
+}
+
+/** The bear stopped with it still open: what he said, and where to answer. */
+function Asks({ text, who }: { text?: string; who: string }) {
+  const { t } = useTranslation();
+  return (
+    <div data-asks style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, lineHeight: '20px' }}>
+      <span>{t('jobs.reply.line', { who })}</span>
+      {text && <p style={{ margin: 0, maxHeight: 160, overflowY: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', paddingInlineStart: 8, boxShadow: 'inset 2px 0 0 var(--cth-ink-300)' }}>{text}</p>}
+      <span style={{ color: 'var(--cth-ink-500)' }}>{t('jobs.reply.how', { who })}</span>
+    </div>
   );
 }
 

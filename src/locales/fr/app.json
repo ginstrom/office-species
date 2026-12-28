@@ -50,7 +50,9 @@
       "approval": "{{agent}} attend une approbation",
       "terminal": "{{agent}} attend une réponse sur l’ordinateur",
       "queuedApproval": "{{agent}} attend une approbation sur une autre demande. Celle-ci passe après",
-      "queuedTerminal": "{{agent}} attend une réponse sur l’ordinateur pour une autre demande. Celle-ci passe après"
+      "queuedTerminal": "{{agent}} attend une réponse sur l’ordinateur pour une autre demande. Celle-ci passe après",
+      "notTaken": "{{agent}} n'a pas encore pris ceci. Regarde l'ordinateur",
+      "officeClosed": "Le bureau n'est pas ouvert sur l'ordinateur. Ouvrez-le et {{agent}} recevra ceci"
     },
     "approval": {
       "title": "Approbation",
@@ -103,7 +105,9 @@
         "at-desk": "Vous êtes devant l’ordinateur, répondez dans le terminal",
         "timed-out": "Le temps est écoulé. Répondez dans le terminal",
         "not-held": "Aucun téléphone ne pouvait répondre à son arrivée, répondez sur l’ordinateur",
-        "dropped": "Codex n’attend plus et rien n’a été exécuté. Redemandez-le-lui"
+        "dropped": "Codex n’attend plus et rien n’a été exécuté. Redemandez-le-lui",
+        "not-taken": "Le chef n'a pas encore pris ta demande. Regarde l'ordinateur : quelque chose la bloque peut-être",
+        "office-closed": "Le bureau n'est pas ouvert sur votre ordinateur. Ouvrez-le et votre demande ira au patron"
       },
       "card": {
         "title": "{{agent}} attend une approbation",
@@ -117,7 +121,8 @@
       "approval": "Approbation",
       "question": "Question",
       "terminal": "En attente au terminal",
-      "held": "Arrêté par les Bobs"
+      "held": "Arrêté par les Bobs",
+      "reply": "Vous attend"
     },
     "agent": {
       "engine": "Moteur",
@@ -227,6 +232,11 @@
         "failed": "Le bureau n'a pas pu l'enregistrer, rien n'a été fait",
         "never-arrived": "Ce n'est pas arrivé au bureau. Renvoyez-le"
       }
+    },
+    "reply": {
+      "line": "{{who}} s’est arrêté alors que cette tâche est encore ouverte.",
+      "label": "Votre réponse",
+      "send": "Envoyer la réponse"
     }
   },
   "commandBar": {
@@ -2935,7 +2945,8 @@
         "failure": "Une tâche n’a pas abouti",
         "delivery": "Une tâche a été livrée"
       },
-      "task": "Tâche de l'humain"
+      "task": "Tâche de l'humain",
+      "reply": "Réponse au sujet de « {{job}} »"
     },
     "notify": {
       "startHeld": "Pas démarré. Il attend votre accord dans son terminal.",

@@ -16,6 +16,8 @@ export function glance(agents: ReadonlyArray<{ id: string; status: string }>, jo
   const open = jobs.filter((j) => j.state === 'open');
   // A question on the board can outlast the turn that asked it, so its owner may look idle.
   const need = new Set(agents.filter((a) => STOPPED.has(a.status)).map((a) => a.id));
+  // So does one the bear stopped on.
+  for (const job of open) if (job.asks) need.add(job.asks.by);
   for (const job of open) for (const p of job.pieces) if (p.question && p.state === 'blocked') need.add(p.owner ?? p.id);
   return { working: agents.filter((a) => AT_WORK.has(a.status) && !need.has(a.id)).length, needYou: need.size, jobs: open.length };
 }

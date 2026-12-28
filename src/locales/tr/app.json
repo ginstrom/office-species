@@ -50,7 +50,9 @@
       "approval": "{{agent}} onay bekliyor",
       "terminal": "{{agent}} bilgisayarda yanıt bekliyor",
       "queuedApproval": "{{agent}} başka bir iş için onay bekliyor. Bu iş ondan sonra",
-      "queuedTerminal": "{{agent}} başka bir iş için bilgisayarda yanıt bekliyor. Bu iş ondan sonra"
+      "queuedTerminal": "{{agent}} başka bir iş için bilgisayarda yanıt bekliyor. Bu iş ondan sonra",
+      "notTaken": "{{agent}} bunu henüz almadı. Bilgisayara bak",
+      "officeClosed": "Ofis bilgisayarda açık değil. Açınca {{agent}} bunu alacak"
     },
     "approval": {
       "title": "Onay",
@@ -103,7 +105,9 @@
         "at-desk": "Bilgisayar başındasınız, terminalde yanıtlayın",
         "timed-out": "Süre doldu. Terminalde yanıtlayın",
         "not-held": "Geldiğinde yanıt verebilecek telefon yoktu, bilgisayarda yanıtlayın",
-        "dropped": "Codex beklemeyi bıraktı ve hiçbir şey çalıştırılmadı. Yeniden isteyin"
+        "dropped": "Codex beklemeyi bıraktı ve hiçbir şey çalıştırılmadı. Yeniden isteyin",
+        "not-taken": "Patron isteğini henüz almadı. Bilgisayara bak: orada bir şey engelliyor olabilir",
+        "office-closed": "Ofis bilgisayarında açık değil. Orada aç, isteğin patrona ulaşsın"
       },
       "card": {
         "title": "{{agent}} onay bekliyor",
@@ -117,7 +121,8 @@
       "approval": "Onay",
       "question": "Soru",
       "terminal": "Terminalde bekliyor",
-      "held": "Bob'lar durdurdu"
+      "held": "Bob'lar durdurdu",
+      "reply": "Sizi bekliyor"
     },
     "agent": {
       "engine": "Motor",
@@ -227,6 +232,11 @@
         "failed": "Ofis kaydedemedi, yapılmadı",
         "never-arrived": "Ofise ulaşmadı. Tekrar gönder"
       }
+    },
+    "reply": {
+      "line": "{{who}} bu iş hâlâ açıkken durdu.",
+      "label": "Yanıtınız",
+      "send": "Yanıtı gönder"
     }
   },
   "commandBar": {
@@ -2935,7 +2945,8 @@
         "failure": "Bir iş yolunda gitmedi",
         "delivery": "Bir iş teslim edildi"
       },
-      "task": "Kullanıcıdan görev"
+      "task": "Kullanıcıdan görev",
+      "reply": "“{{job}}” hakkında yanıt"
     },
     "notify": {
       "startHeld": "Başlatılmadı. Terminalinde onayınızı bekliyor.",
