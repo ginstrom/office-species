@@ -38,7 +38,7 @@ Finished jobs also fill the bear's ledger and a shelf of souvenirs in the break 
 
 ## From your phone
 
-New in 0.1.0, which isn't released yet: see who's waiting and what's being done from your phone, and answer from there. It goes over your own network, and we host nothing. It's off until you turn it on. [The guide](docs/phone.md) says what it can do and how to set it up. It hasn't been tried on a real phone yet.
+New in 0.1.0, which isn't released yet: see who's waiting and what's being done from your phone, and answer from there. It goes over your own network, and we host nothing. It's off until you turn it on. [The guide](docs/phone.md) says what it can do and how to set it up. It's been tried on one real Android phone, and on no real iPhone yet.
 
 ## Installing
 

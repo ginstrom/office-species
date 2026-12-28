@@ -1,12 +1,14 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0
 
 - See your office from your phone: who's waiting, the jobs and the agents, over your own network with nothing hosted. It's off until you turn it on in Settings → Phone. [The guide](https://github.com/ginstrom/office-species/blob/main/docs/phone.md) has the steps, for iPhone and Android
 - Alerts on your phone when someone needs an answer, a job didn't work out or a job is delivered. They name nothing, and are sent only while you're away from the computer
 - With your permission, a phone can give the bear work, answer questions, send agents notes, and pause, resume and stop them
 - With one more permission, a phone can allow or deny what an agent asks to run, while you're away. What you allow runs on your computer. Under Wayland the app can't tell that you're away, so approvals stay at the computer
-- Phone support is new and has been tried on a simulator and an emulator, not on real phones. No alert has been seen to arrive on an iPhone. Android may hold alerts while the phone sleeps deeply, and can't tell the app that you turned them off in its Settings. The phone's text in languages other than Japanese and English is an unchecked draft
+- When the bear stops to wait for your answer, the phone shows what he said and lets you reply. It also says when your request hasn't reached him, or the office isn't open on the computer
+- A Claude Code agent can write its own "done" or "can't do it" report for a job without asking you first. Nothing else it writes is allowed this way
+- Phone support is new. It has been tried on one real Android phone, and on an iPhone only in a simulator. [What's still untried](https://github.com/ginstrom/office-species/issues/57). No alert has been seen to arrive on an iPhone. Android may hold alerts while the phone sleeps deeply, and can't tell the app that you turned them off in its Settings. The phone's text in languages other than Japanese and English is an unchecked draft
 - Fixed: an agent could get any program started outside its sandbox by asking for a temp. A temp now runs only an engine the app knows. If the request adds flags other than the model and effort, you're asked first, in Ask Me, on Claude Code and Codex. Other engines refuse them. Your own default command and its flags work as before
 - Fixed: an agent could get a program started outside its sandbox by rewriting another agent's card. An agent now starts only on an engine the app knows with a model and an effort, or on a line you set. Anything else stays asleep, and a card over its terminal shows you the whole line to allow. An agent you gave other flags before this update asks once. One hired in auto mode before this update asks before it acts if auto mode is off now
 - Fixed: the same went for an agent's folder. If you haven't picked it, and it isn't in the office, you're asked before anybody works in it, temps too

@@ -8,7 +8,7 @@ On the train you want to know what's still running, whether anybody is waiting f
 
 The desktop app serves a web app to phones you've paired. The phone reaches it over a private network such as NetBird. A paired phone can read. With a separate permission, granted on the desktop, it can also act.
 
-**Status:** built, for 0.1.0, by the [implementation plan](../implementation-plans/phone/index.md). Approved by the user on 26 December 2026, with all six recommendations in section 8, scan-to-pair, and the rule that a phone takes over approvals only while you're away. [The guide](../phone.md) describes what shipped. It has not been tried on a real phone, and no approval has been answered from the built app with a real engine.
+**Status:** built, for 0.1.0, by the [implementation plan](../implementation-plans/phone/index.md). Approved by the user on 26 December 2026, with all six recommendations in section 8, scan-to-pair, and the rule that a phone takes over approvals only while you're away. [The guide](../phone.md) describes what shipped. It has been tried on one Android phone with Claude Code; [the rest is still to try](https://github.com/ginstrom/office-species/issues/57).
 
 **What turned out differently**
 

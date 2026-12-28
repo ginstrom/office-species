@@ -4,7 +4,8 @@ See what the office is doing and who's waiting for you, and answer from your pho
 host nothing, there's no account with us, and there's no app from a store: the phone opens a web app that your computer
 serves.
 
-This is new in 0.1.0. It has been tried on an iPhone simulator and an Android emulator, not yet on a real phone.
+This is new in 0.1.0. It has been tried on one real Android phone, and on an iPhone only in a simulator.
+[What hasn't been tried](https://github.com/ginstrom/office-species/issues/57) is listed.
 
 - [What the phone can do](#what-the-phone-can-do)
 - [Set it up](#set-it-up)
@@ -184,10 +185,11 @@ approvals.
 
 ## Known limits
 
-- **NetBird hasn't been tried.** We document NetBird; it hasn't been tried with the app yet, and neither has the
-  policy above.
-- **No real phone yet.** Both kinds were tried only on a simulator or an emulator. On an iPhone, no alert has been
-  seen to arrive, and VoiceOver hasn't been tried. On Android, TalkBack hasn't been listened to.
+- **Little tried on real phones.** One Android phone over NetBird: pairing, giving work, alerts for approvals,
+  allowing and denying, and answering the bear. The NetBird policy above hasn't been tried. No real iPhone has been,
+  no iPhone alert has been seen to arrive, and neither VoiceOver nor TalkBack has been listened to.
+- **A question that opened while you were at the computer stays there.** Locking the screen afterwards doesn't send
+  it to the phone ([#56](https://github.com/ginstrom/office-species/issues/56)).
 - **Android alerts can be late.** When the phone is deep asleep (Doze), alerts wait until it wakes. On the emulator,
   even urgent ones did.
 - **Android can switch alerts off without the app knowing.** If you turn Chrome's notifications off in Android's

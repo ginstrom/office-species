@@ -5,7 +5,7 @@ The harness is [Munder Difflin](https://github.com/HarnessMD/munder-difflin), by
 | | |
 |---|---|
 | Imported | [`979d1cfbf935`](https://github.com/HarnessMD/munder-difflin/commit/979d1cfbf935fe99e962d1cb1165cf6c83fe5693), version 0.6.1 |
-| Last checked | [`7f37097e76a4`](https://github.com/HarnessMD/munder-difflin/commit/7f37097e76a4), on 2026-12-26. Nothing in it gets through the filter |
+| Last checked | [`81233680c0c9`](https://github.com/HarnessMD/munder-difflin/commit/81233680c0c9), on 2026-12-29. Nothing in it gets through the filter |
 | License | MIT, with parts from [the-office](https://github.com/shahar061/the-office) under ISC. Both notices are in [LICENSE-UPSTREAM](LICENSE-UPSTREAM) |
 
 ## Merging their latest version
