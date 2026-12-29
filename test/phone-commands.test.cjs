@@ -500,6 +500,29 @@ test('a stop on Codex is applied when its turn ends, not on a tool, and one take
   assert.equal(o.last(taken.id).reason, 'changed');
 });
 
+test('a stop refuses the tools of an agent\'s sub agents too, and that does not count as applied', async (t) => {
+  const o = await office(t);
+  const helper = (hive_agent, hook_event_name = 'PreToolUse') => o.server.handle({ agent_id: 'helper-1', agent_type: 'general-purpose', hive_agent, hook_event_name, tool_name: 'Bash' });
+  const m = o.message(agentCommand(o, 'stop'));
+  await o.gate.take(o.session(), m);
+  o.control.halt('frog');
+  for (const id of ['pig', 'frog']) assert.equal(helper(id).hookSpecificOutput.permissionDecision, 'deny', id);
+  assert.equal('continue' in helper('frog'), false);
+  assert.deepEqual(helper('god'), {}, 'someone else\'s helper goes on');
+  assert.deepEqual(helper('pig', 'PostToolUse'), {});
+  assert.deepEqual(o.stages(m.id), ['acknowledged']);
+
+  const at = await o.server.startHttp();
+  t.after(() => o.server.stopHttp());
+  const res = await fetch(`http://127.0.0.1:${at.port}/hook/pig`, {
+    method: 'POST', headers: { authorization: `Bearer ${at.token}` },
+    body: JSON.stringify({ agent_id: 'helper-1', hook_event_name: 'PreToolUse', tool_name: 'Bash' })
+  });
+  assert.equal((await res.json()).hookSpecificOutput.permissionDecision, 'deny', 'over HTTP the address says whose it is');
+  o.control.resume('pig');
+  assert.deepEqual(helper('pig'), {});
+});
+
 test('a stop that keeps a new Codex turn from starting is applied', async (t) => {
   const o = await office(t);
   const m = o.message(agentCommand(o, 'stop', 'frog'));
@@ -527,6 +550,7 @@ test('a stop refuses the next tool, in the words each engine takes', async (t) =
   // Here `continue: false` would only swap the tool's result for our words.
   assert.equal('continue' in use('frog', 'PostToolUse'), false);
   assert.equal(use('pig', 'PostToolUse').continue, false);
+  for (const event of ['PreCompact', 'SessionStart']) assert.deepEqual(use('frog', event), {}, event);
   o.control.resume('frog');
   assert.deepEqual(use('frog'), {});
 });

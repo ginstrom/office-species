@@ -608,6 +608,7 @@ export class HookServer {
       // The shim's rule, exactly: a payload that names an agent keeps it (Claude's
       // own sub agent id, today), and the URL id only fills a missing one.
       if (!payload.agent_id) payload.agent_id = urlId || null;
+      if (!payload.hive_agent) payload.hive_agent = urlId || null;
       let out: unknown = {};
       // A permission request waits only on the script's own connection. Here it gets no answer.
       const asks = payload.hook_event_name === 'PermissionRequest';
@@ -715,6 +716,13 @@ export class HookServer {
       if (this.honorsStop(agentId, event)) this.stopsOut.set(p, agentId);
       this.emit(agentId, event, p);
       return this.stopReply(agentId, event);
+    }
+    // A sub agent reports under its own id, and a stop is for all of them. Only its tools are refused: what it
+    // does says nothing about its parent's turn, so the stop hasn't landed.
+    const owner = p.hive_agent;
+    if (event === 'PreToolUse' && owner && owner !== agentId && this.control?.shouldHalt(owner)) {
+      this.emit(agentId, event, p);
+      return this.stopReply(owner, event);
     }
 
     // Capture the Claude Code session id for idempotent --resume + cost dedup
@@ -988,12 +996,11 @@ export class HookServer {
     return () => { this.landedListeners.delete(cb); };
   }
 
-  /** Whether this reply ends the agent's turn, or keeps one from starting. Codex goes on after a tool's hooks,
-   *  so there a stop has landed only when the turn ends. CostSample is our own sidecar, not an engine hook. */
+  /** Whether a stop's reply to this event ends the agent's turn, or keeps one from starting. Codex goes on after
+   *  a tool's hooks, so there a stop has landed only at the turn's end. CostSample is our own sidecar's. */
   private honorsStop(agentId: string, event: string): boolean {
     if (event === 'CostSample') return false;
-    if (this.stopsAtTools(agentId)) return true;
-    return event === 'Stop' || event === 'UserPromptSubmit';
+    return this.stopsAtTools(agentId) || event === 'Stop' || event === 'UserPromptSubmit';
   }
 
   /** Does `continue: false` on a tool's hooks end the turn? Not in Codex, and for an agent we can't place, assume not. */
@@ -1006,17 +1013,18 @@ export class HookServer {
 
   /** What a stopped agent is told. `continue: false` alone lets the tool that is about to run go ahead, so it is
    *  denied too. Codex (0.180.0) throws away a PreToolUse reply that has `continue` in it, deny and all, so it gets
-   *  only the deny; and after a tool, `continue: false` would replace the tool's result and not end the turn. */
+   *  only the deny. After a tool, `continue: false` would replace the tool's result there and not end the turn. */
   private stopReply(agentId: string, event: string): unknown {
-    const reason = 'Halted by the operator from the floor. Use no more tools and end your turn.';
+    const stop = { continue: false, stopReason: 'Halted by the operator from the floor.' };
     const ends = this.stopsAtTools(agentId);
-    const stop = { continue: false, stopReason: reason };
+    const told = `${stop.stopReason} Use no more tools and end your turn.`;
     if (event === 'PreToolUse') {
-      const deny = { hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: reason } };
+      const deny = { hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: told } };
       return ends ? { ...stop, ...deny } : deny;
     }
-    if (event === 'PostToolUse' && !ends) return { hookSpecificOutput: { hookEventName: event, additionalContext: reason } };
-    return stop;
+    if (event === 'PostToolUse' && !ends) return { hookSpecificOutput: { hookEventName: event, additionalContext: told } };
+    // Anywhere else in a Codex turn it would cut something short that we don't count, such as compacting.
+    return this.honorsStop(agentId, event) ? stop : {};
   }
 
   private replyWritten(p: HookPayload): void {
