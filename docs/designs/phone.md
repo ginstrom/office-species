@@ -188,7 +188,7 @@ The last view is saved on the phone and shown when it can't connect. That copy l
 | Send a job to the bear | Home | Up to 4,000 characters. Opens a job, and the phone links to it when it appears |
 | Answer a question | The question | Choices, or text, or both, as on the desktop. Shows the whole question and its earlier answers |
 | Steer | The agent | Up to 2,000 characters. Arrives at their next step |
-| Pause, resume | The agent | A tool that's already running finishes. Resume also clears a stop |
+| Pause, resume | The agent and its sub agents | A tool that's already running finishes. Resume also clears a stop |
 | Stop | The agent | Asks first: 「今のステップが終わったら止まります。よろしいですか？」. The session stays |
 | Go on | A stopped job | Problems come back in the desktop's words. "Start a new session" can be chosen on the phone and asks first. Choosing a folder is done at the desk |
 
