@@ -198,10 +198,11 @@ export class HookServer {
   private deliveredGoalByAgent = new Map<string, { sessionId: string | null; goal: string | null }>();
   /** Identity is a session introduction, not context to append on every model step. */
   private deliveredIdentityByAgent = new Map<string, string | null>();
-  /** Agents told to stop, and the session that heard it. Those words stay in the conversation, and Claude Code went
-   *  by them after a resume, so it is told once that they no longer hold. */
-  private toldToStop = new Map<string, string | null>();
-  private liftsOut = new WeakMap<HookPayload, string>();
+  /** Agents that heard a stop, and in which session. The words stay in the conversation, and Claude Code went by
+   *  them after a resume, so it is told once that they no longer hold. */
+  private heardStop = new Map<string, string | null>();
+  /** A stop, or word that it is over, in a reply not yet written. */
+  private stopWords = new WeakMap<HookPayload, { agentId: string; session: string | null; over: boolean }>();
   /** The steer a hook's reply carries, until that reply is written. */
   private steersOut = new WeakMap<HookPayload, { agentId: string; event: string; text: string; note: number }>();
   /** The stops an engine will honor, by the hook whose reply carries them, until written. */
@@ -460,10 +461,11 @@ export class HookServer {
       let res: unknown = {};
       try { res = over ? {} : this.handle(payload); } catch { res = {}; }
       this.noteForApprovals(payload);
+      if (conn.destroyed) this.stopWordsLost(payload);
       const steered = this.steersOut.get(payload);
       if (steered && conn.destroyed) { this.control?.returnSteer(steered.agentId, steered.text, steered.note); return; }
       // A stop for an engine that hung up reached nobody.
-      if (conn.destroyed) { this.stopsOut.delete(payload); this.liftsOut.delete(payload); }
+      if (conn.destroyed) this.stopsOut.delete(payload);
       conn.end(JSON.stringify(res ?? {}), () => this.replyWritten(payload));
     });
     conn.on('error', () => { /* shim hung up — ignore */ });
@@ -619,9 +621,10 @@ export class HookServer {
       try { out = asks ? {} : this.handle(payload); } catch { out = {}; }
       if (!asks) this.noteForApprovals(payload, urlId || undefined);
       // The CLI gave up on this hook and hung up: the steer goes back for the next one, not into a closed socket.
+      if (res.destroyed || req.socket.destroyed) this.stopWordsLost(payload);
       const steered = this.steersOut.get(payload);
       if (steered && (res.destroyed || req.socket.destroyed)) { this.control?.returnSteer(steered.agentId, steered.text, steered.note); return; }
-      if (res.destroyed || req.socket.destroyed) { this.stopsOut.delete(payload); this.liftsOut.delete(payload); }
+      if (res.destroyed || req.socket.destroyed) this.stopsOut.delete(payload);
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out ?? {}), () => this.replyWritten(payload));
     });
     req.on('error', () => { /* client hung up, ignore */ });
@@ -720,7 +723,8 @@ export class HookServer {
       if (this.honorsStop(agentId, event)) this.stopsOut.set(p, agentId);
       this.emit(agentId, event, p);
       const reply = this.stopReply(agentId, event);
-      if (Object.keys(reply).length > 0) this.toldToStop.set(agentId, p.session_id ?? null);
+      // A sub agent may come under its parent's id: what it hears, its parent doesn't.
+      if (Object.keys(reply).length > 0 && !p.agent_type) this.stopWords.set(p, { agentId, session: p.session_id ?? null, over: false });
       return reply;
     }
     // A sub agent reports under its own id, and a stop is for all of them. Only its tools are refused: what it
@@ -852,14 +856,7 @@ export class HookServer {
       if (taken) this.steersOut.set(p, { agentId, event, ...taken });
     }
 
-    // The stop is over (a halted agent was answered above), and a session that heard of it still goes by it.
-    let lifted: string | null = null;
-    if ((event === 'UserPromptSubmit' || event === 'PostToolUse') && agentId && this.toldToStop.has(agentId)) {
-      if (this.toldToStop.get(agentId) === (p.session_id ?? null)) {
-        lifted = 'The operator has lifted the stop from the floor. It no longer holds: use tools as usual for what you are asked now.';
-        this.liftsOut.set(p, agentId);
-      } else this.toldToStop.delete(agentId);
-    }
+    const lifted = agentId ? this.stopIsOver(agentId, event, p) : null;
 
     // Keep god's roster CURRENT. fleet.json is always fresh on disk, but god's
     // context is not: after a restart it resumes a transcript describing the old
@@ -1042,14 +1039,34 @@ export class HookServer {
     return this.honorsStop(agentId, event) ? stop : {};
   }
 
+  /** For an agent that heard a stop, once: that it no longer holds. Called only when it isn't halted. */
+  private stopIsOver(agentId: string, event: string, p: HookPayload): string | null {
+    if (!this.heardStop.has(agentId) || p.agent_type || (event !== 'UserPromptSubmit' && event !== 'PostToolUse')) return null;
+    // Told to use tools while paused, it would only be refused.
+    if (this.control?.snapshot(agentId).paused) return null;
+    const session = this.heardStop.get(agentId) ?? null;
+    this.heardStop.delete(agentId);
+    // Another session has none of it in its conversation.
+    if (session !== (p.session_id ?? null)) return null;
+    this.stopWords.set(p, { agentId, session, over: true });
+    return 'The stop from the floor is over. It no longer holds: use tools as usual for what you are asked now.';
+  }
+
+  /** The engine hung up. It didn't hear of a stop, or still has to hear that it is over, unless it was stopped again. */
+  private stopWordsLost(p: HookPayload): void {
+    const words = this.stopWords.get(p);
+    this.stopWords.delete(p);
+    if (words?.over && !this.heardStop.has(words.agentId)) this.heardStop.set(words.agentId, words.session);
+  }
+
   private replyWritten(p: HookPayload): void {
     const steered = this.steersOut.get(p);
     if (steered) {
       this.steerLanded(steered);
       this.landed({ agentId: steered.agentId, what: 'steer', text: steered.text, note: steered.note });
     }
-    const lifted = this.liftsOut.get(p);
-    if (lifted) this.toldToStop.delete(lifted);
+    const words = this.stopWords.get(p);
+    if (words && !words.over) this.heardStop.set(words.agentId, words.session);
     const stopped = this.stopsOut.get(p);
     if (stopped) this.landed({ agentId: stopped, what: 'stop' });
   }
