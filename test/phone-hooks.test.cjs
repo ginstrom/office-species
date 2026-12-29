@@ -179,19 +179,29 @@ test('word that a stop is over goes to the one that heard the stop', () => {
   control.halt('jim');
   say('PreToolUse', {}, { closed: true });
   httpHook(server, 'jim', { session_id: 's1', hook_event_name: 'PreToolUse' }, { closed: true });
-  // Nor did it hear what a sub agent under its id was told.
-  say('PreToolUse', { agent_type: 'helper' });
+  // Nor did it hear what its sub agent was told.
+  say('PreToolUse', { agent_id: 'helper-1', agent_type: 'helper', hive_agent: 'jim' });
   control.resume('jim');
   assert.doesNotMatch(say('UserPromptSubmit'), OVER);
 
-  // A sub agent under its id doesn't use it up, and a paused agent isn't told to use tools.
+  // Its sub agent doesn't use it up, and a paused agent isn't told to use tools.
   control.halt('jim');
   say('PreToolUse');
   control.resume('jim');
-  assert.doesNotMatch(say('PostToolUse', { agent_type: 'helper', session_id: 's2' }), OVER);
+  assert.doesNotMatch(say('PostToolUse', { agent_id: 'helper-1', agent_type: 'helper', hive_agent: 'jim' }), OVER);
   control.pause('jim', true);
   assert.doesNotMatch(say('UserPromptSubmit'), OVER);
   control.pause('jim', false);
+
+  // Claude Code started with --agent has a type on its own hooks too. And a reply that fails is no reply.
+  const roster = server.hive.isGod;
+  server.hive.isGod = () => { throw new Error('broken'); };
+  assert.equal(say('UserPromptSubmit', { agent_type: 'reviewer' }), '{}');
+  server.hive.isGod = roster;
+  assert.match(say('UserPromptSubmit', { agent_type: 'reviewer' }), OVER);
+  control.halt('jim');
+  say('PreToolUse', { agent_type: 'reviewer' });
+  control.resume('jim');
 
   // Stopped again while that reply is still being written.
   const slow = { agent_id: 'jim', session_id: 's1', hook_event_name: 'PostToolUse' };

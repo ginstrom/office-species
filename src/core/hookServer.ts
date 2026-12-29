@@ -459,7 +459,7 @@ export class HookServer {
       // closing CLI cut off, and it lands no stop.
       const over = payload.hook_event_name === 'SessionEnd' && 'hive_agent' in payload;
       let res: unknown = {};
-      try { res = over ? {} : this.handle(payload); } catch { res = {}; }
+      try { res = over ? {} : this.handle(payload); } catch { res = {}; this.stopWordsLost(payload); }
       this.noteForApprovals(payload);
       if (conn.destroyed) this.stopWordsLost(payload);
       const steered = this.steersOut.get(payload);
@@ -618,7 +618,7 @@ export class HookServer {
       let out: unknown = {};
       // A permission request waits only on the script's own connection. Here it gets no answer.
       const asks = payload.hook_event_name === 'PermissionRequest';
-      try { out = asks ? {} : this.handle(payload); } catch { out = {}; }
+      try { out = asks ? {} : this.handle(payload); } catch { out = {}; this.stopWordsLost(payload); }
       if (!asks) this.noteForApprovals(payload, urlId || undefined);
       // The CLI gave up on this hook and hung up: the steer goes back for the next one, not into a closed socket.
       if (res.destroyed || req.socket.destroyed) this.stopWordsLost(payload);
@@ -723,8 +723,7 @@ export class HookServer {
       if (this.honorsStop(agentId, event)) this.stopsOut.set(p, agentId);
       this.emit(agentId, event, p);
       const reply = this.stopReply(agentId, event);
-      // A sub agent may come under its parent's id: what it hears, its parent doesn't.
-      if (Object.keys(reply).length > 0 && !p.agent_type) this.stopWords.set(p, { agentId, session: p.session_id ?? null, over: false });
+      if (Object.keys(reply).length > 0) this.stopWords.set(p, { agentId, session: p.session_id ?? null, over: false });
       return reply;
     }
     // A sub agent reports under its own id, and a stop is for all of them. Only its tools are refused: what it
@@ -1041,7 +1040,7 @@ export class HookServer {
 
   /** For an agent that heard a stop, once: that it no longer holds. Called only when it isn't halted. */
   private stopIsOver(agentId: string, event: string, p: HookPayload): string | null {
-    if (!this.heardStop.has(agentId) || p.agent_type || (event !== 'UserPromptSubmit' && event !== 'PostToolUse')) return null;
+    if (!this.heardStop.has(agentId) || (event !== 'UserPromptSubmit' && event !== 'PostToolUse')) return null;
     // Told to use tools while paused, it would only be refused.
     if (this.control?.snapshot(agentId).paused) return null;
     const session = this.heardStop.get(agentId) ?? null;
