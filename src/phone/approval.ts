@@ -5,6 +5,7 @@
  * No React, no DOM: the clock, the commands and what is shown are handed in.
  */
 import type { DeskReason, Need } from '../shared/attention';
+import type { PhoneSnapshot } from '../shared/phone/protocol';
 import type { PhoneCommands, SentCommand } from './commands';
 
 /** Never within this of the page appearing or changing. */
@@ -142,6 +143,10 @@ type Shows = { offsetLeft: number; offsetTop: number; width: number; height: num
 export const inView = (box: Box, shows: Shows): boolean => box.left >= shows.offsetLeft - 1 && box.top >= shows.offsetTop - 1
   && box.right <= shows.offsetLeft + shows.width + 1 && box.bottom <= shows.offsetTop + shows.height + 1;
 
+/** Is the agent paused or stopped? The office takes no "allow" for it then. */
+export const isPaused = (snapshot: Pick<PhoneSnapshot, 'controls'>, agent: string): boolean =>
+  snapshot.controls.some((c) => c.agent === agent && (c.paused || c.stopping));
+
 /**
  * From a tap. The request is looked up as it is now, so that a tap in the same
  * moment as it was withdrawn or changed sends nothing. False: nothing was sent.
@@ -154,6 +159,7 @@ export function decide({ commands, now, id, digest, decision, ready }: {
   const { snapshot, offset } = commands.view();
   const held = snapshot?.approvals.find((a) => a.id === id);
   if (!held || held.action?.digest !== digest || held.until <= now() + offset) return false;
+  if (decision === 'allow' && isPaused(snapshot!, held.agent)) return false;
   return commands.send({ a: 'approve', approval: id, digest, decision }, id);
 }
 

@@ -7,10 +7,11 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExtern
 import { useTranslation } from 'react-i18next';
 import type { PhoneApproval, PhoneSnapshot } from '../../shared/phone/protocol';
 import { hasRtl, showAction, showText, type Line, type ShownAction, type ShownField } from '../../shared/showAction';
-import { AllowGate, decide, inView, reasonFor, stageWords } from '../approval';
+import { AllowGate, decide, inView, isPaused, reasonFor, stageWords } from '../approval';
 import type { SentCommand } from '../commands';
 import { Face } from '../faces';
 import { flavorNow } from '../i18n';
+import { hrefOf } from '../routes';
 import { engineName, Said, useTime } from '../text';
 import { CommandsContext } from './Commands';
 
@@ -77,8 +78,8 @@ const later = (cb: () => void, ms: number): (() => void) => {
   return () => clearTimeout(timer);
 };
 
-/** The two buttons, and the gate in front of the first. */
-function Buttons({ approval, what, page, end }: { approval: PhoneApproval; what: string; page: string; end: React.RefObject<HTMLSpanElement | null> }) {
+/** The two buttons, and the gate in front of the first. `paused`: only "Deny" can be pressed. */
+function Buttons({ approval, what, page, paused, end }: { approval: PhoneApproval; what: string; page: string; paused: boolean; end: React.RefObject<HTMLSpanElement | null> }) {
   const { t } = useTranslation();
   const { commands, view } = useContext(CommandsContext);
   const [gate] = useState(() => new AllowGate({ now: () => Date.now(), later }));
@@ -158,12 +159,12 @@ function Buttons({ approval, what, page, end }: { approval: PhoneApproval; what:
   return (
     <>
       <p className="actions" ref={buttons}>
-        {!gate.cut() && <button type="button" data-allow disabled={off || !ready} aria-describedby={!off && !ready ? 'allow-waits' : undefined} onClick={() => tap('allow')}>{t('phone.approval.allow')}</button>}
+        {!gate.cut() && <button type="button" data-allow disabled={off || paused || !ready} aria-describedby={paused ? 'allow-held' : !off && !ready ? 'allow-waits' : undefined} onClick={() => tap('allow')}>{t('phone.approval.allow')}</button>}
         <button type="button" data-deny disabled={off} onClick={() => tap('deny')}>{t('phone.approval.deny')}</button>
       </p>
       {/* Always there: were it taken away, the page would get shorter as "Allow once" turns on, and the buttons move. */}
       {gate.cut() ? <p className="notice">{t('phone.approval.cannotShow')}</p>
-        : <p id="allow-waits" className="quiet" style={{ visibility: !off && !ready ? 'visible' : 'hidden' }}>{t('phone.approval.allowWaits')}</p>}
+        : <p id="allow-waits" className="quiet" style={{ visibility: !off && !paused && !ready ? 'visible' : 'hidden' }}>{t('phone.approval.allowWaits')}</p>}
       <Answered sent={sent} />
     </>
   );
@@ -208,7 +209,8 @@ export function ApprovalPage({ id, snapshot }: { id: string; snapshot: PhoneSnap
   const left = Math.ceil((approval.until - now) / 1000);
   // What can't be shown may be too deep to be written out, and has nothing to allow.
   const what = shown ? JSON.stringify([id, asked]) : '';
-  const page = JSON.stringify([name, approval.helper, approval.engine, approval.tool, approval.same ?? 1, view?.link, view?.lang]);
+  const paused = isPaused(snapshot, approval.agent);
+  const page = JSON.stringify([paused, name, approval.helper, approval.engine, approval.tool, approval.same ?? 1, view?.link, view?.lang]);
   return (
     <article className="approval">
       <h1>{t('phone.approval.title')}</h1>
@@ -245,7 +247,12 @@ export function ApprovalPage({ id, snapshot }: { id: string; snapshot: PhoneSnap
                     <span aria-hidden="true">{t('phone.approval.timeLeft', { minutes: Math.floor(left / 60), seconds: String(left % 60).padStart(2, '0') })}</span>
                     <span className="sr-only">{t('phone.approval.timeLeftMinutes', { minutes: Math.ceil(left / 60) })}</span>
                   </p>
-                  {shown ? <Buttons key={what} approval={approval} what={what} page={page} end={end} />
+                  {shown && paused && (
+                    <p id="allow-held" className="notice">
+                      {t('phone.approval.paused')}{' '}<a className="open" data-office href={hrefOf('agent', approval.agent)}>{name}</a>
+                    </p>
+                  )}
+                  {shown ? <Buttons key={what} approval={approval} what={what} page={page} paused={paused} end={end} />
                     : <DenyOnly approval={approval} />}
                 </>
               )}

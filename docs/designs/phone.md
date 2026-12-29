@@ -201,7 +201,7 @@ The last view is saved on the phone and shown when it can't connect. That copy l
 | Sent | 「送信中…」 | It left the phone. That's all the phone knows |
 | Acknowledged | 「オフィスが受け付けました」 | The office saved it and will do it at most once |
 | Applied | 「反映されました」, with what happened | See the table below |
-| Refused | The reason | Expired, already answered, changed, not permitted, or not available |
+| Refused | The reason | Expired, already answered, changed, not permitted, not available, or, for an allow, paused or a blocked tool |
 | Unknown | 「途中でアプリが終了したため、実行されたかどうか分かりません」 | The app stopped halfway. It isn't tried again |
 
 | Command | Applied when |
@@ -279,6 +279,8 @@ The card has no "allow" button. The terminal is where you answer at the desk, an
 **The app types nothing into a terminal whose request is held,** or, while phone access is on, whose own prompt is still open. Codex would queue it as a chat message, and an Enter would answer the prompt.
 
 Stopping an agent that's waiting for an approval doesn't answer the approval. The phone says to answer it first.
+
+**A pause doesn't answer it either, and holds back an allow.** The hook that asks has already passed the check for a pause, so the office looks again when an answer comes. While the agent is paused, or was stopped at the computer, or the tool is blocked, it refuses an allow and says why ([#67](https://github.com/ginstrom/office-species/issues/67)). The same goes for its sub agents' requests. A deny still goes through. The request stays held, so after a resume it can be allowed until its time is up. An answer typed in the agent's own terminal doesn't pass through the office, so nothing holds that back.
 
 ### 4.6 The action record
 
@@ -408,7 +410,7 @@ Everything is in `<userData>/phone/`, folder 0700 and files 0600, written to a t
 One HTTPS server. `GET` serves the phone app's files. The WebSocket is at `/office`. Everything else is 404. Messages are JSON, at most 64 KB from the phone.
 
 ```ts
-export const PHONE_PROTOCOL = 4;
+export const PHONE_PROTOCOL = 5;
 
 // The office speaks first
 { t: 'hello', v, office, run, nonce }

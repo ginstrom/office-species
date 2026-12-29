@@ -9,7 +9,7 @@ Additions to the design's types are marked `// added`.
 *Made by 04. Used by everything.*
 
 ```ts
-export const PHONE_PROTOCOL = 4;   // 2: the `reply` stage, events `asks` and `resumed`, the `reply` command. 3: reason `not-taken`. 4: reason `office-closed`
+export const PHONE_PROTOCOL = 5;   // 2: the `reply` stage, events `asks` and `resumed`, the `reply` command. 3: reason `not-taken`. 4: reason `office-closed`. 5: refused `paused` and `gated`
 export type PhoneKind = 'ios' | 'android' | 'other';
 /** Reading needs neither. 'approve' is only given together with 'command'. */
 export type Permission = 'command' | 'approve';
@@ -48,7 +48,7 @@ export type Command =
 
 export type Stage = 'acknowledged' | 'applied' | 'refused' | 'unknown';
 export type RefusedWhy = 'expired' | 'answered' | 'gone' | 'changed' | 'not-permitted' | 'not-available'
-  | 'invalid' | 'problems' | 'failed' | 'never-arrived';
+  | 'invalid' | 'problems' | 'failed' | 'never-arrived' | 'paused' | 'gated';
 /** `handed`: an approval's answer reached the engine. The stage is still 'acknowledged'. */
 export interface OutcomeDetail { handed?: boolean; by?: 'desktop' | 'phone'; at?: string; problems?: GoOnProblem[] }
 
