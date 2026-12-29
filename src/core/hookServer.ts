@@ -822,7 +822,10 @@ export class HookServer {
       let held = agentId;
       let d = this.control.toolDecision(agentId, tool);
       // A sub agent reports under its own id, and what holds for its owner holds for it.
-      if (!d.deny && owner && owner !== agentId) d = this.control.toolDecision(held = owner, tool);
+      if (!d.deny && owner && owner !== agentId) {
+        held = owner;
+        d = this.control.toolDecision(owner, tool);
+      }
       if (d.deny) {
         this.emitControl(held, p.tool_name, d.reason);
         this.emit(agentId, event, p);
