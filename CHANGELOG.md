@@ -4,6 +4,7 @@
 
 - Fixed: stop didn't stop a Codex agent. It went on running commands, and the phone said the stop had been applied. A stop also undid a pause. Now neither the agent nor its sub agents start a new command once you press stop, though one that's already running finishes. For Codex, the phone says it's applied when the turn has ended ([#51](https://github.com/ginstrom/office-species/issues/51))
 - Fixed: a Claude Code agent ran one more tool after you pressed stop
+- Fixed: after a stop and a resume, a Claude Code agent could turn down the next thing you asked, because it still went by the stop. Now it's told the stop is over
 
 ## 0.1.0
 

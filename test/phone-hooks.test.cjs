@@ -123,3 +123,50 @@ test('a listener that throws changes nothing for the engine', (t) => {
   assert.equal(landed.length, 1);
   assert.equal(logged.mock.callCount(), 1);
 });
+
+test('an agent that was told to stop is told once that it may go on', () => {
+  const context = (r) => r.hookSpecificOutput?.additionalContext ?? '';
+  const LIFTED = /lifted the stop/;
+  for (const id of ['jim', 'dex']) {
+    const { server, control } = office();
+    const hook = (hook_event_name, more = {}, how) => socketHook(server, { agent_id: id, session_id: 's1', hook_event_name, ...more }, how);
+    control.halt(id);
+    hook('PreToolUse');
+    control.resume(id);
+    // The CLI hung up before it was told, so it is told at the next one.
+    hook('UserPromptSubmit', {}, { closed: true });
+    httpHook(server, id, { session_id: 's1', hook_event_name: 'UserPromptSubmit' }, { closed: true });
+    control.steer(id, 'go left');
+    const said = context(hook('UserPromptSubmit'));
+    assert.match(said, LIFTED, id);
+    assert.ok(said.indexOf('lifted') < said.indexOf('go left'), 'the note stays last');
+    assert.doesNotMatch(context(hook('UserPromptSubmit')), LIFTED, `${id} is told once`);
+
+    // Resumed while its turn was still going.
+    control.halt(id);
+    hook('PreToolUse');
+    control.unhalt(id);
+    assert.match(context(hook('PostToolUse')), LIFTED, id);
+
+    // Stopped again before it was told: nothing about going on.
+    control.halt(id);
+    hook('PreToolUse');
+    assert.doesNotMatch(JSON.stringify(hook('PostToolUse')), LIFTED, id);
+    // A new session never heard of the stop.
+    control.resume(id);
+    assert.doesNotMatch(context(hook('UserPromptSubmit', { session_id: 's2' })), LIFTED, id);
+    assert.doesNotMatch(context(hook('UserPromptSubmit')), LIFTED, id);
+  }
+});
+
+test('an agent that never heard of the stop is not told it was lifted', () => {
+  const { server, control } = office();
+  control.halt('jim');
+  // Its sub agent was refused a tool, and nobody stopped the other.
+  socketHook(server, { agent_id: 'helper-1', hive_agent: 'jim', session_id: 's1', hook_event_name: 'PreToolUse' });
+  socketHook(server, { agent_id: 'dex', session_id: 's1', hook_event_name: 'PreToolUse' });
+  control.resume('jim');
+  for (const id of ['jim', 'dex']) {
+    assert.doesNotMatch(JSON.stringify(socketHook(server, { agent_id: id, session_id: 's1', hook_event_name: 'UserPromptSubmit' })), /lifted/, id);
+  }
+});
