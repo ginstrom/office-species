@@ -213,3 +213,25 @@ test('word that a stop is over goes to the one that heard the stop', () => {
   control.resume('jim');
   assert.match(say('UserPromptSubmit'), OVER);
 });
+
+test('a pause and a gated tool hold for sub agents, which report under their own id', () => {
+  const { server, control, sent } = office();
+  const use = (tool_name, more = {}) => socketHook(server, { agent_id: 'helper-1', agent_type: 'helper', hive_agent: 'jim', hook_event_name: 'PreToolUse', tool_name, ...more });
+  const refused = (reply, why) => {
+    assert.equal(reply.hookSpecificOutput?.permissionDecision, 'deny', JSON.stringify(reply));
+    assert.match(reply.hookSpecificOutput.permissionDecisionReason, why);
+  };
+  assert.deepEqual(use('Bash'), {});
+
+  control.pause('jim', true);
+  refused(use('Bash'), /Paused by operator/);
+  // The window knows the agent, not its helper.
+  assert.deepEqual(sent.filter(([channel]) => channel === 'control:approvalRequest').map(([, e]) => e.agentId), ['jim']);
+  assert.deepEqual(use('Bash', { hive_agent: 'dex' }), {}, 'another agent\u2019s helper goes on');
+  control.resume('jim');
+  assert.deepEqual(use('Bash'), {});
+
+  control.gateTool('jim', 'WebFetch', true);
+  refused(use('WebFetch'), /WebFetch is gated/);
+  assert.deepEqual(use('Bash'), {});
+});

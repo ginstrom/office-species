@@ -818,9 +818,16 @@ export class HookServer {
     // renderer round-trip → can't hit the shim timeout). Slow human APPROVAL is
     // deliberately left to Claude's native permission prompt.
     if (event === 'PreToolUse' && agentId && this.control) {
-      const d = this.control.toolDecision(agentId, p.tool_name ?? '');
+      const tool = p.tool_name ?? '';
+      let held = agentId;
+      let d = this.control.toolDecision(agentId, tool);
+      // A sub agent reports under its own id, and what holds for its owner holds for it.
+      if (!d.deny && owner && owner !== agentId) {
+        held = owner;
+        d = this.control.toolDecision(owner, tool);
+      }
       if (d.deny) {
-        this.emitControl(agentId, p.tool_name, d.reason);
+        this.emitControl(held, p.tool_name, d.reason);
         this.emit(agentId, event, p);
         return {
           hookSpecificOutput: {
