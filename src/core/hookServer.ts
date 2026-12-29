@@ -198,6 +198,11 @@ export class HookServer {
   private deliveredGoalByAgent = new Map<string, { sessionId: string | null; goal: string | null }>();
   /** Identity is a session introduction, not context to append on every model step. */
   private deliveredIdentityByAgent = new Map<string, string | null>();
+  /** Agents that heard a stop, and in which session. The words stay in the conversation, and Claude Code went by
+   *  them after a resume, so it is told once that they no longer hold. */
+  private heardStop = new Map<string, string | null>();
+  /** A stop, or word that it is over, in a reply not yet written. */
+  private stopWords = new WeakMap<HookPayload, { agentId: string; session: string | null; over: boolean }>();
   /** The steer a hook's reply carries, until that reply is written. */
   private steersOut = new WeakMap<HookPayload, { agentId: string; event: string; text: string; note: number }>();
   /** The stops an engine will honor, by the hook whose reply carries them, until written. */
@@ -454,8 +459,9 @@ export class HookServer {
       // closing CLI cut off, and it lands no stop.
       const over = payload.hook_event_name === 'SessionEnd' && 'hive_agent' in payload;
       let res: unknown = {};
-      try { res = over ? {} : this.handle(payload); } catch { res = {}; }
+      try { res = over ? {} : this.handle(payload); } catch { res = {}; this.stopWordsLost(payload); }
       this.noteForApprovals(payload);
+      if (conn.destroyed) this.stopWordsLost(payload);
       const steered = this.steersOut.get(payload);
       if (steered && conn.destroyed) { this.control?.returnSteer(steered.agentId, steered.text, steered.note); return; }
       // A stop for an engine that hung up reached nobody.
@@ -612,9 +618,10 @@ export class HookServer {
       let out: unknown = {};
       // A permission request waits only on the script's own connection. Here it gets no answer.
       const asks = payload.hook_event_name === 'PermissionRequest';
-      try { out = asks ? {} : this.handle(payload); } catch { out = {}; }
+      try { out = asks ? {} : this.handle(payload); } catch { out = {}; this.stopWordsLost(payload); }
       if (!asks) this.noteForApprovals(payload, urlId || undefined);
       // The CLI gave up on this hook and hung up: the steer goes back for the next one, not into a closed socket.
+      if (res.destroyed || req.socket.destroyed) this.stopWordsLost(payload);
       const steered = this.steersOut.get(payload);
       if (steered && (res.destroyed || req.socket.destroyed)) { this.control?.returnSteer(steered.agentId, steered.text, steered.note); return; }
       if (res.destroyed || req.socket.destroyed) this.stopsOut.delete(payload);
@@ -715,7 +722,9 @@ export class HookServer {
     if (agentId && this.control?.shouldHalt(agentId)) {
       if (this.honorsStop(agentId, event)) this.stopsOut.set(p, agentId);
       this.emit(agentId, event, p);
-      return this.stopReply(agentId, event);
+      const reply = this.stopReply(agentId, event);
+      if (Object.keys(reply).length > 0) this.stopWords.set(p, { agentId, session: p.session_id ?? null, over: false });
+      return reply;
     }
     // A sub agent reports under its own id, and a stop is for all of them. Only its tools are refused: what it
     // does says nothing about its parent's turn, so the stop hasn't landed.
@@ -846,6 +855,8 @@ export class HookServer {
       if (taken) this.steersOut.set(p, { agentId, event, ...taken });
     }
 
+    const lifted = agentId ? this.stopIsOver(agentId, event, p) : null;
+
     // Keep god's roster CURRENT. fleet.json is always fresh on disk, but god's
     // context is not: after a restart it resumes a transcript describing the old
     // floor and messages agents that are long gone. Push the live roster in as
@@ -922,7 +933,7 @@ export class HookServer {
       }
     }
 
-    if (steer || roster || goal || style || identity || jobs) {
+    if (steer || lifted || roster || goal || style || identity || jobs) {
       this.emit(agentId, event, p);
       return {
         hookSpecificOutput: {
@@ -938,7 +949,7 @@ export class HookServer {
           //  - The steer stays last, where it already was. It is the operator
           //    speaking about THIS turn, and the most immediate instruction is
           //    the one that should be read last.
-          additionalContext: [style, identity, roster, goal, jobs, steer].filter(Boolean).join('\n\n')
+          additionalContext: [style, identity, roster, goal, jobs, lifted, steer].filter(Boolean).join('\n\n')
         }
       };
     }
@@ -1014,7 +1025,7 @@ export class HookServer {
   /** What a stopped agent is told. `continue: false` alone lets the tool that is about to run go ahead, so it is
    *  denied too. Codex (0.180.0) throws away a PreToolUse reply that has `continue` in it, deny and all, so it gets
    *  only the deny. After a tool, `continue: false` would replace the tool's result there and not end the turn. */
-  private stopReply(agentId: string, event: string): unknown {
+  private stopReply(agentId: string, event: string): object {
     const stop = { continue: false, stopReason: 'Halted by the operator from the floor.' };
     const ends = this.stopsAtTools(agentId);
     const told = `${stop.stopReason} Use no more tools and end your turn.`;
@@ -1027,12 +1038,34 @@ export class HookServer {
     return this.honorsStop(agentId, event) ? stop : {};
   }
 
+  /** For an agent that heard a stop, once: that it no longer holds. Called only when it isn't halted. */
+  private stopIsOver(agentId: string, event: string, p: HookPayload): string | null {
+    if (!this.heardStop.has(agentId) || (event !== 'UserPromptSubmit' && event !== 'PostToolUse')) return null;
+    // Told to use tools while paused, it would only be refused.
+    if (this.control?.snapshot(agentId).paused) return null;
+    const session = this.heardStop.get(agentId) ?? null;
+    this.heardStop.delete(agentId);
+    // Another session has none of it in its conversation.
+    if (session !== (p.session_id ?? null)) return null;
+    this.stopWords.set(p, { agentId, session, over: true });
+    return 'The stop from the floor is over. It no longer holds: use tools as usual for what you are asked now.';
+  }
+
+  /** The engine hung up. It didn't hear of a stop, or still has to hear that it is over, unless it was stopped again. */
+  private stopWordsLost(p: HookPayload): void {
+    const words = this.stopWords.get(p);
+    this.stopWords.delete(p);
+    if (words?.over && !this.heardStop.has(words.agentId)) this.heardStop.set(words.agentId, words.session);
+  }
+
   private replyWritten(p: HookPayload): void {
     const steered = this.steersOut.get(p);
     if (steered) {
       this.steerLanded(steered);
       this.landed({ agentId: steered.agentId, what: 'steer', text: steered.text, note: steered.note });
     }
+    const words = this.stopWords.get(p);
+    if (words && !words.over) this.heardStop.set(words.agentId, words.session);
     const stopped = this.stopsOut.get(p);
     if (stopped) this.landed({ agentId: stopped, what: 'stop' });
   }

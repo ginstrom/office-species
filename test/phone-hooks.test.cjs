@@ -123,3 +123,93 @@ test('a listener that throws changes nothing for the engine', (t) => {
   assert.equal(landed.length, 1);
   assert.equal(logged.mock.callCount(), 1);
 });
+
+test('an agent that was told to stop is told once that it may go on', () => {
+  const context = (r) => r.hookSpecificOutput?.additionalContext ?? '';
+  const LIFTED = /stop from the floor is over/;
+  for (const id of ['jim', 'dex']) {
+    const { server, control } = office();
+    const hook = (hook_event_name, more = {}, how) => socketHook(server, { agent_id: id, session_id: 's1', hook_event_name, ...more }, how);
+    control.halt(id);
+    hook('PreToolUse');
+    control.resume(id);
+    // The CLI hung up before it was told, so it is told at the next one.
+    hook('UserPromptSubmit', {}, { closed: true });
+    httpHook(server, id, { session_id: 's1', hook_event_name: 'UserPromptSubmit' }, { closed: true });
+    control.steer(id, 'go left');
+    const said = context(hook('UserPromptSubmit'));
+    assert.match(said, LIFTED, id);
+    assert.ok(said.indexOf('is over') < said.indexOf('go left'), 'the note stays last');
+    assert.doesNotMatch(context(hook('UserPromptSubmit')), LIFTED, `${id} is told once`);
+
+    // Resumed while its turn was still going.
+    control.halt(id);
+    hook('PreToolUse');
+    control.unhalt(id);
+    assert.match(context(hook('PostToolUse')), LIFTED, id);
+
+    // Stopped again before it was told: nothing about going on.
+    control.halt(id);
+    hook('PreToolUse');
+    assert.doesNotMatch(JSON.stringify(hook('PostToolUse')), LIFTED, id);
+    // A new session never heard of the stop.
+    control.resume(id);
+    assert.doesNotMatch(context(hook('UserPromptSubmit', { session_id: 's2' })), LIFTED, id);
+    assert.doesNotMatch(context(hook('UserPromptSubmit')), LIFTED, id);
+  }
+});
+
+test('an agent that never heard of the stop is not told it was lifted', () => {
+  const { server, control } = office();
+  control.halt('jim');
+  // Its sub agent was refused a tool, and nobody stopped the other.
+  socketHook(server, { agent_id: 'helper-1', hive_agent: 'jim', session_id: 's1', hook_event_name: 'PreToolUse' });
+  socketHook(server, { agent_id: 'dex', session_id: 's1', hook_event_name: 'PreToolUse' });
+  control.resume('jim');
+  for (const id of ['jim', 'dex']) {
+    assert.doesNotMatch(JSON.stringify(socketHook(server, { agent_id: id, session_id: 's1', hook_event_name: 'UserPromptSubmit' })), /is over/, id);
+  }
+});
+
+test('word that a stop is over goes to the one that heard the stop', () => {
+  const OVER = /stop from the floor is over/;
+  const { server, control } = office();
+  const say = (hook_event_name, more = {}, how) => JSON.stringify(socketHook(server, { agent_id: 'jim', session_id: 's1', hook_event_name, ...more }, how) ?? {});
+  // The engine hung up before it heard of the stop.
+  control.halt('jim');
+  say('PreToolUse', {}, { closed: true });
+  httpHook(server, 'jim', { session_id: 's1', hook_event_name: 'PreToolUse' }, { closed: true });
+  // Nor did it hear what its sub agent was told.
+  say('PreToolUse', { agent_id: 'helper-1', agent_type: 'helper', hive_agent: 'jim' });
+  control.resume('jim');
+  assert.doesNotMatch(say('UserPromptSubmit'), OVER);
+
+  // Its sub agent doesn't use it up, and a paused agent isn't told to use tools.
+  control.halt('jim');
+  say('PreToolUse');
+  control.resume('jim');
+  assert.doesNotMatch(say('PostToolUse', { agent_id: 'helper-1', agent_type: 'helper', hive_agent: 'jim' }), OVER);
+  control.pause('jim', true);
+  assert.doesNotMatch(say('UserPromptSubmit'), OVER);
+  control.pause('jim', false);
+
+  // Claude Code started with --agent has a type on its own hooks too. And a reply that fails is no reply.
+  const roster = server.hive.isGod;
+  server.hive.isGod = () => { throw new Error('broken'); };
+  assert.equal(say('UserPromptSubmit', { agent_type: 'reviewer' }), '{}');
+  server.hive.isGod = roster;
+  assert.match(say('UserPromptSubmit', { agent_type: 'reviewer' }), OVER);
+  control.halt('jim');
+  say('PreToolUse', { agent_type: 'reviewer' });
+  control.resume('jim');
+
+  // Stopped again while that reply is still being written.
+  const slow = { agent_id: 'jim', session_id: 's1', hook_event_name: 'PostToolUse' };
+  assert.match(JSON.stringify(server.handle(slow)), OVER);
+  assert.doesNotMatch(say('PostToolUse'), OVER, 'told once, whatever else is on its way');
+  control.halt('jim');
+  say('PreToolUse');
+  server.replyWritten(slow);
+  control.resume('jim');
+  assert.match(say('UserPromptSubmit'), OVER);
+});
