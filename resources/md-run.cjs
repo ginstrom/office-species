@@ -30,7 +30,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
 
 // ---- A copy of src/shared/redactSecrets.ts and runReceipt.ts. test/md-run.test.cjs holds them equal.
@@ -369,10 +369,15 @@ function readPlain(file, maxBytes) {
 }
 
 function writeByRename(file, text) {
-  const temp = `${file}.${process.pid}.tmp`;
-  fs.rmSync(temp, { force: true });
-  fs.writeFileSync(temp, text, { mode: 0o600, flag: 'wx' });
-  fs.renameSync(temp, file);
+  // Not named after the pid: every sandbox on Linux counts its own, so two runs at once can have the same.
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(temp, text, { mode: 0o600, flag: 'wx' });
+    fs.renameSync(temp, file);
+  } catch (error) {
+    try { fs.rmSync(temp, { force: true }); } catch { /* it stays */ }
+    throw error;
+  }
 }
 
 function readRecord(dir) {
@@ -385,8 +390,15 @@ function readRecord(dir) {
 }
 
 function git(cwd, args, timeout) {
-  const r = spawnSync('git', ['--no-optional-locks', ...args], { cwd, timeout, encoding: 'utf8', windowsHide: true });
+  // No pipe for its input: Codex's sandbox on Linux with the network off refuses that one (EPERM).
+  const stdio = ['ignore', 'pipe', 'ignore'];
+  const r = spawnSync('git', ['--no-optional-locks', ...args], { cwd, timeout, encoding: 'utf8', windowsHide: true, stdio });
   return r.status === 0 && !r.error ? r.stdout.trim() : null;
+}
+
+/** One of our own temporary folders. One that stays does no harm. */
+function removeFolder(dir) {
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* it stays */ }
 }
 
 /** One name for every worktree of a repository. Outside git, the folder's own. */
@@ -1055,6 +1067,48 @@ function logWriter(file) {
 }
 
 /**
+ * A pipe that isn't a socket, for Linux: Node's own pipes are, and in Codex's sandbox with the network off whatever a
+ * Node program writes to one is lost, without an error on either side. Null when it can't be made.
+ */
+function namedPipe(take) {
+  let dir;
+  let from;
+  let end;
+  try {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-run-pipe-'));
+    const file = path.join(dir, 'out');
+    if (spawnSync('mkfifo', ['-m', '600', file], { stdio: 'ignore' }).status !== 0) return null;
+    from = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    end = fs.openSync(file, fs.constants.O_WRONLY);
+  } catch {
+    if (from !== undefined) fs.closeSync(from);
+    return null;
+  } finally {
+    // It needs no name once both ends are open.
+    if (dir) removeFolder(dir);
+  }
+  const chunk = Buffer.alloc(64 * 1024);
+  return {
+    end,
+    /** Take what is there. True once nobody can write to it any more. */
+    drain() {
+      // Not for ever: a command that never stops writing must not keep the timer and the signals waiting.
+      for (const until = Date.now() + POLL_MS; Date.now() < until;) {
+        let read;
+        try { read = fs.readSync(from, chunk); } catch (error) {
+          if (error.code === 'EAGAIN') return false;
+          throw error;
+        }
+        if (!read) return true;
+        take(chunk.subarray(0, read));
+      }
+      return false;
+    },
+    close: () => fs.closeSync(from)
+  };
+}
+
+/**
  * The command in a process group of its own, so that ending it ends what it
  * started. `stop` may be called at any time, before the start too.
  */
@@ -1098,8 +1152,11 @@ function commandGroup() {
           resolve({ code: missing ? 127 : 126 });
         };
         let child;
+        let own;
         try {
-          child = spawn(file, args, { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+          if (process.platform === 'linux' || process.env.MD_RUN_TEST_NAMED_PIPE) own = namedPipe((chunk) => log.write(chunk));
+          const out = own ? own.end : 'pipe';
+          child = spawn(file, args, { env, stdio: ['ignore', out, out], detached: true });
         } catch (error) {
           failed(error);
           return;
@@ -1107,6 +1164,21 @@ function commandGroup() {
         child.on('error', failed);
         if (child.pid === undefined) return;
         group = child.pid;
+        if (own) {
+          // The command has its own copy. With this one open, its end would never be seen.
+          fs.closeSync(own.end);
+          let exited;
+          child.on('exit', (code, signal) => { exited = { code, signal, at: Date.now() }; });
+          const reading = setInterval(() => {
+            const over = own.drain();
+            // Something the command left behind may hold the pipe open for good.
+            if (!exited || !(over || Date.now() - exited.at > DRAIN_MS)) return;
+            clearInterval(reading);
+            own.close();
+            resolve(exited);
+          }, 10);
+          return;
+        }
         child.stdout.on('data', (chunk) => log.write(chunk));
         child.stderr.on('data', (chunk) => log.write(chunk));
         // Something the command left behind may hold the pipes open for good.
@@ -1133,7 +1205,35 @@ function endOf({ why, code, signal }) {
   return { state: code === 0 ? 'passed' : 'failed', exitCode: code };
 }
 
-async function supervise(dir) {
+/**
+ * The first line on stdin, by plain reads. The other end is a socket, and on Linux in Codex's sandbox with the network
+ * off `process.stdin` sees that end at once. The front process writes the line before anything else, so this is short.
+ */
+async function firstInputLine() {
+  const chunk = Buffer.alloc(64 * 1024);
+  let text = Buffer.alloc(0);
+  for (;;) {
+    let read;
+    try { read = fs.readSync(0, chunk); } catch (error) {
+      if (error.code !== 'EAGAIN') throw error;
+      await sleep(10);
+      continue;
+    }
+    if (!read) throw new Error('nothing to run');
+    text = Buffer.concat([text, chunk.subarray(0, read)]);
+    const end = text.indexOf(10);
+    if (end !== -1) return text.toString('utf8', 0, end);
+  }
+}
+
+/** Is the process that started this one still there? Its pid can be used again, but nobody else becomes a parent. */
+function isRunning(front) {
+  if (process.platform !== 'win32') return process.ppid === front;
+  // Windows keeps the number of a parent that has gone.
+  try { process.kill(front, 0); return true; } catch { return false; }
+}
+
+async function supervise(dir, front) {
   // Another agent can swap the folder or a file in it for a link. Everything is
   // written by rename, which replaces a link, and only while the folder is where it was.
   if (!isPlainFolder(dir)) throw new Error('the run folder is a link');
@@ -1149,22 +1249,13 @@ async function supervise(dir) {
   const command = commandGroup();
   const stop = () => command.stop('stopped');
   for (const signal of INTERRUPTS) process.on(signal, stop);
-  // The front process holds the other end. When it goes before handing the run
-  // over, nobody will read the result.
-  process.stdin.on('end', () => { if (!fs.existsSync(path.join(dir, 'handed'))) stop(); });
   const cancel = path.join(dir, 'cancel');
+  // When the front process goes before handing the run over, nobody will read the result.
+  const left = () => !isRunning(front) && !fs.existsSync(path.join(dir, 'handed'));
   // With the folder gone, nobody can be told how it ended.
-  setInterval(() => { if (fs.existsSync(cancel) || !fs.existsSync(dir)) stop(); }, POLL_MS).unref();
+  setInterval(() => { if (fs.existsSync(cancel) || !fs.existsSync(dir) || left()) stop(); }, POLL_MS).unref();
 
-  const spec = await new Promise((resolve) => {
-    let text = '';
-    process.stdin.setEncoding('utf8');
-    process.stdin.on('data', (chunk) => {
-      text += chunk;
-      const end = text.indexOf('\n');
-      if (end !== -1) resolve(JSON.parse(text.slice(0, end)));
-    });
-  });
+  const spec = JSON.parse(await firstInputLine());
 
   const record = {
     v: 1, n: spec.n, workspace: spec.workspace, cwd: process.cwd(),
@@ -1337,10 +1428,9 @@ async function front(args) {
     });
   }
   const startedAt = Date.now();
-  const supervisor = spawn(process.execPath, [__filename, '--supervise', dir], { detached: true, stdio: ['pipe', 'ignore', 'ignore'] });
+  const supervisor = spawn(process.execPath, [__filename, '--supervise', dir, String(process.pid)], { detached: true, stdio: ['pipe', 'ignore', 'ignore'] });
   supervisor.on('error', () => {});
   supervisor.stdin.on('error', () => {});
-  // The pipe stays open while this process lives: its end tells the supervisor nobody is waiting.
   supervisor.stdin.write(`${JSON.stringify({ ...spec, n, workspace })}\n`);
   supervisor.unref();
 
@@ -1366,7 +1456,7 @@ const print = (text) => process.stdout.write(`${text}\n`);
 
 async function main(args) {
   // A supervisor that can't go on must not stay, or its beat would keep the run alive.
-  if (args[0] === '--supervise') return supervise(args[1]).catch(() => process.exit(1));
+  if (args[0] === '--supervise') return supervise(args[1], Number(args[2]) || process.ppid).catch(() => process.exit(1));
   if (args[0] === 'show') return show(args.slice(1));
   if (args[0] === 'list') return list(args.slice(1));
   return front(args);
