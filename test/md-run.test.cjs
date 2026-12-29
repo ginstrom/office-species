@@ -584,6 +584,51 @@ test('the script and the app redact the same, and write the same receipt', () =>
   assert.deepEqual({ ...copy.RUN_LIMITS }, { ...shared.RUN_LIMITS });
 });
 
+// Codex's sandbox on Linux with the network off refuses sockets, and Node's pipes are sockets (#59). A preload stands
+// in for it: `process.stdin` ends at once, a child's piped output never comes, and `spawnSync` can't pipe any input.
+test('a run is reported where Node\u2019s pipes don\u2019t work', async () => {
+  const at = office();
+  execFileSync('git', ['init', '-q', at.cwd]);
+  const preload = path.join(tmp(), 'no-pipes.cjs');
+  fs.writeFileSync(preload, `
+    const cp = require('node:child_process');
+    const { Readable } = require('node:stream');
+    if (process.argv.includes('--supervise')) Object.defineProperty(process, 'stdin', { get: () => Readable.from([]) });
+    const { spawn, spawnSync } = cp;
+    const pipes = (o) => !o?.stdio || (Array.isArray(o.stdio) ? o.stdio.slice(1).includes('pipe') : o.stdio === 'pipe');
+    cp.spawn = (file, args, o) => {
+      const child = spawn(file, args, o);
+      if (pipes(o)) { child.stdout?.destroy(); child.stderr?.destroy(); }
+      return child;
+    };
+    cp.spawnSync = (file, args, o) => (!o?.stdio || o.stdio === 'pipe' || o.stdio[0] === 'pipe' ? { status: 0, stdout: '', error: Object.assign(new Error('EPERM'), { code: 'EPERM' }) } : spawnSync(file, args, o));
+  `);
+  const env = { NODE_OPTIONS: `--require ${preload}`, MD_RUN_TEST_NAMED_PIPE: '1', MD_RUN_TEST_LOST_MS: '3000', MD_RUN_TEST_LOST_RECHECK_MS: '500' };
+  const { code, out } = await runJs(at, 'console.log("one"); console.error("two"); process.exit(3)', [], env);
+  assert.equal(code, 3, out);
+  assert.match(out, /^run 1: FAILED, exit 3, .*, 2 lines\n/);
+  assert.deepEqual(readLog(at).trim().split('\n').sort(), ['one', 'two']);
+  // The same workspace as a run that has pipes, and git was asked.
+  assert.equal(readRecord(at).dirty, false);
+  await runJs(at, '');
+  assert.equal(workspaces(at).length, 1);
+
+  const sh = (script, options = []) => run(at, [...options, '--', '/bin/sh', '-c', script], env);
+  // Opening /dev/stderr again must not empty the log, and output that comes a little late is still taken.
+  const late = await sh('echo one; echo warn > /dev/stderr; echo two; (sleep 0.3; echo late) & exit 0');
+  assert.match(late.out, /PASSED, exit 0, .*, 4 lines\n/, late.out);
+  // A process left behind that never stops writing doesn't hold the run open, nor does one that must be ended.
+  const noisy = await sh('(while :; do echo y; done) & echo $! > left.pid; sleep 0.3; exit 0');
+  const left = Number(fs.readFileSync(path.join(at.cwd, 'left.pid'), 'utf8'));
+  started.push(left);
+  assert.match(noisy.out, /PASSED, exit 0/, noisy.out);
+  // Nobody reads what it writes now, so it ends, and doesn't fill the disk.
+  for (const until = Date.now() + 5000; alive(left) && Date.now() < until;) await sleep(50);
+  assert.equal(alive(left), false);
+  const slow = await sh('while :; do echo y; done', ['--timeout', '1s']);
+  assert.equal(slow.code, 124, slow.out);
+});
+
 test('a supervisor that fails leaves, so its run is seen as lost', async () => {
   const dir = tmp();
   fs.writeFileSync(path.join(dir, 'output.log'), 'in the way');

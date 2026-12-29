@@ -4,6 +4,7 @@
 
 - Fixed: stop didn't stop a Codex agent. It went on running commands, and the phone said the stop had been applied. A stop also undid a pause. Now neither the agent nor its sub agents start a new command once you press stop, though one that's already running finishes. For Codex, the phone says it's applied when the turn has ended ([#51](https://github.com/ginstrom/office-species/issues/51))
 - Fixed: a Claude Code agent ran one more tool after you pressed stop
+- Fixed: on Linux, `md-run` could report LOST for a command that worked, when a Codex agent had no network access ([#59](https://github.com/ginstrom/office-species/issues/59))
 
 ## 0.1.0
 
