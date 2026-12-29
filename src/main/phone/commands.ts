@@ -308,9 +308,6 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     const back = heldBack(command, held);
     if (back) return back;
     return async (row) => {
-      // Once more: it was saved and acknowledged meanwhile.
-      const since = heldBack(command, held);
-      if (since) return since;
       const key = keyOf(row);
       const w: Waiting = { row, agent: held.agent, what: 'approve', id: held.id };
       waiting.set(key, w);
