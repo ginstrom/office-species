@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 (unreleased)
+
+- Fixed: stop didn't stop a Codex agent. It went on running commands, and the phone said the stop had been applied. A stop also undid a pause. Now no new command starts once you press stop, though one that's already running finishes. For Codex, the phone says it's applied when the turn has ended ([#51](https://github.com/ginstrom/office-species/issues/51))
+- Fixed: a Claude Code agent ran one more tool after you pressed stop
+
 ## 0.1.0
 
 - See your office from your phone: who's waiting, the jobs and the agents, over your own network with nothing hosted. It's off until you turn it on in Settings → Phone. [The guide](https://github.com/ginstrom/office-species/blob/main/docs/phone.md) has the steps, for iPhone and Android

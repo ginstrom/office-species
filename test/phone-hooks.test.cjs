@@ -88,13 +88,15 @@ test('a stop lands on any event of Claude Code', () => {
   }
 });
 
-test('a stop on Codex\'s PreToolUse does not count, and on its other events it does', () => {
+test('a stop on Codex counts when the turn ends or a new one is kept from starting, not on a tool', () => {
   const { server, control, landed } = office();
   control.halt('dex');
-  httpHook(server, 'dex', { hook_event_name: 'PreToolUse' });
-  socketHook(server, { agent_id: 'dex', hook_event_name: 'PreToolUse' });
+  for (const hook_event_name of ['PreToolUse', 'PostToolUse', 'SubagentStop']) {
+    httpHook(server, 'dex', { hook_event_name });
+    socketHook(server, { agent_id: 'dex', hook_event_name });
+  }
   assert.deepEqual(landed, []);
-  socketHook(server, { agent_id: 'dex', hook_event_name: 'PostToolUse' });
+  socketHook(server, { agent_id: 'dex', hook_event_name: 'UserPromptSubmit' });
   httpHook(server, 'dex', { hook_event_name: 'Stop' });
   assert.deepEqual(landed, [{ agentId: 'dex', what: 'stop' }, { agentId: 'dex', what: 'stop' }]);
 });

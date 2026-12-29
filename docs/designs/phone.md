@@ -87,7 +87,7 @@ Read in the code at `8e0fbad`, whose source is the same as `5e15e1a`. The brief'
 | Closing the window hides it. The window keeps running, and still delivers mail to agents | `hideWindow` and `backgroundThrottling` in `index.ts` | "Window closed" works for the phone too |
 | Claude Code agents are denied the app's data folder. Codex's sandbox stops writes there, but I didn't find anything that stops it reading | `userDataDeny` and `sandboxWritableDirs` in `hive.ts` | Phone records go there, and anything secret or that grants access is sealed |
 
-One more thing turned up. Codex doesn't support `continue: false` from `PreToolUse`: it reports the hook as failed and runs the tool anyway ([Codex hooks](https://developers.openai.com/codex/hooks)). So a stop can only be called applied when it was returned on an event the engine honors. For Codex that's `PostToolUse` and not `PreToolUse`.
+One more thing turned up. Codex doesn't support `continue: false` from `PreToolUse`: it reports the hook as failed and runs the tool anyway ([Codex hooks](https://developers.openai.com/codex/hooks)). So a stop can only be called applied when it was returned on an event the engine honors. That was thought to be `PostToolUse` for Codex. A real run showed it isn't ([#51](https://github.com/ginstrom/office-species/issues/51)): after a tool, Codex 0.180.0 only swaps the tool's result for the stop's words and goes on. So while a stop is set the app denies every tool, and for Codex a stop has landed only when the turn ends, or when a new one is refused. Codex also throws away a `PreToolUse` reply that has both `continue: false` and a deny, so it gets the deny alone. Claude Code 2.1.358 gets both: with `continue: false` alone, the tool it was about to run still ran.
 
 ## 4. Proposed behavior
 
@@ -209,7 +209,7 @@ The last view is saved on the phone and shown when it can't connect. That copy l
 | Send to the bear | The message is in the hive. The job's own stage says the rest. There's no "read" receipt |
 | Answer | The answer is on the card. If the notice to the agent failed, that's logged, as it is today |
 | Steer | The hook reply that carries it was written (`steerLanded`) |
-| Stop | A reply with the stop was written on an event the engine honors (`haltLanded`, new) |
+| Stop | A reply with the stop was written on an event the engine honors (`haltLanded`, new). For Codex, that's the end of the turn or a refused new one |
 | Pause, resume | The setting changed |
 | Go on | `GoOn` returned `ok` |
 | Approval | A later event from the engine fits the answer (section 5.7). Writing it to the hook isn't enough |

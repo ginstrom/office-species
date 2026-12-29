@@ -714,7 +714,7 @@ export class HookServer {
     if (agentId && this.control?.shouldHalt(agentId)) {
       if (this.honorsStop(agentId, event)) this.stopsOut.set(p, agentId);
       this.emit(agentId, event, p);
-      return { continue: false, stopReason: 'Halted by the operator from the floor.' };
+      return this.stopReply(agentId, event);
     }
 
     // Capture the Claude Code session id for idempotent --resume + cost dedup
@@ -988,12 +988,35 @@ export class HookServer {
     return () => { this.landedListeners.delete(cb); };
   }
 
-  /** Codex reports a PreToolUse hook answering `continue: false` as failed and
-   *  runs the tool anyway. CostSample is our own sidecar, not an engine hook. */
+  /** Whether this reply ends the agent's turn, or keeps one from starting. Codex goes on after a tool's hooks,
+   *  so there a stop has landed only when the turn ends. CostSample is our own sidecar, not an engine hook. */
   private honorsStop(agentId: string, event: string): boolean {
     if (event === 'CostSample') return false;
-    if (event !== 'PreToolUse') return true;
-    try { return this.hive.registry().agents[agentId]?.provider !== 'codex'; } catch { return false; }
+    if (this.stopsAtTools(agentId)) return true;
+    return event === 'Stop' || event === 'UserPromptSubmit';
+  }
+
+  /** Does `continue: false` on a tool's hooks end the turn? Not in Codex, and for an agent we can't place, assume not. */
+  private stopsAtTools(agentId: string): boolean {
+    try {
+      const agent = this.hive.registry().agents[agentId];
+      return !!agent && agent.provider !== 'codex';
+    } catch { return false; }
+  }
+
+  /** What a stopped agent is told. `continue: false` alone lets the tool that is about to run go ahead, so it is
+   *  denied too. Codex (0.180.0) throws away a PreToolUse reply that has `continue` in it, deny and all, so it gets
+   *  only the deny; and after a tool, `continue: false` would replace the tool's result and not end the turn. */
+  private stopReply(agentId: string, event: string): unknown {
+    const reason = 'Halted by the operator from the floor. Use no more tools and end your turn.';
+    const ends = this.stopsAtTools(agentId);
+    const stop = { continue: false, stopReason: reason };
+    if (event === 'PreToolUse') {
+      const deny = { hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: reason } };
+      return ends ? { ...stop, ...deny } : deny;
+    }
+    if (event === 'PostToolUse' && !ends) return { hookSpecificOutput: { hookEventName: event, additionalContext: reason } };
+    return stop;
   }
 
   private replyWritten(p: HookPayload): void {

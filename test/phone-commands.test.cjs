@@ -482,16 +482,53 @@ test('a stop is applied once the reply that carries it is written, and only the 
   assert.deepEqual(o.stages(m.id), ['acknowledged', 'applied']);
 });
 
-test('a stop on a Codex tool call does not count, and one taken back is refused', async (t) => {
+test('a stop on Codex is applied when its turn ends, not on a tool, and one taken back is refused', async (t) => {
   const o = await office(t);
   const m = o.message(agentCommand(o, 'stop', 'frog'));
   await o.gate.take(o.session(), m);
-  o.hook('frog', 'PreToolUse');
-  assert.deepEqual(o.stages(m.id), ['acknowledged']);
+  for (const event of ['PreToolUse', 'PostToolUse', 'SubagentStop', 'PreToolUse']) o.hook('frog', event);
+  assert.deepEqual(o.stages(m.id), ['acknowledged'], 'Codex goes on after all of these');
+  o.hook('frog', 'Stop');
+  assert.deepEqual(o.stages(m.id), ['acknowledged', 'applied']);
+
+  const taken = o.message(agentCommand(o, 'stop', 'frog'));
   o.control.resume('frog');
-  o.hook('frog', 'PostToolUse');
-  assert.deepEqual(o.stages(m.id), ['acknowledged', 'refused']);
-  assert.equal(o.last(m.id).reason, 'changed');
+  await o.gate.take(o.session(), taken);
+  o.hook('frog', 'PreToolUse');
+  o.control.resume('frog');
+  assert.deepEqual(o.stages(taken.id), ['acknowledged', 'refused']);
+  assert.equal(o.last(taken.id).reason, 'changed');
+});
+
+test('a stop that keeps a new Codex turn from starting is applied', async (t) => {
+  const o = await office(t);
+  const m = o.message(agentCommand(o, 'stop', 'frog'));
+  await o.gate.take(o.session(), m);
+  assert.equal(o.server.handle({ agent_id: 'frog', hook_event_name: 'UserPromptSubmit', prompt: 'more' }).continue, false);
+  o.hook('frog', 'UserPromptSubmit');
+  assert.deepEqual(o.stages(m.id), ['acknowledged', 'applied']);
+});
+
+test('a stop refuses the next tool, in the words each engine takes', async (t) => {
+  const o = await office(t);
+  const use = (agent_id, hook_event_name = 'PreToolUse') => o.server.handle({ agent_id, hook_event_name, tool_name: 'Bash' });
+  for (const id of ['pig', 'frog']) { o.control.halt(id); o.control.pause(id, true); }
+  // Seen with Claude Code 2.1.358: `continue: false` alone still runs the tool.
+  assert.equal(use('pig').continue, false);
+  // Seen with Codex 0.180.0: a reply with `continue` in it is thrown away, the deny too.
+  assert.deepEqual(Object.keys(use('frog')), ['hookSpecificOutput']);
+  for (const id of ['pig', 'frog', 'nobody-we-know']) {
+    o.control.halt(id);
+    const said = use(id).hookSpecificOutput;
+    assert.equal(said.hookEventName, 'PreToolUse', id);
+    assert.equal(said.permissionDecision, 'deny', id);
+    assert.match(said.permissionDecisionReason, /end your turn/, id);
+  }
+  // Here `continue: false` would only swap the tool's result for our words.
+  assert.equal('continue' in use('frog', 'PostToolUse'), false);
+  assert.equal(use('pig', 'PostToolUse').continue, false);
+  o.control.resume('frog');
+  assert.deepEqual(use('frog'), {});
 });
 
 test('a steer is applied when its own words land, after the same words queued before it', async (t) => {
