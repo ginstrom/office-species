@@ -30,7 +30,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
 
 // ---- A copy of src/shared/redactSecrets.ts and runReceipt.ts. test/md-run.test.cjs holds them equal.
@@ -369,10 +369,15 @@ function readPlain(file, maxBytes) {
 }
 
 function writeByRename(file, text) {
-  const temp = `${file}.${process.pid}.tmp`;
-  fs.rmSync(temp, { force: true });
-  fs.writeFileSync(temp, text, { mode: 0o600, flag: 'wx' });
-  fs.renameSync(temp, file);
+  // Not named after the pid: every sandbox on Linux counts its own, so two runs at once can have the same.
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(temp, text, { mode: 0o600, flag: 'wx' });
+    fs.renameSync(temp, file);
+  } catch (error) {
+    try { fs.rmSync(temp, { force: true }); } catch { /* it stays */ }
+    throw error;
+  }
 }
 
 function readRecord(dir) {
@@ -1160,6 +1165,8 @@ function commandGroup() {
         if (child.pid === undefined) return;
         group = child.pid;
         if (own) {
+          // The command has its own copy. With this one open, its end would never be seen.
+          fs.closeSync(own.end);
           let exited;
           child.on('exit', (code, signal) => { exited = { code, signal, at: Date.now() }; });
           const reading = setInterval(() => {

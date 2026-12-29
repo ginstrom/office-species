@@ -625,8 +625,35 @@ test('a run is reported where Node\u2019s pipes don\u2019t work', async () => {
   // Nobody reads what it writes now, so it ends, and doesn't fill the disk.
   for (const until = Date.now() + 5000; alive(left) && Date.now() < until;) await sleep(50);
   assert.equal(alive(left), false);
+  // With nobody left to write, the run ends with the command. The best of a few, as the computer may be busy.
+  const waits = [];
+  for (let i = 0; i < 4 && !(Math.min(...waits) < 800); i++) {
+    const quick = await sh(`${JSON.stringify(process.execPath)} -e 'require("fs").writeFileSync("ended", String(Date.now()))'`);
+    const n = /^run (\d+): PASSED/.exec(quick.out)?.[1];
+    assert.ok(n, quick.out);
+    const record = readRecord(at, n);
+    waits.push(record.endedAt - Number(fs.readFileSync(path.join(at.cwd, 'ended'), 'utf8')));
+  }
+  assert.ok(Math.min(...waits) < 800, waits.join(' '));
   const slow = await sh('while :; do echo y; done', ['--timeout', '1s']);
   assert.equal(slow.code, 124, slow.out);
+});
+
+// Codex's sandboxes on Linux each count pids from 1, so runs at the same time can share one.
+test('no two writes share a temporary file, whatever the pid', async () => {
+  const at = office();
+  const names = path.join(tmp(), 'names');
+  const preload = path.join(tmp(), 'names.cjs');
+  fs.writeFileSync(preload, `
+    const fs = require('node:fs');
+    const { renameSync } = fs;
+    fs.renameSync = (from, to) => { fs.appendFileSync(${JSON.stringify(names)}, from + '\\n'); return renameSync(from, to); };
+  `);
+  assert.equal((await run(at, ['--', '/bin/sh', '-c', 'exit 0'], { NODE_OPTIONS: `--require ${preload}` })).code, 0);
+  const used = fs.readFileSync(names, 'utf8').trim().split('\n');
+  // `last`, a beat, and the record at the start and at the end.
+  assert.ok(used.length >= 4, used.join(' '));
+  assert.equal(new Set(used).size, used.length, used.join(' '));
 });
 
 test('a supervisor that fails leaves, so its run is seen as lost', async () => {
