@@ -33,7 +33,8 @@ app.whenReady().then(() => setInterval(() => {
     w.webContents.send = function (channel, ...more) { if (channel === 'app:closeRequested') fs.appendFileSync(${JSON.stringify(at('asked'))}, 'x'); return send.call(this, channel, ...more); };
   }
   w.webContents.once('render-process-gone', () => { fs.writeFileSync(${JSON.stringify(at('crashed'))}, ''); setTimeout(() => (act === 'quit' ? app.quit() : w.close()), after); });
-  w.webContents.forcefullyCrashRenderer();
+  // Not forcefullyCrashRenderer(): on Linux the page's process outlived it, and no crash was ever reported.
+  process.kill(w.webContents.getOSProcessId(), 'SIGKILL');
 }, 50));`;
 
 const start = (openLastHiveOnLaunch) => launch({
