@@ -7,6 +7,11 @@
  * asked. However else a request ends, its hook gets `null`: no decision, and the
  * engine asks in the terminal.
  *
+ * Claude Code's main agent shows its prompt while its hook waits. So one that
+ * comes while somebody is at the desk stays in the terminal with its hook left
+ * open, and a phone can answer it once they've gone (#56). Codex and helpers
+ * show nothing until the hook ends, so theirs ends at once.
+ *
  * Electron free. The clock, "is somebody there" and what phones can do are
  * handed in. Commands, paths and errors are never logged: they are what agents
  * wrote.
@@ -35,8 +40,8 @@ export interface HookRequest {
 }
 
 export interface ApprovalDesk {
-  /** Undefined: don't hold, let the engine ask. */
-  request(r: HookRequest): Held | undefined;
+  /** Undefined: don't hold, let the engine ask. 'open': it asks in the terminal, but keep the hook. */
+  request(r: HookRequest): Held | 'open' | undefined;
   /** 'handed': written to the engine. What became of it comes from onSettled. */
   answer(id: string, digest: string, decision: 'allow' | 'deny', device: string): Promise<'handed' | 'gone' | 'changed'>;
   release(id: string, why: ReleaseWhy): void;
@@ -53,8 +58,10 @@ export interface ApprovalDesk {
    * has typed there since, so the prompt is probably gone. Type only if the same look at the screen shows it gone.
    */
   holdsInput(agent: string): boolean | 'look';
-  /** Call once a second while anything is held, when the screen is unlocked, and when phone access changes. */
+  /** Call once a second while `watching()`, when the screen is locked or unlocked, and when phone access changes. */
   tick(now: number): void;
+  /** Is a hook open, held or not? */
+  watching(): boolean;
   onSettled(cb: (id: string, how: Settled) => void): () => void;
   onChange(cb: () => void): () => void;
   /** A held request went back to its terminal because somebody came, or time ran out: the engine asks there now.
@@ -74,6 +81,8 @@ export interface ApprovalHost {
   /** Is phone access on? */
   on(): boolean;
   away(now: number): boolean;
+  /** Can this computer tell when nobody is there? */
+  tells(): boolean;
   /** Is a phone paired that may approve? */
   paired(): boolean;
   /** Is one of those connected, or can a decision alert reach it? */
@@ -201,14 +210,22 @@ const ANSWERS: Record<ApprovalEngine, RegExp> = {
 /** `near`: what was answered to identical Codex requests while this one waited for its end. */
 interface Mark { agent: string; helper?: string; engine: ApprovalEngine; match: string; near?: Set<'allow' | 'deny'> }
 /** `idle`: its Codex turn ended while its hook waited. An allow still runs it, but no prompt is left without one. */
-interface Waiting extends Mark { held: Held; request: HookRequest; idle?: boolean }
+interface Waiting extends Mark {
+  held: Held; request: HookRequest; idle?: boolean;
+  /** Claude Code said that its prompt is on screen, so the hook can stay open with somebody at the desk. */
+  seen?: boolean;
+}
 interface Answered extends Mark { id: string; decision: 'allow' | 'deny'; writing: boolean; how?: Settled }
 /** `gone`: a key seems to have answered it. That's a guess, so only an event takes it off the list. */
 interface AtDesk {
   gone?: boolean; agent: string; helper?: string; engine?: ApprovalEngine; match?: string; why: DeskReason;
   /** A dropped request: what it was. */
   held?: Held;
+  /** Its hook is still open, so a phone can have it once nobody is there. */
+  open?: Waiting;
 }
+/** Keys that may answer Claude Code's prompt too. Not sure enough to say that it's gone, but no phone gets it after one. */
+const MAY_ANSWER = /^(?:[yn]|\x1bOM|\x1b\[13(?:;\d+)?u|\x1b\[Z|\x1b[\r\n])$/i;
 /** Dropped requests have no prompt in any terminal. */
 const asks = (d: AtDesk): boolean => d.why !== 'dropped';
 
@@ -223,6 +240,8 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
   /** What was typed into each agent's terminal while prompts were up: answers not yet matched to one, and when, if since the newest request. */
   const typed = new Map<string, { answers: number; at?: number }>();
   const askedAt = new Map<string, number>();
+  /** When somebody last typed what could be an answer: Claude Code's prompt can be there before its hook gets here. */
+  const answeredAt = new Map<string, number>();
   const settledListeners = new Set<(id: string, how: Settled) => void>();
   const changeListeners = new Set<() => void>();
   const returnedListeners = new Set<(held: Held) => void>();
@@ -273,12 +292,21 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
       if (!atDesk.some((d) => d.agent === agent && asks(d))) typed.delete(agent);
       else if (t) t.at = undefined;
     }
-    atDesk = [...atDesk, ...entries].slice(-MAX_AT_DESK);
+    const all = [...atDesk, ...entries];
+    atDesk = all.slice(-MAX_AT_DESK);
+    all.slice(0, -MAX_AT_DESK).forEach(hangUp);
     tellDesk();
+  }
+  /** Its prompt stays in the terminal, or is gone: either way no phone gets it any more. */
+  function hangUp(d: AtDesk): void {
+    const request = d.open?.request;
+    d.open = undefined;
+    try { void request?.reply(null).catch(() => {}); } catch { /* it's gone already */ }
   }
   function dropAtDesk(which: (d: AtDesk) => boolean): void {
     const left = atDesk.filter((d) => !which(d));
     if (left.length === atDesk.length) return;
+    atDesk.filter(which).forEach(hangUp);
     // The answer to one that's gone doesn't count for the next.
     for (const [agent, t] of typed) {
       t.answers = Math.max(0, t.answers - atDesk.filter((d) => d.agent === agent && !d.gone && asks(d) && which(d)).length);
@@ -316,6 +344,42 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
       return reason ? [{ agent, helper, engine, match, why: reason }] : [];
     });
     if (entries.length && on()) putAtDesk(...entries);
+  }
+
+  /** Somebody is back. Where the prompt is on screen the hook stays open, so that they can leave again. */
+  function back(which: Waiting[]): void {
+    const stay = which.filter((w) => w.seen && host.now() < w.held.until);
+    letGo(which.filter((w) => !stay.includes(w)), 'back');
+    for (const w of stay) {
+      if (waiting.delete(w.held.id)) putAtDesk({ agent: w.agent, engine: w.engine, match: w.match, why: 'at-desk', open: w });
+    }
+    if (!stay.length) return;
+    changed();
+    each(stay.flatMap(({ held }) => [...returnedListeners].map((cb) => () => cb(held))));
+  }
+
+  /** Nobody is there any more: a phone can have the prompts whose hooks are open. */
+  function handOver(): void {
+    for (const d of atDesk.filter((x) => x.open)) {
+      // A listener may have changed it.
+      if (!d.open) continue;
+      waiting.set(d.open.held.id, d.open);
+      d.open = undefined;
+      // Said first, so that the agent is waiting for somebody all the time.
+      changed();
+      dropAtDesk((x) => x === d);
+    }
+  }
+
+  /** The hook ended by itself. In Claude Code that's a "No" or Esc at its prompt. */
+  function hungUp(entry: Waiting): void {
+    if (waiting.has(entry.held.id)) return letGo([entry], 'closed');
+    const d = atDesk.find((x) => x.open === entry);
+    if (!d) return;
+    d.open = undefined;
+    d.gone = true;
+    typed.set(d.agent, { answers: typed.get(d.agent)?.answers ?? 0, at: host.now() });
+    tellDesk();
   }
 
   /** An identical one still waits: whatever runs later may be its doing as much as this one's. */
@@ -369,6 +433,8 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
     }
   }
 
+  const watching = (): boolean => waiting.size > 0 || atDesk.some((d) => d.open);
+
   return {
     request(r) {
       if (!on()) return undefined;
@@ -388,7 +454,11 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
       // Asked again: what was said of the dropped one is over. Anything else it asks may be the app's own work, which
       // nobody has seen.
       dropAtDesk((d) => !asks(d) && d.agent === r.agent && d.match === match);
-      if (why) {
+      const open = (why === 'at-desk' || why === 'not-held') && r.engine === 'claude' && !r.helper
+        && now - (answeredAt.get(r.agent) ?? -Infinity) > NEXT_PROMPT_MS
+        && waiting.size + atDesk.filter((d) => d.open).length < MAX_HELD
+        && sure('the phones', () => host.paired()) && sure('the desk', () => host.tells());
+      if (why && !open) {
         putAtDesk({ agent: r.agent, helper: r.helper, engine: r.engine, match, why });
         return undefined;
       }
@@ -401,10 +471,11 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
         ...(reason ? { reason } : {}), at: now, until: now + PHONE_LIMITS.holdMs
       };
       const entry: Waiting = { held, request: r, agent: r.agent, helper: r.helper, engine: r.engine, match };
-      waiting.set(held.id, entry);
-      r.onClosed(() => letGo([entry], 'closed'));
+      if (why) putAtDesk({ agent: r.agent, engine: r.engine, match, why, open: entry });
+      else waiting.set(held.id, entry);
+      r.onClosed(() => hungUp(entry));
       changed();
-      return held;
+      return why ? 'open' : held;
     },
 
     async answer(id, digest, decision) {
@@ -450,11 +521,14 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
       const own = (m: { agent: string; helper?: string }): boolean => m.agent === agent && m.helper === o.helper;
       if (event === 'Notification') {
         if (!on() || o.helper || classifyHook(event, o.message, o.notificationType) !== 'needsHuman') return;
+        for (const w of [...waiting.values(), ...atDesk.flatMap((d) => d.open ?? [])]) if (own(w)) w.seen = true;
         const mine = [...waiting.values(), ...atDesk.filter((d) => !d.gone)].some(own);
         if (!mine && [...answered.values()].some(own)) each([() => host.attention.answered(agent)]);
         else if (!mine && host.now() - (askedAt.get(agent) ?? -Infinity) > NOTICE_MS) putAtDesk({ agent, why: 'no-hook' });
         return;
       }
+      // The key was for what came before this step: a message that was sent, or an earlier prompt.
+      if (!o.helper && (event === 'UserPromptSubmit' || event === 'PreToolUse')) answeredAt.delete(agent);
       if (event === 'SessionEnd' || (event === 'SessionStart' && o.source !== 'compact')) return ended(o.helper ? own : (m) => m.agent === agent);
       if (TURN_ENDS.has(event) || (event === 'SubagentStop' && o.helper)) {
         // Codex's model may end its turn while the hook still waits (seen with 0.180.0). After an agent's own `Stop`
@@ -470,18 +544,27 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
     },
 
     noteTerminal(agent, up) {
-      if (!up) ended((m) => m.agent === agent);
+      if (up) return;
+      answeredAt.delete(agent);
+      ended((m) => m.agent === agent);
     },
 
     noteKeys(agent, data, person = true) {
+      const closes = CLOSES.test(data);
+      const may = MAY_ANSWER.test(data);
+      if (closes || may || ANSWERS.claude.test(data)) answeredAt.set(agent, host.now());
+      // Somebody is typing at a prompt that a phone has: they're back, before the next look says so. The terminal's
+      // own reports start with Esc too, and one comes when the screen is locked.
+      if (person && data && (closes || may || !data.startsWith('\x1b'))) back([...waiting.values()].filter((w) => w.agent === agent && w.seen));
       const all = atDesk.filter((d) => d.agent === agent);
       if (!all.length) return;
-      const closes = CLOSES.test(data);
       const mine = all.filter((d) => !d.gone);
       const asking = mine.filter(asks);
       const answer = ANSWERS[all.at(-1)!.engine ?? 'claude'].test(data);
-      // The terminal's own reports start with Esc too.
+      if (may) all.forEach(hangUp);
       if (!closes && !answer && (!data || data.startsWith('\x1b'))) return;
+      // With several prompts nobody knows whose answer it is, and a phone mustn't be shown one that was answered.
+      if (closes || answer) all.forEach(hangUp);
       const answers = (typed.get(agent)?.answers ?? 0) + (answer && asking.length ? 1 : 0);
       // After a "No" neither engine sends a hook. With several prompts, each answer is only one's.
       const gone = mine.length > 0 && (asking.length ? closes || answers >= asking.length : person && (closes || answer));
@@ -509,11 +592,20 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
         dropAtDesk(() => true);
         return;
       }
-      if (!waiting.size) return;
-      if (!sure('the phones', () => host.paired())) return letGo([...waiting.values()], 'off');
-      if (!sure('the desk', () => host.away(now))) return letGo([...waiting.values()], 'back');
+      // Claude Code's notice says that its prompt is there. Without one, the hook may be what keeps it away.
+      for (const { open } of [...atDesk]) {
+        if (open && (now >= open.held.until || (!open.seen && now - open.held.at > NOTICE_MS))) hangUp(atDesk.find((d) => d.open === open)!);
+      }
+      if (!watching()) return;
+      if (!sure('the phones', () => host.paired())) {
+        atDesk.forEach(hangUp);
+        return letGo([...waiting.values()], 'off');
+      }
+      if (!sure('the desk', () => host.away(now))) return back([...waiting.values()]);
       letGo([...waiting.values()].filter((w) => now >= w.held.until), 'timeout');
+      if (atDesk.some((d) => d.open) && sure('the phones', () => host.reach())) handOver();
     },
+    watching,
 
     onSettled(cb) { settledListeners.add(cb); return () => { settledListeners.delete(cb); }; },
     onChange(cb) { changeListeners.add(cb); return () => { changeListeners.delete(cb); }; },

@@ -10,6 +10,7 @@
 - Fixed: after a stop and a resume, a Claude Code agent could turn down the next thing you asked, because it still went by the stop. Now it's told the stop is over
 - Fixed: if you archived an agent while it was asleep, the bear still saw it as available. Agents you archived that way before are put right when the office opens ([#69](https://github.com/ginstrom/office-species/issues/69))
 - Fixed: the app could stay open after you quit it, or not come back after a restart, if an agent's process didn't stop when asked. It's now given 4 seconds, then ended ([#52](https://github.com/ginstrom/office-species/issues/52))
+- If a Claude Code agent asks for permission and you then leave the computer, the phone can now answer. Before, a question that was already open stayed at the computer. Codex's questions, and those from an agent's helpers, still do ([#56](https://github.com/ginstrom/office-species/issues/56))
 
 ## 0.1.0
 

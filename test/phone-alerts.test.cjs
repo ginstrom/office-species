@@ -666,6 +666,63 @@ test('a row whose ID is not one of ours is not read', async (t) => {
   assert.match(service.received[0].message.notification.tag, /^[A-Za-z0-9_-]{16}$/);
 });
 
+test('a prompt that goes to the phone each time somebody leaves is told once, and not lost if they come back first', async (t) => {
+  for (const early of [false, 'in front', 'not sent']) {
+    const env = setup(t);
+    const { createAttention } = loadTs('src/core/attention.ts');
+    const { createApprovalDesk } = loadTs('src/core/approvals.ts');
+    const attention = createAttention({ now: () => env.at, roster: () => [{ id: 'pig', provider: 'claude' }], jobs: () => [], cards: () => [], lastOutputAt: () => env.at });
+    const approvals = createApprovalDesk({
+      now: () => env.at, on: () => true, away: () => env.locked, tells: () => true, paired: () => true, reach: () => true, available: () => true, attention, log: () => {}
+    });
+    const look = async (ms) => {
+      env.at += ms;
+      if (!env.locked) env.lastInput = env.at;
+      approvals.tick(env.at);
+      env.needs = attention.now().needs;
+      env.approvals = approvals.list();
+      await env.run();
+    };
+    env.lastInput = env.at;
+    approvals.request({ agent: 'pig', engine: 'claude', session: 's1', cwd: '/w', tool: 'Bash', input: { command: 'ls' }, reply: async () => true, onClosed: () => {} });
+    const notice = { message: 'Claude needs your permission', notificationType: 'permission_prompt' };
+    env.at += 6 * SECOND;
+    attention.noteHook('pig', 'Notification', notice);
+    approvals.noteHook('pig', 'Notification', { session: 's1', ...notice });
+    await look(SECOND);
+    assert.equal(service.received.length, 0);
+    if (early === 'not sent') {
+      let tried = 0;
+      env.send = async () => { tried++; throw Object.assign(new Error('busy'), { statusCode: 503 }); };
+      env.locked = true;
+      await look(SECOND);
+      assert.equal(tried, 1);
+      env.locked = false;
+      await look(10 * SECOND);
+      env.send = undefined;
+    }
+    if (early === 'in front') {
+      // The app was in front on the phone, so nothing was sent before they came back.
+      env.front.add(env.phones[0].id);
+      env.locked = true;
+      await look(SECOND);
+      env.front.clear();
+      env.locked = false;
+      await look(30 * SECOND);
+      assert.equal(service.received.length, 0);
+    }
+    for (let i = 0; i < 4; i++) {
+      env.locked = true;
+      await look(SECOND);
+      await look(MINUTE);
+      assert.equal(service.received.length, 1);
+      env.locked = false;
+      await look(30 * SECOND);
+    }
+    approvals.close();
+  }
+});
+
 test('while a dropped request stands, a new prompt is told once and the old drop never again', async (t) => {
   const env = setup(t);
   const { createAttention } = loadTs('src/core/attention.ts');

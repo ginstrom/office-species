@@ -9265,7 +9265,7 @@ app.whenReady().then(() => {
   powerMonitor.on('resume', () => { onSystemResume('resume'); void phone.resume(); });
   powerMonitor.on('unlock-screen', () => { approvals.unlocked(); onSystemResume('unlock-screen'); });
   powerMonitor.on('suspend', () => { phone.suspend(); lastSuspendAt = Date.now(); console.log('[power] suspend — system sleeping'); });
-  powerMonitor.on('lock-screen', () => { lastSuspendAt = Date.now(); console.log('[power] lock-screen'); });
+  powerMonitor.on('lock-screen', () => { approvals.locked(); lastSuspendAt = Date.now(); console.log('[power] lock-screen'); });
   // Multi-window floors (opt-in): install the menu carrying "New Floor". When
   // off, the app keeps Electron's default menu — zero behavior change.
   installAppMenu();
