@@ -62,6 +62,13 @@ test('it waits for one closed by itself just before', opts, async () => {
   assert.ok(reported.includes(pid));
 });
 
+test('nobody is started once the app is leaving', opts, async () => {
+  const { pty } = await start('exec sleep 60');
+  pty.killAll();
+  assert.equal(pty.spawn({ id: 'b', cwd: process.cwd(), command: process.execPath, args: [], cols: 80, rows: 24 }, null).ok, false);
+  await pty.endChildren(20_000);
+});
+
 test('without killAll, everybody is asked to go first', opts, async () => {
   const { pty, pid } = await start('trap "exit 0" HUP; sleep 60 & wait');
   assert.ok(await timed(() => pty.endChildren(20_000)) < 10_000);

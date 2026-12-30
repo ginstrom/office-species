@@ -133,6 +133,9 @@ app.whenReady().then(() => setInterval(() => {
     if (agents.length < 4) throw new Error(`${agents.length} agents at work, not 4`);
     if (errors.length) throw new Error(`the page reported:\n${errors.join('\n')}`);
     press(text.quitWarning.killAll).catch(() => {});
+    // Quitting again while it waits for the owl changes nothing.
+    await sleep(1500);
+    doThis('quit');
     // The app may take 5 s to save and 4 s to wait for an agent.
     const left = () => app.exitCode !== null || app.signalCode !== null;
     for (let i = 0; i < 200 && !left(); i++) await sleep(100);

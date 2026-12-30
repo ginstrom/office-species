@@ -438,6 +438,8 @@ export class PtyManager {
   /** Every child whose exit hasn't been reported, also after its session was
    *  killed and forgotten: the app waits for them (endChildren). */
   private children = new Set<number>();
+  /** The app is leaving: nobody is started any more. */
+  private leaving = false;
   /** Dead-session reaper timer (lazy-started on first spawn, cleared by
    *  killAll). node-pty's close chain occasionally never completes: the app
    *  then holds a master fd for a child that no longer exists, and masters
@@ -790,6 +792,7 @@ export class PtyManager {
   }
 
   spawn(opts: SpawnOptions, owner: PtyOwner | null = null): { ok: boolean; error?: string } {
+    if (this.leaving) return { ok: false, error: 'the app is closing' };
     if (this.sessions.has(opts.id)) {
       return { ok: false, error: `pty already exists for id ${opts.id}` };
     }
@@ -1187,6 +1190,7 @@ export class PtyManager {
    *  the graceful path: closing the pty HUPs the foreground process group, so
    *  trees die without us SIGKILLing mid-cleanup. */
   killAll() {
+    this.leaving = true;
     this.exitHandler = null;
     if (this.reaper) { clearInterval(this.reaper); this.reaper = null; }
     const sweepNow = process.platform === 'win32';
@@ -1224,6 +1228,7 @@ export class PtyManager {
    *    and the app aborts or gets stuck.
    *  So it must not block: the reports come in on the event loop. */
   async endChildren(graceMs = KILL_GRACE_MS): Promise<void> {
+    this.leaving = true;
     // A quit from a window that can't be asked comes here without killAll.
     if (this.sessions.size) this.killAll();
     if (process.platform === 'win32') return; // killAll has swept the trees

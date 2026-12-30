@@ -9350,9 +9350,10 @@ app.on('window-all-closed', () => {
 let commandsStopped: Promise<void> = Promise.resolve();
 let analyticsFlushed = false;
 app.on('will-quit', (e) => {
+  // Every time: a second quit during the wait would leave without it.
+  e.preventDefault();
   if (analyticsFlushed) return;
   analyticsFlushed = true;
-  e.preventDefault();
   // With no terminal left the quit is let through without teardownAndQuit, and
   // a finished temp that was killed may still be waiting for its last figures.
   endFinishedTemps();
