@@ -7,7 +7,6 @@ import { SpritePortrait } from './SpritePortrait';
 import { PtyTerminalView } from './PtyTerminalView';
 import { terminalInstanceKey } from './terminalRecovery';
 import { MessageQueueComposer } from './MessageQueueComposer';
-import { disposeTerminal } from './terminalPool';
 import { SidebarTabs } from './SidebarTabs';
 import { HistoryView } from './HistoryView';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -20,6 +19,7 @@ import { GitTab } from './GitTab';
 import { Icon } from './Icon';
 import { AgentNameEditor } from './AgentNameEditor';
 import { useStore, type Agent } from '@/store/store';
+import { endAndArchive } from '@/hooks/archiveAgent';
 import { usePtyParser } from '@/hooks/usePtyParser';
 import { mainText, caughtText } from '@/i18n';
 
@@ -79,7 +79,6 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const archiveAgent = useStore(s => s.archiveAgent);
   const updateAgent = useStore(s => s.updateAgent);
   const renameAgent = useStore(s => s.renameAgent);
   const setFullscreen = useStore(s => s.setFullscreen);
@@ -124,9 +123,7 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
   const onKill = async () => {
     if (!agent.ptyId) return;
     if (!confirm(t('agentDetail.killConfirm', { name: agent.name }))) return;
-    await window.cth.killPty(agent.ptyId);
-    disposeTerminal(agent.ptyId);
-    archiveAgent(agent.id);
+    await endAndArchive(agent);
   };
 
   return (

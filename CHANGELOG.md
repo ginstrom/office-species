@@ -8,6 +8,7 @@
 - Fixed: a paused agent's sub agents went on using tools. Pause now holds for them too ([#63](https://github.com/ginstrom/office-species/issues/63))
 - Fixed: if an agent was already waiting for your permission when you paused or stopped it, the phone could still allow the request, and the tool ran. Now the phone asks you to resume first. You can still deny it ([#67](https://github.com/ginstrom/office-species/issues/67))
 - Fixed: after a stop and a resume, a Claude Code agent could turn down the next thing you asked, because it still went by the stop. Now it's told the stop is over
+- Fixed: if you archived an agent while it was asleep, the bear still saw it as available. Agents you archived that way before are put right when the office opens ([#69](https://github.com/ginstrom/office-species/issues/69))
 
 ## 0.1.0
 

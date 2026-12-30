@@ -168,7 +168,7 @@ import { finalizeAgentWorktree } from './agentWorktree';
 import { listOwnedWorktrees, removeOwnedWorktree, worktreeSize, worktreeWork, type WorktreeAdminContext } from './worktreeAdmin';
 import { readWorktreeBase } from '../core/worktreeBase';
 import { PERSON_ENDS, RESPAWNING, reasonFromRenderer, type TeardownReason } from '../shared/worktreeFate';
-import { floorCardIds, isLive, QUICK_EXIT_MS, type RestoreHold } from '../shared/agentLive';
+import { archivedOnlyByCard, floorCardIds, isLive, QUICK_EXIT_MS, type RestoreHold } from '../shared/agentLive';
 import { effortFromArgs, modelFromArgs, spawnedCard } from '../shared/spawnedCard';
 import { isTempAgentId, TEMP_ID_PREFIX } from '../shared/tempAgent';
 import { slackTarget } from '../shared/slackTarget';
@@ -2758,6 +2758,8 @@ function captureBootGate(): void {
     if (bootGate.captured && bootGate.home === home) return;
     const moved = hive.migrateArchivedMeaning([], floorCardIds(roster.read()));
     if (moved) console.log('[restore] 0.5.7 swept agents marked stopped, not archived:', moved);
+    const before = hive.registry();
+    for (const id of archivedOnlyByCard(before.agents, before.godId, roster.read())) hive.setArchived(id, true);
     const reg = hive.registry();
     const rows = Object.entries(reg.agents).filter(([id]) => id !== reg.godId);
     bootGate.captured = true;
@@ -5241,6 +5243,12 @@ const agentDemand = new AgentDemand({
     // Preparing the start marked them awake. They're still asleep, and can still be woken.
     if (!result.ok && (how || startGate.holds(id))) { hive.setSleeping(id, true); writeFleetSnapshot(); }
     if (!result.ok) throw new (how && !how.fresh && !how.unbegun && !result.cliMissing && /could not be resumed/.test(result.error ?? '') ? NoSession : Error)(result.error ?? `${id} could not start`);
+    // Starting it cleared the mark, so a person archived it since. It stays archived.
+    if (hive.registry().agents[id]?.archived) {
+      ptyManager.kill(opts.id);
+      teardownPty(opts.id, 'archive');
+      throw new Error(`${id} was archived while it was starting`);
+    }
     liveWebContents()?.send('hive:agentSpawned', spawnedCard({ ...a, id, ptyId: opts.id, command: recipeCommand, args: opts.args, provider }));
   },
   stop: (id) => {
@@ -6322,6 +6330,13 @@ ipcMain.handle('hive:setArchived', (_evt, id: unknown, archived: unknown) => {
   if (typeof id !== 'string') return { ok: false, error: 'invalid id' };
   if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
   hive.setArchived(id, archived === true);
+  // One that was waking up may have got its terminal since the window ended what it knew of.
+  const late = archived === true ? ptyForAgent(id) : undefined;
+  if (late) {
+    ptyManager.kill(late);
+    teardownPty(late, 'archive');
+  }
+  writeFleetSnapshot(); // the bear reads who is there from it
   return { ok: true };
 });
 ipcMain.handle('hive:patchAgentRole', (_evt, id: unknown, role: unknown) => {

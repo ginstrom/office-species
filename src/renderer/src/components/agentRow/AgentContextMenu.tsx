@@ -17,7 +17,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useStore } from '@/store/store';
 import { useAgent } from '@/store/useAgent';
-import { disposeTerminal } from '../terminalPool';
+import { endAndArchive } from '@/hooks/archiveAgent';
 
 type AgentControlSnapshot = NonNullable<Awaited<ReturnType<typeof window.cth.controlSnapshot>>>;
 
@@ -50,7 +50,6 @@ const MENU_W = 200;
 function AgentMenu({ target, handlers, onClose }: { target: Target; handlers: AgentMenuHandlers; onClose: () => void }) {
   const { t } = useTranslation();
   const agent = useAgent(target.id);
-  const archiveAgent = useStore((s) => s.archiveAgent);
   const updateAgent = useStore((s) => s.updateAgent);
   const [snap, setSnap] = useState<AgentControlSnapshot | null>(null);
   // While the agent is being moved, Archive is left out: the main process would refuse it.
@@ -87,12 +86,8 @@ function AgentMenu({ target, handlers, onClose }: { target: Target; handlers: Ag
   // header: confirmed, because it ends a running process. Not offered for the
   // orchestrator, whom the floor would respawn at once.
   const archive = async () => {
-    if (agent.ptyId) {
-      if (!window.confirm(t('agentDetail.killConfirm', { name: agent.name }))) return;
-      await window.cth.killPty(agent.ptyId);
-      disposeTerminal(agent.ptyId);
-    }
-    archiveAgent(agent.id);
+    if (agent.ptyId && !window.confirm(t('agentDetail.killConfirm', { name: agent.name }))) return;
+    await endAndArchive(agent);
   };
 
   // Keep the menu on screen near the right and bottom edges.

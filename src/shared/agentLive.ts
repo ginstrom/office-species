@@ -87,6 +87,21 @@ export function sweptByOldStartup(
     .map(([id]) => id);
 }
 
+/**
+ * Agents a person archived whom the registry doesn't have as archived: until
+ * 0.1.1, archiving one that was asleep only moved its card (#69). Read before
+ * anything starts. A card that is also on the floor was reopened, and stays.
+ */
+export function archivedOnlyByCard(
+  agents: Record<string, LivenessFlags & { role?: string }>,
+  godId: string | null,
+  roster: { agents?: unknown; restorable?: unknown; archived?: unknown } | null
+): string[] {
+  const floor = new Set(floorCardIds(roster));
+  return [...new Set(floorCardIds({ agents: roster?.archived }))]
+    .filter((id) => id !== godId && !floor.has(id) && Object.prototype.hasOwnProperty.call(agents, id) && !agents[id].archived);
+}
+
 /** The ids of the cards on the floor in roster.json (`agents` and `restorable`),
  *  for sweptByOldStartup. A card a person archived is in roster `archived` and is
  *  not counted. No roster, or a list that is not one, gives none. */
