@@ -24,6 +24,7 @@ import { setGitPrivateRoot } from '../core/gitSafe';
 import { writeFleet } from '../core/fleet';
 import { createElectronHost } from './electronHost';
 import { installWindowHealth, installProcessHealth, logQuitPromptDecision } from './rendererHealth';
+import { CloseQuestion } from './closeQuestion';
 import { AgentLedger, sweepStaleAgents, takePreviousLedger } from './staleAgents';
 import { AgentCommands, type RecordedCodex } from './agentCommands';
 import { CodexDaemons } from './codexDaemons';
@@ -1501,6 +1502,10 @@ function windowToShow(): BrowserWindow | null {
   return [...allWindows].find((w) => !w.isDestroyed()) ?? null;
 }
 
+/** Asks a page about closing only once it listens. */
+const closeQuestion = new CloseQuestion();
+ipcMain.on('app:closeListening', (evt, on: unknown) => closeQuestion.heard(evt.sender, on === true));
+
 /** The last window is closing, or the app is quitting. True to let it. */
 function mayClose(win: BrowserWindow | null, intent: CloseIntent, where: string): boolean {
   const running = ptyManager.list().length;
@@ -1509,13 +1514,15 @@ function mayClose(win: BrowserWindow | null, intent: CloseIntent, where: string)
     intent, running, canHide: hideable,
     // With no renderer to draw the question, holding the app open leaves one
     // that can never be closed. Let it go: the way out still stops the PTYs.
-    canAsk: running > 0 && logQuitPromptDecision(win, where),
+    canAsk: running > 0 && logQuitPromptDecision(win, where) && closeQuestion.canAnswer(win.webContents),
     always: readConfig().keepWorkingOnClose === true
   });
   // Unsaved IDE text only goes if the window does, so keeping it asks nothing.
   if (choice === 'go' || !win) return confirmLosingIdeEdits(win, intent === 'quit' ? ideDirtyByWindow.total() : ideDirtyByWindow.get(win?.webContents.id ?? -1) ?? 0);
   if (choice === 'hide') { hideWindow(win); return false; }
   bringBack(win);
+  // Still loading, after a crash say. Tried again from the start, as what's running may have changed by then.
+  if (closeQuestion.hold(win.webContents, () => { if (intent === 'quit') app.quit(); else if (!win.isDestroyed()) win.close(); })) return false;
   const ask: CloseRequest = { intent, ptyCount: running, canHide: hideable, screenOn: readConfig().strongKeepalive === true };
   win.webContents.send('app:closeRequested', ask);
   return false;
@@ -4833,6 +4840,9 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
     onReloaded: (next) => { if (!isFloor) ptyManager.attachWebContents(next); }
   });
 
+  wc.on('render-process-gone', () => closeQuestion.lost(wc));
+  wc.on('did-navigate', () => closeQuestion.lost(wc));
+
   allWindows.add(win);
   if (isFloor) floorContents.add(wc);
   // Global timer events follow the user — the most-recently-focused window is
@@ -4968,6 +4978,7 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
 
   win.on('closed', () => {
     allWindows.delete(win);
+    closeQuestion.forget(wc);
     if (hiddenWindows.delete(win)) tray.set(hiddenWindows.size > 0);
     // Its unsaved IDE text went with it, so the next quit must not ask about it.
     ideDirtyByWindow.forget(wcId);

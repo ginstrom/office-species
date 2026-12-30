@@ -71,6 +71,8 @@ jobs:
         run: xvfb-run -a node tools/demo-souvenirs.cjs
       - name: Close the window, open it again, and quit
         run: xvfb-run -a node tools/demo-closing.cjs
+      - name: Quit right after the window crashed
+        run: xvfb-run -a node tools/demo-crashed.cjs
       - name: Three jobs cut off by a crash, and going on with them
         run: xvfb-run -a node tools/demo-stopped.cjs
       - name: The same, when the CLI won't open a session again

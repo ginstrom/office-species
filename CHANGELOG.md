@@ -10,6 +10,8 @@
 - Fixed: after a stop and a resume, a Claude Code agent could turn down the next thing you asked, because it still went by the stop. Now it's told the stop is over
 - Fixed: if you archived an agent while it was asleep, the bear still saw it as available. Agents you archived that way before are put right when the office opens ([#69](https://github.com/ginstrom/office-species/issues/69))
 - Fixed: the app could stay open after you quit it, or not come back after a restart, if an agent's process didn't stop when asked. It's now given 4 seconds, then ended ([#52](https://github.com/ginstrom/office-species/issues/52))
+- Fixed: if you quit or closed the window while it was reloading after a crash, nothing happened. Now it asks about your agents once the window is back, and quits if it isn't back within 15 seconds ([#72](https://github.com/ginstrom/office-species/issues/72))
+- Fixed: a Claude Code agent asked your permission to write its own job report when the result was a file. A report with a web address in it still asks
 - You can now answer a Claude Code agent's permission question on the phone at any time, also while you're at the computer. It shows in the terminal too, and the first answer counts. Before, the phone could answer only while you were away, and only what was asked after you left ([#56](https://github.com/ginstrom/office-species/issues/56)). This works under Wayland too
 - Codex and an agent's helpers still ask on the phone only while you're away, because their terminal shows nothing meanwhile. A new setting in Settings → Phone lets the phone answer them at any time. It's off until you turn it on
 - Alerts still come only while you're away
