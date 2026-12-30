@@ -115,6 +115,7 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
   };
 
   const problem = problemOf(error, state);
+  const approves = state.phones.some((phone) => phone.can.includes('approve'));
   const unsealed = state.sealing === 'no-sealing';
   const switched = on || step !== null;
 
@@ -177,7 +178,7 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
         </div>
       )}
 
-      {on && state.phones.some((phone) => phone.can.includes('approve')) && (
+      {on && approves && (
         <div style={{ ...column, gap: 2 }}>
           <label style={{ ...row, ...body }}>
             <input type="checkbox" data-phone-always checked={state.always} onChange={(e) => { void act(window.cth.phoneAlways(e.target.checked)); }} />
@@ -186,7 +187,7 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
           <p style={small}>{t('settings.phone.alwaysNote', { button: t('phone.approval.card.terminal') })}</p>
         </div>
       )}
-      {on && state.approvalsAtDesk && <p style={small} data-phone-at-desk>{t('settings.phone.approvalsAtDesk')}</p>}
+      {on && state.approvalsAtDesk && <p style={small} data-phone-at-desk>{t('settings.phone.approvalsAtDesk')}{approves && ` ${t('settings.phone.approvalsAtDeskStill')}`}</p>}
       {!state.floor && <Record lang={i18n.language} />}
 
       {!state.floor && (on || state.address || state.phones.length > 0) && (asking === 'removeAll' ? (

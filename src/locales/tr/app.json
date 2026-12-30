@@ -1104,7 +1104,8 @@
       },
       "always": "Bilgisayar başındayken Codex ve yardımcıları da telefondan yanıtla",
       "alwaysNote": "Telefon yanıt verebildiği sürece terminalleri soru göstermez. Bilgisayarda yanıtlamak için önce karttaki “{{button}}” düğmesine basın. Claude Code'un kendi soruları iki yerde de görünür, bu ayara gerek duymaz.",
-      "approvalsAtDesk": "Bu bilgisayar uzakta olup olmadığınızı anlayamıyor, bu yüzden bildirimler gönderilmeyebilir. Claude Code'un kendi soruları yine de her zaman telefondan yanıtlanabilir. Codex ve yardımcılar için yukarıdaki ayarı açın."
+      "approvalsAtDesk": "Bu bilgisayar uzakta olup olmadığınızı anlayamıyor, bu yüzden bildirimler gönderilmeyebilir.",
+      "approvalsAtDeskStill": "Claude Code'un kendi soruları yine de her zaman telefondan yanıtlanabilir. Codex ve yardımcılar için yukarıdaki ayarı açın."
     }
   },
   "commandCenter": {

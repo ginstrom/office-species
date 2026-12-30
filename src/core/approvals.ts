@@ -243,6 +243,8 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
   const askedAt = new Map<string, number>();
   /** When somebody last typed what could be an answer: Claude Code's prompt can be there before its hook gets here. */
   const answeredAt = new Map<string, number>();
+  /** Until when Claude Code's notice may still come about a prompt that a phone has answered. */
+  const noticeOwed = new Map<string, number>();
   const settledListeners = new Set<(id: string, how: Settled) => void>();
   const changeListeners = new Set<() => void>();
   const returnedListeners = new Set<(held: Held) => void>();
@@ -515,6 +517,7 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
           if (twin !== a && twin.agent === agent && twin.match === match) (twin.near ??= new Set()).add(decision);
         }
       }
+      if (asksToo(entry) && !entry.seen) noticeOwed.set(agent, entry.held.at + NOTICE_MS);
       if (!helper) each([() => host.attention.answered(agent)]);
       if (a.how) say(a, a.how);
       // No further end of turn comes to say it, and a denied command can't run.
@@ -535,7 +538,10 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
         if (!on() || o.helper || classifyHook(event, o.message, o.notificationType) !== 'needsHuman') return;
         for (const w of [...waiting.values(), ...atDesk.flatMap((d) => d.open ?? [])]) if (own(w)) w.seen = true;
         const mine = [...waiting.values(), ...atDesk.filter((d) => !d.gone)].some(own);
-        if (!mine && [...answered.values()].some(own)) each([() => host.attention.answered(agent)]);
+        // It comes even if the tool has run by now. Only one does, so the next is about another prompt.
+        const owed = !mine && host.now() <= (noticeOwed.get(agent) ?? -Infinity);
+        if (!mine) noticeOwed.delete(agent);
+        if (!mine && (owed || [...answered.values()].some(own))) each([() => host.attention.answered(agent)]);
         else if (!mine && host.now() - (askedAt.get(agent) ?? -Infinity) > NOTICE_MS) putAtDesk({ agent, why: 'no-hook' });
         return;
       }
@@ -558,6 +564,7 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
     noteTerminal(agent, up) {
       if (up) return;
       answeredAt.delete(agent);
+      noticeOwed.delete(agent);
       ended((m) => m.agent === agent);
     },
 

@@ -1203,6 +1203,24 @@ test('Settings chooses whether phones also answer Codex and helpers at the desk,
   assert.deepEqual([o.phone.approvals.always(), saved(), replies], [false, undefined, [null]]);
 });
 
+test('turning that off holds even if it can’t be saved, and is saved as soon as it can', async (t) => {
+  const o = await app(t, ['command', 'approve']);
+  const file = path.join(o.home, 'userData', 'phone', 'office.json');
+  const saved = () => JSON.parse(fs.readFileSync(file, 'utf8')).always;
+  await o.call('phone:always', { on: true });
+  const real = fs.renameSync;
+  t.after(() => { fs.renameSync = real; });
+  fs.renameSync = (from, to) => { if (to === file) throw new Error('full'); return real(from, to); };
+  const got = await o.call('phone:always', { on: false });
+  assert.deepEqual([got.error, got.state.always, o.phone.approvals.always(), saved()], ['not-saved', false, false, true]);
+  assert.deepEqual([(await o.call('phone:always', { on: true })).error, o.phone.approvals.always()], ['not-saved', false]);
+  await o.phone.tick();
+  assert.equal(saved(), true);
+  fs.renameSync = real;
+  await o.phone.tick();
+  assert.equal(saved(), undefined);
+});
+
 test('a reply goes to the office for the job as the phone saw it waiting', async (t) => {
   const replies = [];
   const o = await office(t);

@@ -1104,7 +1104,8 @@
       },
       "always": "Répondre aussi à Codex et aux assistants depuis le téléphone quand je suis à l’ordinateur",
       "alwaysNote": "Leurs terminaux n’affichent aucune question tant que le téléphone peut répondre. Pour répondre sur l’ordinateur, appuyez d’abord sur « {{button}} » sur la carte. Les questions de Claude Code lui-même s’affichent aux deux endroits et n’en ont pas besoin.",
-      "approvalsAtDesk": "Cet ordinateur ne peut pas savoir si vous êtes absent, les alertes risquent donc de ne pas partir. Vous pouvez quand même répondre à tout moment depuis le téléphone aux questions de Claude Code lui-même. Pour Codex et les assistants, activez le réglage ci-dessus."
+      "approvalsAtDesk": "Cet ordinateur ne peut pas savoir si vous êtes absent, les alertes risquent donc de ne pas partir.",
+      "approvalsAtDeskStill": "Vous pouvez quand même répondre à tout moment depuis le téléphone aux questions de Claude Code lui-même. Pour Codex et les assistants, activez le réglage ci-dessus."
     }
   },
   "commandCenter": {

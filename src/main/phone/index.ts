@@ -136,6 +136,8 @@ export function createPhone(host: PhoneHost): Phone {
   let ticks = 0;
   /** It was turned off, and the file still says on. */
   let unsavedOff = false;
+  /** Phones no longer have Codex's and helpers' requests at the desk, and the file still says they do. */
+  let unsavedAlways = false;
   /** Stops listening to the window that has setup open. */
   let unwatch: (() => void) | null = null;
 
@@ -447,6 +449,7 @@ export function createPhone(host: PhoneHost): Phone {
       saveOff();
       if (!unsavedOff) push();
     }
+    if (unsavedAlways && writeOfficeFile(host.dir, file)) unsavedAlways = false;
     if (asleep || !server || !file.on) return;
     try {
       if (owner && (owner.isDestroyed() || host.visible?.(owner) === false)) closeSetup();
@@ -534,6 +537,7 @@ export function createPhone(host: PhoneHost): Phone {
     gate = null;
     file = { on: false };
     unsavedOff = false;
+    unsavedAlways = false;
     error = undefined;
     // What was set aside earlier holds old keys.
     for (const name of readdirSync(host.dir)) if (name.includes('.unreadable-')) rmSync(join(host.dir, name), { recursive: true, force: true });
@@ -678,8 +682,11 @@ export function createPhone(host: PhoneHost): Phone {
     const { always: _, ...rest } = file;
     const next: OfficeFile = on ? { ...rest, always: true } : rest;
     const kept = writeOfficeFile(host.dir, next);
-    // Not saved: turning it off holds for now all the same, and turning it on doesn't.
-    if (kept || !on) file = next;
+    // Not saved: turning it off holds all the same and is tried again, and turning it on doesn't.
+    if (kept || !on) {
+      file = next;
+      unsavedAlways = !kept;
+    }
     accessChanged();
     return saved(kept);
   });

@@ -541,6 +541,9 @@ async function realApp() {
     assert.equal(await asked.printed(), '');
     await cardGone();
     await turnOver();
+    await ui.run(`(window.dispatchEvent(new CustomEvent('cth:show-terminal')), true)`);
+    await ui.until('Settings to close', () => ui.run(`!document.querySelector('[data-phone-section]')`));
+    await phone.tell('go', { to: '#/', selector: 'main section' });
   }
 
   try {

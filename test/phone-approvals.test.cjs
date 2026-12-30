@@ -766,6 +766,32 @@ test('the notification that follows a request by six seconds is the request’s'
   assert.deepEqual(o.desk, { pig: 'no-hook' });
 });
 
+test('Claude Code’s notice about a prompt that a phone has answered comes late, and says nothing, but only once', async () => {
+  const o = office({ away: false });
+  const a = o.ask();
+  o.later(3000);
+  await a.answer('allow');
+  o.ran();
+  o.hook('Stop');
+  o.answered.length = 0;
+  o.later(3000);
+  o.hook('Notification', PROMPT);
+  assert.deepEqual([o.answered, o.desk], [['pig'], {}]);
+  o.hook('Notification', PROMPT);
+  assert.deepEqual(o.answered, ['pig'], 'another is about another prompt');
+
+  // One that came before the answer isn't waited for again.
+  const p = office({ away: false });
+  const b = p.ask();
+  p.later(6000);
+  p.hook('Notification', PROMPT);
+  await b.answer('allow');
+  p.ran();
+  p.answered.length = 0;
+  p.hook('Notification', PROMPT);
+  assert.deepEqual(p.answered, []);
+});
+
 test('a helper’s answer says nothing about its parent’s own prompt', async () => {
   const o = office();
   const a = o.ask({ helper: 'h1' });

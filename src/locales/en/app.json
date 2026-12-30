@@ -1115,7 +1115,8 @@
       },
       "always": "Also answer Codex and helpers from the phone while I'm at the computer",
       "alwaysNote": "Their terminals show no question while the phone can answer. To answer at the computer, press “{{button}}” on the card first. Claude Code's own questions show in both places, so they don't need this.",
-      "approvalsAtDesk": "This computer cannot tell whether you are away, so alerts may not be sent. Claude Code's own questions can still be answered from a phone at any time. For Codex and helpers, turn on the setting above."
+      "approvalsAtDesk": "This computer cannot tell whether you are away, so alerts may not be sent.",
+      "approvalsAtDeskStill": "Claude Code's own questions can still be answered from a phone at any time. For Codex and helpers, turn on the setting above."
     }
   },
   "commandCenter": {

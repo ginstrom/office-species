@@ -1104,7 +1104,8 @@
       },
       "always": "Codex und Helfer auch vom Telefon aus beantworten, während ich am Rechner bin",
       "alwaysNote": "Ihre Terminals zeigen keine Frage, solange das Telefon antworten kann. Um am Rechner zu antworten, drücke zuerst „{{button}}“ auf der Karte. Fragen von Claude Code selbst erscheinen an beiden Orten und brauchen das nicht.",
-      "approvalsAtDesk": "Dieser Rechner erkennt nicht, ob du weg bist, daher werden Benachrichtigungen vielleicht nicht gesendet. Fragen von Claude Code selbst kannst du trotzdem jederzeit am Telefon beantworten. Für Codex und Helfer schalte die Einstellung darüber ein."
+      "approvalsAtDesk": "Dieser Rechner erkennt nicht, ob du weg bist, daher werden Benachrichtigungen vielleicht nicht gesendet.",
+      "approvalsAtDeskStill": "Fragen von Claude Code selbst kannst du trotzdem jederzeit am Telefon beantworten. Für Codex und Helfer schalte die Einstellung darüber ein."
     }
   },
   "commandCenter": {

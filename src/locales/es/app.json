@@ -1104,7 +1104,8 @@
       },
       "always": "Responder también a Codex y a los ayudantes desde el teléfono mientras estoy en el ordenador",
       "alwaysNote": "Sus terminales no muestran ninguna pregunta mientras el teléfono pueda responder. Para responder en el ordenador, pulsa antes «{{button}}» en la tarjeta. Las preguntas del propio Claude Code aparecen en ambos sitios y no lo necesitan.",
-      "approvalsAtDesk": "Este ordenador no puede saber si te has ido, así que puede que no se envíen avisos. Aun así, puedes responder desde el teléfono en cualquier momento a las preguntas del propio Claude Code. Para Codex y los ayudantes, activa el ajuste de arriba."
+      "approvalsAtDesk": "Este ordenador no puede saber si te has ido, así que puede que no se envíen avisos.",
+      "approvalsAtDeskStill": "Aun así, puedes responder desde el teléfono en cualquier momento a las preguntas del propio Claude Code. Para Codex y los ayudantes, activa el ajuste de arriba."
     }
   },
   "commandCenter": {
