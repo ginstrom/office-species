@@ -5243,6 +5243,12 @@ const agentDemand = new AgentDemand({
     // Preparing the start marked them awake. They're still asleep, and can still be woken.
     if (!result.ok && (how || startGate.holds(id))) { hive.setSleeping(id, true); writeFleetSnapshot(); }
     if (!result.ok) throw new (how && !how.fresh && !how.unbegun && !result.cliMissing && /could not be resumed/.test(result.error ?? '') ? NoSession : Error)(result.error ?? `${id} could not start`);
+    // Starting it cleared the mark, so a person archived it since. It stays archived.
+    if (hive.registry().agents[id]?.archived) {
+      ptyManager.kill(opts.id);
+      teardownPty(opts.id, 'archive');
+      throw new Error(`${id} was archived while it was starting`);
+    }
     liveWebContents()?.send('hive:agentSpawned', spawnedCard({ ...a, id, ptyId: opts.id, command: recipeCommand, args: opts.args, provider }));
   },
   stop: (id) => {
@@ -6324,6 +6330,12 @@ ipcMain.handle('hive:setArchived', (_evt, id: unknown, archived: unknown) => {
   if (typeof id !== 'string') return { ok: false, error: 'invalid id' };
   if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
   hive.setArchived(id, archived === true);
+  // One that was waking up may have got its terminal since the window ended what it knew of.
+  const late = archived === true ? ptyForAgent(id) : undefined;
+  if (late) {
+    ptyManager.kill(late);
+    teardownPty(late, 'archive');
+  }
   writeFleetSnapshot(); // the bear reads who is there from it
   return { ok: true };
 });
