@@ -4,7 +4,7 @@ export type { PtyOwner };
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { delimiter, join, win32 } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { endBeforeExit, ensureKilled, hardKillTree } from './procKill';
+import { ensureKilled, hardKillTree, KILL_GRACE_MS, killOwnChildren } from './procKill';
 import type { AgentLedger } from './staleAgents';
 import { expandTilde } from './fs';
 import { buildPtyEnv } from './ptyEnv';
@@ -435,8 +435,8 @@ export function forceClosePty(proc: pty.IPty, platform: NodeJS.Platform = proces
 
 export class PtyManager {
   private sessions = new Map<string, PtySession>();
-  /** Every child that hasn't been seen to exit, also after its session was
-   *  killed and forgotten: the app can't exit while one lives (endChildren). */
+  /** Every child whose exit hasn't been reported, also after its session was
+   *  killed and forgotten: the app waits for them (endChildren). */
   private children = new Set<number>();
   /** Dead-session reaper timer (lazy-started on first spawn, cleared by
    *  killAll). node-pty's close chain occasionally never completes: the app
@@ -1213,12 +1213,26 @@ export class PtyManager {
     this.sessions.clear();
   }
 
-  /** The last thing before the app exits: whoever hasn't gone within the grace
-   *  is force-killed, or the app would wait for them. */
-  endChildren(): void {
-    // A quit from a window that can't be asked comes here without killAll, and
-    // a restart may have started somebody since: they're asked to go first.
+  /** The last thing before the app exits (#52). Everybody is asked to go, and
+   *  whoever is still there after the grace is force-killed.
+   *
+   *  It ends when every exit has been REPORTED, not when the processes are gone:
+   *  - node-pty waits, on the main thread, for each child still alive when the
+   *    app exits, and the timer of ensureKilled doesn't run any more by then. One
+   *    that ignored the hang-up kept the app open for as long as it lived.
+   *  - a report that arrives once JavaScript has ended throws inside node-pty,
+   *    and the app aborts or gets stuck.
+   *  So it must not block: the reports come in on the event loop. */
+  async endChildren(graceMs = KILL_GRACE_MS): Promise<void> {
+    // A quit from a window that can't be asked comes here without killAll.
     if (this.sessions.size) this.killAll();
-    endBeforeExit(this.children);
+    if (process.platform === 'win32') return; // killAll has swept the trees
+    const reported = async (ms: number): Promise<boolean> => {
+      for (const until = Date.now() + ms; this.children.size && Date.now() < until;) await new Promise((r) => setTimeout(r, 25));
+      return !this.children.size;
+    };
+    if (await reported(graceMs)) return;
+    killOwnChildren(this.children);
+    await reported(1_000);
   }
 }
