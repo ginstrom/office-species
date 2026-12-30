@@ -376,12 +376,19 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
     const groups = new Map<string, Row[]>();
     for (const row of state.rows) {
       if (row.state !== 'wait' || sending.has(row.id)) continue;
-      // Back at its terminal before anything was sent. If you leave again, the phone hears of it then.
-      if (row.approval && row.tries === 0 && !deps.approvals?.().some((a) => a.id === row.approval)) continue;
       const phone = deps.store.get(row.device);
       const wanted = phone && reachable(phone).includes(row.kind);
       const front = deps.front(row.device);
       const last = seen.get(row.device) ?? -Infinity;
+      // Back at its terminal before anything got through. If you leave again, the phone hears of it then, with all its
+      // tries. Not if one may have arrived: the app has been opened since.
+      if (row.approval && !(row.first !== undefined && last >= row.first) && !deps.approvals?.().some((a) => a.id === row.approval)) {
+        row.tries = 0;
+        delete row.first;
+        delete row.next;
+        delete row.wait;
+        continue;
+      }
       if (
         !wanted || row.tries >= TRIES_AT.length || lifetime(row, at) <= 0 ||
         // Somebody has been at the computer since the job ended, or had the app in front: they have had their

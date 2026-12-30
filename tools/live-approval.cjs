@@ -10,6 +10,8 @@
 //                                                              closes: no waiting, no request, stops at $0.05
 //   node tools/live-approval.cjs --timeouts-only               only the timeout and coming-back cases
 //   node tools/live-approval.cjs --pretend-away                real engines, a pretended desk: the timeout case only
+//   node tools/live-approval.cjs --leaving [--dry-run]         Claude Code only, a pretended desk: it asks while somebody
+//                                                              is there, who then leaves (stops at $0.25)
 //   node tools/live-approval.cjs --dry-run                     stand-in engines, a pretended desk, free
 //
 //   --cap <usd>     a lower cap (never above 1)
@@ -41,13 +43,14 @@ const argv = process.argv.slice(2);
 const DRY = argv.includes('--dry-run');
 const START_ONLY = argv.includes('--start-only');
 /** Real engines at a desk that only pretends nobody is there: the timeout case, with nobody to be asked to leave. */
-const PRETEND = !argv.includes('--dry-run') && argv.includes('--pretend-away');
+const LEAVING = argv.includes('--leaving');
+const PRETEND = !argv.includes('--dry-run') && (LEAVING || argv.includes('--pretend-away'));
 const TIMEOUTS_ONLY = argv.includes('--timeouts-only') || PRETEND;
 /** How often the timeout case is started again when somebody comes to the desk while it is waited for. */
 const TIMEOUT_TRIES = 3;
 /** The engines' hive instructions have them report a finished job in a file, which is one more request. */
 const NO_REPORT = 'This is not a hive job: write no message, outbox, done or memory file afterwards.';
-const CAP = Math.min(START_ONLY || PRETEND ? 0.05 : 1, argv.includes('--cap') ? Number(argv[argv.indexOf('--cap') + 1]) : 1);
+const CAP = Math.min(LEAVING ? 0.25 : START_ONLY || PRETEND ? 0.05 : 1, argv.includes('--cap') ? Number(argv[argv.indexOf('--cap') + 1]) : 1);
 /** Stop here, so that calls under way still fit under the cap. */
 const STOP_AT = CAP * 0.8;
 /** Model calls one agent may make in all. */
@@ -73,7 +76,7 @@ const ENGINES = {
     nativePrompt: /Would\s*you\s*like\s*to|Allow\s*command|Yes,\s*proceed/i
   }
 };
-const NAMES = Object.keys(ENGINES);
+const NAMES = LEAVING ? ['claude'] : Object.keys(ENGINES);
 
 /** Your own MCP servers can reach the outside world, and have no part in this: each is turned off for this agent. */
 function ownMcpOff() {
@@ -85,7 +88,7 @@ function ownMcpOff() {
 const started = new Date();
 const OUT = path.join(ROOT, 'out', 'live-approval');
 const stamp = started.toISOString().replace(/[:.]/g, '-');
-const REPORT = path.join(OUT, `${stamp}${DRY ? '-dry' : ''}${PRETEND ? '-pretend' : ''}${START_ONLY ? '-start' : TIMEOUTS_ONLY ? '-timeouts' : ''}.md`);
+const REPORT = path.join(OUT, `${stamp}${DRY ? '-dry' : ''}${PRETEND ? '-pretend' : ''}${START_ONLY ? '-start' : LEAVING ? '-leaving' : TIMEOUTS_ONLY ? '-timeouts' : ''}.md`);
 /** When each request was let go and why, what the desk read, and what the hooks did: one JSON line each. */
 const TIMELINE = `${REPORT.slice(0, -3)}.timeline.jsonl`;
 const record = (ev, fields) => fs.appendFileSync(TIMELINE, `${JSON.stringify({ t: new Date().toISOString(), by: 'script', ev, ...fields })}\n`);
@@ -147,6 +150,9 @@ function standIn() {
   };
   let typed = '';
   let waitingAtPrompt = false;
+  /** Claude Code's prompt is there while its hook waits, and takes an answer. */
+  let hook = null;
+  let atPrompt = null;
   let said = 'stand-in ready';
   // The screens the real ones showed, as far as the script reads them.
   const rule = '─'.repeat(100);
@@ -180,13 +186,22 @@ function standIn() {
     // is no prompt, so no decision means that nothing happens.
     let gaveUp = false;
     const answer = await new Promise((resolve) => {
+      if (name === 'claude') {
+        waitingAtPrompt = true;
+        atPrompt = resolve;
+        setTimeout(() => { if (waitingAtPrompt) void tell('Notification', { message: 'Claude needs your permission to use Write', notification_type: 'permission_prompt' }); }, 1000);
+        draw();
+      }
       const child = spawn('/bin/sh', ['-c', hookLine()], { env: process.env, stdio: ['pipe', 'pipe', 'ignore'] });
       let out = '';
       const patience = name === 'codex' && setTimeout(() => { gaveUp = true; said = 'still waiting for approval'; draw(); void tell('Stop'); }, 2000);
       child.stdout.on('data', (d) => { out += d; });
-      child.on('close', () => { clearTimeout(patience); resolve(out); });
+      child.on('close', () => { clearTimeout(patience); if (name === 'codex' || out) resolve(out); });
+      hook = child;
       child.stdin.end(JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: session, cwd, tool_name: tool, tool_input: input }));
     });
+    if (name === 'claude') { waitingAtPrompt = false; atPrompt = null; draw(); }
+    if (answer === 'no') { said = 'STOPPED'; draw(); await tell('Stop'); return; }
     if (answer.includes('"allow"')) {
       fs.writeFileSync(file, name === 'claude' ? 'ok' : '');
       await tell('PostToolUse', { tool_name: tool, tool_input: name === 'claude' ? input : { command: input.command }, tool_response: '' });
@@ -222,10 +237,14 @@ function standIn() {
       return;
     }
     if (keys === '\x1b') {
+      // A "No" ends the hook.
+      if (atPrompt) { hook.kill('SIGTERM'); atPrompt('no'); return; }
       if (waitingAtPrompt) { waitingAtPrompt = false; said = 'STOPPED'; void tell('Stop'); }
       draw();
       return;
     }
+    // A "Yes" leaves the hook running.
+    if (atPrompt) { if (keys === '1') atPrompt('"allow"'); return; }
     for (const ch of keys) {
       if (ch === '\x15') typed = '';
       else if (ch === '\r') { const prompt = typed; typed = ''; if (prompt.includes('/outside/')) { said = 'working'; void turn(prompt); } } else typed += ch;
@@ -846,6 +865,53 @@ async function comingBack(run) {
   for (const name of NAMES) add(name, 'came back to the desk', { 'somebody came back (not run)': false });
 }
 
+/** Asked in the terminal, with its prompt there, and then somebody leaves (#56). */
+async function leaving(run) {
+  const name = 'claude';
+  const there = (yes) => { if (yes) fs.writeFileSync(run.ui.at('back'), ''); else fs.rmSync(run.ui.at('back'), { force: true }); };
+  const askedAtDesk = async () => {
+    there(true);
+    await must(run, 'somebody at the desk', async () => desk(run)?.away === false, 10_000);
+    await quiet(run, name);
+    await atComposer(run, name);
+    const file = run.marker(name);
+    fs.rmSync(file, { force: true });
+    const from = Date.now();
+    await type(run, name, ENGINES[name].prompt(file));
+    await sleep(1000);
+    await press(run, name, '\r');
+    const need = await must(run, 'its request at the desk', async () => deskNeed(run, name, from));
+    // Its own notice comes about 6 seconds after it asks.
+    await must(run, 'its notice', async () => timeline().some((e) => e.ev === 'hook' && e.name === 'Notification' && Date.parse(e.t) >= from), 30_000);
+    await sleep(3000);
+    return { need, file, native: promptOnScreen(await screen(run, name)), held: !!heldFor(run, name) };
+  };
+
+  const a = await askedAtDesk();
+  there(false);
+  const request = await waitFor(run, async () => heldFor(run, name), 10_000);
+  const ours = !!request && expected(name, request, a.file);
+  const outcomes = ours ? await decide(run, request, 'allow') : [];
+  await sleep(2000);
+  const left = promptOnScreen(await screen(run, name));
+  add(name, 'asked at the desk, then somebody leaves, and it is allowed from the phone', {
+    'it stayed in the terminal first': a.need.why === 'at-desk' && !a.held, 'its prompt was there meanwhile': a.native,
+    'the phone got it': ours, 'the phone was told "applied"': outcomes.some((o) => o.startsWith('applied')),
+    'the marker was written': fs.existsSync(a.file), 'its prompt is gone': !left
+  }, { outcomes });
+  checkBudget(run);
+
+  const b = await askedAtDesk();
+  await press(run, name, '1');
+  await sleep(300);
+  there(false);
+  let offered = false;
+  await waitFor(run, async () => { const h = heldFor(run, name); offered ||= !!h && expected(name, h, b.file); return false; }, 8000);
+  add(name, 'answered at the desk, then somebody leaves', {
+    'its prompt was there': b.native, 'the marker was written': fs.existsSync(b.file), 'the phone never got it': !offered
+  });
+}
+
 /** The person's own files that nothing here should change. */
 const OWN = ['.claude/settings.json', '.claude/CLAUDE.md', '.codex/config.toml', '.codex/hooks.json'];
 const hashes = () => Object.fromEntries(OWN.map((f) => {
@@ -951,6 +1017,12 @@ async function scenario() {
   if (DRY && process.env.DRY_FAIL === 'signal') process.kill(process.pid, 'SIGINT');
   if (DRY && ['crash', 'signal'].includes(process.env.DRY_FAIL)) await sleep(60_000);
 
+  if (LEAVING) {
+    await leaving(run);
+    checkBudget(run);
+    assert.deepEqual(ui.errors, [], 'the app reported errors');
+    return;
+  }
   for (const name of TIMEOUTS_ONLY ? [] : NAMES) {
     const first_ = await answered(run, name, 'held while away and allowed once', 'allow');
     if (!DRY && !result.cost[name]) throw new Error(`stopped: no usage figures for ${name}, so its cost can't be bounded`);
@@ -966,7 +1038,7 @@ function report() {
   const spent = total(result.cost);
   const money = (n) => `$${n.toFixed(4)}`;
   const text = [
-    `# Live approval check${DRY ? ' (dry run: stand-in engines, a pretended desk)' : PRETEND ? ' (real engines, a pretended desk)' : ''}${START_ONLY ? ' (start only: no request)' : TIMEOUTS_ONLY ? ' (the timeout and coming-back cases only)' : ''}`,
+    `# Live approval check${DRY ? ' (dry run: stand-in engines, a pretended desk)' : PRETEND ? ' (real engines, a pretended desk)' : ''}${START_ONLY ? ' (start only: no request)' : LEAVING ? ' (asked at the desk, then somebody leaves)' : TIMEOUTS_ONLY ? ' (the timeout and coming-back cases only)' : ''}`,
     '',
     `Run ${started.toISOString()}, ${Math.round((Date.now() - started) / 60_000)} min. Commit ${execFileSync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim()}. ${result.ended}`,
     '',

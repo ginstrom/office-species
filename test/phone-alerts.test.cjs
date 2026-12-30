@@ -667,7 +667,7 @@ test('a row whose ID is not one of ours is not read', async (t) => {
 });
 
 test('a prompt that goes to the phone each time somebody leaves is told once, and not lost if they come back first', async (t) => {
-  for (const early of [false, true]) {
+  for (const early of [false, 'in front', 'not sent']) {
     const env = setup(t);
     const { createAttention } = loadTs('src/core/attention.ts');
     const { createApprovalDesk } = loadTs('src/core/approvals.ts');
@@ -691,7 +691,17 @@ test('a prompt that goes to the phone each time somebody leaves is told once, an
     approvals.noteHook('pig', 'Notification', { session: 's1', ...notice });
     await look(SECOND);
     assert.equal(service.received.length, 0);
-    if (early) {
+    if (early === 'not sent') {
+      let tried = 0;
+      env.send = async () => { tried++; throw Object.assign(new Error('busy'), { statusCode: 503 }); };
+      env.locked = true;
+      await look(SECOND);
+      assert.equal(tried, 1);
+      env.locked = false;
+      await look(10 * SECOND);
+      env.send = undefined;
+    }
+    if (early === 'in front') {
       // The app was in front on the phone, so nothing was sent before they came back.
       env.front.add(env.phones[0].id);
       env.locked = true;

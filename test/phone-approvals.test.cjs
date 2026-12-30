@@ -936,7 +936,7 @@ test('beside a helper’s prompt, one answer may have been this one’s, so no p
 });
 
 test('a key that may answer the prompt keeps it from the phone, though the prompt may still be there', () => {
-  for (const key of ['y', 'n', '\x1bOM', '\x1b[13;129u', '\x1b[Z']) {
+  for (const key of ['y', 'n', '\x1bOM', '\x1b[13;129u', '\x1b[Z', '\x1b\r']) {
     const { o, hook } = open();
     o.approvals.noteKeys('pig', key);
     assert.deepEqual([hook.replies, o.desk], [[null], { pig: 'at-desk' }], JSON.stringify(key));
@@ -953,6 +953,17 @@ test('an answer typed before the hook got here: it may be to this very prompt, s
   assert.equal(o.ask().open, false);
   o.later(1);
   assert.equal(o.ask({ input: { command: 'pwd' } }).open, true);
+});
+
+test('the Enter that sent a message, or answered the prompt before, isn’t an answer to the next one', () => {
+  for (const event of ['UserPromptSubmit', 'PreToolUse']) {
+    const o = office({ away: false });
+    o.approvals.noteKeys('pig', '\r');
+    o.hook(event, { tool: 'Bash', helper: 'h1' });
+    assert.equal(o.ask().open, false, 'a helper’s step says nothing');
+    o.hook(event, { tool: 'Bash' });
+    assert.equal(o.ask({ input: { command: 'pwd' } }).open, true, event);
+  }
 });
 
 test('a listener that looks again as prompts change hands breaks nothing', () => {

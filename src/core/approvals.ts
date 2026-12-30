@@ -225,7 +225,7 @@ interface AtDesk {
   open?: Waiting;
 }
 /** Keys that may answer Claude Code's prompt too. Not sure enough to say that it's gone, but no phone gets it after one. */
-const MAY_ANSWER = /^(?:[yn]|\x1bOM|\x1b\[13(?:;\d+)?u|\x1b\[Z)$/i;
+const MAY_ANSWER = /^(?:[yn]|\x1bOM|\x1b\[13(?:;\d+)?u|\x1b\[Z|\x1b[\r\n])$/i;
 /** Dropped requests have no prompt in any terminal. */
 const asks = (d: AtDesk): boolean => d.why !== 'dropped';
 
@@ -527,6 +527,8 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
         else if (!mine && host.now() - (askedAt.get(agent) ?? -Infinity) > NOTICE_MS) putAtDesk({ agent, why: 'no-hook' });
         return;
       }
+      // The key was for what came before this step: a message that was sent, or an earlier prompt.
+      if (!o.helper && (event === 'UserPromptSubmit' || event === 'PreToolUse')) answeredAt.delete(agent);
       if (event === 'SessionEnd' || (event === 'SessionStart' && o.source !== 'compact')) return ended(o.helper ? own : (m) => m.agent === agent);
       if (TURN_ENDS.has(event) || (event === 'SubagentStop' && o.helper)) {
         // Codex's model may end its turn while the hook still waits (seen with 0.180.0). After an agent's own `Stop`
