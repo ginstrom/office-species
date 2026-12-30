@@ -130,8 +130,9 @@ half typed line or an open menu in the boss's terminal are the likely reasons. T
 your message in. Closing a job doesn't answer or dismiss anything in a terminal either.
 
 **In Claude Code, an agent writes its own "done" or "can't be done" report without asking.** Only that: a new file
-in its own outbox, written with the Write tool, addressed to you, about a job that is its to report, with no link and
-no other field. Anything else is asked about as before, and your own deny and ask rules still hold. Codex agents are
+in its own outbox, written with the Write tool, addressed to you, about a job that is its to report. It may say which file
+the result is in, which the app only ever shows in its folder. A web address or any other field is asked about, and so
+is anything else, as before. Your own deny and ask rules still hold. Codex agents are
 asked as before.
 
 **When the boss stops and the job isn't finished,** the job says it's waiting for you, with the last thing he said, on

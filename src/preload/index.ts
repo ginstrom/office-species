@@ -1454,7 +1454,9 @@ const api = {
   onCloseRequested: (cb: (info: CloseRequest) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, info: CloseRequest) => cb(info);
     ipcRenderer.on('app:closeRequested', listener);
-    return () => ipcRenderer.removeListener('app:closeRequested', listener);
+    // Main holds the question until somebody is here to take it.
+    ipcRenderer.send('app:closeListening', true);
+    return () => { ipcRenderer.send('app:closeListening', false); ipcRenderer.removeListener('app:closeRequested', listener); };
   },
   /** Who needs you, as main works it out. */
   attentionNow: (): Promise<AttentionNow> => ipcRenderer.invoke('attention:now'),

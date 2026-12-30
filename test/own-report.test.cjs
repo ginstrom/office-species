@@ -37,10 +37,20 @@ test('any other content is asked about as before', (t) => {
     { to: 'pig' }, { to: 'broadcast' }, { to: 'god' }, { act: 'request' }, { act: 'note' }, { act: 'inform' },
     { job: 'job-2' }, { job: undefined }, { subject: '' }, { subject: 7 }, { body: {} },
     // Each of these does more than report.
-    { link: '/etc/passwd' }, { joins: 'job-2' }, { new_job: true }, { runs: 'npm test' }, { stuck: true }, { work: 'x' }
+    { joins: 'job-2' }, { new_job: true }, { runs: 'npm test' }, { stuck: true }, { work: 'x' }
   ]) assert.equal(o.may({}, { ...REPORT, ...change }), false, JSON.stringify(change));
   for (const content of ['', 'null', '[]', '"done"', '{"to":"human",}', JSON.stringify(REPORT) + ' x']) assert.equal(o.may({}, content), false, content);
   assert.equal(o.may({}, { ...REPORT, body: 'x'.repeat(20_000) }), false);
+});
+
+test('a report may say which file the result is in, but a web address is asked about', (t) => {
+  const o = office(t);
+  const linked = (link) => o.may({}, { to: 'human', act: 'done', job: 'job-1', subject: 'Done', link });
+  for (const link of ['/Users/me/Desktop/result.txt', '~/result.txt', 'C:\\Users\\me\\result.txt']) assert.equal(linked(link), true, link);
+  for (const link of [
+    'https://example.com/?q=secret', 'HTTPS://example.com', ' https://example.com', 'http://example.com', 'file:///etc/passwd', 'javascript:alert(1)',
+    '//server/share', '\\\\server\\share', '/\\server\\share', 'result.txt', ' /result.txt', '/a\nb', '', null, 7, {}, ['/result.txt']
+  ]) assert.equal(linked(link), false, JSON.stringify(link));
 });
 
 test('any other tool is asked about', (t) => {
