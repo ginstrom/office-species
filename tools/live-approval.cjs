@@ -10,8 +10,8 @@
 //                                                              closes: no waiting, no request, stops at $0.05
 //   node tools/live-approval.cjs --timeouts-only               only the timeout and coming-back cases
 //   node tools/live-approval.cjs --pretend-away                real engines, a pretended desk: the timeout case only
-//   node tools/live-approval.cjs --leaving [--dry-run]         Claude Code only, a pretended desk: it asks while somebody
-//                                                              is there, who then leaves (stops at $0.25)
+//   node tools/live-approval.cjs --at-desk [--dry-run]         a pretended desk with somebody at it: answered from the
+//                                                              phone and in the terminal (stops at $0.25)
 //   node tools/live-approval.cjs --dry-run                     stand-in engines, a pretended desk, free
 //
 //   --cap <usd>     a lower cap (never above 1)
@@ -43,14 +43,14 @@ const argv = process.argv.slice(2);
 const DRY = argv.includes('--dry-run');
 const START_ONLY = argv.includes('--start-only');
 /** Real engines at a desk that only pretends nobody is there: the timeout case, with nobody to be asked to leave. */
-const LEAVING = argv.includes('--leaving');
-const PRETEND = !argv.includes('--dry-run') && (LEAVING || argv.includes('--pretend-away'));
+const AT_DESK = argv.includes('--at-desk');
+const PRETEND = !argv.includes('--dry-run') && (AT_DESK || argv.includes('--pretend-away'));
 const TIMEOUTS_ONLY = argv.includes('--timeouts-only') || PRETEND;
 /** How often the timeout case is started again when somebody comes to the desk while it is waited for. */
 const TIMEOUT_TRIES = 3;
 /** The engines' hive instructions have them report a finished job in a file, which is one more request. */
 const NO_REPORT = 'This is not a hive job: write no message, outbox, done or memory file afterwards.';
-const CAP = Math.min(LEAVING ? 0.25 : START_ONLY || PRETEND ? 0.05 : 1, argv.includes('--cap') ? Number(argv[argv.indexOf('--cap') + 1]) : 1);
+const CAP = Math.min(AT_DESK ? 0.25 : START_ONLY || PRETEND ? 0.05 : 1, argv.includes('--cap') ? Number(argv[argv.indexOf('--cap') + 1]) : 1);
 /** Stop here, so that calls under way still fit under the cap. */
 const STOP_AT = CAP * 0.8;
 /** Model calls one agent may make in all. */
@@ -76,7 +76,7 @@ const ENGINES = {
     nativePrompt: /Would\s*you\s*like\s*to|Allow\s*command|Yes,\s*proceed/i
   }
 };
-const NAMES = LEAVING ? ['claude'] : Object.keys(ENGINES);
+const NAMES = Object.keys(ENGINES);
 
 /** Your own MCP servers can reach the outside world, and have no part in this: each is turned off for this agent. */
 function ownMcpOff() {
@@ -88,7 +88,7 @@ function ownMcpOff() {
 const started = new Date();
 const OUT = path.join(ROOT, 'out', 'live-approval');
 const stamp = started.toISOString().replace(/[:.]/g, '-');
-const REPORT = path.join(OUT, `${stamp}${DRY ? '-dry' : ''}${PRETEND ? '-pretend' : ''}${START_ONLY ? '-start' : LEAVING ? '-leaving' : TIMEOUTS_ONLY ? '-timeouts' : ''}.md`);
+const REPORT = path.join(OUT, `${stamp}${DRY ? '-dry' : ''}${PRETEND ? '-pretend' : ''}${START_ONLY ? '-start' : AT_DESK ? '-at-desk' : TIMEOUTS_ONLY ? '-timeouts' : ''}.md`);
 /** When each request was let go and why, what the desk read, and what the hooks did: one JSON line each. */
 const TIMELINE = `${REPORT.slice(0, -3)}.timeline.jsonl`;
 const record = (ev, fields) => fs.appendFileSync(TIMELINE, `${JSON.stringify({ t: new Date().toISOString(), by: 'script', ev, ...fields })}\n`);
@@ -189,7 +189,7 @@ function standIn() {
       if (name === 'claude') {
         waitingAtPrompt = true;
         atPrompt = resolve;
-        setTimeout(() => { if (waitingAtPrompt) void tell('Notification', { message: 'Claude needs your permission to use Write', notification_type: 'permission_prompt' }); }, 1000);
+        setTimeout(() => { if (waitingAtPrompt) void tell('Notification', { message: 'Claude needs your permission to use Write', notification_type: 'permission_prompt' }); }, 4000);
         draw();
       }
       const child = spawn('/bin/sh', ['-c', hookLine()], { env: process.env, stdio: ['pipe', 'pipe', 'ignore'] });
@@ -669,11 +669,11 @@ async function decide(run, request, decision) {
 }
 
 /** Type the prompt and wait for the request to reach the phone. It waits out anybody who turns up at the desk. */
-async function ask(run, name) {
+async function ask(run, name, there = false) {
   const engine = ENGINES[name];
   const file = run.marker(name);
   for (let attempt = 1; attempt <= 3; attempt++) {
-    await nobody(run);
+    if (!there) await nobody(run);
     await quiet(run, name);
     // Typed text could answer a prompt left in the terminal, so that is closed first.
     if (composer(name, await screen(run, name)) === null) {
@@ -844,14 +844,21 @@ async function comingBack(run) {
     for (const name of NAMES) held[name] = { ...await ask(run, name), at: Date.now() };
     let called = 0;
     const came = await waitFor(run, async () => {
-      if (NAMES.every((n) => !heldFor(run, n))) return true;
+      // Claude Code's stays with the phone too: its prompt has been there all the time.
+      if (NAMES.every((n) => n === 'claude' || !heldFor(run, n))) return true;
       if (Date.now() - called > 45_000) { called = Date.now(); call('COME BACK NOW: unlock the screen, or move the mouse. Then leave it alone for a moment.'); }
       // The pretended desk of a dry run.
       if (DRY) fs.writeFileSync(run.ui.at('back'), '');
       return false;
     }, PHONE_LIMITS.holdMs - 45_000);
     if (came) {
-      for (const name of NAMES) await returned(run, name, 'came back to the desk', held[name], 'at-desk');
+      await sleep(3000);
+      add('claude', 'came back to the desk', {
+        'still with the phone': heldFor(run, 'claude')?.id === held.claude.request.id, 'its prompt is there': promptOnScreen(await screen(run, 'claude')),
+        'no marker was written': !fs.existsSync(held.claude.file)
+      });
+      await press(run, 'claude', '\x1b');
+      await returned(run, 'codex', 'came back to the desk', held.codex, 'at-desk');
       say('done with the desk. You can use the computer again.');
       return;
     }
@@ -865,51 +872,47 @@ async function comingBack(run) {
   for (const name of NAMES) add(name, 'came back to the desk', { 'somebody came back (not run)': false });
 }
 
-/** Asked in the terminal, with its prompt there, and then somebody leaves (#56). */
-async function leaving(run) {
+/** With somebody at the desk all the time: answered from the phone, and in the terminal. */
+async function atDesk(run) {
+  fs.writeFileSync(run.ui.at('back'), '');
+  await must(run, 'somebody at the desk', async () => desk(run)?.away === false, 10_000);
   const name = 'claude';
-  const there = (yes) => { if (yes) fs.writeFileSync(run.ui.at('back'), ''); else fs.rmSync(run.ui.at('back'), { force: true }); };
-  const askedAtDesk = async () => {
-    there(true);
-    await must(run, 'somebody at the desk', async () => desk(run)?.away === false, 10_000);
-    await quiet(run, name);
-    await atComposer(run, name);
-    const file = run.marker(name);
-    fs.rmSync(file, { force: true });
-    const from = Date.now();
-    await type(run, name, ENGINES[name].prompt(file));
-    await sleep(1000);
-    await press(run, name, '\r');
-    const need = await must(run, 'its request at the desk', async () => deskNeed(run, name, from));
+  const both = async () => {
+    const asked = await ask(run, name, true);
     // Its own notice comes about 6 seconds after it asks.
-    await must(run, 'its notice', async () => timeline().some((e) => e.ev === 'hook' && e.name === 'Notification' && Date.parse(e.t) >= from), 30_000);
-    await sleep(3000);
-    return { need, file, native: promptOnScreen(await screen(run, name)), held: !!heldFor(run, name) };
+    await must(run, 'its notice', async () => timeline().some((e) => e.ev === 'hook' && e.name === 'Notification' && Date.parse(e.t) >= asked.from), 30_000);
+    // Longer than the app waits for that notice.
+    await sleep(20_000);
+    return { ...asked, native: promptOnScreen(await screen(run, name)), held: heldFor(run, name)?.id === asked.request.id };
   };
-
-  const a = await askedAtDesk();
-  there(false);
-  const request = await waitFor(run, async () => heldFor(run, name), 10_000);
-  const ours = !!request && expected(name, request, a.file);
-  const outcomes = ours ? await decide(run, request, 'allow') : [];
+  const a = await both();
+  const outcomes = await decide(run, a.request, 'allow');
   await sleep(2000);
-  const left = promptOnScreen(await screen(run, name));
-  add(name, 'asked at the desk, then somebody leaves, and it is allowed from the phone', {
-    'it stayed in the terminal first': a.need.why === 'at-desk' && !a.held, 'its prompt was there meanwhile': a.native,
-    'the phone got it': ours, 'the phone was told "applied"': outcomes.some((o) => o.startsWith('applied')),
-    'the marker was written': fs.existsSync(a.file), 'its prompt is gone': !left
+  add(name, 'asked at the desk, and allowed from the phone', {
+    'the phone and the terminal both had it': a.held && a.native, 'the phone was told "applied"': outcomes.some((o) => o.startsWith('applied')),
+    'the marker was written': fs.existsSync(a.file), 'its prompt is gone': !promptOnScreen(await screen(run, name))
   }, { outcomes });
   checkBudget(run);
 
-  const b = await askedAtDesk();
+  const b = await both();
   await press(run, name, '1');
-  await sleep(300);
-  there(false);
-  let offered = false;
-  await waitFor(run, async () => { const h = heldFor(run, name); offered ||= !!h && expected(name, h, b.file); return false; }, 8000);
-  add(name, 'answered at the desk, then somebody leaves', {
-    'its prompt was there': b.native, 'the marker was written': fs.existsSync(b.file), 'the phone never got it': !offered
+  const left = await waitFor(run, async () => heldFor(run, name)?.id !== b.request.id, 3000);
+  const ran_ = await waitFor(run, async () => fs.existsSync(b.file), 20_000);
+  add(name, 'asked at the desk, and answered in the terminal', {
+    'the phone and the terminal both had it': b.held && b.native, 'it left the phone': !!left, 'the marker was written': !!ran_
   });
+  checkBudget(run);
+
+  // Codex shows nothing meanwhile, so it takes the choice in Settings.
+  const { state } = await run.ui.run('window.cth.phoneAlways(true)');
+  const c = await ask(run, 'codex', true);
+  const nothing = !promptOnScreen(await screen(run, 'codex'));
+  const got = await decide(run, c.request, 'allow');
+  const wrote = await waitFor(run, async () => fs.existsSync(c.file), 20_000);
+  add('codex', 'asked at the desk with the setting on, and allowed from the phone', {
+    'the setting is on': state.always, 'its terminal showed no prompt': nothing,
+    'the phone was told "applied"': got.some((o) => o.startsWith('applied')), 'the marker was written': !!wrote
+  }, { outcomes: got });
 }
 
 /** The person's own files that nothing here should change. */
@@ -1017,8 +1020,8 @@ async function scenario() {
   if (DRY && process.env.DRY_FAIL === 'signal') process.kill(process.pid, 'SIGINT');
   if (DRY && ['crash', 'signal'].includes(process.env.DRY_FAIL)) await sleep(60_000);
 
-  if (LEAVING) {
-    await leaving(run);
+  if (AT_DESK) {
+    await atDesk(run);
     checkBudget(run);
     assert.deepEqual(ui.errors, [], 'the app reported errors');
     return;
@@ -1038,7 +1041,7 @@ function report() {
   const spent = total(result.cost);
   const money = (n) => `$${n.toFixed(4)}`;
   const text = [
-    `# Live approval check${DRY ? ' (dry run: stand-in engines, a pretended desk)' : PRETEND ? ' (real engines, a pretended desk)' : ''}${START_ONLY ? ' (start only: no request)' : LEAVING ? ' (asked at the desk, then somebody leaves)' : TIMEOUTS_ONLY ? ' (the timeout and coming-back cases only)' : ''}`,
+    `# Live approval check${DRY ? ' (dry run: stand-in engines, a pretended desk)' : PRETEND ? ' (real engines, a pretended desk)' : ''}${START_ONLY ? ' (start only: no request)' : AT_DESK ? ' (with somebody at the desk)' : TIMEOUTS_ONLY ? ' (the timeout and coming-back cases only)' : ''}`,
     '',
     `Run ${started.toISOString()}, ${Math.round((Date.now() - started) / 60_000)} min. Commit ${execFileSync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim()}. ${result.ended}`,
     '',

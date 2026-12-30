@@ -17,7 +17,8 @@ The desktop app serves a web app to phones you've paired. The phone reaches it o
 - **"Allow once"** turns on once the end of the action has stayed on screen for a moment, so a fling past it doesn't count. It also starts its second again when the buttons move.
 - **The reason shown for a request that is gone** is that of the agent's terminal, which may be an earlier prompt's, except after an answer from the phone.
 - **Tools named like a key** (with "sk-" and 16 more characters) stay at the desk.
-- **On Linux under Wayland** the idle time reads 0, so nobody counts as away: approvals stay at the desk, and alerts, which wait for the same rule, may never be sent.
+- **The phone also answers with you at the desk,** since after 0.1.0. Claude Code's main agent asks in both places. Codex and helpers only by a setting that is off at first (4.5).
+- **On Linux under Wayland** the idle time reads 0, so nobody counts as away: Codex's and helpers' approvals stay at the desk unless that setting is on, and alerts may never be sent.
 
 - **S3** (what the terminal does while an approval waits) is [done](../architecture/phone-spike-s3.md). Sections 4.5 and 5.7 follow it.
 - **S1** (alerts on an iPhone under our certificate) needs a real iPhone. It blocks iPhone alerts and nothing else.
@@ -29,7 +30,7 @@ The desktop app serves a web app to phones you've paired. The phone reaches it o
 | How the phone trusts the computer | The app's own certificate authority (CA). Your own certificate is an option |
 | What runs on the phone | A web app. No App Store or Play Store app |
 | Engine permission requests | In 0.1.0, as "allow once" or "deny" only |
-| When the phone takes over an approval | Only while you're away: the screen is locked, or nobody has touched the computer for 2 minutes |
+| When the phone takes over an approval | Claude Code's main agent: always, beside its terminal. Codex and helpers: while you're away (the screen is locked, or nobody has touched the computer for 2 minutes), or always if you turn that on. In 0.1.0, only while you're away |
 | Phones | Both iPhone and Android are tested. Each is its own track, built in parallel on a shared core |
 | Network | NetBird, which is open source, is the one we document. It hasn't been tried with the app yet |
 | Paid model time | Up to $2, for S3 only |
@@ -222,14 +223,16 @@ A steer or a stop can stay acknowledged for a long time. The phone then adds 「
 
 ### 4.5 Approvals
 
-When an ask-first agent wants to run something, the office gets the request from the engine's `PermissionRequest` hook. If you're away, it holds the request while you decide on the phone. If you're at the desk, the engine asks in the terminal as it always has.
+When an ask-first agent wants to run something, the office gets the request from the engine's `PermissionRequest` hook. It holds the request while you decide on the phone.
 
-**Away** means the screen is locked, or nobody has touched the keyboard or mouse for 2 minutes. The spike is why: while a hook waits, Codex and Claude Code's background subagents show no prompt at all, so holding a request would leave somebody at the desk with nothing to answer.
+**Away** means the screen is locked, or nobody has touched the keyboard or mouse for 2 minutes. The spike is why: while a hook waits, Codex and Claude Code's background subagents show no prompt at all, so holding theirs would leave somebody at the desk with nothing to answer.
 
-- **A request that comes while you're at the desk is asked in the terminal.** Claude Code's main agent shows its prompt while its hook waits, so the office keeps that hook open. If you then leave, the phone gets the request, for what is left of its 9 minutes. If you come back, it's the terminal's again. Codex and helpers show nothing while a hook waits, so their hook ends at once and the request stays at the desk, even if you leave a moment later. Then the phone gets the alert and says to answer at the desk. The guide says to lock the screen when you go, so that the phone takes over at once.
-- **The open hook ends, and no phone gets the request,** when you type an answer in the terminal, when Claude Code ends it (a "No"), when the tool has run or the turn ends, after 9 minutes, or when Claude Code doesn't say within 20 seconds that its prompt is on screen. It says so after about 6 seconds, so if you leave and come back sooner than that, the hook ends too. A request that arrives within 2 seconds of a key that could answer it isn't kept open either, unless Claude Code has reported a new message or a new tool since that key: the prompt can be there before the hook gets here. The office never answers by itself: ending a hook is no decision.
-- **When you come back, held requests go back to the terminal** within about a second, and the engine shows its own prompt. The phone says 「デスクに戻ったので、ターミナルで答えられます」. An answer already handed to the engine stands.
-- **If the computer can't tell whether you're away,** you're at the desk. Electron reports a locked screen only on a Mac and Windows, and on Linux under Wayland its idle time is always 0. There the phone can't answer an approval, and Settings says so. Under X11 the idle time works.
+- **Claude Code's main agent asks in both places,** whether or not you're there. It shows its prompt while its hook waits, and the first answer counts.
+- **It leaves the phone** when you type what could be an answer in the terminal, when Claude Code ends the hook (a "No"), when the tool has run or the turn ends, or after 9 minutes. With you at the desk it also does when Claude Code hasn't said within 20 seconds that its prompt is on screen, since the hook might then be what keeps it away. Claude Code says so after about 6 seconds. A request that arrives within 2 seconds of a key that could answer it doesn't go to the phone while you're there, unless Claude Code has reported a new message or a new tool since that key: the prompt can be there before the hook gets here. The office never answers by itself: ending a hook is no decision.
+- **Codex and helpers show nothing while a hook waits,** so the phone has theirs only while you're away. One that comes while you're at the desk ends its hook at once and stays there, even if you leave a moment later. When you come back, held ones go to the terminal within about a second, and the phone says to answer there. An answer already handed to the engine stands.
+- **A setting, off at first, lets the phone have those too while you're at the desk.** Then every one of them needs "Answer in the terminal" on the desktop's card before you can answer it there. Turning it off lets go of what is held.
+- **A request that came with no phone within reach** stays in the terminal with its hook open, if it's Claude Code's main agent's, and goes to a phone that connects within its 9 minutes.
+- **If the computer can't tell whether you're away,** you're at the desk. Electron reports a locked screen only on a Mac and Windows, and on Linux under Wayland its idle time is always 0. Settings says so, and that the setting above is what lets the phone answer Codex and helpers there. Under X11 the idle time works.
 
 **On the phone**, the page shows:
 
@@ -252,9 +255,9 @@ After an answer, the page says it was handed to the engine, and then that it was
 
 If several requests are exactly the same, which parallel agents can produce, the page says how many are waiting. Each has its own answer, and an answer reaches only its own request. The engines give no ID to tell them apart afterwards, so the office doesn't claim to know which one ran.
 
-**On the desktop**, a held request appears at once as a card with the exact action and one button, 「ターミナルで答える」 (Answer in the terminal). It lets go of the request, and the engine shows its own prompt. Usually coming back does that before you reach the button. It's there for when the computer hasn't noticed you. The request counts in "who needs you".
+**On the desktop**, a held request of Codex or a helper appears at once as a card with the exact action and one button, 「ターミナルで答える」 (Answer in the terminal). It lets go of the request, and the engine shows its own prompt. Claude Code's main agent has no card: it asks in its terminal already, and a card would lie over the question. The request counts in "who needs you".
 
-The card has no "allow" button. The terminal is where you answer at the desk, and one place is enough. The first version of this design had both buttons there. This changed with the away rule, and the user hasn't confirmed it yet.
+The card has no "allow" button. The terminal is where you answer at the desk, and one place is enough. The first version of this design had both buttons there. This changed with the away rule.
 
 **When the phone can't answer**, the request stays in the terminal. The phone lists it with the reason and no buttons:
 
@@ -269,7 +272,7 @@ The card has no "allow" button. The terminal is where you answer at the desk, an
 | Time ran out | The hold ended, and the terminal has it now |
 | No phone could answer when it came | The phone was off, out of reach with alerts off, or didn't have the permission yet |
 
-**When requests are held.** Only if all of these are true: you're away, a phone with the approval permission is paired, that phone is connected or has decision alerts on, the engine's `approvals` is `available`, and the phone could answer this request. Otherwise the hook gets an immediate "no decision" and the terminal prompts as it does today. One case differs: when Claude Code's main agent asks and only your being at the desk, or no phone being within reach, stands in the way, the hook stays open and the request can be held later (4.5).
+**When requests are held.** Only if all of these are true: you're away (or it's Claude Code's main agent, or the setting in 4.5 is on), a phone with the approval permission is paired, that phone is connected or has decision alerts on, the engine's `approvals` is `available`, and the phone could answer this request. Otherwise the hook gets an immediate "no decision" and the terminal prompts as it does today. One case differs: when Claude Code's main agent asks and only no phone being within reach stands in the way, the hook stays open and the request can be held later (4.5).
 
 **How long: 9 minutes.** Both engines give the hook 10, and the spike saw a wait of nearly that long work in Claude Code and one of 6 minutes 41 in Codex. When it ends, the hook returns no decision.
 
@@ -302,7 +305,7 @@ The text never has a name, title, path or command, because it shows on the lock 
 - **One event, one alert per phone.** It's saved before it's sent. A copy replaces the first on the phone and doesn't sound again.
 - **Nothing from before.** Turning a kind on, or setting alerts up again after they stopped, sends nothing for what is there already.
 - **None if you're looking.** Nothing is sent to a phone with the app open in front. A decision that's still waiting when the app is left is sent then. A finished job's alert is dropped: it was there to be seen.
-- **Only when you're away**, by the same rule as approvals: the screen is locked, or nobody has touched the computer for 2 minutes. Until then an alert waits. A decision goes once you're away, if it's still needed. A finished job's alert is dropped if anybody has touched the computer since the job ended. If the computer can't tell whether you're away, you're at the desk. (The user chose this; it replaces an earlier 60-second wait.)
+- **Only when you're away**: the screen is locked, or nobody has touched the computer for 2 minutes. Until then an alert waits. A decision goes once you're away, if it's still needed. A finished job's alert is dropped if anybody has touched the computer since the job ended. If the computer can't tell whether you're away, you're at the desk. (The user chose this; it replaces an earlier 60-second wait.)
 - **No old news.** Before each try, the office checks that it still matters. After a sleep, five finished jobs are one alert that opens Home.
 - **Answered elsewhere:** the next time the app opens, it closes its alerts, since it shows what still needs you itself. A web app can't take back an alert without showing another.
 - **If Apple or Google says the phone is gone**, the desktop shows that alerts stopped on it. Opening the app on the phone sets them up again.
@@ -541,7 +544,7 @@ export interface ApprovalDesk {
 
 | Found | So |
 |---|---|
-| Codex, and Claude Code's background subagents, show no prompt while the hook waits | Hold only while you're away, and let go when you're back |
+| Codex, and Claude Code's background subagents, show no prompt while the hook waits | Hold theirs only while you're away, and let go when you're back, unless the setting in 4.5 is on |
 | Claude's main agent shows its prompt at once. A "Yes" there doesn't end the hook, and our late answer is ignored | The rules above for when a request is over and what became of an answer |
 | Codex treats exit code 2 as a deny | The script never exits with 2 |
 | Claude's `AskUserQuestion` does fire the hook | It's filtered by tool name, with `ExitPlanMode` |
@@ -733,5 +736,5 @@ The user accepted every recommendation on 26 December 2026.
 - cost-11 and the phone work both touch `humanAnswers.ts`. Whichever lands second fits in with the first, as 5.2 says. The two shouldn't change `index.ts` or the locale files at the same time.
 - The engines tested are Claude Code 2.1.358 and Codex 0.180.0. The release checklist repeats the approval check when either changes.
 - S3 used about $0.04 of its $2 at list price. The second run, part of S3, used about $0.04 more. The live approval check at release isn't, so ask the user before running it.
-- Electron doesn't report a locked screen on Linux. Its idle time works under X11 and is always 0 under Wayland, so approvals stay at the desk there (4.5). That was checked in a container, not yet on the user's own Linux computer.
+- Electron doesn't report a locked screen on Linux. Its idle time works under X11 and is always 0 under Wayland, so Codex's and helpers' approvals stay at the desk there unless a setting is on (4.5). That was checked in a container, not yet on the user's own Linux computer.
 - We measured nothing about battery or data use. A snapshot of 100 jobs should be small, and the first build should record its size.

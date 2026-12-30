@@ -75,7 +75,7 @@
         "deny": "Sua recusa foi aplicada"
       },
       "unknown": "Entregue ao motor, mas não se sabe o que aconteceu depois",
-      "back": "Você voltou ao computador, então responda no terminal",
+      "back": "Isto voltou para o computador, então responda no terminal",
       "noPermission": "Alguém aguarda aprovação. Este celular não tem permissão para ver nem responder.",
       "paused": "O agente está pausado ou parado. Retome-o para permitir isto. Você ainda pode negar",
       "reconnect": "Conecte-se para ver o pedido.",
@@ -103,7 +103,7 @@
         "not-proven": "Não está comprovado que dá para responder pelo celular, então responda no computador",
         "no-hook": "O celular não pode responder a esta pergunta, então responda no computador",
         "engine": "Este motor não pode ser respondido pelo celular, então responda no computador",
-        "at-desk": "Você está no computador, então responda no terminal",
+        "at-desk": "A pergunta está no terminal, então responda lá",
         "timed-out": "O tempo acabou. Responda no terminal",
         "not-held": "Quando chegou, nenhum celular podia responder, então responda no computador",
         "dropped": "O Codex parou de esperar e nada foi executado. Peça de novo",
@@ -1102,7 +1102,9 @@
           "never-arrived": "não chegou"
         }
       },
-      "approvalsAtDesk": "Este computador não sabe se você saiu, por isso as aprovações são respondidas aqui."
+      "always": "Responder também ao Codex e aos ajudantes pelo celular enquanto estou no computador",
+      "alwaysNote": "Os terminais deles não mostram a pergunta enquanto o celular pode responder. Para responder no computador, toque antes em “{{button}}” no cartão. As perguntas do próprio Claude Code aparecem nos dois lugares e não precisam disto.",
+      "approvalsAtDesk": "Este computador não sabe se você saiu, por isso os alertas podem não ser enviados. Mesmo assim, você pode responder pelo celular a qualquer momento às perguntas do próprio Claude Code. Para o Codex e os ajudantes, ative a opção acima."
     }
   },
   "commandCenter": {

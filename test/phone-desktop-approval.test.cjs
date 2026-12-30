@@ -106,3 +106,26 @@ test('an agent with a new held request is no longer said to be asking in its ter
   assert.deepEqual(stillAsking(back, [{ ...held, id: 'new' }]).map((h) => h.id), ['old-frog']);
   assert.deepEqual(stillAsking(back, []), back);
 });
+
+test('no card or line lies over Claude Code\'s own question: only what shows none in its terminal gets one', async () => {
+  const before = global.window;
+  const real = global.setTimeout;
+  const card = cardWindow([]);
+  try {
+    await card.start();
+    global.setTimeout = () => {};
+    const main = { ...held, id: 'main', engine: 'claude' };
+    card.told.held([main]);
+    assert.deepEqual(card.draw(), []);
+    card.told.held([main, { ...held, id: 'codex' }, { ...main, id: 'helper', helper: 'scout' }]);
+    assert.deepEqual(card.draw().filter((n) => n.props.held).map((n) => n.props.held.id), ['codex', 'helper']);
+    card.told.held([]);
+    card.told.returned(main);
+    assert.deepEqual(card.draw(), []);
+    card.told.returned({ ...main, id: 'helper', helper: 'scout', agent: 'frog' });
+    assert.equal(card.lines('data-approval-returned').length, 1);
+  } finally {
+    global.setTimeout = real;
+    global.window = before;
+  }
+});

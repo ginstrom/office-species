@@ -104,6 +104,8 @@ export interface Phone {
     reach(): boolean;
     /** Has the engine been found to have the feature? */
     available(engine: string): boolean;
+    /** Has the person let phones also answer Codex and helpers while they are at the computer? */
+    always(): boolean;
   };
 }
 
@@ -217,6 +219,7 @@ export function createPhone(host: PhoneHost): Phone {
       ...(problem ? { error: problem } : {}),
       ...(root ? { fingerprint: fingerprint(Buffer.from(root, 'base64')) } : {}),
       ...(host.tellsAway?.() === false ? { approvalsAtDesk: true as const } : {}),
+      always: file.always === true,
       phones: list.map((d) => ({
         id: d.id, name: d.name, kind: d.kind, can: d.can, pairedAt: d.pairedAt,
         ...(d.lastSeen !== undefined ? { lastSeen: d.lastSeen } : {}),
@@ -495,7 +498,7 @@ export function createPhone(host: PhoneHost): Phone {
     const wasOn = file.on;
     await halt('off');
     error = undefined;
-    file = { on: true, address, ...(file.port ? { port: file.port } : {}), officeId: file.officeId ?? randomBytes(16).toString('base64url'), ...(own ? { own } : {}) };
+    file = { on: true, address, ...(file.port ? { port: file.port } : {}), officeId: file.officeId ?? randomBytes(16).toString('base64url'), ...(own ? { own } : {}), ...(file.always ? { always: true as const } : {}) };
     if (!writeOfficeFile(host.dir, file)) {
       file = { ...file, on: false };
       unsavedOff ||= wasOn;
@@ -669,6 +672,17 @@ export function createPhone(host: PhoneHost): Phone {
     if (!isString(id) || !Array.isArray(can) || !can.every((p): p is Permission => p === 'command' || p === 'approve')) return 'failed';
     return saved(devices().permit(id, can));
   });
+  action('phone:always', (arg) => {
+    const on = field(arg, 'on');
+    if (typeof on !== 'boolean' || host.floor) return 'failed';
+    const { always: _, ...rest } = file;
+    const next: OfficeFile = on ? { ...rest, always: true } : rest;
+    const kept = writeOfficeFile(host.dir, next);
+    // Not saved: turning it off holds for now all the same, and turning it on doesn't.
+    if (kept || !on) file = next;
+    accessChanged();
+    return saved(kept);
+  });
   action('phone:rename', (arg) => {
     const id = field(arg, 'id');
     const name = field(arg, 'name');
@@ -724,7 +738,8 @@ export function createPhone(host: PhoneHost): Phone {
         const open = server?.status().state === 'on';
         return approvers().some((id) => here.has(id) || (open && alerts().canReach(id)));
       },
-      available: (engine) => view?.features()[engine as 'claude' | 'codex']?.approvals.state === 'available'
+      available: (engine) => view?.features()[engine as 'claude' | 'codex']?.approvals.state === 'available',
+      always: () => file.always === true
     }
   };
 }

@@ -75,7 +75,7 @@
         "deny": "Deine Ablehnung wurde angewendet"
       },
       "unknown": "An die Engine übergeben, aber was daraus wurde, ist unbekannt",
-      "back": "Du bist wieder am Rechner, also antworte im Terminal",
+      "back": "Das ging an den Rechner zurück, also antworte im Terminal",
       "noPermission": "Jemand wartet auf eine Freigabe. Dieses Telefon darf sie weder sehen noch beantworten.",
       "paused": "Der Agent ist pausiert oder gestoppt. Setze ihn fort, um dies zu erlauben. Ablehnen geht weiterhin",
       "reconnect": "Verbinde dich, um die Anfrage zu sehen.",
@@ -103,7 +103,7 @@
         "not-proven": "Dass eine Antwort vom Telefon hier wirkt, ist nicht belegt, also antworte am Rechner",
         "no-hook": "Diese Rückfrage kann das Telefon nicht beantworten, also antworte am Rechner",
         "engine": "Diese Engine lässt sich nicht vom Telefon beantworten, also antworte am Rechner",
-        "at-desk": "Du bist am Rechner, also antworte im Terminal",
+        "at-desk": "Es wird im Terminal gefragt, also antworte dort",
         "timed-out": "Die Zeit ist abgelaufen. Antworte im Terminal",
         "not-held": "Als die Anfrage kam, konnte kein Telefon antworten, also antworte am Rechner",
         "dropped": "Codex wartet nicht mehr, und nichts wurde ausgeführt. Bitte erneut darum",
@@ -1102,7 +1102,9 @@
           "never-arrived": "nie angekommen"
         }
       },
-      "approvalsAtDesk": "Dieser Rechner erkennt nicht, ob du weg bist, daher werden Freigaben hier beantwortet."
+      "always": "Codex und Helfer auch vom Telefon aus beantworten, während ich am Rechner bin",
+      "alwaysNote": "Ihre Terminals zeigen keine Frage, solange das Telefon antworten kann. Um am Rechner zu antworten, drücke zuerst „{{button}}“ auf der Karte. Fragen von Claude Code selbst erscheinen an beiden Orten und brauchen das nicht.",
+      "approvalsAtDesk": "Dieser Rechner erkennt nicht, ob du weg bist, daher werden Benachrichtigungen vielleicht nicht gesendet. Fragen von Claude Code selbst kannst du trotzdem jederzeit am Telefon beantworten. Für Codex und Helfer schalte die Einstellung darüber ein."
     }
   },
   "commandCenter": {

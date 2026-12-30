@@ -75,7 +75,7 @@
         "deny": "Il tuo rifiuto è stato applicato"
       },
       "unknown": "Consegnato al motore, ma non si sa come sia andata",
-      "back": "Sei tornato al computer, quindi rispondi nel terminale",
+      "back": "La richiesta è tornata al computer, quindi rispondi nel terminale",
       "noPermission": "Qualcuno attende un’approvazione. Questo telefono non ha il permesso di vederla né di rispondere.",
       "paused": "L’agente è in pausa o fermo. Riprendilo per consentire questa azione. Puoi comunque negarla",
       "reconnect": "Connettiti per vedere la richiesta.",
@@ -103,7 +103,7 @@
         "not-proven": "Non è dimostrato che si possa rispondere dal telefono, quindi rispondi al computer",
         "no-hook": "Il telefono non può rispondere a questa richiesta, quindi rispondi al computer",
         "engine": "Per questo motore non si può rispondere dal telefono, quindi rispondi al computer",
-        "at-desk": "Sei al computer, quindi rispondi nel terminale",
+        "at-desk": "La richiesta è nel terminale, quindi rispondi lì",
         "timed-out": "Tempo scaduto. Rispondi nel terminale",
         "not-held": "Quando è arrivata nessun telefono poteva rispondere, quindi rispondi al computer",
         "dropped": "Codex ha smesso di aspettare e non è stato eseguito nulla. Chiediglielo di nuovo",
@@ -1102,7 +1102,9 @@
           "never-arrived": "mai arrivato"
         }
       },
-      "approvalsAtDesk": "Questo computer non può capire se sei via, quindi le approvazioni si gestiscono qui."
+      "always": "Rispondi dal telefono anche a Codex e agli aiutanti mentre sono al computer",
+      "alwaysNote": "I loro terminali non mostrano domande finché il telefono può rispondere. Per rispondere al computer, premi prima “{{button}}” sulla scheda. Le domande di Claude Code stesso appaiono in entrambi i posti e non ne hanno bisogno.",
+      "approvalsAtDesk": "Questo computer non può capire se sei via, quindi gli avvisi potrebbero non partire. Alle domande di Claude Code stesso puoi comunque rispondere dal telefono in qualsiasi momento. Per Codex e gli aiutanti, attiva l’impostazione qui sopra."
     }
   },
   "commandCenter": {

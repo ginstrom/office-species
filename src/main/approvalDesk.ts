@@ -28,7 +28,7 @@ export interface ApprovalSources {
 
 /** core/approvals.ts, with what index.ts tells it in its own words. */
 export interface MainApprovals extends ApprovalDesk {
-  /** The screen was locked: a phone can have what waits at once. */
+  /** The screen was locked. */
   locked(): void;
   /** The screen was unlocked. */
   unlocked(): void;
@@ -50,7 +50,7 @@ export function startApprovals(from: ApprovalSources): MainApprovals {
   const desk = createApprovalDesk({
     now: Date.now,
     away: (now) => away.away(now),
-    tells: () => away.tells(),
+    always: () => from.phone()?.always() === true,
     on: () => from.phone()?.on() === true,
     paired: () => from.phone()?.paired() === true,
     reach: () => from.phone()?.reach() === true,
