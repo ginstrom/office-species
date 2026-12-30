@@ -20,7 +20,7 @@ import {
 
 export type { DeskReason } from '../attention';
 
-export const PHONE_PROTOCOL = 4;
+export const PHONE_PROTOCOL = 5;
 export type PhoneKind = 'ios' | 'android' | 'other';
 /** Reading needs neither. 'approve' is only given together with 'command'. */
 export type Permission = 'command' | 'approve';
@@ -59,8 +59,9 @@ export type Command =
   | { a: 'approve'; approval: string; digest: string; decision: 'allow' | 'deny' };
 
 export type Stage = 'acknowledged' | 'applied' | 'refused' | 'unknown';
+/** `paused`: the agent is paused or stopped. `gated`: its tool is blocked. Both only for an approval's "allow". */
 export type RefusedWhy = 'expired' | 'answered' | 'gone' | 'changed' | 'not-permitted' | 'not-available'
-  | 'invalid' | 'problems' | 'failed' | 'never-arrived';
+  | 'invalid' | 'problems' | 'failed' | 'never-arrived' | 'paused' | 'gated';
 /** `handed`: an approval's answer reached the engine. The stage is still 'acknowledged'. */
 export interface OutcomeDetail { handed?: boolean; by?: 'desktop' | 'phone'; at?: string; problems?: GoOnProblem[] }
 
@@ -329,7 +330,7 @@ const problem = tagged<GoOnProblem>('kind', {
 const stage = oneOf<Stage>({ acknowledged: true, applied: true, refused: true, unknown: true });
 const refusedWhy = oneOf<RefusedWhy>({
   expired: true, answered: true, gone: true, changed: true, 'not-permitted': true, 'not-available': true,
-  invalid: true, problems: true, failed: true, 'never-arrived': true
+  invalid: true, problems: true, failed: true, 'never-arrived': true, paused: true, gated: true
 });
 const outcomeDetail = object<OutcomeDetail>({
   handed: optional(bool), by: optional(oneOf<'desktop' | 'phone'>({ desktop: true, phone: true })), at: optional(str),

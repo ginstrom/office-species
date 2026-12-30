@@ -335,6 +335,50 @@ test('an agent that waits for an approval is not stopped', async (t) => {
   assert.equal(o.control.snapshot('pig').halted, false);
 });
 
+for (const [name, reason, on, off] of [
+  ['a paused agent', 'paused', (c) => c.pause('pig', true), (c) => c.resume('pig')],
+  ['an agent stopped at the computer', 'paused', (c) => c.halt('pig'), (c) => c.resume('pig')],
+  ['a blocked tool', 'gated', (c) => c.gateTool('pig', 'Bash', true), (c) => c.gateTool('pig', 'Bash', false)]
+]) {
+  test(`${name}: a request that already waited can be denied, not allowed, until that is over`, async (t) => {
+    const o = await approving(t);
+    const first = o.ask();
+    const helpers = o.ask({ helper: 'scout', input: { command: 'echo helper' } });
+    on(o.control);
+    for (const a of [first, helpers]) {
+      assert.deepEqual(await o.take(a.command()), { stage: 'refused', reason });
+      assert.deepEqual(a.replies, []);
+    }
+    assert.equal(o.desk.list().length, 2, 'both still wait');
+    assert.equal((await o.take(helpers.command('deny'))).stage, 'acknowledged');
+    assert.equal(helpers.replies[0].hookSpecificOutput.decision.behavior, 'deny');
+    off(o.control);
+    assert.deepEqual(await o.take(first.command()), { stage: 'acknowledged', detail: { handed: true } });
+    assert.equal(first.replies[0].hookSpecificOutput.decision.behavior, 'allow');
+  });
+
+  test(`${name}: set between the acknowledgement and the answer, it still counts`, async (t) => {
+    const o = await approving(t);
+    const a = o.ask();
+    o.open({ at: (point) => { if (point === 'run') on(o.control); } });
+    const m = o.message(a.command());
+    await o.gate.take(o.session(), m);
+    assert.deepEqual(o.stages(m.id), ['acknowledged', 'refused']);
+    assert.equal(o.last(m.id).reason, reason);
+    assert.deepEqual(a.replies, []);
+    assert.equal(o.desk.list().length, 1);
+  });
+}
+
+test('a pause on one agent, or a block on another tool, holds nobody else\'s request', async (t) => {
+  const o = await approving(t);
+  const a = o.ask();
+  o.control.pause('frog', true);
+  o.control.gateTool('pig', 'Write', true);
+  assert.equal((await o.take(a.command())).stage, 'acknowledged');
+  assert.equal(a.replies[0].hookSpecificOutput.decision.behavior, 'allow');
+});
+
 test('the record names the tool, the decision and the digest, never the action', async (t) => {
   const o = await approving(t);
   const a = o.ask();

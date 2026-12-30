@@ -76,7 +76,7 @@ const FIELDS: Record<keyof CommandRow, (v: unknown) => boolean> = {
   stage: oneOf<Stage>({ acknowledged: true, applied: true, refused: true, unknown: true }),
   reason: optional(oneOf<RefusedWhy>({
     expired: true, answered: true, gone: true, changed: true, 'not-permitted': true, 'not-available': true,
-    invalid: true, problems: true, failed: true, 'never-arrived': true
+    invalid: true, problems: true, failed: true, 'never-arrived': true, paused: true, gated: true
   })),
   by: optional(oneOf<'desktop' | 'phone'>({ desktop: true, phone: true })),
   decision: optional(oneOf<'allow' | 'deny'>({ allow: true, deny: true })),

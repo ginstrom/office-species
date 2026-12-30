@@ -133,6 +133,18 @@ test('a tap in the same moment as the request is withdrawn, changed or over send
   assert.equal(early.tap('deny', false), true);
 });
 
+test('while the agent is paused or stopped a tap can deny and not allow', async () => {
+  for (const set of [{ paused: true, stopping: false }, { paused: false, stopping: true }]) {
+    const env = phone({ snapshot: { ...snapshot, controls: [{ agent: 'pig', steers: 0, ...set }] } });
+    assert.equal(env.tap('allow'), false);
+    assert.equal(env.tap('deny'), true);
+    await new Promise(setImmediate);
+    assert.deepEqual(env.sent.map((m) => m.do.decision), ['deny']);
+  }
+  const free = phone({ snapshot: { ...snapshot, controls: [{ agent: 'pig', paused: false, stopping: false, steers: 1 }, { agent: 'frog', paused: true, stopping: false, steers: 0 }] } });
+  assert.equal(free.tap('allow'), true);
+});
+
 test('how far an answer got, in the words of an answer: the stage first, as `handed` stays', () => {
   const words = (stage, more = {}, decision = 'allow') => stageWords({ stage, decision, ...more }).key;
   const handed = { detail: { handed: true } };
@@ -144,7 +156,7 @@ test('how far an answer got, in the words of an answer: the stage first, as `han
   assert.equal(words('unknown', handed), 'phone.approval.unknown');
   assert.equal(words('refused', { reason: 'answered', detail: { handed: true, by: 'desktop' } }), 'phone.command.answeredDesktop');
   assert.equal(words('refused', { reason: 'answered', detail: { by: 'phone' } }), 'phone.command.answeredPhone');
-  for (const reason of ['gone', 'changed', 'not-permitted', 'not-available']) assert.equal(words('refused', { reason }), `phone.command.refused.${reason}`);
+  for (const reason of ['gone', 'changed', 'not-permitted', 'not-available', 'paused', 'gated']) assert.equal(words('refused', { reason }), `phone.command.refused.${reason}`);
 });
 
 test('an alert or a need for an approval opens the approval\'s page', () => {
@@ -234,6 +246,19 @@ test('offline, nothing can be answered, and a saved page has no contents', () =>
   assert.ok(buttons(render(PAGE, { ...holding(), link: 'offline' })).every((b) => b.off));
   const saved = render(PAGE, { link: 'offline', ...holding({ action: undefined }) });
   assert.match(textOf(saved), /phone\.approval\.reconnect/);
+});
+
+test('the page says that the agent is paused or stopped, and leads to where to resume', () => {
+  const held = holding();
+  for (const set of [{ paused: true, stopping: false }, { paused: false, stopping: true }]) {
+    const html = render(PAGE, { snapshot: { ...held.snapshot, controls: [{ agent: 'pig', steers: 0, ...set }] } });
+    assert.match(textOf(html), /phone\.approval\.paused/);
+    assert.match(html, new RegExp(`<p id="allow-held" class="notice">.*href="${hrefOf('agent', 'pig')}"`));
+    assert.match(html, /data-allow="true" disabled="" aria-describedby="allow-held"/);
+    assert.match(html, /<p id="allow-waits" class="quiet" style="visibility:hidden">/);
+    assert.deepEqual(buttons(html), [{ label: 'phone.approval.allow', off: true }, { label: 'phone.approval.deny', off: false }]);
+  }
+  assert.doesNotMatch(render(PAGE, held), /phone\.approval\.paused/);
 });
 
 test('a request whose time has run out can\'t be allowed', () => {

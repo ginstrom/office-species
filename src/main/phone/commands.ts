@@ -28,7 +28,7 @@ import {
 } from '../../shared/phone/protocol';
 import { redactSecrets as clean } from '../../shared/redactSecrets';
 import { resolveTask } from '../../shared/ticketKeys';
-import type { ApprovalDesk, Settled } from '../../core/approvals';
+import type { ApprovalDesk, Held, Settled } from '../../core/approvals';
 import type { HookServer } from '../../core/hookServer';
 import type { ControlRegistry } from '../control';
 import type { Registry } from '../hive';
@@ -291,12 +291,22 @@ export function createCommandGate(deps: GateDeps): CommandGate {
 
   const heldAs = (command: Extract<Command, { a: 'approve' }>) => office.approvals?.list().find((h) => h.id === command.approval);
 
+  /** The hook that asks has passed the pause, the stop and the blocked tools already. An allow has to look again. */
+  function heldBack(command: Extract<Command, { a: 'approve' }>, { agent, tool }: Held): Refusal | undefined {
+    if (command.decision !== 'allow') return undefined;
+    const { paused, gatedTools } = office.control.snapshot(agent);
+    if (paused || office.control.shouldHalt(agent)) return refused('paused');
+    return gatedTools.includes(tool) ? refused('gated') : undefined;
+  }
+
   function approve(command: Extract<Command, { a: 'approve' }>): Run | Refusal {
     const { approvals } = office;
     if (!approvals) return refused('not-available');
     const held = heldAs(command);
     if (!held) return refused('gone');
     if (held.digest !== command.digest) return refused('changed');
+    const back = heldBack(command, held);
+    if (back) return back;
     return async (row) => {
       const key = keyOf(row);
       const w: Waiting = { row, agent: held.agent, what: 'approve', id: held.id };

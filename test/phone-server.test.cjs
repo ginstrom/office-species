@@ -85,7 +85,7 @@ test('the office speaks first, with a nonce that is new each time', (t) => {
   const env = room(t);
   const a = env.connect().hello;
   const b = env.connect().hello;
-  assert.deepEqual({ t: a.t, v: a.v, office: a.office, run: a.run, lang: a.lang }, { t: 'hello', v: 4, office: 'office-1', run: 'run-1', lang: 'ja' });
+  assert.deepEqual({ t: a.t, v: a.v, office: a.office, run: a.run, lang: a.lang }, { t: 'hello', v: 5, office: 'office-1', run: 'run-1', lang: 'ja' });
   assert.equal(Buffer.from(a.nonce, 'base64url').length, 32);
   assert.notEqual(a.nonce, b.nonce);
 });
