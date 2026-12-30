@@ -455,6 +455,8 @@ export function createPhone(host: PhoneHost): Phone {
       // Cards, the roster and terminals don't announce themselves.
       if (++ticks % REFRESH_TICKS === 0 && server.sessions().length > 0) view?.refresh();
       push();
+      // A prompt that a phone can have by now becomes a request first, so that it alerts once.
+      accessChanged();
       alerts().check();
       gate?.tick();
       await alerts().tick(now());

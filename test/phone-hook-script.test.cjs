@@ -64,7 +64,7 @@ async function office(t, over = {}) {
   o.control = new ControlRegistry();
   o.server = new HookServer(hive, () => null, () => ({ notifications: false }), o.control, undefined, undefined, (agent, event) => o.seen.push([agent, event]));
   o.approvals = createApprovalDesk({
-    now: Date.now, on: () => o.on, away: () => o.away, paired: () => true, reach: () => true, available: () => true,
+    now: Date.now, on: () => o.on, away: () => o.away, tells: () => true, paired: () => true, reach: () => true, available: () => true,
     attention: { setHeld() {}, setDesk: (agent, why) => { o.desk[agent] = why; }, answered() {} }, log() {}
   });
   o.approvals.onSettled((id, how) => o.settled.push([id, how]));
@@ -93,6 +93,35 @@ test('an allow comes out exactly as the engines take it, and a deny with its mes
   assert.equal(got.code, 0);
   assert.deepEqual(Object.keys(JSON.parse(got.out).hookSpecificOutput.decision), ['behavior', 'message']);
   assert.equal(JSON.parse(got.out).hookSpecificOutput.decision.behavior, 'deny');
+});
+
+test('asked at the desk, then somebody leaves: the script waits, and the phone’s allow comes out of it', async (t) => {
+  const o = await office(t);
+  o.away = false;
+  const a = run(t, o.sock);
+  await until(() => o.desk.pig === 'at-desk');
+  await run(t, o.sock, { ...REQUEST, hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission' }, { args: [] }).done;
+  o.approvals.tick(Date.now());
+  assert.deepEqual(o.approvals.list(), []);
+  assert.equal(a.exitCode, null, 'it still waits');
+  o.away = true;
+  o.approvals.tick(Date.now());
+  const [held] = o.approvals.list();
+  assert.equal(await o.approvals.answer(held.id, held.digest, 'allow', 'p'), 'handed');
+  assert.deepEqual(await a.done, { code: 0, signal: null, out: ALLOW });
+});
+
+test('asked at the desk, and Claude Code ends the script on a "No": no phone gets it', async (t) => {
+  const o = await office(t);
+  o.away = false;
+  const a = run(t, o.sock);
+  await until(() => o.approvals.watching());
+  a.kill('SIGTERM');
+  assert.equal((await a.done).out, '');
+  await until(() => !o.approvals.watching());
+  o.away = true;
+  o.approvals.tick(Date.now());
+  assert.deepEqual(o.approvals.list(), []);
 });
 
 test('two at once: each answer reaches its own', async (t) => {
@@ -149,7 +178,8 @@ test('not held: it ends at once', async (t) => {
   for (const set of [() => { o.away = false; }, () => { o.on = false; }]) {
     set();
     const began = Date.now();
-    assert.deepEqual(await run(t, o.sock).done, NOTHING);
+    // Codex shows no prompt while its hook waits.
+    assert.deepEqual(await run(t, o.sock, REQUEST, { env: { AGENT_ID: 'cat' } }).done, NOTHING);
     assert.ok(Date.now() - began < 3000);
   }
   const bare = await office(t, { bare: true });

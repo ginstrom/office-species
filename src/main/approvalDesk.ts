@@ -28,6 +28,8 @@ export interface ApprovalSources {
 
 /** core/approvals.ts, with what index.ts tells it in its own words. */
 export interface MainApprovals extends ApprovalDesk {
+  /** The screen was locked: a phone can have what waits at once. */
+  locked(): void;
   /** The screen was unlocked. */
   unlocked(): void;
   /** Can this computer tell when nobody is there? */
@@ -48,6 +50,7 @@ export function startApprovals(from: ApprovalSources): MainApprovals {
   const desk = createApprovalDesk({
     now: Date.now,
     away: (now) => away.away(now),
+    tells: () => away.tells(),
     on: () => from.phone()?.on() === true,
     paired: () => from.phone()?.paired() === true,
     reach: () => from.phone()?.reach() === true,
@@ -56,16 +59,20 @@ export function startApprovals(from: ApprovalSources): MainApprovals {
   });
   const look = (): void => {
     try { desk.tick(Date.now()); } catch (e) { console.error(`[approvals] a look failed: ${(e as Error)?.name}`); }
+    watch();
   };
   let stop: (() => void) | undefined;
-  desk.onChange(() => {
-    const held = desk.list();
-    if (held.length) stop ??= every(look);
+  /** Looks once a second while there is something to look at. */
+  const watch = (): void => {
+    if (desk.watching()) stop ??= every(look);
     else {
       stop?.();
       stop = undefined;
     }
-    from.send('approval:changed', held);
+  };
+  desk.onChange(() => {
+    watch();
+    from.send('approval:changed', desk.list());
   });
   desk.onReturned((held) => from.send('approval:returned', held));
   desk.onDropped(() => from.send('approval:dropped', desk.dropped()));
@@ -81,6 +88,7 @@ export function startApprovals(from: ApprovalSources): MainApprovals {
   return {
     ...desk,
     look,
+    locked: look,
     unlocked() {
       away.unlocked(Date.now());
       look();

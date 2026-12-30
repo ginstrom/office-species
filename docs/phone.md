@@ -99,10 +99,13 @@ If you use NetBird for other things, they lose their access when Default goes. W
 The phone takes over only while you're **away**.
 
 - **Lock the screen when you leave,** and it takes over at once.
-- Otherwise it takes over after 2 minutes without the keyboard or mouse. A request that comes before that stays at the
-  desk, and waits there, even if you leave a moment later. The phone alerts you, and says to answer at the computer.
+- Otherwise it takes over after 2 minutes without the keyboard or mouse.
+- **A question that's already open when you leave** goes to the phone too, if a Claude Code agent asked it less than 9
+  minutes ago. You can still answer it in the terminal when you come back. Codex, and the helpers a Claude Code agent
+  starts, can't show their question in both places. What they asked while you were there stays at the desk. The phone
+  alerts you, and says to answer at the computer.
 - When you come back, waiting requests go back to the terminal within about a second.
-- The phone has 9 minutes to answer. After that the terminal asks, as usual.
+- The phone has 9 minutes to answer, counted from when the agent asked. After that the terminal asks, as usual.
 - **Codex may give up sooner.** After a few minutes (we saw about 2 to 3) its turn can end while the phone is still
   asking. Allow still runs the command then. But Codex shows no prompt for it any more: if you come back, the 9 minutes
   run out or new work reaches the agent first, the request is dropped and nothing runs. The phone and the computer say
@@ -188,8 +191,9 @@ approvals.
 - **Little tried on real phones.** One Android phone over NetBird: pairing, giving work, alerts for approvals,
   allowing and denying, and answering the bear. The NetBird policy above hasn't been tried. No real iPhone has been,
   no iPhone alert has been seen to arrive, and neither VoiceOver nor TalkBack has been listened to.
-- **A question that opened while you were at the computer stays there.** Locking the screen afterwards doesn't send
-  it to the phone ([#56](https://github.com/ginstrom/office-species/issues/56)).
+- **Some questions that opened while you were at the computer stay there:** those from Codex, from a helper, and any
+  asked more than 9 minutes before. Until you answer one at the computer, that agent waits, and if it's the boss, what
+  you send him from the phone waits too.
 - **Android alerts can be late.** When the phone is deep asleep (Doze), alerts wait until it wakes. On the emulator,
   even urgent ones did.
 - **Android can switch alerts off without the app knowing.** If you turn Chrome's notifications off in Android's

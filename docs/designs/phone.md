@@ -226,7 +226,8 @@ When an ask-first agent wants to run something, the office gets the request from
 
 **Away** means the screen is locked, or nobody has touched the keyboard or mouse for 2 minutes. The spike is why: while a hook waits, Codex and Claude Code's background subagents show no prompt at all, so holding a request would leave somebody at the desk with nothing to answer.
 
-- **A request that comes while you're at the desk stays there,** even if you leave a moment later. The phone gets the alert and says to answer at the desk. The guide says to lock the screen when you go, so that the phone takes over at once.
+- **A request that comes while you're at the desk is asked in the terminal.** Claude Code's main agent shows its prompt while its hook waits, so the office keeps that hook open. If you then leave, the phone gets the request, for what is left of its 9 minutes. If you come back, it's the terminal's again. Codex and helpers show nothing while a hook waits, so their hook ends at once and the request stays at the desk, even if you leave a moment later. Then the phone gets the alert and says to answer at the desk. The guide says to lock the screen when you go, so that the phone takes over at once.
+- **The open hook ends, and no phone gets the request,** when you type an answer in the terminal, when Claude Code ends it (a "No"), when the tool has run or the turn ends, after 9 minutes, or when Claude Code doesn't say within 20 seconds that its prompt is on screen. The office never answers by itself: ending a hook is no decision.
 - **When you come back, held requests go back to the terminal** within about a second, and the engine shows its own prompt. The phone says 「デスクに戻ったので、ターミナルで答えられます」. An answer already handed to the engine stands.
 - **If the computer can't tell whether you're away,** you're at the desk. Electron reports a locked screen only on a Mac and Windows, and on Linux under Wayland its idle time is always 0. There the phone can't answer an approval, and Settings says so. Under X11 the idle time works.
 
@@ -508,8 +509,8 @@ Each one names the exact thing the phone saw. `ref` is the question with its opt
 export interface Held { id: string; digest: string; agent: string; helper?: string; engine: 'claude' | 'codex';
   cwd: string; tool: string; input: unknown; reason?: string; at: number; until: number }
 export interface ApprovalDesk {
-  /** Undefined: don't hold, let the engine ask. */
-  request(r: HookRequest): Held | undefined;
+  /** Undefined: don't hold, let the engine ask. 'open': it asks in the terminal, but keep the hook. */
+  request(r: HookRequest): Held | 'open' | undefined;
   /** 'handed': written to the engine. What became of it comes from onSettled. */
   answer(id: string, digest: string, decision: 'allow' | 'deny', device: string): Promise<'handed' | 'gone' | 'changed'>;
   release(id: string, why: 'terminal' | 'back' | 'timeout' | 'closed' | 'over' | 'off'): void;

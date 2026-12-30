@@ -14,11 +14,11 @@ const WRITE = { tool: 'Write', input: { file_path: '/w/a.txt', content: 'x' } };
 /** An office where a request is held, unless `over` says otherwise. */
 function office(over = {}) {
   const o = {
-    at: START, on: true, away: true, reach: true, paired: true, available: { claude: true, codex: true },
+    at: START, on: true, away: true, tells: true, reach: true, paired: true, available: { claude: true, codex: true },
     held: [], desk: {}, answered: [], settled: [], changes: 0, logs: [], ...over
   };
   o.host = {
-    now: () => o.at, on: () => o.on, away: () => o.away, paired: () => o.paired, reach: () => o.reach,
+    now: () => o.at, on: () => o.on, away: () => o.away, tells: () => o.tells, paired: () => o.paired, reach: () => o.reach,
     available: (engine) => o.available[engine],
     attention: {
       setHeld: (list) => { o.held = list; },
@@ -37,7 +37,10 @@ function office(over = {}) {
     const hook = { replies: [], ok: true, close: () => {} };
     r.reply ??= async (body) => { hook.replies.push(body); return hook.ok; };
     r.onClosed ??= (cb) => { hook.close = cb; };
-    hook.held = o.approvals.request(r);
+    const got = o.approvals.request(r);
+    // 'open': it asks in the terminal, and its hook is kept.
+    hook.open = got === 'open';
+    hook.held = hook.open ? undefined : got;
     hook.id = hook.held?.id;
     hook.answer = (decision, digest = hook.held.digest) => o.approvals.answer(hook.id, digest, decision, 'phone-1');
     return hook;
@@ -166,6 +169,7 @@ for (const [name, over, request, why] of NOT_HELD) {
     const o = office(over);
     const hook = o.ask(request);
     assert.equal(hook.held, undefined);
+    assert.equal(hook.open, ['no phone within reach', 'somebody at the desk'].includes(name), 'only one that a phone may have later keeps its hook');
     assert.deepEqual(o.desk, { pig: why });
     assert.deepEqual(o.held, []);
     assert.deepEqual(hook.replies, [], 'the caller ends the hook');
@@ -208,14 +212,16 @@ test('a source that throws holds nothing and throws into nobody', () => {
   }
   const o = office();
   o.host.on = () => { throw new Error('no'); };
-  assert.equal(o.ask().held, undefined);
+  const hook = o.ask();
+  assert.deepEqual([hook.held, hook.open], [undefined, false]);
   assert.deepEqual(o.desk, {});
 });
 
 test('more requests than an office could make are left to the engines', () => {
   const o = office();
   for (let i = 0; i < 50; i++) assert.ok(o.ask({ input: { command: `echo ${i}` } }).held);
-  assert.equal(o.ask({ input: { command: 'echo more' } }).held, undefined);
+  const more = o.ask({ input: { command: 'echo more' } });
+  assert.deepEqual([more.held, more.open], [undefined, false]);
   assert.equal(o.desk.pig, 'not-held');
 });
 
@@ -785,6 +791,190 @@ test('turning phone access off clears every reason', () => {
   assert.equal(o.approvals.holdsInput('pig'), false);
 });
 
+// ── A prompt that was open before somebody left (#56) ────────────────────────
+
+/** Somebody is at the desk, and Claude Code's prompt is on screen. */
+function open(more = {}, over = {}) {
+  const o = office({ away: false, ...over });
+  const hook = o.ask(more);
+  o.look = (ms = 1000) => { o.later(ms); o.approvals.tick(o.at); };
+  o.later(6000);
+  o.hook('Notification', PROMPT);
+  return { o, hook };
+}
+
+test('a prompt that was open goes to the phone when somebody leaves, and an allow reaches its own hook', async () => {
+  const { o, hook } = open();
+  o.look();
+  assert.deepEqual([o.waiting(), o.desk, hook.replies], [[], { pig: 'at-desk' }, []], 'at the desk nothing changes');
+  o.away = true;
+  o.look();
+  const [held] = o.approvals.list();
+  assert.deepEqual([held.input, held.at, held.until - held.at, o.desk], [{ command: 'ls' }, START, 9 * MINUTE, {}]);
+  assert.equal(await o.approvals.answer(held.id, held.digest, 'allow', 'phone-1'), 'handed');
+  assert.equal(hook.replies.length, 1);
+  assert.ok(isAllow(hook.replies[0]));
+  o.ran();
+  assert.deepEqual(o.settled, [[held.id, 'applied']]);
+});
+
+test('the agent waits for somebody all the time as its prompt changes place', () => {
+  const { o } = open();
+  const seen = [];
+  const { setHeld, setDesk } = o.host.attention;
+  const note = () => seen.push(o.held.length > 0 || 'pig' in o.desk);
+  o.host.attention.setHeld = (list) => { setHeld(list); note(); };
+  o.host.attention.setDesk = (agent, why) => { setDesk(agent, why); note(); };
+  for (const away of [true, false, true]) { o.away = away; o.look(); }
+  assert.ok(seen.length >= 6);
+  assert.ok(seen.every(Boolean));
+});
+
+test('coming back and leaving again: the same request, until its 9 minutes are over', () => {
+  const { o, hook } = open();
+  o.away = true;
+  o.look();
+  const [id] = o.waiting();
+  o.away = false;
+  o.look();
+  assert.deepEqual([o.waiting(), o.desk, hook.replies], [[], { pig: 'at-desk' }, []]);
+  o.away = true;
+  o.look();
+  assert.deepEqual(o.waiting(), [id]);
+  o.look(9 * MINUTE);
+  assert.deepEqual([o.waiting(), o.desk, hook.replies], [[], { pig: 'timed-out' }, [null]]);
+  assert.equal(o.approvals.watching(), false);
+});
+
+test('nobody left in 9 minutes: the hook ends, and the prompt stays where it is', () => {
+  const { o, hook } = open();
+  o.look(9 * MINUTE);
+  assert.deepEqual([hook.replies, o.desk, o.approvals.watching()], [[null], { pig: 'at-desk' }, false]);
+  o.away = true;
+  o.look();
+  assert.deepEqual(o.waiting(), []);
+});
+
+test('without Claude Code’s own notice nobody knows that the prompt is there, so its hook ends', () => {
+  const o = office({ away: false });
+  const hook = o.ask();
+  o.later(20_000);
+  o.approvals.tick(o.at);
+  assert.deepEqual(hook.replies, []);
+  o.later(1);
+  o.approvals.tick(o.at);
+  assert.deepEqual([hook.replies, o.desk], [[null], { pig: 'at-desk' }]);
+
+  // Nor does it stay open for somebody who comes back.
+  const p = office();
+  const held = p.ask();
+  p.away = false;
+  p.approvals.tick(p.at);
+  assert.deepEqual([held.replies, p.approvals.watching()], [[null], false]);
+});
+
+test('Codex, a helper, and a computer that can’t tell who is there: the hook ends at once, as before', () => {
+  for (const [more, over] of [[{ engine: 'codex' }, {}], [{ helper: 'h1' }, {}], [{}, { tells: false }], [{}, { paired: false }]]) {
+    const o = office({ away: false, ...over });
+    const hook = o.ask(more);
+    assert.deepEqual([hook.held, hook.open, o.approvals.watching()], [undefined, false, false]);
+  }
+});
+
+test('what was answered at the terminal never goes to the phone', () => {
+  for (const [name, how, replies] of [
+    ['yes', (o) => o.approvals.noteKeys('pig', '1'), [null]], ['Enter', (o) => o.approvals.noteKeys('pig', '\r'), [null]],
+    ['Esc, which ends the hook', (o, hook) => { hook.replies.push('ended'); hook.close(); }, ['ended']],
+    ['it ran', (o) => o.ran(), [null]], ['the next step', (o) => o.hook('PreToolUse', { tool: 'Read' }), [null]],
+    ['the turn ended', (o) => o.hook('Stop'), [null]], ['its terminal is gone', (o) => o.approvals.noteTerminal('pig', false), [null]]
+  ]) {
+    const { o, hook } = open();
+    how(o, hook);
+    o.away = true;
+    o.look();
+    assert.deepEqual([o.waiting(), hook.replies, o.desk], [[], replies, {}], name);
+  }
+});
+
+test('after a "No" the app doesn’t type at once: the next prompt may be on its way', () => {
+  const { o, hook } = open();
+  hook.close();
+  assert.equal(o.approvals.holdsInput('pig'), true);
+  o.later(2000);
+  assert.equal(o.approvals.holdsInput('pig'), 'look');
+});
+
+test('typing at the terminal takes the request back from the phone before the next look, and the answer counts', () => {
+  const { o, hook } = open();
+  o.away = true;
+  o.look();
+  assert.equal(o.waiting().length, 1);
+  o.approvals.noteKeys('pig', 'x', false);
+  assert.equal(o.waiting().length, 1, 'a key of the app’s own is nobody');
+  o.approvals.noteKeys('pig', '1');
+  assert.deepEqual([o.waiting(), hook.replies], [[], [null]]);
+  o.look();
+  assert.deepEqual(o.waiting(), []);
+});
+
+test('what a terminal sends by itself, as when the screen is locked, isn’t somebody typing', () => {
+  const { o, hook } = open();
+  o.away = true;
+  o.look();
+  for (const report of ['\x1b[O', '\x1b[I', '\x1b[1;1R', '']) o.approvals.noteKeys('pig', report);
+  assert.deepEqual([o.waiting().length, hook.replies], [1, []]);
+});
+
+test('beside a helper’s prompt, one answer may have been this one’s, so no phone gets it', () => {
+  const { o, hook } = open();
+  o.ask({ helper: 'h1', input: { command: 'pwd' } });
+  o.approvals.noteKeys('pig', '1');
+  assert.deepEqual([hook.replies, o.desk], [[null], { pig: 'at-desk' }]);
+  o.away = true;
+  o.look();
+  assert.deepEqual(o.waiting(), []);
+});
+
+test('it goes to the phone only while one can be reached, and may approve', () => {
+  const { o, hook } = open({}, { reach: false });
+  assert.deepEqual(o.desk, { pig: 'not-held' });
+  o.away = true;
+  o.look();
+  assert.deepEqual(o.waiting(), []);
+  o.reach = true;
+  o.look();
+  assert.equal(o.waiting().length, 1);
+  o.paired = false;
+  o.look();
+  assert.deepEqual([o.waiting(), hook.replies], [[], [null]]);
+
+  const p = open();
+  p.o.paired = false;
+  p.o.look();
+  assert.deepEqual([p.hook.replies, p.o.desk], [[null], { pig: 'at-desk' }]);
+});
+
+test('phone access off, quitting and too many prompts end the open hooks', () => {
+  for (const end of [(o) => { o.on = false; o.look(); }, (o) => o.approvals.close()]) {
+    const { o, hook } = open();
+    end(o);
+    assert.deepEqual([hook.replies, o.approvals.watching()], [[null], false]);
+  }
+  const o = office({ away: false });
+  const hooks = Array.from({ length: 300 }, (_, i) => o.ask({ agent: `made-up-${i}` }));
+  assert.equal(hooks.filter((h) => h.open && !h.replies.length).length, 50, 'never more than 50 at once');
+  assert.ok(hooks.slice(0, 50).every((h) => h.replies.length === 1), 'one that is no longer kept in mind is let go');
+});
+
+test('the desktop’s button lets go for good, since the computer may not have noticed anybody', () => {
+  const { o, hook } = open();
+  o.away = true;
+  o.look();
+  o.approvals.release(o.waiting()[0], 'terminal');
+  o.look();
+  assert.deepEqual([o.waiting(), hook.replies, o.desk], [[], [null], { pig: 'at-desk' }]);
+});
+
 // ── In the app ───────────────────────────────────────────────────────────────
 
 test('the app looks once a second while something is held, and the window can only let go', async () => {
@@ -843,6 +1033,21 @@ test('the app looks once a second while something is held, and the window can on
   ask();
   a.gone('pig');
   assert.equal(desk.list().length, 0, 'its terminal is gone');
+
+  // Asked while somebody is there, it is looked at too, and locking the screen hands it over at once.
+  a.idle = { locked: false, idleMs: 0 };
+  assert.equal(ask(), 'open');
+  assert.deepEqual([desk.list().length, timers.size], [0, 1]);
+  a.idle = { locked: true, idleMs: 0 };
+  desk.locked();
+  assert.equal(desk.list().length, 1);
+  a.gone('pig');
+  assert.equal(timers.size, 0);
+  a.idle = { locked: false, idleMs: 0 };
+  ask();
+  desk.noteHook('pig', 'Stop', {});
+  for (const tick of timers) tick();
+  assert.equal(timers.size, 0, 'nothing is left to look at');
 
   a.phone = undefined;
   assert.equal(ask(), undefined, 'before phone access is there');
