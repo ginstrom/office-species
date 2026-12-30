@@ -1213,9 +1213,12 @@ export class PtyManager {
     this.sessions.clear();
   }
 
-  /** The last thing before the app exits, after killAll: whoever hasn't gone
-   *  within the grace is force-killed, or the app would wait for them. */
+  /** The last thing before the app exits: whoever hasn't gone within the grace
+   *  is force-killed, or the app would wait for them. */
   endChildren(): void {
+    // A quit from a window that can't be asked comes here without killAll, and
+    // a restart may have started somebody since: they're asked to go first.
+    if (this.sessions.size) this.killAll();
     endBeforeExit(this.children);
   }
 }
