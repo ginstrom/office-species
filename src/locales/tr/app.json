@@ -75,7 +75,7 @@
         "deny": "Reddiniz uygulandı"
       },
       "unknown": "Motora iletildi, ancak sonrasında ne olduğu bilinmiyor",
-      "back": "Bilgisayar başına döndünüz, terminalde yanıtlayın",
+      "back": "Bu istek bilgisayara döndü, terminalde yanıtlayın",
       "noPermission": "Biri onay bekliyor. Bu telefonun onu görme ve yanıtlama izni yok.",
       "paused": "Ajan duraklatılmış veya durdurulmuş. Buna izin vermek için önce sürdür. Yine de reddedebilirsin",
       "reconnect": "İsteği görmek için bağlanın.",
@@ -103,7 +103,7 @@
         "not-proven": "Telefondan yanıtlanabildiği kanıtlanmadı, bilgisayarda yanıtlayın",
         "no-hook": "Telefon bu soruyu yanıtlayamaz, bilgisayarda yanıtlayın",
         "engine": "Bu motor telefondan yanıtlanamaz, bilgisayarda yanıtlayın",
-        "at-desk": "Bilgisayar başındasınız, terminalde yanıtlayın",
+        "at-desk": "Terminalde soruluyor, orada yanıtlayın",
         "timed-out": "Süre doldu. Terminalde yanıtlayın",
         "not-held": "Geldiğinde yanıt verebilecek telefon yoktu, bilgisayarda yanıtlayın",
         "dropped": "Codex beklemeyi bıraktı ve hiçbir şey çalıştırılmadı. Yeniden isteyin",
@@ -1102,7 +1102,10 @@
           "never-arrived": "hiç ulaşmadı"
         }
       },
-      "approvalsAtDesk": "Bu bilgisayar uzakta olup olmadığınızı anlayamıyor, onaylar burada yanıtlanır."
+      "always": "Bilgisayar başındayken Codex ve yardımcıları da telefondan yanıtla",
+      "alwaysNote": "Telefon yanıt verebildiği sürece terminalleri soru göstermez. Bilgisayarda yanıtlamak için önce karttaki “{{button}}” düğmesine basın. Claude Code'un kendi soruları iki yerde de görünür, bu ayara gerek duymaz.",
+      "approvalsAtDesk": "Bu bilgisayar uzakta olup olmadığınızı anlayamıyor, bu yüzden bildirimler gönderilmeyebilir.",
+      "approvalsAtDeskStill": "Claude Code'un kendi soruları yine de her zaman telefondan yanıtlanabilir. Codex ve yardımcılar için yukarıdaki ayarı açın."
     }
   },
   "commandCenter": {

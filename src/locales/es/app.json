@@ -75,7 +75,7 @@
         "deny": "Se aplicó tu denegación"
       },
       "unknown": "Se entregó al motor, pero no se sabe qué pasó después",
-      "back": "Has vuelto al equipo, así que responde en la terminal",
+      "back": "Esto volvió al ordenador, así que responde en la terminal",
       "noPermission": "Alguien espera una aprobación. Este teléfono no tiene permiso para verla ni responderla.",
       "paused": "El agente está en pausa o detenido. Reanúdalo para permitir esto. Aún puedes denegarlo",
       "reconnect": "Conéctate para ver lo que se pide.",
@@ -103,7 +103,7 @@
         "not-proven": "No está comprobado que se pueda responder desde el teléfono, así que responde en tu ordenador",
         "no-hook": "El teléfono no puede responder a esta pregunta, así que responde en tu ordenador",
         "engine": "Este motor no se puede responder desde el teléfono, así que responde en tu ordenador",
-        "at-desk": "Estás en el ordenador, así que responde en la terminal",
+        "at-desk": "Se está preguntando en la terminal, así que responde allí",
         "timed-out": "Se acabó el tiempo. Responde en la terminal",
         "not-held": "Cuando llegó no había ningún teléfono que pudiera responder, así que responde en tu ordenador",
         "dropped": "Codex dejó de esperar y no se ejecutó nada. Pídeselo otra vez",
@@ -1102,7 +1102,10 @@
           "never-arrived": "no llegó"
         }
       },
-      "approvalsAtDesk": "Este ordenador no puede saber si te has ido, así que las aprobaciones se responden aquí."
+      "always": "Responder también a Codex y a los ayudantes desde el teléfono mientras estoy en el ordenador",
+      "alwaysNote": "Sus terminales no muestran ninguna pregunta mientras el teléfono pueda responder. Para responder en el ordenador, pulsa antes «{{button}}» en la tarjeta. Las preguntas del propio Claude Code aparecen en ambos sitios y no lo necesitan.",
+      "approvalsAtDesk": "Este ordenador no puede saber si te has ido, así que puede que no se envíen avisos.",
+      "approvalsAtDeskStill": "Aun así, puedes responder desde el teléfono en cualquier momento a las preguntas del propio Claude Code. Para Codex y los ayudantes, activa el ajuste de arriba."
     }
   },
   "commandCenter": {

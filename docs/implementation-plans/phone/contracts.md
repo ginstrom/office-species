@@ -384,7 +384,7 @@ IPC: `approval:list`, `approval:release`, `approval:dropped`, `approval:forget`,
 - `Held` is in `src/shared/approval.ts`. In preload: `approvalList()`, `approvalRelease(id)` and `onApprovalsChanged(cb)`, which gets the whole list.
 - `reason` is the `description` in the tool's input, the agent's own words. It's in `input` too.
 - `noteHook` also takes `source`, `message` and `notificationType`.
-- `src/main/approvalDesk.ts` (`startApprovals`) puts it together with `core/away.ts` and `core/permissionHook.ts`. `Phone.approvals` (`on`, `paired`, `reach`, `available`) is what it asks of phone access, and `PhoneHost.accessChanged` tells it to look again.
+- `src/main/approvalDesk.ts` (`startApprovals`) puts it together with `core/away.ts` and `core/permissionHook.ts`. `Phone.approvals` (`on`, `paired`, `reach`, `available`, and `always`, added after 0.1.0: phones also have Codex's and helpers' requests with somebody at the desk) is what it asks of phone access, and `PhoneHost.accessChanged` tells it to look again.
 - The reasons are tried in this order: `needs-more`, `not-proven`, `cannot-show`, `engine`, `not-held`, `at-desk`. A request let go because the last phone with `approve` is gone has `not-held`, and so do identical ones let go together.
 - A `terminal` need with its reason stays until a matching event, the end of that turn, Claude's next step, Esc or Ctrl+C, or as many answers typed there as prompts are open (each engine has its own keys). After a "No" the engines send nothing.
 - **A key is only a guess, so it clears the reason but never the hold on the app's typing.** Once somebody has typed there since the newest request, at least 2 s ago, `holdsInput` is `'look'`: the app types or presses Enter only if the same look at the screen shows the engine's own input box and no prompt. An unreadable screen counts as an open prompt. The hold itself ends with a hook event, the end of the turn or the terminal, or phone access off.
@@ -455,6 +455,7 @@ It exports `createPhone(host): Phone`, which builds the parts and answers these.
 | `phone:code` `{ open }`, `phone:confirm` `{ request, name }`, `phone:decline` `{ request }` | Pairing. `open: false` ends the code and leaves the setup page; `phone:setup`'s closes both. Only for the window that has setup open // changed by 10 |
 | `phone:pickFile` | A path for your own certificate's files, or null // added by 10 |
 | `phone:permit`, `phone:rename`, `phone:remove`, `phone:record` | |
+| `phone:always` `{ on }` | Added after 0.1.0. Kept in `office.json`, and `PhoneState.always` |
 
 Main draws the QR codes with `qrcode` as SVG and sends them with the state.
 

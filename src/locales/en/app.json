@@ -76,7 +76,7 @@
         "deny": "Your Deny was applied"
       },
       "unknown": "Handed to the engine, but what became of it is not known",
-      "back": "You are back at the desk, so answer in the terminal",
+      "back": "This went back to the computer, so answer in the terminal",
       "noPermission": "Somebody is waiting for approval. This phone does not have permission to see and answer it.",
       "paused": "The agent is paused or stopped. Resume it to allow this. You can still deny it",
       "reconnect": "Connect to see what is asked.",
@@ -104,7 +104,7 @@
         "not-proven": "Answering this from a phone is not proven to work, so answer at your computer",
         "no-hook": "The phone cannot answer this prompt, so answer at your computer",
         "engine": "This engine cannot be answered from a phone, so answer at your computer",
-        "at-desk": "You are at your computer, so answer in the terminal",
+        "at-desk": "It's asking in the terminal, so answer there",
         "timed-out": "Time ran out. Answer in the terminal",
         "not-held": "No phone could answer when it came, so answer at your computer",
         "dropped": "Codex stopped waiting, and nothing ran. Ask it again",
@@ -1113,7 +1113,10 @@
           "never-arrived": "never arrived"
         }
       },
-      "approvalsAtDesk": "This computer cannot tell whether you are away, so approvals are answered here."
+      "always": "Also answer Codex and helpers from the phone while I'm at the computer",
+      "alwaysNote": "Their terminals show no question while the phone can answer. To answer at the computer, press “{{button}}” on the card first. Claude Code's own questions show in both places, so they don't need this.",
+      "approvalsAtDesk": "This computer cannot tell whether you are away, so alerts may not be sent.",
+      "approvalsAtDeskStill": "Claude Code's own questions can still be answered from a phone at any time. For Codex and helpers, turn on the setting above."
     }
   },
   "commandCenter": {

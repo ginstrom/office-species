@@ -1504,6 +1504,7 @@ const api = {
   phoneCode: (open: boolean): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:code', { open }),
   phoneConfirm: (request: string, name: string): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:confirm', { request, name }),
   phoneDecline: (request: string): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:decline', { request }),
+  phoneAlways: (on: boolean): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:always', { on }),
   phonePermit: (id: string, can: Permission[]): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:permit', { id, can }),
   phoneRename: (id: string, name: string): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:rename', { id, name }),
   phoneRemove: (id: string): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:remove', { id }),

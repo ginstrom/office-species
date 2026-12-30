@@ -96,15 +96,20 @@ If you use NetBird for other things, they lose their access when Default goes. W
 
 ## Approvals
 
-The phone takes over only while you're **away**.
+You can answer from the phone whether or not you're at the computer. How it works depends on who asks.
 
-- **Lock the screen when you leave,** and it takes over at once.
-- Otherwise it takes over after 2 minutes without the keyboard or mouse.
-- **A question that's already open when you leave** goes to the phone too, if a Claude Code agent asked it less than 9
-  minutes ago. You can still answer it in the terminal when you come back. Codex, and the helpers a Claude Code agent
-  starts, can't show their question in both places. What they asked while you were there stays at the desk. The phone
-  alerts you, and says to answer at the computer.
-- When you come back, waiting requests go back to the terminal within about a second.
+- **A Claude Code agent's own question** (the boss's too) shows in the terminal and on the phone. The first answer counts.
+- **Codex, and the helpers a Claude Code agent starts,** can't show their question in both places: while the phone can
+  answer, their terminal shows nothing. So the phone gets it only while you're **away**: the screen is locked, or nobody
+  has touched the keyboard or mouse for 2 minutes. When you come back, it goes to the terminal within about a second.
+  What they asked while you were there stays there, even if you then leave.
+- **To answer those from the phone at any time,** turn on "Also answer Codex and helpers from the phone while I'm at the
+  computer" in Settings → Phone. A card in the app then shows what is asked, and you press "Answer in the terminal"
+  on it each time you want to answer at the computer.
+- **Alerts come only while you're away.** At the computer, open the app on the phone to see what's waiting. Lock the
+  screen when you leave, and alerts can come at once.
+- **Typing in a Claude Code agent's terminal while it asks** can take the question off the phone, if the key could be an
+  answer. So can Claude Code not saying within 20 seconds that its question is on screen.
 - The phone has 9 minutes to answer, counted from when the agent asked. After that the terminal asks, as usual.
 - **Codex may give up sooner.** After a few minutes (we saw about 2 to 3) its turn can end while the phone is still
   asking. Allow still runs the command then. But Codex shows no prompt for it any more: if you come back, the 9 minutes
@@ -146,8 +151,9 @@ patches and MCP tools in Codex. We tried these with Claude Code 2.1.358 and Code
 multiple choice question or a plan to approve, stays at the computer, and so does anything that can't be shown whole.
 
 **On Linux,** the app can't see that the screen is locked. Under X11 the 2 minutes of no input work. **Under Wayland**,
-which includes Hyprland and most current desktops, the app can't tell that you're away, so approvals are answered at
-the computer, and Settings says so. Alerts wait for the same rule, so under Wayland none may be sent.
+which includes Hyprland and most current desktops, the app can't tell that you're away, so alerts may not be
+sent, and Settings says so. You can still answer Claude Code agents from the phone. For Codex and helpers, turn on the
+setting above.
 
 ## What leaves the computer
 
@@ -177,7 +183,8 @@ one running without those limits, is not stopped.
   start, a removed phone, or an old permission or key, as the copy had them. It does nothing while the app is running.
   After removing a lost or stolen phone, restart the app and check the list.
 - **Turn phone access on.** `phone/office.json` isn't encrypted. Changing it can switch phone access on, or move it to
-  another private address of this computer, from the next start. That can't pair a phone or give one a permission.
+  another private address of this computer, from the next start. It can also switch on the setting that lets the phone
+  answer Codex and helpers while you're at the computer. That can't pair a phone or give one a permission.
 - **Add a phone, where the keyring is open to your programs.** On Linux it's usual that any program of yours can read
   an unlocked keyring. Such a program can seal what the app can, and so add a phone of its own.
 
@@ -191,8 +198,8 @@ approvals.
 - **Little tried on real phones.** One Android phone over NetBird: pairing, giving work, alerts for approvals,
   allowing and denying, and answering the bear. The NetBird policy above hasn't been tried. No real iPhone has been,
   no iPhone alert has been seen to arrive, and neither VoiceOver nor TalkBack has been listened to.
-- **Some questions that opened while you were at the computer stay there:** those from Codex, from a helper, and any
-  asked more than 9 minutes before. Until you answer one at the computer, that agent waits, and if it's the boss, what
+- **Some questions that opened while you were at the computer stay there:** those from Codex or a helper, unless the
+  setting for them is on, and any asked more than 9 minutes before. Until you answer one at the computer, that agent waits, and if it's the boss, what
   you send him from the phone waits too.
 - **Android alerts can be late.** When the phone is deep asleep (Doze), alerts wait until it wakes. On the emulator,
   even urgent ones did.

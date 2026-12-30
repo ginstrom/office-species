@@ -123,9 +123,8 @@ typed stays in the box while you use another app.
 
 ### Approvals
 
-The phone can answer only while you're away from the computer: its screen is locked, or nobody has touched it for 2
-minutes. Come back, and the terminal asks as usual. A request also waits only for a few minutes. The page shows how
-long is left.
+The phone can answer a Claude Code agent at any time, and Codex and helpers while you're away from the computer, or always
+if you [choose that](phone.md#approvals). A request waits only for a few minutes. The page shows how long is left.
 
 Read what will be done, to the end. **Allow once** (「一度だけ許可」) turns on when the line that marks the end has stayed
 on your screen for a moment, and a second has passed. Flicking past it doesn't count. If it stays off, scroll back until you can see that line. If what's asked

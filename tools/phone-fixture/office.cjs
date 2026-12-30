@@ -187,7 +187,7 @@ async function createOffice({ home, lang }) {
   function approvalsOf(attention) {
     let away = true;
     const desk = createApprovalDesk({
-      now: Date.now, away: () => away, on: () => true, paired: () => true, reach: () => true, available: () => true,
+      now: Date.now, away: () => away, always: () => false, on: () => true, paired: () => true, reach: () => true, available: () => true,
       attention
     });
     const replies = [];
@@ -245,9 +245,10 @@ async function createOffice({ home, lang }) {
         if (held) desk.release(held.id, 'timeout');
         return held?.id ?? null;
       },
+      /** Somebody takes what is held to the terminal. */
       back() {
         away = false;
-        desk.tick(Date.now());
+        for (const held of desk.list()) desk.release(held.id, 'back');
       },
       settle(how) {
         if (!answered) return null;

@@ -16,7 +16,8 @@
 // size and for a screen reader, and every way a request can change or end under the finger. Then on the real app,
 // with the engine's own hook script as the app registered it and an idle time the demo sets: allowed, denied, asked
 // again, withdrawn, back at the desk, answered in the terminal first, given to the terminal from the desktop's card,
-// timed out, at the desk, and with phone access off. What the script printed is checked each time.
+// timed out, at the desk with the terminal asking too, a helper's there by choice, and with phone access off. What the
+// script printed is checked each time.
 //
 //   npm run build && node tools/demo-phone.cjs          all of it
 //   node tools/demo-phone.cjs --app                     only the real app
@@ -334,14 +335,15 @@ async function realApp() {
     assert.ok(line.includes(path.join(ui.own, 'bin')), `the hook runs from outside the private folder: ${line}`);
     return line;
   }
-  /** The pig asks, through the script, as Claude Code would run it. `printed` is all it said when it ended. */
-  function ask(command, agent = 'pig') {
+  /** The pig asks, through the script, as Claude Code would run it. `printed` is all it said when it ended. With
+   *  `helper`, one of its sub agents asks: its terminal shows nothing meanwhile, so there is a card for it here. */
+  function ask(command, agent = 'pig', helper = null) {
     const input = { command, description: '月次の資料を送る' };
     const child = spawn('/bin/sh', ['-c', hookLine(agent)], { env: { PATH: process.env.PATH, HOME: ui.at(), AGENT_ID: agent, HIVE_SOCK: ui.sock }, stdio: ['pipe', 'pipe', 'inherit'] });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     const ended = new Promise((resolve, reject) => child.on('close', (code, signal) => (code === 0 || signal === 'SIGKILL' ? resolve(out) : reject(new Error(`the hook ended with ${code}`)))));
-    child.stdin.end(JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: `demo-${agent}`, cwd: ui.at('office'), tool_name: 'Bash', tool_input: input }));
+    child.stdin.end(JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: `demo-${agent}`, cwd: ui.at('office'), tool_name: 'Bash', tool_input: input, ...(helper ? { agent_id: helper } : {}) }));
     return { input, printed: () => within(`the hook to end for “${command}”`, ended, 30_000), kill: () => child.kill('SIGKILL') };
   }
   const ran = (asked) => hook('pig', 'PostToolUse', { tool_name: 'Bash', tool_input: asked.input, tool_response: '' });
@@ -389,17 +391,21 @@ async function realApp() {
     await phone.tell('go', { to: '#/', selector: 'textarea' });
     away(true);
 
-    // Allowed once (A13). The card shows on the desktop, the page on the phone.
-    let asked = ask('npm run build && git push origin reports');
+    // The card shows on the desktop, for what its terminal doesn't ask. Allowed once (A13), on the phone's page.
+    let asked = ask('npm run build && git push origin reports', 'pig', 'helper-1');
     await here('[data-approval-card]');
     assert.ok(await ui.run(`document.querySelector('[data-approval-card]').textContent.includes('git push origin reports')`));
     await ui.shot('approval-card');
+    await read(asked);
+    asked.kill();
+    await buttonsGone();
+    await cardGone();
+    asked = ask('npm run build && git push origin reports');
     await read(asked);
     await phone.tell('look', { name: 'approval' });
     await phone.tell('press', { text: approval.allow });
     assert.equal(await asked.printed(), ALLOW);
     await phone.tell('says', { text: approval.handed });
-    await cardGone();
     await ran(asked);
     await phone.tell('says', { text: approval.applied.allow });
     await phone.tell('has', { selector: '.stamp' });
@@ -421,11 +427,11 @@ async function realApp() {
     await buttonsGone();
     await phone.tell('says', { text: text.phone.gone });
     await cardGone();
-    asked = ask('rm -rf ./dist');
+    asked = ask('rm -rf ./dist', 'pig', 'helper-1');
     await here('[data-approval-card]');
     assert.equal(await phone.tell('js', { code: `!!document.querySelector('[data-allow]')` }), false, 'the new request showed on the old page');
 
-    // Back at the desk, with the page open (A14).
+    // Back at the desk, with the page open (A14): a helper's goes to the terminal, which showed nothing till now.
     await read(asked);
     away(false);
     assert.equal(await asked.printed(), '');
@@ -455,7 +461,7 @@ async function realApp() {
     await turnOver();
 
     // The desktop's one button gives it to the terminal.
-    asked = ask('npm publish --dry-run');
+    asked = ask('npm publish --dry-run', 'pig', 'helper-1');
     await read(asked);
     // The IDE covers the terminals, so it has to go too. It is opened under Settings, which goes first and comes back.
     await ui.run(`(window.dispatchEvent(new CustomEvent('cth:show-terminal')), true)`);
@@ -475,7 +481,58 @@ async function realApp() {
     await ui.shot('approval-to-terminal');
     await turnOver();
 
-    // Time runs out: the office's clock is put ten minutes on.
+    // At the desk, the terminal and the phone both have it, with no card over the terminal's question.
+    away(false);
+    asked = ask('git status');
+    await read(asked);
+    assert.equal(await cards(), 0);
+    await phone.tell('press', { text: approval.allow });
+    assert.equal(await asked.printed(), ALLOW);
+    await ran(asked);
+    await turnOver();
+    // Answered in the terminal: it leaves the phone at the key, before anything has run.
+    asked = ask('git diff');
+    await read(asked);
+    await ui.run(`window.cth.writePty('pty-pig', '1')`);
+    assert.equal(await asked.printed(), '');
+    await buttonsGone();
+    await ran(asked);
+    await turnOver();
+
+    // A helper's stays at the desk, until Settings says otherwise.
+    asked = ask('ls', 'pig', 'helper-1');
+    assert.equal(await asked.printed(), '');
+    assert.equal(await cards(), 0);
+    await phone.tell('go', { to: '#/', selector: 'main section' });
+    await phone.tell('says', { text: approval.why['at-desk'] });
+    await phone.tell('look', { name: 'approval-at-desk' });
+    await turnOver();
+    await pressNamed(text.shell.settings);
+    await pressNamed(text.settings.nav.phone);
+    const always = (yes) => ui.until(`the choice to be ${yes}`, () => ui.run(`(() => {
+      const box = document.querySelector('[data-phone-always]');
+      if (box && box.checked !== ${yes}) box.click();
+      return box?.checked === ${yes};
+    })()`));
+    await always(true);
+    await ui.run(`(document.querySelector('[data-phone-always]').scrollIntoView({ block: 'center' }), true)`);
+    await ui.shot('phone-always');
+    asked = ask('ls -la', 'pig', 'helper-1');
+    await here('[data-approval-card]');
+    await read(asked);
+    await phone.tell('press', { text: approval.allow });
+    assert.equal(await asked.printed(), ALLOW);
+    await cardGone();
+    // Turned off, what is held goes back to its terminal.
+    asked = ask('ls -lh', 'pig', 'helper-1');
+    await here('[data-approval-card]');
+    await always(false);
+    assert.equal(await asked.printed(), '');
+    await cardGone();
+    await turnOver();
+    // Time runs out: the office's clock is put ten minutes on. Last, since a phone that hears the time
+    // meanwhile takes the next request for one that is over.
+    away(true);
     asked = ask('sleep 1');
     await read(asked);
     fs.writeFileSync(ui.at('later'), '');
@@ -485,16 +542,10 @@ async function realApp() {
     await phone.tell('look', { name: 'approval-timed-out' });
     fs.rmSync(ui.at('later'));
     await turnOver();
-
-    // At the desk, nothing is held and no card appears.
     away(false);
-    asked = ask('ls');
-    assert.equal(await asked.printed(), '');
-    assert.equal(await cards(), 0);
+    await ui.run(`(window.dispatchEvent(new CustomEvent('cth:show-terminal')), true)`);
+    await ui.until('Settings to close', () => ui.run(`!document.querySelector('[data-phone-section]')`));
     await phone.tell('go', { to: '#/', selector: 'main section' });
-    await phone.tell('says', { text: approval.why['at-desk'] });
-    await phone.tell('look', { name: 'approval-at-desk' });
-    await turnOver();
   }
 
   try {

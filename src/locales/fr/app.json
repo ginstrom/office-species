@@ -75,7 +75,7 @@
         "deny": "Votre refus a été appliqué"
       },
       "unknown": "Transmis au moteur, mais on ne sait pas ce qui s’est passé ensuite",
-      "back": "Vous êtes de retour, répondez donc dans le terminal",
+      "back": "La demande est revenue à l’ordinateur, répondez dans le terminal",
       "noPermission": "Quelqu’un attend une approbation. Ce téléphone n’a pas le droit de la voir ni d’y répondre.",
       "paused": "L’agent est en pause ou arrêté. Reprenez-le pour autoriser cette action. Vous pouvez toujours la refuser",
       "reconnect": "Connectez-vous pour voir la demande.",
@@ -103,7 +103,7 @@
         "not-proven": "Il n’est pas prouvé qu’on puisse répondre depuis le téléphone, répondez sur l’ordinateur",
         "no-hook": "Le téléphone ne peut pas répondre à cette question, répondez sur l’ordinateur",
         "engine": "Ce moteur ne permet pas de répondre depuis le téléphone, répondez sur l’ordinateur",
-        "at-desk": "Vous êtes devant l’ordinateur, répondez dans le terminal",
+        "at-desk": "La demande est dans le terminal, répondez-y là",
         "timed-out": "Le temps est écoulé. Répondez dans le terminal",
         "not-held": "Aucun téléphone ne pouvait répondre à son arrivée, répondez sur l’ordinateur",
         "dropped": "Codex n’attend plus et rien n’a été exécuté. Redemandez-le-lui",
@@ -1102,7 +1102,10 @@
           "never-arrived": "jamais arrivée"
         }
       },
-      "approvalsAtDesk": "Cet ordinateur ne peut pas savoir si vous êtes absent, les approbations se traitent donc ici."
+      "always": "Répondre aussi à Codex et aux assistants depuis le téléphone quand je suis à l’ordinateur",
+      "alwaysNote": "Leurs terminaux n’affichent aucune question tant que le téléphone peut répondre. Pour répondre sur l’ordinateur, appuyez d’abord sur « {{button}} » sur la carte. Les questions de Claude Code lui-même s’affichent aux deux endroits et n’en ont pas besoin.",
+      "approvalsAtDesk": "Cet ordinateur ne peut pas savoir si vous êtes absent, les alertes risquent donc de ne pas partir.",
+      "approvalsAtDeskStill": "Vous pouvez quand même répondre à tout moment depuis le téléphone aux questions de Claude Code lui-même. Pour Codex et les assistants, activez le réglage ci-dessus."
     }
   },
   "commandCenter": {

@@ -14,6 +14,8 @@ export interface OfficeFile {
   port?: number;
   officeId?: string;
   own?: OwnCertificateChoice;
+  /** Phones also answer Codex and helpers while somebody is at the computer. */
+  always?: true;
 }
 
 export const isOwnChoice = (v: unknown): v is OwnCertificateChoice => {
@@ -40,7 +42,8 @@ export function readOfficeFile(dir: string, now: number, log: (line: string) => 
       ...(typeof v.address === 'string' ? { address: v.address } : {}),
       ...(Number.isInteger(v.port) && (v.port as number) > 0 && (v.port as number) < 65536 ? { port: v.port as number } : {}),
       ...(typeof v.officeId === 'string' ? { officeId: v.officeId } : {}),
-      ...(isOwnChoice(v.own) ? { own: { name: v.own.name, chainFile: v.own.chainFile, keyFile: v.own.keyFile } } : {})
+      ...(isOwnChoice(v.own) ? { own: { name: v.own.name, chainFile: v.own.chainFile, keyFile: v.own.keyFile } } : {}),
+      ...(v.always === true ? { always: true as const } : {})
     };
   } catch {
     log('[phone] the phone settings were damaged; they were set aside');

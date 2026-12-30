@@ -36,7 +36,9 @@ export interface PhoneState {
   error?: PhoneError;
   /** SHA-256 of the app's own root certificate. */
   fingerprint?: string;
-  /** This computer can't tell when nobody is there, so approvals are never answered from a phone. */
+  /** Phones also answer Codex and helpers while somebody is at the computer. Their terminals show nothing meanwhile. */
+  always: boolean;
+  /** This computer can't tell when nobody is there. */
   approvalsAtDesk?: true;
   phones: PhoneRow[];
   waiting: { request: string; check: string; kind: PhoneKind } | null;

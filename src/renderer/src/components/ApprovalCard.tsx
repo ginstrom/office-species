@@ -1,8 +1,9 @@
 /**
- * PERMISSION REQUESTS HELD FOR A PHONE (design 4.5). Somebody back at the desk
- * before the computer noticed sees what is asked, exactly, and takes it to the
- * terminal. There is no allow or deny here: the terminal is where you answer at
- * the desk. It matters most for Codex, which shows nothing there meanwhile.
+ * PERMISSION REQUESTS HELD FOR A PHONE (design 4.5). Somebody at the desk sees
+ * what is asked, exactly, and can take it to the terminal. There is no allow or
+ * deny here: the terminal is where you answer at the desk. Only for Codex and
+ * sub agents, whose terminals show nothing meanwhile. Claude Code's main agent is
+ * asking in its own already, and a card would lie over the question.
  */
 import { useEffect, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -105,9 +106,15 @@ function useHeld(): { held: Held[]; returned: Held[]; dropped: Held[]; forget: (
   return { held, returned, dropped, forget: (id) => setReturned((list) => list.filter((h) => h.id !== id)) };
 }
 
+/** Does its terminal show nothing while a phone has the request? */
+const silent = (h: Held): boolean => h.engine !== 'claude' || !!h.helper;
+
 export function ApprovalCard(): JSX.Element | null {
   const { t } = useTranslation();
-  const { held, returned, dropped, forget } = useHeld();
+  const all = useHeld();
+  const { dropped, forget } = all;
+  const held = all.held.filter(silent);
+  const returned = all.returned.filter(silent);
   const agents = useStore((s) => s.agents);
   if (!held.length && !returned.length && !dropped.length) return null;
   const nameOf = (id: string): string => agents.find((a) => a.id === id)?.name ?? id;

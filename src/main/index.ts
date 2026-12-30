@@ -1658,7 +1658,7 @@ const deskNow = () => ({ locked: powerMonitor.getSystemIdleState(60) === 'locked
 /** A call from one of the app's own windows, not from a page inside one. */
 const fromOwnWindow = ({ sender, senderFrame }: Electron.IpcMainInvokeEvent): boolean =>
   allLiveWebContents().includes(sender) && senderFrame === sender.mainFrame;
-/** Permission requests held for a phone while nobody is here (core/approvals.ts). */
+/** Permission requests held for a phone (core/approvals.ts). */
 const approvals = startApprovals({
   ipcMain, allowed: fromOwnWindow, hookServer, registry: () => hive.registry(), attention, phone: () => phone.approvals,
   idle: () => { if (powerMonitor.getSystemIdleState(60) === 'unknown') throw new Error('unknown'); return deskNow(); },

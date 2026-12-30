@@ -673,7 +673,7 @@ test('a prompt that goes to the phone each time somebody leaves is told once, an
     const { createApprovalDesk } = loadTs('src/core/approvals.ts');
     const attention = createAttention({ now: () => env.at, roster: () => [{ id: 'pig', provider: 'claude' }], jobs: () => [], cards: () => [], lastOutputAt: () => env.at });
     const approvals = createApprovalDesk({
-      now: () => env.at, on: () => true, away: () => env.locked, tells: () => true, paired: () => true, reach: () => true, available: () => true, attention, log: () => {}
+      now: () => env.at, on: () => true, away: () => env.locked, always: () => false, paired: () => true, reach: () => true, available: () => true, attention, log: () => {}
     });
     const look = async (ms) => {
       env.at += ms;

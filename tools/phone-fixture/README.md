@@ -70,7 +70,7 @@ Approvals go through the app's own desk (`src/core/approvals.ts`), with a stand-
 | `approval` (`agent`: pig or frog, `tool`, `input`, `helper`) | A request arrives while nobody is at the desk. Without `input`, a long command. `held` is false when the desk leaves it to the engine |
 | `change` (`id`, `input`) | What it asks changes, under the same ID |
 | `withdraw`, `time-out` (`id`) | The hook hangs up, or the 9 minutes are over |
-| `back` | Somebody comes back to the desk |
+| `back` | Somebody comes back to the desk, and takes what is held to the terminal |
 | `settle` (`how`: applied, desk or unconfirmed) | How the last answer from a phone turned out |
 
 `state` also lists `replies`: what each hook was told. `null` is "no decision".

@@ -975,14 +975,14 @@ async function app(t, can = ['command']) {
   o.changes = 0;
   o.desk = createApprovalDesk({
     now: Date.now, away: () => o.away, on: () => o.phone.approvals.on(), paired: () => o.phone.approvals.paired(),
-    reach: () => o.phone.approvals.reach(), available: (engine) => o.phone.approvals.available(engine),
+    reach: () => o.phone.approvals.reach(), available: (engine) => o.phone.approvals.available(engine), always: () => o.phone.approvals.always(),
     attention: { setHeld() {}, setDesk: (agent, why) => { o.why = why; }, answered() {} }
   });
   t.after(() => o.desk.close());
-  o.request = () => {
+  o.request = (more = {}) => {
     const replies = [];
     const held = o.desk.request({
-      agent: 'pig', engine: 'claude', session: 's1', cwd: '/w', tool: 'Bash', input: { command: 'ls' },
+      agent: 'pig', engine: 'claude', session: 's1', cwd: '/w', tool: 'Bash', input: { command: 'ls' }, ...more,
       reply: async (body) => { replies.push(body); return true; }, onClosed() {}
     });
     return { held, replies };
@@ -1134,7 +1134,7 @@ test('removing a phone stops its waiting command, and removing everything remove
 
 test('A14: a phone that may approve is connected, so a request is held, shown to it, and answered once', async (t) => {
   const o = await app(t, ['command', 'approve']);
-  assert.equal(o.request().held, undefined, 'no phone is there, and none can be reached');
+  assert.equal(o.request({ helper: 'h1' }).held, undefined, 'no phone is there, and none can be reached');
   assert.equal(o.why, 'not-held');
   const phone = await o.connect();
   await until('the engines are asked', () => o.phone.approvals.available('claude'));
@@ -1183,6 +1183,42 @@ test('Settings hears that this computer can’t tell when nobody is there', asyn
   assert.equal((await o.call('phone:state')).approvalsAtDesk, undefined);
   o.tells = false;
   assert.equal((await o.call('phone:state')).approvalsAtDesk, true);
+});
+
+test('Settings chooses whether phones also answer Codex and helpers at the desk, and what is held is looked at again', async (t) => {
+  const o = await app(t, ['command', 'approve']);
+  const saved = () => JSON.parse(fs.readFileSync(path.join(o.home, 'userData', 'phone', 'office.json'), 'utf8')).always;
+  assert.equal((await o.call('phone:state')).always, false);
+  assert.equal(o.phone.approvals.always(), false);
+  assert.equal((await o.call('phone:always', { on: true })).state.always, true);
+  assert.deepEqual([o.phone.approvals.always(), saved()], [true, true]);
+  await o.connect();
+  await until('the engines are asked', () => o.phone.approvals.available('codex'));
+  o.away = false;
+  const { held, replies } = o.request({ engine: 'codex' });
+  assert.ok(held?.id);
+  for (const bad of [undefined, {}, { on: 'yes' }, { on: 1 }]) assert.equal((await o.call('phone:always', bad)).error, 'failed');
+  assert.equal(o.phone.approvals.always(), true);
+  assert.equal((await o.call('phone:always', { on: false })).state.always, false);
+  assert.deepEqual([o.phone.approvals.always(), saved(), replies], [false, undefined, [null]]);
+});
+
+test('turning that off holds even if it can’t be saved, and is saved as soon as it can', async (t) => {
+  const o = await app(t, ['command', 'approve']);
+  const file = path.join(o.home, 'userData', 'phone', 'office.json');
+  const saved = () => JSON.parse(fs.readFileSync(file, 'utf8')).always;
+  await o.call('phone:always', { on: true });
+  const real = fs.renameSync;
+  t.after(() => { fs.renameSync = real; });
+  fs.renameSync = (from, to) => { if (to === file) throw new Error('full'); return real(from, to); };
+  const got = await o.call('phone:always', { on: false });
+  assert.deepEqual([got.error, got.state.always, o.phone.approvals.always(), saved()], ['not-saved', false, false, true]);
+  assert.deepEqual([(await o.call('phone:always', { on: true })).error, o.phone.approvals.always()], ['not-saved', false]);
+  await o.phone.tick();
+  assert.equal(saved(), true);
+  fs.renameSync = real;
+  await o.phone.tick();
+  assert.equal(saved(), undefined);
 });
 
 test('a reply goes to the office for the job as the phone saw it waiting', async (t) => {
