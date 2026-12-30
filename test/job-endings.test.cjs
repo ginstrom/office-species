@@ -86,5 +86,5 @@ test('a result can say where it is, but not anywhere', () => {
   say(book, { act: 'done', link: '/tmp/report.md' });
   assert.equal(asked.link, '/tmp/report.md');
   for (const good of ['https://example.com/a?b=1', '~/report.md', 'C:\\work\\report.md']) assert.equal(jobLink(good), good);
-  for (const bad of ['javascript:alert(1)', 'file:///etc/passwd', 'http://example.com', '//server/share', '\\\\server\\share', 'report.md', 'https://a b', '/a\nb', '', 4, null, `/${'a'.repeat(3000)}`]) assert.equal(jobLink(bad), undefined, String(bad).slice(0, 40));
+  for (const bad of ['javascript:alert(1)', 'file:///etc/passwd', 'http://example.com', '//server/share', '\\\\server\\share', '/\\server\\share', '\\/server/share', 'report.md', 'https://a b', '/a\nb', '', 4, null, `/${'a'.repeat(3000)}`]) assert.equal(jobLink(bad), undefined, String(bad).slice(0, 40));
 });

@@ -409,12 +409,25 @@ export function App() {
   // picker); it has what it needs, so the start loader goes.
   useEffect(releaseIfDoor);
 
+  /** Closing the window, or quitting, with agents running. Drawn over the picker too: a window comes back there after a crash. */
+  const quitQuestion = quitWarn && (
+    <QuitWarningModal
+      request={quitWarn}
+      onCancel={() => {
+        window.cth.cancelClose();
+        setQuitWarn(null);
+      }}
+      onKeepWorking={async (always) => { await window.cth.keepWorking(always); setQuitWarn(null); }}
+      onQuit={async () => { if (!(await window.cth.confirmClose())) setQuitWarn(null); }}
+    />
+  );
+
   if (!config) {
     return <BootHold />;
   }
 
   if (!config.onboardingComplete) {
-    return <OnboardingWizard onComplete={(next) => { setConfig(next); setHiveOpened(true); }} />;
+    return <><OnboardingWizard onComplete={(next) => { setConfig(next); setHiveOpened(true); }} />{quitQuestion}</>;
   }
 
   // Launch-time hive picker: on reopen, let the user open their current hive,
@@ -422,7 +435,7 @@ export function App() {
   // right after a switch-relaunch (see hiveOpened init), and on every launch when
   // openLastHiveOnLaunch is set (see the initial config load).
   if (!hiveOpened) {
-    return <HivePicker config={config} onOpenCurrent={() => setHiveOpened(true)} />;
+    return <><HivePicker config={config} onOpenCurrent={() => setHiveOpened(true)} />{quitQuestion}</>;
   }
 
   return (
@@ -625,18 +638,7 @@ export function App() {
         />
       )}
 
-      {/* Closing the window, or quitting, with agents running. */}
-      {quitWarn && (
-        <QuitWarningModal
-          request={quitWarn}
-          onCancel={() => {
-            window.cth.cancelClose();
-            setQuitWarn(null);
-          }}
-          onKeepWorking={async (always) => { await window.cth.keepWorking(always); setQuitWarn(null); }}
-          onQuit={async () => { if (!(await window.cth.confirmClose())) setQuitWarn(null); }}
-        />
-      )}
+      {quitQuestion}
 
       {fullscreenAgentId && <FullscreenTerminal config={config} />}
       <IdeShortcut />

@@ -229,7 +229,8 @@ export function jobLink(link: unknown): string | undefined {
   const at = typeof link === 'string' ? link.trim() : '';
   // eslint-disable-next-line no-control-regex
   if (!at || at.length > 2048 || /[\x00-\x1f\x7f]/.test(at) || redactSecrets(at) !== at) return undefined;
-  return /^https:\/\/[^\s/]\S*$/i.test(at) || /^(?:\/(?!\/)|~\/|[a-z]:[\\/])/i.test(at) ? at : undefined;
+  // Two slashes, either way round, are another computer's on Windows, and looking there signs you in to it.
+  return /^https:\/\/[^\s/]\S*$/i.test(at) || /^(?:\/(?![\\/])|~\/|[a-z]:[\\/])/i.test(at) ? at : undefined;
 }
 
 const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);

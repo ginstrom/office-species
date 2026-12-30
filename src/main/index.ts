@@ -1521,6 +1521,15 @@ function mayClose(win: BrowserWindow | null, intent: CloseIntent, where: string)
   if (choice === 'go' || !win) return confirmLosingIdeEdits(win, intent === 'quit' ? ideDirtyByWindow.total() : ideDirtyByWindow.get(win?.webContents.id ?? -1) ?? 0);
   if (choice === 'hide') { hideWindow(win); return false; }
   bringBack(win);
+  if (closeQuestion.isMute(win.webContents)) {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning', buttons: [nativeText('native.close.windowButton'), nativeText('native.cancel')], defaultId: 1, cancelId: 1,
+      message: nativeText('native.close.window', { count: running })
+    });
+    // After this close or quit has been stopped, as it is when the page asks.
+    if (choice === 0 && confirmLosingIdeEdits(win, ideDirtyByWindow.total())) setImmediate(teardownAndQuit);
+    return false;
+  }
   // Still loading, after a crash say. Tried again from the start, as what's running may have changed by then.
   if (closeQuestion.hold(win.webContents, () => { if (intent === 'quit') app.quit(); else if (!win.isDestroyed()) win.close(); })) return false;
   const ask: CloseRequest = { intent, ptyCount: running, canHide: hideable, screenOn: readConfig().strongKeepalive === true };

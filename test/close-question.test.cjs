@@ -70,6 +70,19 @@ test('a second crash keeps the question, and a page that stopped listening is no
   assert.deepEqual(asked, ['quit']);
 });
 
+test('a page that is up but cannot ask is told apart from one that is loading', (t) => {
+  const { q, page } = setup(t);
+  assert.equal(q.isMute(page), false);
+  q.heard(page, true);
+  q.heard(page, false);
+  assert.equal(q.isMute(page), true);
+  q.lost(page);
+  assert.equal(q.isMute(page), false, 'another page is on its way');
+  q.heard(page, false);
+  q.heard(page, true);
+  assert.equal(q.isMute(page), false);
+});
+
 test('a closed window is asked nothing more, and one page says nothing for another', (t) => {
   const { q, page, asked, hold, wait } = setup(t);
   hold();

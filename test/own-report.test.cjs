@@ -49,7 +49,7 @@ test('a report may say which file the result is in, but a web address is asked a
   for (const link of ['/Users/me/Desktop/result.txt', '~/result.txt', 'C:\\Users\\me\\result.txt']) assert.equal(linked(link), true, link);
   for (const link of [
     'https://example.com/?q=secret', 'HTTPS://example.com', ' https://example.com', 'http://example.com', 'file:///etc/passwd', 'javascript:alert(1)',
-    '//server/share', '\\\\server\\share', 'result.txt', ' /result.txt', '/a\nb', '', null, 7, {}, ['/result.txt']
+    '//server/share', '\\\\server\\share', '/\\server\\share', 'result.txt', ' /result.txt', '/a\nb', '', null, 7, {}, ['/result.txt']
   ]) assert.equal(linked(link), false, JSON.stringify(link));
 });
 
