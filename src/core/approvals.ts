@@ -224,6 +224,8 @@ interface AtDesk {
   /** Its hook is still open, so a phone can have it once nobody is there. */
   open?: Waiting;
 }
+/** Keys that may answer Claude Code's prompt too. Not sure enough to say that it's gone, but no phone gets it after one. */
+const MAY_ANSWER = /^(?:[yn]|\x1bOM|\x1b\[13(?:;\d+)?u|\x1b\[Z)$/i;
 /** Dropped requests have no prompt in any terminal. */
 const asks = (d: AtDesk): boolean => d.why !== 'dropped';
 
@@ -238,6 +240,8 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
   /** What was typed into each agent's terminal while prompts were up: answers not yet matched to one, and when, if since the newest request. */
   const typed = new Map<string, { answers: number; at?: number }>();
   const askedAt = new Map<string, number>();
+  /** When somebody last typed what could be an answer: Claude Code's prompt can be there before its hook gets here. */
+  const answeredAt = new Map<string, number>();
   const settledListeners = new Set<(id: string, how: Settled) => void>();
   const changeListeners = new Set<() => void>();
   const returnedListeners = new Set<(held: Held) => void>();
@@ -347,8 +351,7 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
     const stay = which.filter((w) => w.seen && host.now() < w.held.until);
     letGo(which.filter((w) => !stay.includes(w)), 'back');
     for (const w of stay) {
-      waiting.delete(w.held.id);
-      putAtDesk({ agent: w.agent, engine: w.engine, match: w.match, why: 'at-desk', open: w });
+      if (waiting.delete(w.held.id)) putAtDesk({ agent: w.agent, engine: w.engine, match: w.match, why: 'at-desk', open: w });
     }
     if (!stay.length) return;
     changed();
@@ -358,7 +361,9 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
   /** Nobody is there any more: a phone can have the prompts whose hooks are open. */
   function handOver(): void {
     for (const d of atDesk.filter((x) => x.open)) {
-      waiting.set(d.open!.held.id, d.open!);
+      // A listener may have changed it.
+      if (!d.open) continue;
+      waiting.set(d.open.held.id, d.open);
       d.open = undefined;
       // Said first, so that the agent is waiting for somebody all the time.
       changed();
@@ -450,6 +455,7 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
       // nobody has seen.
       dropAtDesk((d) => !asks(d) && d.agent === r.agent && d.match === match);
       const open = (why === 'at-desk' || why === 'not-held') && r.engine === 'claude' && !r.helper
+        && now - (answeredAt.get(r.agent) ?? -Infinity) > NEXT_PROMPT_MS
         && waiting.size + atDesk.filter((d) => d.open).length < MAX_HELD
         && sure('the phones', () => host.paired()) && sure('the desk', () => host.tells());
       if (why && !open) {
@@ -536,19 +542,24 @@ export function createApprovalDesk(host: ApprovalHost): ApprovalDesk {
     },
 
     noteTerminal(agent, up) {
-      if (!up) ended((m) => m.agent === agent);
+      if (up) return;
+      answeredAt.delete(agent);
+      ended((m) => m.agent === agent);
     },
 
     noteKeys(agent, data, person = true) {
       const closes = CLOSES.test(data);
+      const may = MAY_ANSWER.test(data);
+      if (closes || may || ANSWERS.claude.test(data)) answeredAt.set(agent, host.now());
       // Somebody is typing at a prompt that a phone has: they're back, before the next look says so. The terminal's
       // own reports start with Esc too, and one comes when the screen is locked.
-      if (person && data && (closes || !data.startsWith('\x1b'))) back([...waiting.values()].filter((w) => w.agent === agent && w.seen));
+      if (person && data && (closes || may || !data.startsWith('\x1b'))) back([...waiting.values()].filter((w) => w.agent === agent && w.seen));
       const all = atDesk.filter((d) => d.agent === agent);
       if (!all.length) return;
       const mine = all.filter((d) => !d.gone);
       const asking = mine.filter(asks);
       const answer = ANSWERS[all.at(-1)!.engine ?? 'claude'].test(data);
+      if (may) all.forEach(hangUp);
       if (!closes && !answer && (!data || data.startsWith('\x1b'))) return;
       // With several prompts nobody knows whose answer it is, and a phone mustn't be shown one that was answered.
       if (closes || answer) all.forEach(hangUp);

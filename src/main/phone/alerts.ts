@@ -376,6 +376,8 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
     const groups = new Map<string, Row[]>();
     for (const row of state.rows) {
       if (row.state !== 'wait' || sending.has(row.id)) continue;
+      // Back at its terminal before anything was sent. If you leave again, the phone hears of it then.
+      if (row.approval && row.tries === 0 && !deps.approvals?.().some((a) => a.id === row.approval)) continue;
       const phone = deps.store.get(row.device);
       const wanted = phone && reachable(phone).includes(row.kind);
       const front = deps.front(row.device);

@@ -935,6 +935,40 @@ test('beside a helper’s prompt, one answer may have been this one’s, so no p
   assert.deepEqual(o.waiting(), []);
 });
 
+test('a key that may answer the prompt keeps it from the phone, though the prompt may still be there', () => {
+  for (const key of ['y', 'n', '\x1bOM', '\x1b[13;129u', '\x1b[Z']) {
+    const { o, hook } = open();
+    o.approvals.noteKeys('pig', key);
+    assert.deepEqual([hook.replies, o.desk], [[null], { pig: 'at-desk' }], JSON.stringify(key));
+    o.away = true;
+    o.look();
+    assert.deepEqual(o.waiting(), []);
+  }
+});
+
+test('an answer typed before the hook got here: it may be to this very prompt, so no phone gets it', () => {
+  const o = office({ away: false });
+  o.approvals.noteKeys('pig', '1');
+  o.later(2000);
+  assert.equal(o.ask().open, false);
+  o.later(1);
+  assert.equal(o.ask({ input: { command: 'pwd' } }).open, true);
+});
+
+test('a listener that looks again as prompts change hands breaks nothing', () => {
+  const o = office({ away: false });
+  for (const command of ['a', 'b', 'c']) o.ask({ input: { command } });
+  o.later(6000);
+  o.hook('Notification', PROMPT);
+  o.approvals.onChange(() => o.approvals.tick(o.at));
+  for (const away of [true, false, true]) {
+    o.away = away;
+    o.look = () => o.approvals.tick(o.at);
+    o.look();
+    assert.equal(new Set(o.waiting()).size, away ? 3 : 0);
+  }
+});
+
 test('it goes to the phone only while one can be reached, and may approve', () => {
   const { o, hook } = open({}, { reach: false });
   assert.deepEqual(o.desk, { pig: 'not-held' });

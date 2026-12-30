@@ -16,6 +16,7 @@ import { classifyHook } from '../shared/hookClassify';
 import { askClosed, isDoneCard, type HumanAskLike } from '../shared/humanAsk';
 import type { Job } from '../shared/jobs';
 import { OpenQuestionTracker } from '../shared/openQuestion';
+import { PHONE_LIMITS } from '../shared/phone/limits';
 import { RESPONSE_STYLE_TAG } from '../shared/responseStyle';
 
 /** The window's QUIESCE_IDLE_MS. */
@@ -183,6 +184,10 @@ export function createAttention(host: AttentionHost): Attention {
     });
     // It keeps its ID while something else is shown, so that nobody is told of it twice.
     for (const id of drops) kept.add(`dropped:${id}`);
+    // Nor of a request that went back to its terminal and may come again.
+    for (const [key, { since }] of known) {
+      if (key.startsWith('approval:') && host.now() - since < PHONE_LIMITS.holdMs) kept.add(key);
+    }
     for (const key of [...known.keys()]) {
       if (!kept.has(key) && !(host.now() < spared.until && spared.keys.has(key))) known.delete(key);
     }
