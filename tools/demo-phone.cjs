@@ -481,17 +481,6 @@ async function realApp() {
     await ui.shot('approval-to-terminal');
     await turnOver();
 
-    // Time runs out: the office's clock is put ten minutes on.
-    asked = ask('sleep 1');
-    await read(asked);
-    fs.writeFileSync(ui.at('later'), '');
-    assert.equal(await asked.printed(), '');
-    await buttonsGone();
-    await phone.tell('says', { text: approval.why['timed-out'] });
-    await phone.tell('look', { name: 'approval-timed-out' });
-    fs.rmSync(ui.at('later'));
-    await turnOver();
-
     // At the desk, the terminal and the phone both have it, with no card over the terminal's question.
     away(false);
     asked = ask('git status');
@@ -541,6 +530,19 @@ async function realApp() {
     assert.equal(await asked.printed(), '');
     await cardGone();
     await turnOver();
+    // Time runs out: the office's clock is put ten minutes on. Last, since a phone that hears the time
+    // meanwhile takes the next request for one that is over.
+    away(true);
+    asked = ask('sleep 1');
+    await read(asked);
+    fs.writeFileSync(ui.at('later'), '');
+    assert.equal(await asked.printed(), '');
+    await buttonsGone();
+    await phone.tell('says', { text: approval.why['timed-out'] });
+    await phone.tell('look', { name: 'approval-timed-out' });
+    fs.rmSync(ui.at('later'));
+    await turnOver();
+    away(false);
     await ui.run(`(window.dispatchEvent(new CustomEvent('cth:show-terminal')), true)`);
     await ui.until('Settings to close', () => ui.run(`!document.querySelector('[data-phone-section]')`));
     await phone.tell('go', { to: '#/', selector: 'main section' });
