@@ -24,7 +24,7 @@ const js = ts.transpileModule(fs.readFileSync(SRC, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
 }).outputText;
 fs.writeFileSync(path.join(out, 'procKill.js'), js, 'utf8');
-const { isAlive, hardKillTree, ensureKilled, groupMembers, shouldSweep } = require(path.join(out, 'procKill.js'));
+const { isAlive, hardKillTree, ensureKilled, groupMembers, killOwnChildren, shouldSweep } = require(path.join(out, 'procKill.js'));
 
 if (process.platform === 'win32') {
   console.log('  ok  (win32: smoke import only — POSIX group semantics not applicable)');
@@ -136,6 +136,18 @@ async function test(name, fn) {
     hardKillTree(b); // cleanup
     // And the live path stays intact: with the guard active, a genuinely
     // surviving group is still reaped (covered by the escalation test above).
+  });
+
+  await test('killOwnChildren ends a child and its group, and leaves a process that is not a child of ours', async () => {
+    const pid = spawnStubbornTree();
+    // Its parent has gone, so it isn't ours.
+    const stranger = Number(execFileSync('sh', ['-c', 'sleep 30 >/dev/null 2>&1 & echo $!'], { encoding: 'utf8' }));
+    await sleep(300);
+    killOwnChildren([pid, stranger]);
+    await sleep(300);
+    assert.deepEqual(groupPids(pid), [], 'no survivors in the group');
+    assert.ok(isAlive(stranger), 'the stranger must be spared');
+    process.kill(stranger, 'SIGKILL');
   });
 
   process.exit(failures ? 1 : 0);

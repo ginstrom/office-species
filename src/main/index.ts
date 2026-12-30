@@ -5952,12 +5952,12 @@ ipcMain.handle('graphics:setMode', (_evt, mode: unknown) => {
 });
 // The same clean relaunch as a change of hive folder: agents stop, the app
 // starts again and reads the new mode before its window opens.
-ipcMain.handle('graphics:restart', () => {
+ipcMain.handle('graphics:restart', async () => {
   allowQuit = true;
   endFinishedTemps();
   try { ptyManager.killAll(); } catch (e) { console.error('[graphics] killAll:', e); }
   app.relaunch();
-  app.exit(0);
+  await exitWhenGone();
 });
 // `--no-god` / MD_NO_GOD=1, DEV BUILDS ONLY: the renderer skips booting the
 // orchestrator. Every launch otherwise spawns a real, paid `claude` session
@@ -6154,11 +6154,12 @@ ipcMain.handle('config:changeHome', async (_evt, payload: unknown) => {
   // Agents that move along hear of their runs in the new home. Those left behind don't. Before the
   // config changes, while the open hive is still the old one.
   try { if (mode === 'move' && oldHome) runWatch.moveTo(join(newHome, 'hive')); else runWatch.cancelAll(); } catch (e) { console.error('[changeHome] runWatch:', e); }
+  leavingHome = true;
   writeConfig({ harnessHome: newHome });
   endFinishedTemps();
   try { ptyManager.killAll(); } catch (e) { console.error('[changeHome] killAll:', e); }
   app.relaunch();
-  app.exit(0);
+  await exitWhenGone();
   return { ok: true as const }; // unreachable (process exits) — typed for the renderer
 });
 
@@ -6222,7 +6223,9 @@ ipcMain.on('roster:readSync', (evt) => { evt.returnValue = roster.read(); });
 // Before the window draws anything, so its first words are in the right language.
 ipcMain.on('config:languageSync', (evt) => { evt.returnValue = { language: currentLanguage(), development: !app.isPackaged }; });
 ipcMain.on('config:homeSync', (evt) => { evt.returnValue = readConfig().harnessHome ?? null; });
-ipcMain.handle('roster:write', (_evt, snap: unknown) => roster.write(snap));
+/** The settings already name the new home, but the window still holds the old one's agents. */
+let leavingHome = false;
+ipcMain.handle('roster:write', (_evt, snap: unknown) => (leavingHome ? { ok: false, error: 'the home is changing' } : roster.write(snap)));
 // ─── IPC: hive, control, memory, files and git (this computer) ──────────────
 // Every core call is answered here, by this computer's own hive and stores.
 ipcMain.handle('hive:registry', () => hive.registry());
@@ -6773,6 +6776,11 @@ ipcMain.handle('drop:saveFile', async (_evt, name: unknown, bytes: unknown) => {
 
 
 // ─── IPC: quit confirmation ─────────────────────────────────────────────────
+/** Exit once the agents' processes have gone, or have been made to go. */
+async function exitWhenGone(): Promise<void> {
+  try { await ptyManager.endChildren(); } catch (e) { console.error('[quit] endChildren:', e); }
+  app.exit(0);
+}
 /** Tear the harness down and quit. The "kill all & quit" path: every PTY dies
  *  at once (whatever an agent held in working memory and had not written to
  *  disk goes with it), everything already on disk stays, then the app exits. */
@@ -6863,6 +6871,8 @@ ipcMain.handle('app:resetAll', async () => {
   try { stopCodexSessionPrune(); } catch (e) { console.error('[reset] stopCodexSessionPrune:', e); }
   try { persist.close(); } catch (e) { console.error('[reset] persist.close:', e); }
   try { ptyManager.killAll(); } catch (e) { console.error('[reset] killAll:', e); }
+  // Gone before their files are.
+  try { await ptyManager.endChildren(); } catch (e) { console.error('[reset] endChildren:', e); }
   try { runWatch.cancelAll(); } catch (e) { console.error('[reset] runWatch:', e); }
   try { hive.removeExposedCodexData(); } catch (e) { console.error('[reset] removeExposedCodexData:', e); }
   // The hive is about to be erased: nothing marked is worth committing, and a
@@ -6889,7 +6899,7 @@ ipcMain.handle('app:resetAll', async () => {
   // re-bootstrap from scratch and the renderer lands on onboarding.
   resetConfig();
   app.relaunch();
-  app.exit(0);
+  await exitWhenGone();
 });
 
 // The History tab's pages, read only, from each CLI's own
@@ -9326,7 +9336,7 @@ app.on('window-all-closed', () => {
 // hung network can never wedge quit: preventDefault ONCE, race the flush
 // against a short timeout, then exit hard.
 //
-// finish MUST be app.exit(), not a re-entrant app.quit(): when the quit was
+// exitWhenGone MUST use app.exit(), not a re-entrant app.quit(): when the quit was
 // initiated while a window was still open (the "kill all & quit" confirm path
 // calls teardownAndQuit → app.quit() and the window closes DURING that quit),
 // Electron is left with its internal is-quitting state set after this
@@ -9340,13 +9350,13 @@ app.on('window-all-closed', () => {
 let commandsStopped: Promise<void> = Promise.resolve();
 let analyticsFlushed = false;
 app.on('will-quit', (e) => {
+  // Every time: a second quit during the wait would leave without it.
+  e.preventDefault();
   if (analyticsFlushed) return;
   analyticsFlushed = true;
-  e.preventDefault();
   // With no terminal left the quit is let through without teardownAndQuit, and
   // a finished temp that was killed may still be waiting for its last figures.
   endFinishedTemps();
-  const finish = (): void => app.exit(0);
   // The hive commit queue (0.5.5): a last whole scan, waiting at most 5 s,
   // then an app-quit line in log.jsonl so a clean quit can be told from a
   // crash. Anything the scan did not reach is on disk, and the scan at the
@@ -9366,5 +9376,5 @@ app.on('will-quit', (e) => {
     Promise.race([phone.stop('quit'), new Promise<void>((r) => setTimeout(r, 1_000))]),
     // What it hasn't got to by then is stopped at the next launch.
     Promise.race([commandsStopped, new Promise<void>((r) => setTimeout(r, 2_500))])
-  ]).then(finish, finish);
+  ]).then(exitWhenGone, exitWhenGone);
 });

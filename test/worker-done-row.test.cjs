@@ -61,7 +61,7 @@ function floor(t) {
       enabled: () => false, stopProxyBridge: () => {},
       drainCommitsForQuit: async () => { quit.rowsAtDrain = rows.length; return true; }, appendLog: () => {}
     },
-    app: { exit: () => {} }, analytics: { endSession: async () => {} }, commandsStopped: Promise.resolve(),
+    exitWhenGone: async () => {}, analytics: { endSession: async () => {} }, commandsStopped: Promise.resolve(),
     worktreePaths: new Map(), worktreeOrigins: new Map(), plainCloneFolders: new Map(),
     ptyToAgent: new Map([['worker-a', 'worker-a']]), ptyOwners: new Map(), endedAgents: new Map(),
     codexDaemons: { stop: async () => {}, stopAll: async () => {} }, phone: { stop: async () => {} }, brokerGrants: { release: () => {} },

@@ -106,3 +106,19 @@ export function ensureKilled(pid: number | undefined, graceMs = KILL_GRACE_MS): 
   }, graceMs);
   t.unref?.();
 }
+
+/** Force-kill those of these processes that are still children of this one. An
+ *  exit that was never reported leaves a number behind that may since have
+ *  become somebody else's. */
+export function killOwnChildren(pids: Iterable<number>): void {
+  const ours = childrenOf(process.pid);
+  for (const pid of pids) if (!ours || ours.has(pid)) hardKillTree(pid);
+}
+
+/** The live children of `parent`, or null when `ps` fails. */
+function childrenOf(parent: number): Set<number> | null {
+  const r = spawnSync('ps', ['-axo', 'pid=,ppid='], { timeout: 2_000, encoding: 'utf8' });
+  if (r.error || r.status !== 0) return null;
+  const rows = r.stdout.split('\n').map((line) => line.trim().split(/\s+/).map(Number));
+  return new Set(rows.filter(([, ppid]) => ppid === parent).map(([pid]) => pid));
+}

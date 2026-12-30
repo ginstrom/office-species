@@ -4,7 +4,7 @@ export type { PtyOwner };
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { delimiter, join, win32 } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ensureKilled, hardKillTree } from './procKill';
+import { ensureKilled, hardKillTree, KILL_GRACE_MS, killOwnChildren } from './procKill';
 import type { AgentLedger } from './staleAgents';
 import { expandTilde } from './fs';
 import { buildPtyEnv } from './ptyEnv';
@@ -435,6 +435,11 @@ export function forceClosePty(proc: pty.IPty, platform: NodeJS.Platform = proces
 
 export class PtyManager {
   private sessions = new Map<string, PtySession>();
+  /** Every child whose exit hasn't been reported, also after its session was
+   *  killed and forgotten: the app waits for them (endChildren). */
+  private children = new Set<number>();
+  /** The app is leaving: nobody is started any more. */
+  private leaving = false;
   /** Dead-session reaper timer (lazy-started on first spawn, cleared by
    *  killAll). node-pty's close chain occasionally never completes: the app
    *  then holds a master fd for a child that no longer exists, and masters
@@ -535,6 +540,7 @@ export class PtyManager {
       this.flushOutput(s);
       this.safeSend(`pty:exit:${id}`, { exitCode: undefined, signal: undefined }, s.owner);
       this.sessions.delete(id);
+      this.children.delete(s.proc.pid);
       forceClosePty(s.proc);
       this.forgetPid(s.proc.pid);
       reaped.push(id);
@@ -786,6 +792,7 @@ export class PtyManager {
   }
 
   spawn(opts: SpawnOptions, owner: PtyOwner | null = null): { ok: boolean; error?: string } {
+    if (this.leaving) return { ok: false, error: 'the app is closing' };
     if (this.sessions.has(opts.id)) {
       return { ok: false, error: `pty already exists for id ${opts.id}` };
     }
@@ -934,6 +941,7 @@ export class PtyManager {
         env
       };
       this.sessions.set(opts.id, session);
+      this.children.add(proc.pid);
       // Noted here, while the process is definitely ours. Only a Map insert:
       // the identity (start time, command) is read by an async ps later, never
       // on this path (see staleAgents.ts).
@@ -955,6 +963,7 @@ export class PtyManager {
         if (this.dataHook) { try { this.dataHook(opts.id, data); } catch (e) { console.error('[pty] data hook:', e); } }
       });
       proc.onExit(({ exitCode, signal }) => {
+        this.children.delete(proc.pid);
         // Stale exit from a process whose id was reclaimed (kill()+respawn) — do
         // NOT touch the live session or tell the renderer the new pty died.
         if (this.sessions.get(opts.id) !== session) return;
@@ -1181,6 +1190,7 @@ export class PtyManager {
    *  the graceful path: closing the pty HUPs the foreground process group, so
    *  trees die without us SIGKILLing mid-cleanup. */
   killAll() {
+    this.leaving = true;
     this.exitHandler = null;
     if (this.reaper) { clearInterval(this.reaper); this.reaper = null; }
     const sweepNow = process.platform === 'win32';
@@ -1205,5 +1215,29 @@ export class PtyManager {
       this.forgetPid(pid);
     }
     this.sessions.clear();
+  }
+
+  /** The last thing before the app exits (#52). Everybody is asked to go, and
+   *  whoever is still there after the grace is force-killed.
+   *
+   *  It ends when every exit has been REPORTED, not when the processes are gone:
+   *  - node-pty waits, on the main thread, for each child still alive when the
+   *    app exits, and the timer of ensureKilled doesn't run any more by then. One
+   *    that ignored the hang-up kept the app open for as long as it lived.
+   *  - a report that arrives once JavaScript has ended throws inside node-pty,
+   *    and the app aborts or gets stuck.
+   *  So it must not block: the reports come in on the event loop. */
+  async endChildren(graceMs = KILL_GRACE_MS): Promise<void> {
+    this.leaving = true;
+    // A quit from a window that can't be asked comes here without killAll.
+    if (this.sessions.size) this.killAll();
+    if (process.platform === 'win32') return; // killAll has swept the trees
+    const reported = async (ms: number): Promise<boolean> => {
+      for (const until = Date.now() + ms; this.children.size && Date.now() < until;) await new Promise((r) => setTimeout(r, 25));
+      return !this.children.size;
+    };
+    if (await reported(graceMs)) return;
+    killOwnChildren(this.children);
+    await reported(1_000);
   }
 }
