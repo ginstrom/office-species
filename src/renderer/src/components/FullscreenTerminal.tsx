@@ -27,10 +27,11 @@ import { modelWord } from '@/store/config';
 import { Ago } from './agentRow/Ago';
 import { ContextGauge, contextPercent, percentColor, segmentsOf } from './agentRow/ContextGauge';
 import { useAgentMenu } from './agentRow/AgentContextMenu';
+import { endAndArchive } from '@/hooks/archiveAgent';
 import { usePtyParser } from '@/hooks/usePtyParser';
 import { useRestoreTeam } from '@/hooks/useRestoreTeam';
 import { useTerminalFontSize } from './terminalFontSize';
-import { useHasTerminalDraft, disposeTerminal, reflowTerminal, notifyThemeChangeAll } from './terminalPool';
+import { useHasTerminalDraft, reflowTerminal, notifyThemeChangeAll } from './terminalPool';
 import { useAppTheme, toggleAppTheme } from '@/design/theme';
 import type { HarnessConfig } from '@/store/config';
 import { useRtl } from '@/i18n/useDirection';
@@ -1036,7 +1037,6 @@ function Header({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
   const { t } = useTranslation();
   // While the agent is being moved between offices its Kill is left out: it would be refused.
   const typing = useHasTerminalDraft(agent.ptyId);
-  const archiveAgent = useStore((st) => st.archiveAgent);
   const [openState, setOpenState] = useState<'idle' | 'opening' | 'ok' | 'error'>('idle');
 
   /** Same action as the docked panel: open the OS terminal in this agent's
@@ -1057,13 +1057,11 @@ function Header({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
   const onKill = async () => {
     if (!agent.ptyId) return;
     if (!confirm(t('agentDetail.killConfirm', { name: agent.name }))) return;
-    await window.cth.killPty(agent.ptyId);
-    disposeTerminal(agent.ptyId);
-    // archiveAgent re-homes focus mode to the next agent, and only leaves it when
+    // The store's archiveAgent re-homes focus mode to the next agent, and only leaves it when
     // the last one is gone. Hard-nulling here threw that away, which is why
     // closing an agent from inside focus mode still dropped you to the sidebar
     // even after the store was fixed.
-    archiveAgent(agent.id);
+    await endAndArchive(agent);
   };
 
   return (
