@@ -24,7 +24,7 @@ const js = ts.transpileModule(fs.readFileSync(SRC, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
 }).outputText;
 fs.writeFileSync(path.join(out, 'procKill.js'), js, 'utf8');
-const { isAlive, hardKillTree, ensureKilled, groupMembers, shouldSweep } = require(path.join(out, 'procKill.js'));
+const { isAlive, hardKillTree, ensureKilled, endBeforeExit, groupMembers, shouldSweep } = require(path.join(out, 'procKill.js'));
 
 if (process.platform === 'win32') {
   console.log('  ok  (win32: smoke import only — POSIX group semantics not applicable)');
@@ -136,6 +136,35 @@ async function test(name, fn) {
     hardKillTree(b); // cleanup
     // And the live path stays intact: with the guard active, a genuinely
     // surviving group is still reaped (covered by the escalation test above).
+  });
+
+  /** A process that isn't ours: its parent has gone, so init reaps it. */
+  const stranger = (seconds) => Number(execFileSync('sh', ['-c', `sleep ${seconds} >/dev/null 2>&1 & echo $!`], { encoding: 'utf8' }));
+
+  await test('endBeforeExit force-kills a child that ignores the hang-up, and its group (#52)', async () => {
+    const pid = spawnStubbornTree();
+    await sleep(300);
+    process.kill(pid, 'SIGHUP');
+    const started = Date.now();
+    assert.deepEqual(endBeforeExit([pid], 300), [pid]);
+    assert.ok(Date.now() - started >= 300, 'it gets the whole grace first');
+    await sleep(300);
+    assert.deepEqual(groupPids(pid), [], 'no survivors in the group');
+  });
+
+  await test('endBeforeExit goes on as soon as everybody has left', async () => {
+    const pid = stranger(0.3);
+    const started = Date.now();
+    assert.deepEqual(endBeforeExit([pid], 20_000), []);
+    assert.ok(Date.now() - started < 10_000, 'it does not wait out the grace');
+    assert.deepEqual(endBeforeExit([]), []);
+  });
+
+  await test('endBeforeExit leaves a process that is not a child of ours', async () => {
+    const pid = stranger(30);
+    assert.deepEqual(endBeforeExit([pid], 100), []);
+    assert.ok(isAlive(pid), 'the stranger must be spared');
+    process.kill(pid, 'SIGKILL');
   });
 
   process.exit(failures ? 1 : 0);

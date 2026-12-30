@@ -5957,7 +5957,7 @@ ipcMain.handle('graphics:restart', () => {
   endFinishedTemps();
   try { ptyManager.killAll(); } catch (e) { console.error('[graphics] killAll:', e); }
   app.relaunch();
-  app.exit(0);
+  exitNow();
 });
 // `--no-god` / MD_NO_GOD=1, DEV BUILDS ONLY: the renderer skips booting the
 // orchestrator. Every launch otherwise spawns a real, paid `claude` session
@@ -6158,7 +6158,7 @@ ipcMain.handle('config:changeHome', async (_evt, payload: unknown) => {
   endFinishedTemps();
   try { ptyManager.killAll(); } catch (e) { console.error('[changeHome] killAll:', e); }
   app.relaunch();
-  app.exit(0);
+  exitNow();
   return { ok: true as const }; // unreachable (process exits) — typed for the renderer
 });
 
@@ -6773,6 +6773,11 @@ ipcMain.handle('drop:saveFile', async (_evt, name: unknown, bytes: unknown) => {
 
 
 // ─── IPC: quit confirmation ─────────────────────────────────────────────────
+/** Exit once the agents' processes have gone, or have been made to go. */
+function exitNow(): void {
+  try { ptyManager.endChildren(); } catch (e) { console.error('[quit] endChildren:', e); }
+  app.exit(0);
+}
 /** Tear the harness down and quit. The "kill all & quit" path: every PTY dies
  *  at once (whatever an agent held in working memory and had not written to
  *  disk goes with it), everything already on disk stays, then the app exits. */
@@ -6889,7 +6894,7 @@ ipcMain.handle('app:resetAll', async () => {
   // re-bootstrap from scratch and the renderer lands on onboarding.
   resetConfig();
   app.relaunch();
-  app.exit(0);
+  exitNow();
 });
 
 // The History tab's pages, read only, from each CLI's own
@@ -9326,7 +9331,7 @@ app.on('window-all-closed', () => {
 // hung network can never wedge quit: preventDefault ONCE, race the flush
 // against a short timeout, then exit hard.
 //
-// finish MUST be app.exit(), not a re-entrant app.quit(): when the quit was
+// exitNow MUST be app.exit(), not a re-entrant app.quit(): when the quit was
 // initiated while a window was still open (the "kill all & quit" confirm path
 // calls teardownAndQuit → app.quit() and the window closes DURING that quit),
 // Electron is left with its internal is-quitting state set after this
@@ -9346,7 +9351,6 @@ app.on('will-quit', (e) => {
   // With no terminal left the quit is let through without teardownAndQuit, and
   // a finished temp that was killed may still be waiting for its last figures.
   endFinishedTemps();
-  const finish = (): void => app.exit(0);
   // The hive commit queue (0.5.5): a last whole scan, waiting at most 5 s,
   // then an app-quit line in log.jsonl so a clean quit can be told from a
   // crash. Anything the scan did not reach is on disk, and the scan at the
@@ -9366,5 +9370,5 @@ app.on('will-quit', (e) => {
     Promise.race([phone.stop('quit'), new Promise<void>((r) => setTimeout(r, 1_000))]),
     // What it hasn't got to by then is stopped at the next launch.
     Promise.race([commandsStopped, new Promise<void>((r) => setTimeout(r, 2_500))])
-  ]).then(finish, finish);
+  ]).then(exitNow, exitNow);
 });

@@ -106,3 +106,38 @@ export function ensureKilled(pid: number | undefined, graceMs = KILL_GRACE_MS): 
   }, graceMs);
   t.unref?.();
 }
+
+/** Just before the app exits: give these processes until `graceMs` to go, then
+ *  force-kill what is left, and return which those were.
+ *
+ *  It blocks on purpose. The app is leaving, and the timers of `ensureKilled`
+ *  never run once it has: node-pty then waits, on the main thread, for every
+ *  child it started, so one that ignores the hang-up kept the app from exiting
+ *  for as long as it lived (#52). node-pty reaps on threads of its own, so a
+ *  child that has gone is seen as gone here.
+ *
+ *  Only a child of this process is killed: an exit that was never reported
+ *  leaves a number behind that may since have become somebody else's. */
+export function endBeforeExit(pids: Iterable<number>, graceMs = KILL_GRACE_MS): number[] {
+  if (process.platform === 'win32') return []; // killAll has already swept the trees
+  let left = [...pids].filter(isAlive);
+  const tick = new Int32Array(new SharedArrayBuffer(4));
+  const until = Date.now() + graceMs;
+  while (left.length && Date.now() < until) {
+    Atomics.wait(tick, 0, 0, 25);
+    left = left.filter(isAlive);
+  }
+  if (!left.length) return [];
+  const ours = childrenOf(process.pid);
+  if (ours) left = left.filter((pid) => ours.has(pid));
+  left.forEach(hardKillTree);
+  return left;
+}
+
+/** The live children of `parent`, or null when `ps` fails. */
+function childrenOf(parent: number): Set<number> | null {
+  const r = spawnSync('ps', ['-axo', 'pid=,ppid='], { timeout: 2_000, encoding: 'utf8' });
+  if (r.error || r.status !== 0) return null;
+  const rows = r.stdout.split('\n').map((line) => line.trim().split(/\s+/).map(Number));
+  return new Set(rows.filter(([, ppid]) => ppid === parent).map(([pid]) => pid));
+}

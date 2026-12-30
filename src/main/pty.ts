@@ -4,7 +4,7 @@ export type { PtyOwner };
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { delimiter, join, win32 } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ensureKilled, hardKillTree } from './procKill';
+import { endBeforeExit, ensureKilled, hardKillTree } from './procKill';
 import type { AgentLedger } from './staleAgents';
 import { expandTilde } from './fs';
 import { buildPtyEnv } from './ptyEnv';
@@ -435,6 +435,9 @@ export function forceClosePty(proc: pty.IPty, platform: NodeJS.Platform = proces
 
 export class PtyManager {
   private sessions = new Map<string, PtySession>();
+  /** Every child that hasn't been seen to exit, also after its session was
+   *  killed and forgotten: the app can't exit while one lives (endChildren). */
+  private children = new Set<number>();
   /** Dead-session reaper timer (lazy-started on first spawn, cleared by
    *  killAll). node-pty's close chain occasionally never completes: the app
    *  then holds a master fd for a child that no longer exists, and masters
@@ -535,6 +538,7 @@ export class PtyManager {
       this.flushOutput(s);
       this.safeSend(`pty:exit:${id}`, { exitCode: undefined, signal: undefined }, s.owner);
       this.sessions.delete(id);
+      this.children.delete(s.proc.pid);
       forceClosePty(s.proc);
       this.forgetPid(s.proc.pid);
       reaped.push(id);
@@ -934,6 +938,7 @@ export class PtyManager {
         env
       };
       this.sessions.set(opts.id, session);
+      this.children.add(proc.pid);
       // Noted here, while the process is definitely ours. Only a Map insert:
       // the identity (start time, command) is read by an async ps later, never
       // on this path (see staleAgents.ts).
@@ -955,6 +960,7 @@ export class PtyManager {
         if (this.dataHook) { try { this.dataHook(opts.id, data); } catch (e) { console.error('[pty] data hook:', e); } }
       });
       proc.onExit(({ exitCode, signal }) => {
+        this.children.delete(proc.pid);
         // Stale exit from a process whose id was reclaimed (kill()+respawn) — do
         // NOT touch the live session or tell the renderer the new pty died.
         if (this.sessions.get(opts.id) !== session) return;
@@ -1205,5 +1211,11 @@ export class PtyManager {
       this.forgetPid(pid);
     }
     this.sessions.clear();
+  }
+
+  /** The last thing before the app exits, after killAll: whoever hasn't gone
+   *  within the grace is force-killed, or the app would wait for them. */
+  endChildren(): void {
+    endBeforeExit(this.children);
   }
 }

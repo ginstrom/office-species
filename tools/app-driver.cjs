@@ -36,6 +36,7 @@ for (const [signal, number] of [['SIGHUP', 1], ['SIGINT', 2], ['SIGTERM', 15]]) 
  * `env` is added to its environment.
  * An executable `command-<agent>` in the home folder is run by that agent's stand-in, as a tool of its would be.
  * A stand-in's arguments are in `args-<agent>` there, one to a line.
+ * With a file `stubborn-<agent>` there, a stand-in doesn't go when its terminal closes.
  * `home` is a folder from an earlier launch, closed with `close(true)`, to start again in.
  * `real` keeps your own home folder, so the engines on your PATH run with your logins and
  * cost money. The office and the app's data are still temporary.
@@ -46,7 +47,7 @@ async function launch({ config = null, seconds = 45, watch, args: more = () => [
   const at = (...parts) => path.join(home, ...parts);
   for (const dir of ['bin', 'data', 'office']) fs.mkdirSync(at(dir), { recursive: true });
   for (const name of real ? [] : ['claude', 'codex']) {
-    fs.writeFileSync(at('bin', name), '#!/bin/sh\ncase "$1" in --version) echo "99.0.0"; exit 0;; esac\n[ -n "$AGENT_ID" ] && printf "%s\\n" "$@" > "$HOME/args-$AGENT_ID.tmp" && mv "$HOME/args-$AGENT_ID.tmp" "$HOME/args-$AGENT_ID"\nprev=; for a in "$@"; do [ "$prev" = --resume ] && { echo "$a" >> "$HOME/resumed"; [ -f "$HOME/refuse" ] && echo "No conversation found with session ID: $a" && exit 1; }; prev=$a; done\n[ -x "$HOME/command-$AGENT_ID" ] && "$HOME/command-$AGENT_ID" &\necho "stand-in agent"\nexec sleep 600\n', { mode: 0o755 });
+    fs.writeFileSync(at('bin', name), '#!/bin/sh\ncase "$1" in --version) echo "99.0.0"; exit 0;; esac\n[ -n "$AGENT_ID" ] && printf "%s\\n" "$@" > "$HOME/args-$AGENT_ID.tmp" && mv "$HOME/args-$AGENT_ID.tmp" "$HOME/args-$AGENT_ID"\nprev=; for a in "$@"; do [ "$prev" = --resume ] && { echo "$a" >> "$HOME/resumed"; [ -f "$HOME/refuse" ] && echo "No conversation found with session ID: $a" && exit 1; }; prev=$a; done\n[ -x "$HOME/command-$AGENT_ID" ] && "$HOME/command-$AGENT_ID" &\n[ -f "$HOME/stubborn-$AGENT_ID" ] && trap "" HUP\necho "stand-in agent"\nexec sleep 600\n', { mode: 0o755 });
   }
   if (!real) fs.writeFileSync(at('.profile'), `PATH="${at('bin')}:/usr/bin:/bin"\n`);
   if (config) fs.writeFileSync(at('data', 'config.json'), JSON.stringify(typeof config === 'function' ? config(at) : config));

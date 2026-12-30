@@ -4,7 +4,8 @@
 //   npm run build && node tools/demo-closing.cjs [ja|en]
 //
 // Fails if an agent stops when the window closes, if the window can't be
-// brought back, or if quitting doesn't ask first. The pictures go in
+// brought back, if quitting doesn't ask first, or if an agent that won't leave
+// keeps the app from quitting. The pictures go in
 // out/closing. See app-driver.cjs for how it keeps away from your own settings.
 
 const { spawn } = require('node:child_process');
@@ -90,6 +91,7 @@ app.whenReady().then(() => setInterval(() => {
       const c = net.createConnection(sock, () => c.write(`${JSON.stringify({ hook_event_name: event, agent_id: id, session_id: `demo-${id}`, cwd: at('office'), ...more })}\n`));
       c.on('data', () => {}).on('end', resolve).on('error', reject);
     });
+    fs.writeFileSync(at('stubborn-owl'), '');
     for (const id of ['pig', 'frog', 'owl']) {
       const started = await run(`window.cth.spawnPty(${JSON.stringify({ id: `pty-${id}`, cwd: at('office'), command: 'claude', provider: 'claude', args: [], cols: 100, rows: 30, hive: { id, name: id, provider: 'claude', cwd: at('office') } })}).then((r) => r.ok || r.error)`);
       same(started, true, `${id} starting`);
@@ -127,11 +129,16 @@ app.whenReady().then(() => setInterval(() => {
 
     await run('window.cth.ideDirty(0)');
     doThis('quit'); await dialog('quit');
+    const agents = await run('window.cth.listPtys().then((l) => l.map((p) => p.pid))');
+    if (agents.length < 4) throw new Error(`${agents.length} agents at work, not 4`);
     if (errors.length) throw new Error(`the page reported:\n${errors.join('\n')}`);
     press(text.quitWarning.killAll).catch(() => {});
-    for (let i = 0; i < 100 && app.exitCode === null; i++) await sleep(100);
-    same(app.exitCode, 0, 'the app quit with');
-    if (alive(pid)) throw new Error('the agent outlived the app');
+    // The app may take 5 s to save and 4 s to wait for an agent.
+    const left = () => app.exitCode !== null || app.signalCode !== null;
+    for (let i = 0; i < 200 && !left(); i++) await sleep(100);
+    if (!left()) throw new Error('the app was still running 20 s after the quit');
+    same(app.exitCode ?? app.signalCode, 0, 'the app quit with');
+    for (const agent of agents) if (alive(agent)) throw new Error('an agent outlived the app');
     console.log(`closing (${language}): ok. Pictures: ${OUT}`);
   } finally { await ui.close(); }
 })().catch((error) => { console.error(error.message); process.exit(1); });
