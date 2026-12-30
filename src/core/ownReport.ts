@@ -6,11 +6,15 @@
  */
 import { lstatSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, resolve, dirname, basename } from 'node:path';
+import { jobLink } from '../shared/jobs';
 
 const MAX_CHARS = 16_000;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*\.json$/;
-/** `link`, `joins`, `new_job`, `runs` and the rest do more than report. */
-const KEYS = new Set(['to', 'act', 'job', 'subject', 'body']);
+/** `joins`, `new_job`, `runs` and the rest do more than report. */
+const KEYS = new Set(['to', 'act', 'job', 'subject', 'body', 'link']);
+/** The file the result is in, as the agents are told to add it. The app only ever shows it in its folder.
+ *  A web address is asked about: it's opened, and could carry something out. */
+const showsFile = (link: unknown): boolean => jobLink(link) === link && !/^https:/i.test(link as string);
 
 export interface OwnReport {
   /** The hive folder. */
@@ -43,9 +47,10 @@ export function isOwnReport({ root, agent, tool, input, reports }: OwnReport): b
     if (!free(file)) return false;
     const report: unknown = JSON.parse(content);
     if (!report || typeof report !== 'object' || Array.isArray(report) || !Object.keys(report).every((k) => KEYS.has(k))) return false;
-    const { to, act, job, subject, body } = report as Record<string, unknown>;
+    const { to, act, job, subject, body, link } = report as Record<string, unknown>;
     return to === 'human' && (act === 'done' || act === 'refuse') && typeof job === 'string' && reports(job)
-      && typeof subject === 'string' && subject.trim() !== '' && (body === undefined || typeof body === 'string');
+      && typeof subject === 'string' && subject.trim() !== '' && (body === undefined || typeof body === 'string')
+      && (link === undefined || showsFile(link));
   } catch {
     return false;
   }
