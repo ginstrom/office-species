@@ -4,7 +4,8 @@
  * noise.ts and Node's crypto. Listens on this computer only. For a phone on USB or adb: adb reverse tcp:8799 tcp:8799
  */
 const crypto = require('node:crypto');
-const { WebSocketServer } = require('ws');
+// The desktop's own copy: React Native brings an older one.
+const { WebSocketServer } = require('../../node_modules/ws');
 const noise = require('../../test/load-ts.cjs')('src/shared/phone/noise.ts');
 const { statement } = require('./statement.cjs');
 
