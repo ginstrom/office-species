@@ -1729,7 +1729,7 @@ const engineFeaturesNow = (timeoutMs?: number) => probeEngineFeatures({
   find: (engine) => ptyManager.commandPath(providerPreset(engine).defaultCommand),
   env: ptyManager.childEnv(), cwd: homedir(), platform: process.platform, osVersion: process.getSystemVersion(), timeoutMs
 });
-/** Phone access (main/phone): off until turned on in Settings, and then only on the address chosen there. */
+/** Phone access (main/phone): off until turned on in Settings, and then only through the relay, which this computer connects out to. */
 const phone = createPhone({
   dir: join(officeData(), 'phone'),
   cipher: () => ({ available: () => safeStorage.isEncryptionAvailable(), encrypt: (text) => safeStorage.encryptString(text), decrypt: (bytes) => safeStorage.decryptString(bytes) }),

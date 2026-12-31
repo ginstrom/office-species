@@ -150,8 +150,6 @@
       "connecting": "Conectando…",
       "compare": "Confira se estes quatro dígitos são os mesmos do computador e toque lá em Parear.",
       "unsupported": "Este navegador não pode ser usado com o Office Species. Abra esta página em outro navegador.",
-      "installTitle": "Primeiro adicione à tela de início",
-      "install": "Se você parear aqui, o app da tela de início não vai saber. Adicione com estes passos e leia o código dentro do app.",
       "failed": {
         "code": "O código está errado ou expirou. Crie um novo no computador.",
         "auth": "O computador não conseguiu verificar este celular. Tente de novo.",

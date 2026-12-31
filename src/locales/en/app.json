@@ -160,8 +160,6 @@
       "connecting": "Connecting…",
       "compare": "Check that these digits match the ones on your computer, then press Pair there.",
       "unsupported": "This browser can't be used with Office Species. Open this page in another browser.",
-      "installTitle": "Add it to the Home Screen first",
-      "install": "If you pair here, the Home Screen app won't know about it. Add it with these steps, then scan the code inside the app.",
       "failed": {
         "code": "Show a new code on your computer.",
         "invalid-qr": "This QR code is not valid. Show a new code on your computer.",

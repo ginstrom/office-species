@@ -150,8 +150,6 @@
       "connecting": "Connexion…",
       "compare": "Vérifiez que ces quatre chiffres sont ceux affichés sur l’ordinateur, puis appuyez là-bas sur Associer.",
       "unsupported": "Ce navigateur ne peut pas être utilisé avec Office Species. Ouvrez cette page dans un autre navigateur.",
-      "installTitle": "Ajoutez d’abord l’application à l’écran d’accueil",
-      "install": "Si vous associez ici, l’application de l’écran d’accueil ne le saura pas. Ajoutez-la ainsi, puis scannez le code dans l’application.",
       "failed": {
         "code": "Ce code est faux ou a expiré. Créez-en un nouveau sur l’ordinateur.",
         "auth": "L’ordinateur n’a pas pu vérifier ce téléphone. Réessayez.",

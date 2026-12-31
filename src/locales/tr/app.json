@@ -150,8 +150,6 @@
       "connecting": "Bağlanıyor…",
       "compare": "Bu dört rakamın bilgisayardakiyle aynı olduğunu kontrol edip orada Eşleştir'e basın.",
       "unsupported": "Bu tarayıcı Office Species ile kullanılamaz. Bu sayfayı başka bir tarayıcıda açın.",
-      "installTitle": "Önce ana ekrana ekleyin",
-      "install": "Burada eşleştirirseniz ana ekrandaki uygulamanın haberi olmaz. Bu adımlarla ekleyin, sonra kodu uygulamanın içinde okutun.",
       "failed": {
         "code": "Kod yanlış ya da süresi dolmuş. Bilgisayarda yeni bir kod oluşturun.",
         "auth": "Bilgisayar bu telefonu doğrulayamadı. Yeniden deneyin.",

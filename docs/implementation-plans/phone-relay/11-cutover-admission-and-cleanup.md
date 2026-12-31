@@ -151,15 +151,18 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 - `noCamera` says to allow the camera in EN and JA. The nine draft languages keep only their first sentence.
 - Checks: typecheck #2414, sessions #2419, devices #2410, commands, app alerts and relay client in #2417 (its one failure was a syntax error in the sessions test, fixed in #2419), check:locales after the locale edits passed. The step's final runs on the committed head are in the worker's report.
 
-**Left from the search:** `phone.pair.installTitle` and `phone.pair.install` look unused too (they weren't on the list). `tools/live-approval.cjs` still sends `pair`; it's in the list of tools to convert above.
+**Left from the search:** `tools/live-approval.cjs` still sends `pair`; it's in the list of tools to convert above.
 
 **Done since: phone files the system won't open.** When `secrets.json` or its key file has the wrong mode or owner, the state and the error are `unreadable`, with their own message (EN, JA) and "Full reset" offered.
 - "Full reset" renames the file to `<name>.set-aside-<time>`, and no later reset deletes it. An unreadable key takes `secrets.json` with it. The relay isn't told, since its token can't be read.
 - A locked keyring is still `no-sealing`: nothing is renamed, and the reset isn't offered for it. `phone.forget` still deletes the whole phone folder.
 - Checks: red #2473 (4 failures), typecheck #2474, tests #2477 (100 pass).
 
+**Done since: three small review fixes.**
+- `phone-sessions.test.cjs` tests that a sign-in without a version gets `bye: version`. It fails without the check (#2493).
+- `phone-relay-client.test.cjs` tests that nobody gets in once `relayClient.stop()` has begun: connecting, in either handshake, about to sign in, or with a ticket still on its way. No gap was found, so `relayClient.ts` is unchanged. The tests fail when the goodbye comes before the client counts as stopped (#2498), and when a late ticket is used (#2499).
+- The comment above `createPhone({` names the relay, and `phone.pair.installTitle` and `phone.pair.install` are gone from all 11 languages.
+- Checks before the commit: check:locales #2500, typecheck #2501, affected tests #2506 (147 pass).
+
 **Left from this round of review fixes, not started:**
-- A test that a sign-in without a version gets `bye: version` (`sessions.ts`, `auth`).
-- A test that no phone gets in, and no handshake completes, once `relayClient.stop()` has begun.
-- The comment above `createPhone({` in `src/main/index.ts`, and `phone.pair.installTitle` and `phone.pair.install`: no use found in `src/phone`, only a negative check in `phone-app-screens.test.cjs`.
 - `tools/live-approval.cjs`. It already has a free `--dry-run` with stand-in engines.

@@ -150,8 +150,6 @@
       "connecting": "Collegamento…",
       "compare": "Controlla che queste quattro cifre siano le stesse del computer, poi premi lì Abbina.",
       "unsupported": "Questo browser non può essere usato con Office Species. Apri questa pagina in un altro browser.",
-      "installTitle": "Prima aggiungila alla schermata Home",
-      "install": "Se abbini qui, l’app sulla schermata Home non lo saprà. Aggiungila così, poi inquadra il codice nell’app.",
       "failed": {
         "code": "Il codice è sbagliato o scaduto. Creane uno nuovo sul computer.",
         "auth": "Il computer non è riuscito a verificare il telefono. Riprova.",

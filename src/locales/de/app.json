@@ -150,8 +150,6 @@
       "connecting": "Verbinde…",
       "compare": "Prüfe, ob diese vier Ziffern mit denen am Computer übereinstimmen, und drücke dort auf Koppeln.",
       "unsupported": "Dieser Browser kann nicht mit Office Species verwendet werden. Öffne diese Seite in einem anderen Browser.",
-      "installTitle": "Füge es zuerst zum Home-Bildschirm hinzu",
-      "install": "Wenn du hier koppelst, weiß die App auf dem Home-Bildschirm nichts davon. Füge sie so hinzu und scanne den Code dann in der App.",
       "failed": {
         "code": "Der Code ist falsch oder abgelaufen. Erzeuge am Computer einen neuen.",
         "auth": "Der Computer konnte dieses Handy nicht prüfen. Versuche es noch einmal.",

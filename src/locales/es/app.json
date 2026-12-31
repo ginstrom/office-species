@@ -150,8 +150,6 @@
       "connecting": "Conectando…",
       "compare": "Comprueba que estas cuatro cifras coinciden con las del ordenador y pulsa allí Vincular.",
       "unsupported": "Este navegador no se puede usar con Office Species. Abre esta página en otro navegador.",
-      "installTitle": "Añádela primero a la pantalla de inicio",
-      "install": "Si vinculas aquí, la aplicación de la pantalla de inicio no lo sabrá. Añádela con estos pasos y escanea el código dentro de ella.",
       "failed": {
         "code": "El código es incorrecto o ha caducado. Crea uno nuevo en el ordenador.",
         "auth": "El ordenador no pudo comprobar este móvil. Inténtalo otra vez.",
