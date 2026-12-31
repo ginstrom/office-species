@@ -66,6 +66,7 @@ interface InstallationRow {
   route_id: string;
   desktop_token_hash: string;
   expires_at: number;
+  epoch: number;
 }
 
 interface ChannelRow {
@@ -145,6 +146,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
         route_id TEXT NOT NULL,
         desktop_token_hash TEXT NOT NULL,
         expires_at INTEGER NOT NULL,
+        epoch INTEGER NOT NULL DEFAULT 1,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
@@ -192,7 +194,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
   private getInstallation(): InstallationRow | null {
     if (!this.registered) return null;
     const rows = this.ctx.storage.sql
-      .exec('SELECT route_id, desktop_token_hash, expires_at FROM installation WHERE id = 1')
+      .exec('SELECT route_id, desktop_token_hash, expires_at, epoch FROM installation WHERE id = 1')
       .toArray() as unknown as InstallationRow[];
     return rows.length > 0 ? rows[0] : null;
   }
@@ -225,11 +227,12 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     return null;
   }
 
+  /** Looks only once the hash is made: a reset may come in while it waits, and voids the token. */
   private async verifyDesktopToken(routeId: string, token: string): Promise<InstallationRow | null> {
+    const tokenHash = await sha256Hex(token);
     const inst = this.getInstallation();
     if (!inst || inst.route_id !== routeId) return null;
     if (inst.expires_at <= Date.now()) return null;
-    const tokenHash = await sha256Hex(token);
     if (!constantTimeEqual(tokenHash, inst.desktop_token_hash)) return null;
     return inst;
   }
@@ -337,6 +340,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     if (role !== 'desktop' && role !== 'pair' && role !== 'phone') {
       return jsonResponse({ error: 'invalid_role' }, 400);
     }
+    const tokenHash = await sha256Hex(token);
     const inst = this.getInstallation();
     if (!inst || inst.route_id !== routeId) {
       emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unknown_route' });
@@ -344,7 +348,6 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     }
 
     const now = Date.now();
-    const tokenHash = await sha256Hex(token);
     const isDesktop =
       !body.fromOrigin &&
       inst.expires_at > now &&
@@ -356,7 +359,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
         const signed = await signTicket(this.env.TICKET_SIGNING_KEY, {
           routeId,
           role: 'desktop',
-          channelId: DESKTOP_CHANNEL_ID
+          channelId: DESKTOP_CHANNEL_ID,
+          epoch: inst.epoch
         });
         emitMetric('ticket_mint', { role: 'desktop', outcome: 'ok' });
         return jsonResponse({ ...signed, role: 'desktop', channelId: DESKTOP_CHANNEL_ID });
@@ -374,7 +378,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
         const signed = await signTicket(this.env.TICKET_SIGNING_KEY, {
           routeId,
           role: 'pair',
-          channelId: PAIR_CHANNEL_ID
+          channelId: PAIR_CHANNEL_ID,
+          epoch: inst.epoch
         });
         emitMetric('ticket_mint', { role: 'pair', outcome: 'ok' });
         return jsonResponse({ ...signed, role: 'pair', channelId: PAIR_CHANNEL_ID });
@@ -392,6 +397,11 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       // Made first: from the look at the channels to the write nothing may wait, or two requests pass one cap.
       const newRenewalToken = body.renewalTokenHash ? undefined : randomBase64Url(32);
       const newHash = body.renewalTokenHash ?? (await sha256Hex(newRenewalToken!));
+      // A reset meanwhile voided the token: it must not add a phone to what the reset left.
+      if (this.getInstallation()?.epoch !== inst.epoch) {
+        emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'unauthorized' });
+        return jsonResponse({ error: 'unauthorized' }, 401);
+      }
 
       const existingRows = this.ctx.storage.sql
         .exec('SELECT channel_id, renewal_token_hash, revoked FROM channels WHERE channel_id = ?', channelId)
@@ -446,7 +456,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       const signed = await signTicket(this.env.TICKET_SIGNING_KEY, {
         routeId,
         role: 'phone',
-        channelId
+        channelId,
+        epoch: inst.epoch
       });
       emitMetric('ticket_mint', { role: 'phone', outcome: 'ok' });
       return jsonResponse({
@@ -496,7 +507,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     const signed = await signTicket(this.env.TICKET_SIGNING_KEY, {
       routeId,
       role: 'phone',
-      channelId
+      channelId,
+      epoch: inst.epoch
     });
     emitMetric('ticket_mint', { role: 'phone', outcome: 'ok' });
     return jsonResponse({ ...signed, role: 'phone', channelId });
@@ -555,6 +567,9 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     if (!body.routeId || !body.token) {
       return jsonResponse({ error: 'invalid_request' }, 400);
     }
+    // Made first: from the look at the old token to the last write nothing may wait.
+    const newDesktopToken = randomBase64Url(32);
+    const newHash = await sha256Hex(newDesktopToken);
     const inst = await this.verifyDesktopToken(body.routeId, body.token);
     if (!inst) {
       return jsonResponse({ error: 'unauthorized' }, 401);
@@ -571,12 +586,10 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     this.rateWindows.clear();
     this.write('DELETE FROM channels');
 
-    const newDesktopToken = randomBase64Url(32);
-    const newHash = await sha256Hex(newDesktopToken);
     const now = Date.now();
     const expiresAt = now + DESKTOP_TOKEN_TTL_MS;
     this.write(
-      'UPDATE installation SET desktop_token_hash = ?, expires_at = ?, updated_at = ? WHERE id = 1',
+      'UPDATE installation SET desktop_token_hash = ?, expires_at = ?, epoch = epoch + 1, updated_at = ? WHERE id = 1',
       newHash,
       expiresAt,
       now
@@ -611,6 +624,10 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     if (!inst || inst.route_id !== routeId) {
       emitMetric('ws_connect_rejected', { role, outcome: 'rejected', reason: 'unknown_route', status: 404 });
       return jsonResponse({ error: 'unknown_route' }, 404);
+    }
+    if (request.headers.get('X-Relay-Epoch') !== String(inst.epoch)) {
+      emitMetric('ws_connect_rejected', { role, outcome: 'rejected', reason: 'ticket_invalidated', status: 401 });
+      return jsonResponse({ error: 'ticket_invalidated' }, 401);
     }
 
     if (role === 'pair' && this.env.PAIRING_KILL_SWITCH === 'true') {

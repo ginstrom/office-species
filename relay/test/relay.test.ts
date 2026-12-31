@@ -258,6 +258,7 @@ describe('Office Species Relay', () => {
       routeId,
       role: 'pair',
       channelId: PAIR_CHANNEL_ID,
+      epoch: 1,
       nowMs: Date.now() - 120_000,
       ttlMs: 60_000
     });

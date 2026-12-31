@@ -543,11 +543,11 @@ describe('daily frame cap', () => {
     });
     const { renewalToken } = (await (await mint('phone')).json()) as { renewalToken: string };
     // Signed here: a capped route gives a phone no ticket, but one it already had must not get it in.
-    const ticketFor = async (role: Role) =>
-      (await signTicket(env.TICKET_SIGNING_KEY, { routeId, role, channelId: role === 'desktop' ? 'desktop' : 'p1' })).ticket;
+    const ticketFor = async (role: Role, epoch: number) =>
+      (await signTicket(env.TICKET_SIGNING_KEY, { routeId, role, channelId: role === 'desktop' ? 'desktop' : 'p1', epoch })).ticket;
     const held: Response[] = [];
-    const connect = async (role: Role) => {
-      const ticket = await ticketFor(role);
+    const connect = async (role: Role, epoch = 1) => {
+      const ticket = await ticketFor(role, epoch);
       const res = await SELF.fetch(`https://relay.example.test/v1/ws/${role}?route=${routeId}`, {
         headers: {
           Upgrade: 'websocket',
@@ -656,7 +656,7 @@ describe('daily frame cap', () => {
     expect(await runInDurableObject(stub, (_instance, state) =>
       state.storage.sql.exec('SELECT channel_id, revoked FROM channels').toArray())).toEqual([{ channel_id: 'p1', revoked: 1 }]);
     expect((await post('reset')).status).toBe(200);
-    await expectRefusal((await connect('desktop')).res, 429, 'route_frame_limit');
+    await expectRefusal((await connect('desktop', 2)).res, 429, 'route_frame_limit');
   });
 
   it('leaves other routes alone', async () => {

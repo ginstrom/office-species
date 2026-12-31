@@ -25,7 +25,7 @@ async function setUp() {
     expect(made.status).toBe(200);
   }
   const connect = async (role: Role, channelId: string = role) => {
-    const { ticket } = await signTicket(env.TICKET_SIGNING_KEY, { routeId, role, channelId });
+    const { ticket } = await signTicket(env.TICKET_SIGNING_KEY, { routeId, role, channelId, epoch: 1 });
     const upgraded = await SELF.fetch(`https://relay.example.test/v1/ws/${role === 'desktop' ? 'desktop' : 'phone'}?route=${routeId}`, {
       headers: {
         Upgrade: 'websocket',

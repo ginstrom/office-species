@@ -21,6 +21,8 @@ export interface TicketClaims {
   role: TicketRole;
   channelId: string;
   exp: number;
+  /** Rises with each reset of the installation. The object refuses a ticket from an earlier one. */
+  epoch: number;
 }
 
 const textEncoder = new TextEncoder();
@@ -85,6 +87,7 @@ export async function signTicket(
     routeId: string;
     role: TicketRole;
     channelId: string;
+    epoch: number;
     ttlMs?: number;
     nowMs?: number;
   }
@@ -101,7 +104,8 @@ export async function signTicket(
     r: input.routeId,
     role: input.role,
     c: input.channelId,
-    exp: expiresAt
+    exp: expiresAt,
+    ep: input.epoch
   });
   const payloadPart = encodeBase64Url(textEncoder.encode(payloadJson));
   const key = await importHmacKey(signingKey, 'sign');
@@ -166,6 +170,7 @@ export async function verifyTicket(
   const role = obj.role;
   const channelId = obj.c;
   const exp = obj.exp;
+  const epoch = obj.ep;
 
   if (
     typeof routeId !== 'string' ||
@@ -174,7 +179,9 @@ export async function verifyTicket(
     typeof channelId !== 'string' ||
     !isValidChannelForRole(role, channelId) ||
     typeof exp !== 'number' ||
-    !Number.isSafeInteger(exp)
+    !Number.isSafeInteger(exp) ||
+    typeof epoch !== 'number' ||
+    !Number.isSafeInteger(epoch)
   ) {
     return { ok: false, reason: 'invalid_claims' };
   }
@@ -186,7 +193,7 @@ export async function verifyTicket(
   }
   return {
     ok: true,
-    claims: { routeId, role, channelId, exp }
+    claims: { routeId, role, channelId, exp, epoch }
   };
 }
 

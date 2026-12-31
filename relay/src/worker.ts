@@ -340,6 +340,7 @@ async function handleDesktopWsUpgrade(request: Request, env: RelayEnv, url: URL)
       'X-Relay-Route-Id': verified.claims.routeId,
       'X-Relay-Role': verified.claims.role,
       'X-Relay-Channel-Id': verified.claims.channelId,
+      'X-Relay-Epoch': String(verified.claims.epoch),
       'X-Relay-Echo-Subprotocol': '0'
     }
   });
@@ -381,7 +382,7 @@ async function handlePhoneWsUpgrade(request: Request, env: RelayEnv, url: URL): 
     return jsonResponse({ error: verified.reason }, 401);
   }
 
-  const { role, channelId, routeId: claimRoute } = verified.claims;
+  const { role, channelId, routeId: claimRoute, epoch } = verified.claims;
   if (role !== 'pair' && role !== 'phone') {
     emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: 'wrong_role', status: 403 });
     return jsonResponse({ error: 'wrong_role' }, 403);
@@ -404,6 +405,7 @@ async function handlePhoneWsUpgrade(request: Request, env: RelayEnv, url: URL): 
       'X-Relay-Route-Id': claimRoute,
       'X-Relay-Role': role,
       'X-Relay-Channel-Id': channelId,
+      'X-Relay-Epoch': String(epoch),
       'X-Relay-Echo-Subprotocol': '1'
     }
   });
