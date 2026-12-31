@@ -31,6 +31,7 @@
       "quit": "Closed at {{time}}",
       "sleep": "Went to sleep at {{time}}",
       "off": "Phone access was turned off at {{time}}",
+      "refused": "Can't reach this computer. If this phone was removed on the computer, pair it again.",
       "replaced": "Open somewhere else",
       "openHere": "Open here",
       "removed": "This phone has been removed",

@@ -14,7 +14,7 @@ import { HeldBanner } from './screens/Held';
 import { Home } from './screens/Home';
 import { AgentPage, Gone, JobPage, QuestionPage } from './screens/Pages';
 import { PairingScreen } from './screens/Pairing';
-import { Settings, Steps, type AlertSwitches } from './screens/Settings';
+import { Forget, Settings, Steps, type AlertSwitches } from './screens/Settings';
 import { useTime } from './text';
 
 const onHash = (cb: () => void): (() => void) => {
@@ -45,11 +45,11 @@ function useOpened(route: Route, view: PhoneView, connection: PhoneConnection): 
   }, [alert, opened, snapshot, link]);
 }
 
-function Page({ route, view, connection, alerts }: { route: Route; view: PhoneView; connection: PhoneConnection; alerts?: AlertSwitches }) {
+function Page({ route, view, forget, alerts }: { route: Route; view: PhoneView; forget: () => void; alerts?: AlertSwitches }) {
   const { snapshot } = view;
   const install = platform.install();
   if (route.page === 'settings') {
-    return <Settings view={view} kind={platform.kind} install={install} alerts={alerts} forget={() => { location.hash = '#/'; void alerts?.forget(); void connection.forget(); }} />;
+    return <Settings view={view} kind={platform.kind} install={install} alerts={alerts} forget={forget} />;
   }
   if (!snapshot) return null;
   if (route.page === 'job') {
@@ -85,6 +85,7 @@ export function App({ connection, commands, alerts }: { connection: PhoneConnect
   const pairing = view.pairing !== null || view.device === null;
   const home = route.page === 'home';
   const install = platform.install();
+  const forget = (): void => { location.hash = '#/'; void alerts?.forget(); void connection.forget(); };
   const staleTime = view.lastContact !== null ? time(view.lastContact) : '';
   return (
     <>
@@ -121,6 +122,7 @@ export function App({ connection, commands, alerts }: { connection: PhoneConnect
         ) : (
           <>
             {view.link === 'replaced' && <button type="button" onClick={() => connection.front(true)}>{t('phone.link.openHere')}</button>}
+            {view.link === 'refused' && route.page !== 'settings' && <Forget forget={forget} />}
             {!!view.snapshot && view.link !== 'connected' && (
               <p className="quiet">
                 {t('phone.old')}
@@ -128,7 +130,7 @@ export function App({ connection, commands, alerts }: { connection: PhoneConnect
               </p>
             )}
             <CommandsContext.Provider value={{ commands, view }}>
-              <Page route={route} view={view} connection={connection} alerts={alerts} />
+              <Page route={route} view={view} forget={forget} alerts={alerts} />
             </CommandsContext.Provider>
             {home && install.state === 'optional' && install.steps.length > 0 && (
               <section>
