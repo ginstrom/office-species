@@ -1031,6 +1031,10 @@
         "pair": "Confirm & pair",
         "decline": "They differ, cancel"
       },
+      "pairingFailed": {
+        "alone": "The new phone could not be paired. Try again.",
+        "replaced": "The new phone could not be paired. Try again. Already removed to make way for it: {{names}}."
+      },
       "phones": "Paired phones",
       "kind": {
         "ios": "iPhone",

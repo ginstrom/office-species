@@ -55,7 +55,12 @@ export interface PhoneKeys {
   push?: { publicKey: string; privateKey: string };
   relay?: PhoneRelayConfig;
 }
-export type DeviceChange = { id: string; what: 'added' | 'permissions' | 'removed' | 'alerts' | 'name' };
+export type DeviceChange = {
+  id: string;
+  what: 'added' | 'permissions' | 'removed' | 'alerts' | 'name';
+  /** With `added`: the names of the phones that went for it, if any did. */
+  replaced?: string[];
+};
 
 export interface DeviceStore {
   /** `unreadable`: the system encrypts, but won't let the app open its files (wrong mode or owner). */
@@ -357,9 +362,9 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     return write(devices, keys);
   }
 
-  function emit(what: DeviceChange['what'], id: string): void {
+  function emit(what: DeviceChange['what'], id: string, replaced: string[] = []): void {
     for (const cb of [...listeners]) {
-      try { cb({ id, what }); } catch { log('[phone] a listener for phone changes failed'); }
+      try { cb({ id, what, ...(replaced.length ? { replaced } : {}) }); } catch { log('[phone] a listener for phone changes failed'); }
     }
   }
 
@@ -466,7 +471,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
         emit('removed', id);
       }
       log('[phone] paired');
-      emit('added', device.id);
+      emit('added', device.id, old.map((d) => d.name));
       return structuredClone(device);
     },
 

@@ -606,6 +606,60 @@ test('pairing confirmation, suggestedName, View-only default, decline, rename, r
   assert.equal(removed.state.phones.some((p) => p.id === targetId), false);
 });
 
+test('a pairing that failed is told to the windows with the phone it replaced, until the next code', async (t) => {
+  let refuse = false;
+  const { env, relay } = await enabledEnv(t, {
+    fetch: async (url, init) => (refuse && String(url).endsWith('/v1/tickets') && JSON.parse(init.body).role === 'phone'
+      ? new Response('{}', { status: 503 })
+      : fetch(url, init))
+  });
+  const ask = async () => {
+    const qr = await env.call('phone:newCode');
+    assert.equal(qr.state.pairingFailed, undefined);
+    const phone = createPhoneHarness(t, relay.relayOrigin);
+    await phone.pairFromUrl(qr.state.pairing.url);
+    return { phone, waiting: await until('the phone waits', async () => (await env.state()).waiting) };
+  };
+  const old = await ask();
+  const { state } = await env.call('phone:confirm', { request: old.waiting.request, name: 'Old Phone' });
+  await old.phone.waitConnected();
+
+  refuse = true;
+  const next = await ask();
+  await env.call('phone:confirm', { request: next.waiting.request, name: 'New Phone', replaceId: state.phones[0].id });
+  const told = await until('the windows are told', () => env.window.sent.map(([, s]) => s ?? {}).find((s) => s.pairingFailed));
+  assert.deepEqual(told.pairingFailed, { replaced: ['Old Phone'] });
+  assert.deepEqual(told.phones, []);
+  await env.call('phone:disable');
+  assert.deepEqual((await env.state()).pairingFailed, { replaced: ['Old Phone'] });
+
+  refuse = false;
+  await env.call('phone:enable');
+  const again = await ask();
+  const paired = await env.call('phone:confirm', { request: again.waiting.request, name: 'New Phone' });
+  await again.phone.waitConnected();
+  assert.equal(paired.state.pairingFailed, undefined);
+});
+
+test('quitting while a phone is being let in leaves no phone behind that has no credentials', async (t) => {
+  let asked = false;
+  const { env, relay } = await enabledEnv(t, {
+    fetch: (url, init) => {
+      if (!String(url).endsWith('/v1/tickets') || JSON.parse(init.body).role !== 'phone') return fetch(url, init);
+      asked = true;
+      return new Promise(() => {});
+    }
+  });
+  const { state } = await env.call('phone:newCode');
+  await createPhoneHarness(t, relay.relayOrigin).pairFromUrl(state.pairing.url);
+  const waiting = await until('the phone waits', async () => (await env.state()).waiting);
+  await env.call('phone:confirm', { request: waiting.request, name: 'Phone' });
+  await until('its ticket is asked for', () => asked);
+  assert.equal(env.store().list().length, 1);
+  void env.phone.stop('quit');
+  assert.deepEqual(env.store().list(), []);
+});
+
 test('phone:reset rotates relay, deletes phones/keys/files, and turns access off', async (t) => {
   const { env, relay } = await enabledEnv(t);
   const qr = await env.call('phone:newCode');

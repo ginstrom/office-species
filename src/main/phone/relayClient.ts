@@ -108,6 +108,8 @@ export interface RelayClient {
   status(): RelayStatus;
   onStatus(cb: (status: RelayStatus) => void): () => void;
   onPairing(cb: () => void): () => void;
+  /** A phone the person let in never got its credentials, and is gone again. `replaced`: the names of the phones that went for it. */
+  onPairingFailed(cb: (replaced: string[]) => void): () => void;
 }
 
 const WS_OPEN = 1;
@@ -219,6 +221,13 @@ interface PendingPair {
   pairSession: NoiseSession;
 }
 
+/** A phone the person let in, until its credentials are sent. */
+interface UnfinishedPairing {
+  deviceId: string;
+  replaced: string[];
+  pairSession: NoiseSession;
+}
+
 export function createRelayClient(deps: RelayClientDeps): RelayClient {
   const { store, sessions } = deps;
   const fetchFn = deps.fetch ?? fetch;
@@ -248,6 +257,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   let pairHs: NoiseHandshake | null = null;
   let pairHsTimer: unknown = null;
   let pendingPair: PendingPair | null = null;
+  const unfinished = new Set<UnfinishedPairing>();
 
   const channels = new Map<string, PhoneChannelState>();
   const deviceChannelMap = new Map<string, string>(); // device.id -> device.channelId
@@ -258,6 +268,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
   const statusListeners = new Set<(status: RelayStatus) => void>();
   const pairingListeners = new Set<() => void>();
+  const pairingFailedListeners = new Set<(replaced: string[]) => void>();
 
   function emitStatus(next: RelayStatus): void {
     if (currentStatus === next) return;
@@ -346,7 +357,11 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       pendingPair = null;
       emitPairing();
     }
-    if (sendCloseFrame && pairConnection !== null) closeConnection(PAIR_CHANNEL_ID, pairConnection);
+    if (sendCloseFrame && pairConnection !== null) {
+      closeConnection(PAIR_CHANNEL_ID, pairConnection);
+      // The relay doesn't report a close that was asked for here.
+      pairConnection = null;
+    }
   }
 
   /** Closes this one connection, and never a newer one on the same channel. */
@@ -1073,44 +1088,57 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       pendingPair = null;
       emitPairing();
 
+      const pairing: UnfinishedPairing = { deviceId: device.id, replaced: e.replaced ?? [], pairSession: confirmed.pairSession };
+      unfinished.add(pairing);
+      const mine = generation;
       const config = store.keys().relay;
-      if (!config) {
-        confirmed.pairSession.destroy();
-        closeConnection(PAIR_CHANNEL_ID, confirmed.connection);
-        return;
-      }
-
       // The relay counts phones it wasn't told are gone, and would refuse this one for them.
-      if (config.pendingRevokes) flushPendingRevokes();
+      if (config?.pendingRevokes) flushPendingRevokes();
       void enqueueChannelOp(async () => {
-        try {
-          const minted = await mintTicket(config, 'phone', device.channelId);
-          if (!minted.ok || !minted.renewalToken) {
-            try {
-              const failCt = confirmed.pairSession.encrypt(textEncoder.encode(JSON.stringify({ t: 'no', why: 'declined' })));
-              sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection: confirmed.connection, kind: 'data', payload: failCt });
-            } catch { /* ignore */ }
-            closeConnection(PAIR_CHANNEL_ID, confirmed.connection);
-            return;
+        if (!unfinished.has(pairing)) return;
+        const minted = config ? await mintTicket(config, 'phone', device.channelId) : null;
+        // Stopped meanwhile: it has failed already.
+        if (!unfinished.has(pairing)) return;
+        const here = mine === generation && pairConnection === confirmed.connection;
+        const send = (message: object): boolean => {
+          try {
+            const payload = confirmed.pairSession.encrypt(textEncoder.encode(JSON.stringify(message)));
+            return sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection: confirmed.connection, kind: 'data', payload });
+          } catch {
+            return false;
           }
-          const payload = textEncoder.encode(
-            JSON.stringify({
-              type: 'paired',
-              channelId: device.channelId,
-              phoneTicket: minted.ticket,
-              expiresAt: minted.expiresAt,
-              renewalToken: minted.renewalToken,
-              deviceId: device.id,
-              deviceName: device.name,
-              protocolVersion: RELAY_PROTOCOL_VERSION
-            })
-          );
-          const ct = confirmed.pairSession.encrypt(payload);
-          sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection: confirmed.connection, kind: 'data', payload: ct });
-        } finally {
+        };
+        if (here && minted?.ok && minted.renewalToken && send({
+          type: 'paired',
+          channelId: device.channelId,
+          phoneTicket: minted.ticket,
+          expiresAt: minted.expiresAt,
+          renewalToken: minted.renewalToken,
+          deviceId: device.id,
+          deviceName: device.name,
+          protocolVersion: RELAY_PROTOCOL_VERSION
+        })) {
+          unfinished.delete(pairing);
           confirmed.pairSession.destroy();
+          return;
         }
+        if (here) {
+          send({ t: 'no', why: 'declined' });
+          closeConnection(PAIR_CHANNEL_ID, confirmed.connection);
+        }
+        failPairing(pairing);
       });
+    }
+  }
+
+  /** The phone never got what it needs to come back, so it isn't kept. */
+  function failPairing(pairing: UnfinishedPairing): void {
+    unfinished.delete(pairing);
+    pairing.pairSession.destroy();
+    log('[phone] pairing failed');
+    if (store.get(pairing.deviceId)) store.remove(pairing.deviceId);
+    for (const cb of [...pairingFailedListeners]) {
+      try { cb(pairing.replaced); } catch { log('[phone] relay pairing listener failed'); }
     }
   }
 
@@ -1222,6 +1250,10 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       forceCloseSocket();
       detachStore?.();
       detachStore = null;
+      for (const pairing of [...unfinished]) {
+        deviceChannelMap.delete(pairing.deviceId);
+        failPairing(pairing);
+      }
       emitStatus('off');
     },
 
@@ -1280,6 +1312,11 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     onPairing(cb) {
       pairingListeners.add(cb);
       return () => { pairingListeners.delete(cb); };
+    },
+
+    onPairingFailed(cb) {
+      pairingFailedListeners.add(cb);
+      return () => { pairingFailedListeners.delete(cb); };
     }
   };
 }

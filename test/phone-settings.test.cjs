@@ -158,6 +158,12 @@ test('relay-10: PhoneSection exposes separate Approvals switch requiring Instruc
     }
     assert.doesNotMatch(renderWith([], off), /data-phone-reset/, lang);
 
+    // A pairing that failed: to try again, and which phones went for it
+    const failed = dict.settings.phone.pairingFailed;
+    assert.ok(renderWith([], { pairingFailed: { replaced: [] } }).includes(failed.alone), lang);
+    assert.ok(renderWith([], { pairingFailed: { replaced: ['Old Phone'] } }).includes(failed.replaced.replace('{{names}}', 'Old Phone')), lang);
+    assert.doesNotMatch(renderWith([]), /data-phone-pairing-failed/, lang);
+
     // View-only phone: command OFF, approve OFF and disabled
     const viewOnlyHtml = renderWith([]);
     assert.match(viewOnlyHtml, /data-phone-command-switch/, lang);

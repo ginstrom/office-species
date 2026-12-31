@@ -178,6 +178,8 @@ export function createPhone(host: PhoneHost): Phone {
   let lastReset: 'done' | 'not-saved' | null = null;
   let resetTimer: NodeJS.Timeout | null = null;
   let telling = false;
+  /** Until the next code, or a phone that is let in. */
+  let pairingFailed: PhoneState['pairingFailed'];
   /** Stops listening to the window that has pairing open. */
   let unwatch: (() => void) | null = null;
 
@@ -194,7 +196,10 @@ export function createPhone(host: PhoneHost): Phone {
     store = createDeviceStore({ dir: host.dir, cipher: host.cipher, backend: host.backend, remoteApprovals, now, log });
     store.onChange((e) => {
       // Paired: clear QR panel for the owning window.
-      if (e.what === 'added') endPanels();
+      if (e.what === 'added') {
+        endPanels();
+        pairingFailed = undefined;
+      }
       if (e.what === 'removed') {
         outbox?.dropDevice(e.id);
         if (test?.phone === e.id) test = null;
@@ -283,6 +288,7 @@ export function createPhone(host: PhoneHost): Phone {
         alerts: { kinds: d.alerts.kinds, stopped: d.alerts.stopped }
       })),
       waiting,
+      ...(pairingFailed ? { pairingFailed } : {}),
       pairing: mine ? pairing : null,
       test: test && { phone: test.phone, state: test.state }
     };
@@ -411,6 +417,11 @@ export function createPhone(host: PhoneHost): Phone {
     madeRelay.onStatus(() => push());
     madeRelay.onPairing(() => {
       if (devices().waiting()) pairing = null;
+      push();
+    });
+    madeRelay.onPairingFailed((replaced) => {
+      // Two can fail at once, and each may have replaced a phone.
+      pairingFailed = { replaced: [...(pairingFailed?.replaced ?? []), ...replaced] };
       push();
     });
     sessions = madeSessions;
@@ -591,6 +602,7 @@ export function createPhone(host: PhoneHost): Phone {
     closePairing();
     // Said before the phones are gone: a session of a phone nobody knows can't be told anything.
     await relay?.stop('removed');
+    pairingFailed = undefined;
     if (asked) phones.setUnreadableAside();
     const removed = phones.removeAll();
     phones.rotateRelay();
@@ -821,6 +833,7 @@ export function createPhone(host: PhoneHost): Phone {
     if (host.floor) return 'floor';
     if (!file.on || !relay) return 'failed';
     take(window);
+    pairingFailed = undefined;
     const res = await relay.createInvitation(host.lang());
     if (!res.ok) {
       if (owner?.id === window.id) pairing = null;
