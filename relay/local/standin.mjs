@@ -51,6 +51,8 @@ const TICKET_RE = /^[A-Za-z0-9_.-]{8,512}$/;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
 const DESKTOP_CHANNEL_ID = 'desktop';
+/** As in the Worker: phones take it for a desktop they can't reach. */
+const DESKTOP_GONE_CODE = 4005;
 const DEFAULT_TICKET_TTL_MS = 120_000;
 const MAX_TICKET_TTL_MS = 900_000;
 const PHONE_MAX_FRAMES_PER_SEC = 30;
@@ -435,12 +437,21 @@ export async function startStandinRelay(options = {}) {
     desktopWs.send(frame, { binary: true });
   }
 
-  function dropSocket(inst, ws, channelId, role, code, reason, notifyDesktop = true) {
-    if (inst.socketsByChannel.get(channelId) === ws) {
+  /** The desktop is gone: its phones and pairing would wait for it in vain. */
+  function closePhones(inst) {
+    for (const [channelId, ws] of inst.socketsByChannel) {
+      if (channelId === DESKTOP_CHANNEL_ID) continue;
       inst.socketsByChannel.delete(channelId);
+      closeSocketSafely(ws, DESKTOP_GONE_CODE, 'desktop gone');
     }
+  }
+
+  function dropSocket(inst, ws, channelId, role, code, reason, notifyDesktop = true) {
+    const current = inst.socketsByChannel.get(channelId) === ws;
+    if (current) inst.socketsByChannel.delete(channelId);
     closeSocketSafely(ws, code, reason);
     emitMetric('ws_disconnect', { role, code, reason });
+    if (current && role === 'desktop') closePhones(inst);
     if (notifyDesktop && (role === 'pair' || role === 'phone')) {
       notifyDesktopLifecycle(inst, ws, 'close');
     }
@@ -1078,6 +1089,8 @@ export async function startStandinRelay(options = {}) {
         emitMetric('ws_disconnect', { role, code });
         if (role === 'pair' || role === 'phone') {
           notifyDesktopLifecycle(inst, ws, 'close');
+        } else {
+          closePhones(inst);
         }
       }
     };

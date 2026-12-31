@@ -866,3 +866,57 @@ test('standin.mjs caps the frames of a route per day like the Worker', async (t)
     await relay.close();
   }
 });
+
+test('standin.mjs closes the phones of a desktop that went away, but not of one that reconnected, like the Worker', async () => {
+  const relay = await startStandinRelay({ allowedPwaOrigin: ALLOWED_PWA_ORIGIN });
+  const sockets = [];
+  const reg = await (await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' })).json();
+  const auth = { Authorization: `Bearer ${reg.desktopToken}` };
+  const connect = async (role, channelId) => {
+    const minted = await fetch(`${relay.relayOrigin}/v1/tickets`, {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ routeId: reg.routeId, role, channelId })
+    });
+    const { ticket } = await minted.json();
+    const url = `${relay.relayOrigin.replace('http', 'ws')}/v1/ws/${role === 'desktop' ? 'desktop' : 'phone'}?route=${reg.routeId}`;
+    const client = await openRawWs(url, role === 'desktop'
+      ? { headers: { Authorization: `Bearer ${ticket}` } }
+      : { protocols: [RELAY_SUBPROTOCOL, `ticket.${ticket}`], headers: { Origin: ALLOWED_PWA_ORIGIN } });
+    sockets.push(client);
+    return client;
+  };
+  const codes = async (...clients) => (await Promise.all(clients.map((c) => c.waitForClose()))).map((c) => c.code);
+  try {
+    for (const leave of [
+      (desktop) => desktop.close(1000),
+      (desktop) => desktop.ws.terminate(),
+      (desktop) => desktop.send(Buffer.from([9, 9, 9])) // malformed: the relay drops it
+    ]) {
+      const desktop = await connect('desktop');
+      const others = [await connect('phone', 'p1'), await connect('phone', 'p2'), await connect('pair')];
+      leave(desktop);
+      assert.deepEqual(await codes(...others), [4005, 4005, 4005]);
+    }
+
+    // Nobody there: a phone waits, and the next desktop hears of it.
+    const phone = await connect('phone', 'p1');
+    const old = await connect('desktop');
+    nextIs(await old.nextMessage(), 'p1', 'open');
+    old.ws.pause(); // closes back only when resumed
+    const desktop = await connect('desktop');
+    nextIs(await desktop.nextMessage(), 'p1', 'open');
+    old.ws.resume();
+    assert.deepEqual(await codes(old), [4001]);
+    phone.send(Buffer.from([42]));
+    assert.deepEqual(Array.from(decodeRelayFrame(await desktop.nextMessage()).payload), [42]);
+    assert.equal(phone.closedInfo, null);
+
+    const revoked = await fetch(`${relay.relayOrigin}/v1/channels/p1/revoke?route=${reg.routeId}`, { method: 'POST', headers: auth });
+    assert.equal(revoked.status, 200);
+    assert.deepEqual(await codes(phone), [4003]);
+  } finally {
+    for (const { ws } of sockets) ws.terminate();
+    await relay.close();
+  }
+});

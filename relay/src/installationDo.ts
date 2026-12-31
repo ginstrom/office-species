@@ -42,6 +42,11 @@ import { reportSample, sampleRows, sampled } from './usage';
 
 export const PHONE_MAX_FRAMES_PER_SEC = 30;
 export const DESKTOP_MAX_FRAMES_PER_SEC = 120;
+/**
+ * Closes phones and pairing when the desktop's socket goes. Phones take a code they don't know for a desktop
+ * they can't reach, and try again after a wait: 4001, 4003 and 4004 mean something else to them.
+ */
+const DESKTOP_GONE_CODE = 4005;
 /** So many incoming messages come to the requests that one sampled report stands for. */
 const MESSAGES_PER_SAMPLE = ADMISSION.sampleEvery * ADMISSION.messagesPerRequest;
 
@@ -51,6 +56,8 @@ interface SocketAttachment {
   /** Rises with every socket the installation accepts; tells a channel's sockets apart. */
   connection: number;
   issuedAt: number;
+  /** Closed by the relay, or its end already handled. Kept here so that a wake still knows. */
+  ended?: true;
 }
 
 interface InstallationRow {
@@ -163,7 +170,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       .sort((a, b) => b.att.connection - a.att.connection);
     for (const { ws, att } of newestFirst) {
       this.lastConnection = Math.max(this.lastConnection, att.connection);
-      if (ws.readyState !== WebSocket.OPEN) continue;
+      if (ws.readyState !== WebSocket.OPEN || att.ended) continue;
       if (this.socketsByChannel.has(att.channelId)) {
         this.closeSocketSafely(ws, 4001, 'superseded');
       } else {
@@ -789,12 +796,28 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     this.rateWindows.delete(ws);
     const att = ws.deserializeAttachment() as SocketAttachment | null;
     if (!att) return;
-    if (this.socketsByChannel.get(att.channelId) === ws) {
+    const current = this.socketsByChannel.get(att.channelId);
+    // A desktop whose close woke the object is no longer open, so the rebuilt map doesn't have it.
+    const closedAsleep = att.role === 'desktop' && !current && !att.ended;
+    this.markEnded(ws);
+    if (current === ws || closedAsleep) {
       this.socketsByChannel.delete(att.channelId);
       emitMetric('ws_disconnect', { role: att.role, code });
       if (att.role === 'pair' || att.role === 'phone') {
         this.notifyDesktopLifecycle(ws, 'close');
+      } else {
+        this.closePhones();
       }
+    }
+  }
+
+  /** The desktop is gone: its phones and pairing would wait for it in vain. */
+  private closePhones(): void {
+    for (const [channelId, ws] of this.socketsByChannel) {
+      if (channelId === DESKTOP_CHANNEL_ID) continue;
+      this.socketsByChannel.delete(channelId);
+      this.rateWindows.delete(ws);
+      this.closeSocketSafely(ws, DESKTOP_GONE_CODE, 'desktop gone');
     }
   }
 
@@ -858,17 +881,23 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     notifyDesktop = true
   ): void {
     this.rateWindows.delete(ws);
-    if (this.socketsByChannel.get(channelId) === ws) {
-      this.socketsByChannel.delete(channelId);
-    }
+    const current = this.socketsByChannel.get(channelId) === ws;
+    if (current) this.socketsByChannel.delete(channelId);
     this.closeSocketSafely(ws, code, reason);
     emitMetric('ws_disconnect', { role, code, reason });
+    if (current && role === 'desktop') this.closePhones();
     if (notifyDesktop && (role === 'pair' || role === 'phone')) {
       this.notifyDesktopLifecycle(ws, 'close');
     }
   }
 
+  private markEnded(ws: WebSocket): void {
+    const att = readAttachment(ws);
+    if (att && !att.ended) ws.serializeAttachment({ ...att, ended: true });
+  }
+
   private closeSocketSafely(ws: WebSocket, code: number, reason: string): void {
+    this.markEnded(ws);
     try {
       ws.close(code, reason);
     } catch {

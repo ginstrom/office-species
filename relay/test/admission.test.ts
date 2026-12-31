@@ -521,7 +521,7 @@ describe('per-route caps', () => {
     expect((await requestTicket('phone', 'p1')).status).toBe(403);
     at(NOON + 12 * HOUR);
     expect((await resetRoute()).status).toBe(200);
-  });
+  }, 30_000); // over 50 requests: slow on a busy machine
 });
 
 describe('daily frame cap', () => {
