@@ -117,6 +117,7 @@ const DEFAULT_PING_INTERVAL_MS = 240_000;
 const DEFAULT_PONG_TIMEOUT_MS = 10_000;
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
 const BUFFER_LIMIT = 8 * 1024 * 1024;
+const REVOKE_RETRY_MS = 60_000;
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8', { fatal: true });
@@ -233,7 +234,9 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
   const channels = new Map<string, PhoneChannelState>();
   const deviceChannelMap = new Map<string, string>(); // device.id -> device.channelId
-  const pendingRevokes = new Set<string>();
+  let flushQueued = false;
+  /** When revokes that failed are tried again, if any did. */
+  let revokeRetryAt: number | null = null;
   let channelOps: Promise<void> = Promise.resolve();
 
   const statusListeners = new Set<(status: RelayStatus) => void>();
@@ -462,26 +465,24 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
           headers: { Authorization: `Bearer ${config.desktopToken}` }
         }
       );
-      if (res.ok || res.status === 401 || res.status === 403 || res.status === 404) {
-        pendingRevokes.delete(channelId);
-        return res.ok;
-      }
-      pendingRevokes.add(channelId);
-      return false;
+      if (res.ok) store.revokeSent(config.routeId, channelId);
+      return res.ok;
     } catch {
-      pendingRevokes.add(channelId);
       return false;
     }
   }
 
-  function flushPendingRevokes(config: PhoneRelayConfig): void {
-    if (pendingRevokes.size === 0) return;
-    for (const chId of [...pendingRevokes]) {
-      void enqueueChannelOp(async () => {
-        if (!pendingRevokes.has(chId)) return;
-        await postRevoke(config, chId);
-      });
-    }
+  /** Tells the relay which phones are gone. What fails stays in the store, and `tick` tries again. */
+  function flushPendingRevokes(): void {
+    if (flushQueued) return;
+    flushQueued = true;
+    void enqueueChannelOp(async () => {
+      flushQueued = false;
+      const config = store.state() === 'ready' ? store.keys().relay : undefined;
+      if (!config?.pendingRevokes) return;
+      const sent = await Promise.all(config.pendingRevokes.map((channelId) => postRevoke(config, channelId)));
+      revokeRetryAt = sent.includes(false) ? now() + REVOKE_RETRY_MS : null;
+    });
   }
 
   /** `atLeastMs`: what the relay asked for. */
@@ -559,7 +560,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       emitStatus('connected');
       log('[phone] relay connected');
       schedulePing();
-      flushPendingRevokes(config);
+      flushPendingRevokes();
     });
 
     ws.on('message', (data, isBinary) => {
@@ -786,7 +787,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     const device = store.list().find((d) => d.channelId === channelId);
     if (!device) {
       closeConnection(channelId, connection);
-      if (!pendingRevokes.has(channelId)) {
+      if (!store.keys().relay?.pendingRevokes?.includes(channelId)) {
         void revokeChannel(channelId);
       }
       return;
@@ -1038,7 +1039,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
           closePhoneChannel(ch, true, true);
         });
       }
-      void revokeChannel(channelId);
+      // The store already holds what the relay has to be told.
+      flushPendingRevokes();
       return;
     }
 
@@ -1059,6 +1061,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         return;
       }
 
+      // The relay counts phones it wasn't told are gone, and would refuse this one for them.
+      if (config.pendingRevokes) flushPendingRevokes();
       void enqueueChannelOp(async () => {
         try {
           const minted = await mintTicket(config, 'phone', device.channelId);
@@ -1110,14 +1114,13 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   async function revokeChannel(channelId: string): Promise<boolean> {
     const ch = channels.get(channelId);
     if (ch) ch.revoked = true;
+    store.oweRevoke(channelId);
     const config = store.state() === 'ready' ? store.keys().relay : undefined;
-    if (!config) {
-      pendingRevokes.add(channelId);
-      return false;
-    }
+    if (!config) return false;
     let ok = false;
     await enqueueChannelOp(async () => {
       ok = await postRevoke(config, channelId);
+      if (!ok) revokeRetryAt = now() + REVOKE_RETRY_MS;
     });
     return ok;
   }
@@ -1204,6 +1207,10 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     },
 
     tick() {
+      if (revokeRetryAt !== null && currentStatus === 'connected' && now() >= revokeRetryAt) {
+        revokeRetryAt = null;
+        flushPendingRevokes();
+      }
       if (activeInvitation && now() >= activeInvitation.until) {
         clearActiveInvitation();
       }
@@ -1261,7 +1268,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
           return { ok: false, error: 'unavailable' };
         }
       }
-      pendingRevokes.clear();
+      revokeRetryAt = null;
       await this.stop('off');
       store.rotateRelay();
       deviceChannelMap.clear();

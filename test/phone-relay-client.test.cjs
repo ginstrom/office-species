@@ -954,6 +954,48 @@ test('immediate revocation denies in-flight message at desktop even when relay H
   await until('phone learns it was removed', () => phone.view().link === 'removed');
 });
 
+test('phones removed while access is off are revoked at the next connection, and leave five free places', async (t) => {
+  const relay = await startRelay(t);
+  const revokes = [];
+  let offline = false;
+  const env = createDesktopEnv(t, relay, {
+    fetch: async (url, init) => {
+      if (String(url).includes('/revoke')) {
+        revokes.push(String(url));
+        if (offline) throw new Error('offline');
+      }
+      return fetch(url, init);
+    }
+  });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  const paired = [];
+  for (let i = 0; i < PHONE_LIMITS.phones; i++) paired.push(await pairPhoneEndToEnd(t, relay, env, `Phone ${i}`));
+
+  await env.client.stop('off');
+  const [first, second] = paired.map((p) => p.device);
+  env.store.remove(first.id);
+  env.store.remove(second.id);
+  assert.equal(env.store.get(first.id), undefined);
+  assert.deepEqual(revokes, []);
+  assert.deepEqual(env.store.keys().relay.pendingRevokes, [first.channelId, second.channelId]);
+
+  // The relay fails once: they are still owed, and tried again without a new connection.
+  offline = true;
+  await env.client.start();
+  await until('both were tried', () => revokes.length === 2);
+  await until('connected again', () => env.client.status() === 'connected');
+  await wait(20);
+  assert.equal(env.store.keys().relay.pendingRevokes.length, 2);
+  offline = false;
+  env.clock.advance(60_000);
+  env.client.tick();
+  await until('nothing is owed', () => !env.store.keys().relay.pendingRevokes);
+  assert.equal(revokes.length, 4);
+  await pairPhoneEndToEnd(t, relay, env, 'New Phone');
+});
+
 test('competing phones: 5 concurrent phones stay isolated and replaceId works at the 5-phone cap', async (t) => {
   const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
