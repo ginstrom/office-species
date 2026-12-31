@@ -73,9 +73,21 @@ Covers `R1` (hosted PWA), `R2` (`front` only on visibility changes, 1–60s jitt
 
 ## Completion Criteria
 
-- [ ] `src/phone/` builds cleanly via `npm run build:phone` with strict CSP `_headers` for Pages deployment.
-- [ ] All pairing, read-only view, stale offline view, and error state tests pass in EN & JA.
-- [ ] Service Worker rollback verified in staging Pages.
-- [ ] Status and commit hash updated in `index.md`; evidence recorded below.
+- [x] `src/phone/` builds cleanly via `npm run build:phone` with strict CSP `_headers` for Pages deployment.
+- [x] All pairing, read-only view, stale offline view, and error state tests pass in EN & JA.
+- [ ] Service Worker rollback verified in staging Pages. (Local SW rollback unit test verified; staging Cloudflare Pages deployment deferred to Phase 4.)
+- [x] Status and commit hash updated in `index.md`; evidence recorded below.
 
 ## Execution record
+
+- **Implementation commit:** `e7874f9` (`relay-06: hosted PWA pairing, Noise channel, v2 IndexedDB, and static SW`)
+- **Verification commands:**
+  - `npm run typecheck` (`tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json`) → exit `0`
+  - `npm run check:locales` → exit `0` (`en` & `ja` supported: 0 wrong, 0 missing; no hardcoded UI text)
+  - `VITE_RELAY_ORIGIN=https://relay-staging.officespecies.com npm run build:phone` → exit `0` (`out/phone/_headers` pinned `connect-src 'self' https://relay-staging.officespecies.com wss://relay-staging.officespecies.com`, `'wasm-unsafe-eval'`, `Referrer-Policy: no-referrer`)
+  - `npm run build:phone` → exit `0` (`out/phone/_headers` pinned `connect-src 'self' https://relay.officespecies.com wss://relay.officespecies.com`; `out/phone/sw.js` static-only `FILES` excluding `_headers`)
+  - `node --test test/phone-app.test.cjs test/phone-app-screens.test.cjs test/phone-app-commands.test.cjs test/phone-app-approval.test.cjs test/phone-ios-platform.test.cjs test/phone-android-platform.test.cjs test/phone-protocol.test.cjs test/phone-relay-crypto.test.cjs test/locales.test.cjs` → exit `0` (`167/167` pass: `test/phone-app.test.cjs` 15/15 against `relay/local/standin.mjs`, `test/phone-app-screens.test.cjs` 37/37, plus command/approval/platform/protocol/crypto/locales suites)
+- **Deviations / Notes for downstream steps (`relay-07`, `relay-08`):**
+  - Cloudflare Pages deployment (`wrangler pages deploy`) was deferred to Phase 4 per authorization; static build artifacts and `_headers` for both staging (`VITE_RELAY_ORIGIN=https://relay-staging.officespecies.com`) and production (`https://relay.officespecies.com`) were built and verified locally.
+  - `PhoneConnection` now handles inner `hello`/`auth` over the Noise `KK` session by negotiating `PHONE_PROTOCOL` and proving possession via BLAKE2b-512 keyed by `session.handshakeHash` (`86`-char base64url `sig` in `FromPhone` `auth`), while `relay-05`/`relay-07` can pass or authenticate over Noise `KK` directly.
+  - Legacy `test/phone-app-alerts.test.cjs` integration test (which uses the pre-relay `tools/phone-fixture/serve.cjs` and legacy 15s `beat` loop) was left untouched for `relay-08`.
