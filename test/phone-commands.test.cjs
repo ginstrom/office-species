@@ -981,6 +981,75 @@ test('a note already on its way out when the permission goes is recorded by whet
   }
 });
 
+const PULLED = [
+  ['permission', (o) => { o.phones.set(PHONE, { name: 'My phone', can: [] }); o.gate.recheckPermissions(PHONE); }],
+  ['office', (o) => { o.where = 'office-B'; o.gate.tick(); }]
+];
+
+test('an answer still being written when the permission or the office goes may arrive, so it is unknown', async (t) => {
+  for (const [what, pull] of PULLED) {
+    for (const decision of ['allow', 'deny']) {
+      for (const arrives of [true, false]) {
+        const o = await approving(t);
+        o.where = 'office-A';
+        o.open({ officeId: () => o.where });
+        let written;
+        const a = o.ask({ reply: () => new Promise((resolve) => { written = resolve; }) });
+        const m = o.message(a.command(decision));
+        const taken = o.gate.take(o.session(), m);
+        await settled();
+        assert.ok(written, 'it is on its way');
+        pull(o);
+        const say = `${what}, ${decision}, ${arrives ? 'arrives' : 'hangs up'}`;
+        assert.deepEqual(o.last(m.id), { stage: 'unknown' }, say);
+        written(arrives);
+        await taken;
+        o.ran();
+        assert.deepEqual(o.stages(m.id), ['acknowledged', 'unknown'], `${say}: said once, and it stays`);
+        assert.equal(o.gate.record()[0].stage, 'unknown', say);
+      }
+    }
+  }
+});
+
+test('a stop still being written when the permission or the office goes may arrive, so it is unknown', async (t) => {
+  for (const [what, pull] of PULLED) {
+    const o = await office(t);
+    o.where = 'office-A';
+    o.open({ officeId: () => o.where });
+    // Two for one agent: the reply carries both.
+    const both = [o.message(stopPig(o)), o.message(stopPig(o))];
+    for (const m of both) await o.gate.take(o.session(), m);
+    const out = hookOut(o);
+    assert.match(out.said, /"continue":false/);
+    pull(o);
+    out.end();
+    for (const m of both) assert.deepEqual(o.stages(m.id), ['acknowledged', 'unknown'], what);
+    assert.equal(o.control.snapshot('pig').halted, false, what);
+  }
+});
+
+test('a stop that lands before anybody noticed the permission was gone is unknown, and one no hook asked about is refused', async (t) => {
+  const o = await office(t);
+  const m = o.message(stopPig(o));
+  await o.gate.take(o.session(), m);
+  const out = hookOut(o);
+  o.phones.set(PHONE, { name: 'My phone', can: [] });
+  out.end();
+  assert.deepEqual(o.last(m.id), { stage: 'unknown' });
+
+  const p = await office(t);
+  const [first, second] = [p.message(stopPig(p)), p.message(stopPig(p))];
+  await p.gate.take(p.session(), first);
+  await p.gate.take(p.session(OTHER), second);
+  // The first is taken back while the second still holds, which is no hook asking.
+  for (const phone of [PHONE, OTHER]) {
+    p.phones.set(phone, { name: 'A phone', can: [] });
+    p.gate.recheckPermissions(phone);
+  }
+  for (const x of [first, second]) assert.deepEqual(p.last(x.id), { stage: 'refused', reason: 'not-permitted' });
+});
+
 test('a closed gate lets none of its queued notes out', async (t) => {
   const o = await office(t);
   await o.gate.take(o.session(), o.message(steerPig(o, WORD)));

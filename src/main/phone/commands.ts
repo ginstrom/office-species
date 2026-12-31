@@ -112,10 +112,11 @@ type Run = (row: CommandRow) => Outcome | Promise<Outcome>;
 /**
  * A steer, a stop or an approval on its way. `start`: the session a stop or a steer is for. `queued`: which note it is.
  * `off`: why a steer may not go any more. It is settled only once it's known whether it went. `quiet`: its phone is gone.
- * `early`: what became of an approval, heard before its answer was known to have arrived.
+ * `early`: what became of an approval, heard before its answer was known to have arrived. An approval waits from the
+ * moment its answer is being written. `out`: a hook was told of the stop, so its reply may arrive.
  */
 type Waiting = { row: CommandRow; agent: string; officeId: string } & (
-  { what: 'stop'; start: string } | { what: 'steer'; start: string; queued: QueuedSteer; off?: RefusedWhy; quiet?: boolean } | { what: 'approve'; id: string; early?: { how: Settled; at: number } });
+  { what: 'stop'; start: string; out?: boolean } | { what: 'steer'; start: string; queued: QueuedSteer; off?: RefusedWhy; quiet?: boolean } | { what: 'approve'; id: string; early?: { how: Settled; at: number } });
 
 const refused = (reason: RefusedWhy, more: Partial<Refusal> = {}): Refusal => ({ stage: 'refused', reason, ...more });
 const applied: Outcome = { stage: 'applied' };
@@ -213,6 +214,13 @@ export function createCommandGate(deps: GateDeps): CommandGate {
 
   // ── Stops and steers on their way ──────────────────────────────────────────
 
+  /** The gate itself is asking whether an agent is to stop, not a hook that will carry the answer. */
+  let asking = false;
+  function halted(agent: string): boolean {
+    asking = true;
+    try { return office.control.shouldHalt(agent); } finally { asking = false; }
+  }
+
   function activeOffice(): string {
     return deps.officeId?.() ?? '';
   }
@@ -221,7 +229,7 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     const w = waiting.get(key);
     if (!w) return;
     waiting.delete(key);
-    if (w.what === 'stop') office.control.shouldHalt(w.agent);
+    if (w.what === 'stop') halted(w.agent);
     settle(w.row, outcome, quietly);
   }
 
@@ -240,13 +248,15 @@ export function createCommandGate(deps: GateDeps): CommandGate {
       if (w.off) w.queued.withdraw();
       return !!w.off;
     }
+    // What may have reached the engine isn't called refused.
+    const over = (why: RefusedWhy): Outcome => (w.what === 'approve' || w.out ? { stage: 'unknown' } : refused(why));
     if (w.officeId !== activeOffice()) {
-      finish(key, w.row.handed ? { stage: 'unknown' } : refused('changed'));
+      finish(key, over('changed'));
       return true;
     }
     const need: Permission = w.what === 'approve' ? 'approve' : 'command';
     if (!deps.phone(w.row.device)?.can.includes(need)) {
-      finish(key, w.row.handed ? { stage: 'unknown' } : refused('not-permitted'));
+      finish(key, over('not-permitted'));
       return true;
     }
     return false;
@@ -281,7 +291,7 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     // A resume, or the desktop's second thoughts, takes a stop back before it lands.
     office.control.onChange((agentId) => {
       if (office.control.snapshot(agentId).halted) return;
-      for (const [key, w] of [...waiting]) if (w.agent === agentId && w.what === 'stop') finish(key, refused('changed'));
+      for (const [key, w] of [...waiting]) if (w.agent === agentId && w.what === 'stop' && !waitingInvalidated(key, w)) finish(key, refused('changed'));
     })
   ];
 
@@ -341,7 +351,12 @@ export function createCommandGate(deps: GateDeps): CommandGate {
       case 'stop': return (row) => {
         const key = keyOf(row);
         waiting.set(key, { row, agent: command.agent, officeId: startOffice, what: 'stop', start: command.start });
-        control.haltWhile(command.agent, () => waiting.has(key) && session(command.agent) === command.start && activeOffice() === startOffice);
+        control.haltWhile(command.agent, () => {
+          const holds = waiting.has(key) && session(command.agent) === command.start && activeOffice() === startOffice;
+          // One reply carries every stop for the agent.
+          if (holds && !asking) for (const w of waiting.values()) if (w.what === 'stop' && w.agent === command.agent) w.out = true;
+          return holds;
+        });
         return { stage: 'acknowledged' };
       };
       case 'steer': return (row) => {
@@ -386,7 +401,7 @@ export function createCommandGate(deps: GateDeps): CommandGate {
   function heldBack(command: Extract<Command, { a: 'approve' }>, { agent, tool }: Held): Refusal | undefined {
     if (command.decision !== 'allow') return undefined;
     const { paused, gatedTools } = office.control.snapshot(agent);
-    if (paused || office.control.shouldHalt(agent)) return refused('paused');
+    if (paused || halted(agent)) return refused('paused');
     return gatedTools.includes(tool) ? refused('gated') : undefined;
   }
 
@@ -408,12 +423,12 @@ export function createCommandGate(deps: GateDeps): CommandGate {
       const w: Waiting = { row, agent: held.agent, officeId: startOffice, what: 'approve', id: held.id };
       waiting.set(key, w);
       const got = await approvals.answer(held.id, command.digest, command.decision, row.device);
+      // The phone, its permission or the office went meanwhile, and its command is settled.
+      if (waiting.get(key) !== w) return { stage: 'acknowledged' };
       if (got !== 'handed') {
         waiting.delete(key);
         return refused(got);
       }
-      // The phone was removed meanwhile, and its command settled.
-      if (waiting.get(key) !== w) return { stage: 'acknowledged' };
       settle(row, { stage: 'acknowledged', handed: true });
       if (w.early) finish(key, approved(w.early.how, w.early.at));
       return { stage: 'acknowledged' };
