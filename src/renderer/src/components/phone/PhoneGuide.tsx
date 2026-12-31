@@ -17,7 +17,7 @@ import { settingsKit } from '../settings/classicChrome';
 import { ClassicSheet, CloseButton, ToneDot } from '../settings/classicBits';
 import { Disclosure } from '../settings/primitives';
 import { AddressForm, body, box, column, Confirm, ConfirmStep, Fingerprint, link, mono, Problem, Qr, row, small, usePhone, type Act } from './parts';
-import { after, before, partsFor, placeOf, portsOf, readGuide, shownPart, stepOf, stepsFor, troubleAt, type Part } from './guideSteps';
+import { after, before, partsFor, placeOf, portsOf, progress, readGuide, shownPart, stepOf, troubleAt, type Part } from './guideSteps';
 
 const LOOK_MS = 2000;
 const LINKS = {
@@ -125,9 +125,6 @@ export function PhoneGuide({ config, onClose, onShowKeepAwake }: { config: Harne
   if (!state || !place) return null;
 
   const netbird = network?.netbird ?? null;
-  const steps = stepsFor(state, netbird);
-  // The network's screen is gone from the list once access is on, so it is counted only while it shows.
-  const count = Math.max(steps.length, steps.indexOf(place.step) + 1);
   const next = (more: Partial<Place> = {}): void => go({ ...place, ...more, step: after({ ...place, ...more }, state, netbird) });
   const previous = before(place, state, netbird);
   const phone = state.phones.find((p) => p.id === place.phone);
@@ -149,7 +146,7 @@ export function PhoneGuide({ config, onClose, onShowKeepAwake }: { config: Harne
     <ClassicSheet onClose={onClose} width={620} title={t('phoneSetup.title')}>
       <div data-phone-guide={waiting ? 'confirm' : place.step} style={{ ...column, gap: 0, alignItems: 'stretch', minHeight: 0 }}>
         <div style={{ ...row, flexWrap: 'nowrap', justifyContent: 'space-between', padding: '14px 20px 0' }}>
-          <span style={small}>{t('phoneSetup.progress', { step: steps.indexOf(place.step) + 1, count })}</span>
+          <span style={small}>{t('phoneSetup.progress', progress(place.step, state, netbird))}</span>
           <CloseButton onClick={onClose} title={t('phoneSetup.close')} />
         </div>
         <div style={{ ...column, gap: 14, alignItems: 'stretch', padding: '4px 20px 20px', overflowY: 'auto', minHeight: 0 }}>
@@ -202,6 +199,8 @@ export function PhoneGuide({ config, onClose, onShowKeepAwake }: { config: Harne
   );
 }
 
+/** A line with a status dot before it. */
+const dotted: CSSProperties = { ...body, display: 'flex', alignItems: 'center', gap: 8 };
 const half: CSSProperties = { ...box, flex: '1 1 240px', gap: 10 };
 
 /** What to do on one of the two. */
@@ -267,7 +266,7 @@ function NetworkStep({ state, network, kind, busy, onPick }: {
       <p style={body}>{t('phoneSetup.network.intro')}</p>
       <Halves>
         <Half on="computer">
-          <p style={body} data-phone-netbird={network.netbird.state}><ToneDot tone={there ? 'success' : 'waiting'} /> {t(there ? 'phoneSetup.network.installed' : 'phoneSetup.network.install')}</p>
+          <p style={dotted} data-phone-netbird={network.netbird.state}><ToneDot tone={there ? 'success' : 'waiting'} /> {t(there ? 'phoneSetup.network.installed' : 'phoneSetup.network.install')}</p>
           {!there && <PixelButton size="sm" onClick={() => open(linux ? LINKS.linux : LINKS.mac)}>{t('phoneSetup.network.get')}</PixelButton>}
           <p style={body}>{t(linux ? 'phoneSetup.network.connectLinux' : 'phoneSetup.network.connect')}</p>
           {linux && <Command line={COMMANDS.connect} />}
@@ -503,7 +502,7 @@ function AlertsStep({ state, phone, act, next }: { state: PhoneState; phone: Pho
       <p style={body}>{t('phoneSetup.alerts.intro')}</p>
       <Halves>
         <Half on="phone">
-          <p style={body} data-phone-alerts={ready ? 'on' : 'off'}><ToneDot tone={ready ? 'success' : 'waiting'} /> {t(ready ? 'phoneSetup.alerts.on' : 'phoneSetup.alerts.turnOn')}</p>
+          <p style={dotted} data-phone-alerts={ready ? 'on' : 'off'}><ToneDot tone={ready ? 'success' : 'waiting'} /> {t(ready ? 'phoneSetup.alerts.on' : 'phoneSetup.alerts.turnOn')}</p>
           {!ready && <p style={small}>{t(`native.phone.steps.${kind}.alerts`)}</p>}
           {ready && <p style={body}>{t('phoneSetup.alerts.lock')}</p>}
         </Half>

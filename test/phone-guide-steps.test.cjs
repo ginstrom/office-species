@@ -39,6 +39,12 @@ test('the whole way, with NetBird, on Wi-Fi and with your own certificate', () =
   }
 });
 
+test('the numbers go up by one, and the count stays', () => {
+  const seen = [['phone', off], ['network', off], ['certificate', on], ['pair', on], ['permissions', paired(on)], ['alerts', paired(on)], ['limit', paired(on)], ['done', paired(on)]];
+  assert.deepEqual(seen.map(([step, state]) => G.progress(step, state, NB)), seen.map((_, i) => ({ step: i + 1, count: 8 })));
+  assert.deepEqual(G.progress('done', paired({ ...on, address: '10.8.0.2' }), NB), { step: 7, count: 7 });
+});
+
 test('a second phone skips the network', () => {
   assert.equal(G.after({ step: 'phone', kind: 'ios' }, paired(on), NB), 'certificate');
   assert.equal(G.after({ step: 'phone', kind: 'ios' }, paired(own), NB), 'pair');

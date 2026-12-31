@@ -36,6 +36,12 @@ export function stepsFor(state: Known, netbird: NetBird | null): GuideStep[] {
   });
 }
 
+/** "Step 3 of 8". The network counts though it's done, and NetBird's rule until it's known not to come, so that the numbers don't jump. */
+export function progress(step: GuideStep, state: Known, netbird: NetBird | null): { step: number; count: number } {
+  const counted = STEPS.filter((s) => (s === 'certificate' ? !state.own : s === 'limit' ? !state.on || onNetBird(state, netbird) : true));
+  return { step: counted.indexOf(step) + 1, count: counted.length };
+}
+
 /** Where a saved setup can really go on. */
 export function placeOf(guide: PhoneGuide | null, state: Known): PhoneGuide {
   if (!guide?.kind) return { step: 'phone' };
