@@ -36,7 +36,7 @@ const EXCLUDE = [
   /^src\/renderer\/src\/scene\/office\/(portraitArt|costumes)\.ts$/,
   /^test\/(avatar-recipes|costumes)\.test\.cjs$/,
   // Tests of folders we don't import.
-  /^test\/(blog-download-tracking|hire-validator-parity|pr-evidence-gate)\.test\.cjs$/
+  /^test\/(blog-download-tracking|blog-search|hire-validator-parity|pr-evidence-gate)\.test\.cjs$/
 ];
 
 function isIncluded(file) {
