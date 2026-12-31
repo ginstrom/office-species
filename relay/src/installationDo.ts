@@ -910,6 +910,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     targetRole: TicketRole,
     data: Uint8Array
   ): boolean {
+    // An extra, not relied on: a runtime need not have bufferedAmount, and in local workerd this does nothing
+    // today. What limits memory is the caps on frame size, frames per second and sockets.
     const buffered = target.bufferedAmount ?? 0;
     if (buffered > PHONE_LIMITS.relayPendingBytes) {
       emitMetric('slow_consumer', { role: targetRole, outcome: 'rejected', bytes: buffered });

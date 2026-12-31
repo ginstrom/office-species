@@ -504,12 +504,11 @@ describe('Office Species Relay', () => {
     }
   });
 
-  it('disconnects sockets exceeding frame size, send rate, or pending buffer bounds', async () => {
+  it('disconnects sockets exceeding frame size or send rate', async () => {
     const { routeId, desktopToken } = await registerInstallation();
     const desktopTicket = ((await (await mintTicket(routeId, desktopToken, 'desktop')).json()) as { ticket: string }).ticket;
     const phone1Data = (await (await mintTicket(routeId, desktopToken, 'phone', 'p1')).json()) as { ticket: string };
     const phone2Data = (await (await mintTicket(routeId, desktopToken, 'phone', 'p2')).json()) as { ticket: string };
-    const phone3Data = (await (await mintTicket(routeId, desktopToken, 'phone', 'p3')).json()) as { ticket: string };
 
     const desktopWs = await connectDesktopWs(routeId, desktopTicket);
     const p1 = (await connectPhoneWs(routeId, phone1Data.ticket)).client!;
@@ -545,23 +544,27 @@ describe('Office Species Relay', () => {
     }
     expect(sawP2Close).toBe(true);
 
-    // 3. Slow consumer (bufferedAmount > relayPendingBytes) is disconnected instead of queueing
-    const p3 = (await connectPhoneWs(routeId, phone3Data.ticket)).client!;
-    const openP3 = decodeRelayFrame(toBytes(await desktopWs.nextMessage()));
+    desktopWs.close(1000);
+  });
+
+  // The value is made up: the runtime these tests use doesn't report one. Nothing relies on this check.
+  it('drops a socket as an extra, should a runtime report too much waiting for it', async () => {
+    const { routeId, desktopToken } = await registerInstallation();
+    const desktopTicket = ((await (await mintTicket(routeId, desktopToken, 'desktop')).json()) as { ticket: string }).ticket;
+    const phoneData = (await (await mintTicket(routeId, desktopToken, 'phone', 'p1')).json()) as { ticket: string };
+    const desktopWs = await connectDesktopWs(routeId, desktopTicket);
+    const phone = (await connectPhoneWs(routeId, phoneData.ticket)).client!;
+    const open = decodeRelayFrame(toBytes(await desktopWs.nextMessage()));
     const stub = env.INSTALLATION.get(env.INSTALLATION.idFromName(`route:${routeId}`));
-    await runInDurableObject(stub, async (_instance, state) => {
-      const p3Server = state.getWebSockets('ch:p3')[0];
-      expect(p3Server).toBeTruthy();
-      Object.defineProperty(p3Server, 'bufferedAmount', {
+    await runInDurableObject(stub, (_instance, state) => {
+      Object.defineProperty(state.getWebSockets('ch:p1')[0], 'bufferedAmount', {
         configurable: true,
         get: () => PHONE_LIMITS.relayPendingBytes + 1
       });
     });
-
-    const p3Closed = p3.waitForClose();
-    desktopWs.send(encodeRelayFrame({ channelId: 'p3', connection: openP3!.connection, kind: 'data', payload: new Uint8Array([7, 8, 9]) }));
-    expect((await p3Closed).code).toBe(1008);
-
+    const closed = phone.waitForClose();
+    desktopWs.send(encodeRelayFrame({ channelId: 'p1', connection: open!.connection, kind: 'data', payload: new Uint8Array([7]) }));
+    expect((await closed).code).toBe(1008);
     desktopWs.close(1000);
   });
 
