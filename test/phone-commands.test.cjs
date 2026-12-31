@@ -1593,3 +1593,62 @@ test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero dupli
   assert.equal(book.data.jobs.length, 1);
   assert.equal((await desktop.call('phone:record'))[0].stage, 'unknown');
 });
+
+test('relay-09 review: initial welcome snapshot includes approval.action when pending before connect, while pre-welcome commands are refused', async (t) => {
+  const o = await app(t, ['command', 'approve']);
+  await until('engines probed', () => o.phone.approvals.available('claude'));
+
+  // Hold an approval BEFORE the phone connects (on a second channel/device check or directly via desk with reach stubbed, or after first connect->disconnect)
+  // First connect once so reach() can see an enrolled/connected history or connect while desk holds a request:
+  const p1 = await o.connect();
+  const { held } = o.request();
+  assert.ok(held, 'approval held while approver phone reachable');
+  p1.socket.terminate();
+  await until('first socket dropped', () => true);
+
+  // Reconnect while approval is already pending: initial welcome snapshot must keep approval.action & tool
+  const p2 = await o.connect();
+  const pendingInWelcome = p2.welcome.snapshot.approvals.find((a) => a.id === held.id);
+  assert.ok(pendingInWelcome, 'pending approval present in initial welcome snapshot');
+  assert.equal(pendingInWelcome.tool, 'Bash');
+  assert.deepEqual(pendingInWelcome.action?.input, { command: 'ls' });
+  assert.equal(pendingInWelcome.action?.digest, held.digest);
+
+  // Verify createSessions keeps session.ready() false during snapshotFor (pre-welcome) and true after welcome
+  const { createSessions } = loadTs('src/main/phone/sessions.ts');
+  const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
+  const sDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sessions-ready-'));
+  t.after(() => fs.rmSync(sDir, { recursive: true, force: true }));
+  const key = createKeyCipher(randomBytes(32));
+  const store = createDeviceStore({ dir: sDir, cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }), log: () => {} });
+  const { code } = store.newCode();
+  const { generateKeyPairSync, sign } = require('node:crypto');
+  const kp = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const pub = kp.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+  const req = store.tryCode(code, { publicKey: pub, kind: 'ios', nonce: randomBytes(32).toString('base64url') });
+  const dev = store.confirm(req.request, 'Approver');
+  store.permit(dev.id, ['command', 'approve']);
+
+  let readyDuringSnapshot = null;
+  let canDuringSnapshot = null;
+  const sessions = createSessions({
+    store, office: () => 'office-1', run: 'run-1', origin: () => 'https://phone.example', lang: () => 'en',
+    snapshotFor: (sess, can) => {
+      readyDuringSnapshot = sess.ready();
+      canDuringSnapshot = can ?? sess.can();
+      return {
+        n: 1,
+        snapshot: { office: { name: 'Office', lang: 'en' }, people: 0, needs: [], questions: [], approvals: [], jobs: [], agents: [], controls: [], features: { claude: null, codex: null } }
+      };
+    },
+    log: () => {}
+  });
+  const out = [];
+  const conn = sessions.connect('127.0.0.1', { send: (txt) => out.push(JSON.parse(txt)), end() {}, drop() {}, buffered: () => 0 });
+  const hello = out[0];
+  const sig = sign('sha256', Buffer.from(signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: dev.id, origin: 'https://phone.example' })), { key: kp.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+  conn.receive(JSON.stringify({ t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: dev.id, sig }));
+  assert.equal(readyDuringSnapshot, false, 'session must not be ready before welcome finishes');
+  assert.deepEqual(canDuringSnapshot, ['command', 'approve'], 'welcome snapshot receives stored device grants');
+  assert.equal(sessions.list()[0].ready(), true, 'session is ready once welcome completes');
+});

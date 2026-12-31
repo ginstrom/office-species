@@ -566,17 +566,8 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     },
 
     tick() {
-      const currentOffice = activeOffice();
       for (const [key, w] of [...waiting]) {
-        if (w.officeId !== currentOffice) {
-          finish(key, w.row.handed ? { stage: 'unknown' } : refused('changed'));
-          continue;
-        }
-        const need: Permission = w.what === 'approve' ? 'approve' : 'command';
-        if (!deps.phone(w.row.device)?.can.includes(need)) {
-          finish(key, w.row.handed ? { stage: 'unknown' } : refused('not-permitted'));
-          continue;
-        }
+        if (waitingInvalidated(key, w)) continue;
         if (w.what !== 'stop' || w.start === session(w.agent)) continue;
         // Drops the halt, unless the desktop asked for one too.
         finish(key, refused('changed'));

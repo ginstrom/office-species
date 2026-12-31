@@ -55,7 +55,7 @@ export interface SessionsDeps {
   run: string;
   origin: () => string;
   lang: () => string;
-  snapshotFor: (session: PhoneSession) => { n: number; snapshot: PhoneSnapshot };
+  snapshotFor: (session: PhoneSession, can: readonly Permission[]) => { n: number; snapshot: PhoneSnapshot };
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -191,7 +191,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     try {
       const device = store.get(session.device);
       if (!device) return false;
-      const { n, snapshot } = deps.snapshotFor(session);
+      const { n, snapshot } = deps.snapshotFor(session, device.can);
       send(c, {
         t: 'welcome', v: c.version, time: now(), can: device.can, n, snapshot,
         alerts: { key: store.keys().push?.publicKey ?? '', kinds: device.alerts.kinds, stopped: device.alerts.stopped }

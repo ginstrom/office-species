@@ -351,7 +351,7 @@ export function createPhone(host: PhoneHost): Phone {
       run: runId,
       origin: () => phones.keys().relay?.pwaOrigin ?? resolvePwaOrigin(host),
       lang: host.lang,
-      snapshotFor: (s) => view!.snapshotFor(s.device, s.can()),
+      snapshotFor: (s, can) => view!.snapshotFor(s.device, can),
       now,
       log
     });
