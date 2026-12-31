@@ -153,6 +153,8 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
     rejectVersion: false,
     helloVersion: PHONE_PROTOCOL,
     dropBeforeWelcome: false,
+    tamperExpected: false,
+    tampered: 0,
     ws: null,
     pairingSecret: null,
     pairHs: null,
@@ -356,7 +358,19 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
           });
           return;
         }
-        const raw = JSON.parse(textDecoder.decode(session.decrypt(frame.payload)));
+        let plain;
+        try {
+          plain = session.decrypt(frame.payload);
+        } catch (e) {
+          if (!peer.tamperExpected) throw e;
+          // As the real desktop does (relayClient.ts, handlePhoneData).
+          peer.tampered++;
+          session.destroy();
+          peer.sessions.delete(chId);
+          peer.sendFrame({ channelId: chId, kind: 'close' });
+          return;
+        }
+        const raw = JSON.parse(textDecoder.decode(plain));
         const m = readFromPhone(raw);
         if (!m) return;
         peer.receivedFromPhone.push(m);
@@ -650,12 +664,14 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: [
   // Trigger reconnect while desktop is absent -> relay opens, KK handshake times out -> desktop-unavailable + backoff 1000ms, 2000ms.
   p.connection.offline();
   p.connection.online();
-  await until('handshake timeout timer', () => p.clock.waits().includes(15_000));
+  // The timer starts before the socket opens, and a timeout before that is `relay-unavailable`.
+  const opened = () => p.clock.waits().includes(15_000) && p.sockets.at(-1).readyState === WebSocket.OPEN;
+  await until('handshake timeout timer', opened);
   p.clock.advance(15_000);
   await linked(p, 'desktop-unavailable');
   assert.deepEqual(p.clock.waits(), [1000]);
   p.clock.advance(1000);
-  await until('second handshake timeout timer', () => p.clock.waits().includes(15_000));
+  await until('second handshake timeout timer', opened);
   p.clock.advance(15_000);
   await linked(p, 'desktop-unavailable');
   assert.deepEqual(p.clock.waits(), [2000]);
@@ -812,22 +828,48 @@ test('the admission ticket from pairing is used once, across restarts and when s
   await until('second socket opened', () => app.tickets.length === 2);
   app.connection.stop();
   assert.deepEqual(app.tickets, ['ticket.cached-ticket', 'ticket.fresh-ticket']);
+
+  // Storage that can still be read but not written: every load brings the spent ticket back.
+  const readOnly = memoryStorage();
+  await readOnly.save(pairing);
+  readOnly.spendTicket = async () => { throw new Error('refused'); };
+  const again = open(readOnly);
+  await again.connection.start();
+  await until('socket opened', () => again.tickets.length === 1);
+  again.connection.front(false);
+  again.connection.front(true);
+  await until('second socket opened', () => again.tickets.length === 2);
+  again.connection.stop();
+  assert.equal(readOnly.peek().pairing.channelTicket, 'cached-ticket');
+  assert.deepEqual(again.tickets, ['ticket.cached-ticket', 'ticket.fresh-ticket']);
 });
 
-test('tampered ciphertext frame is rejected by Noise AEAD and drops the connection', async (t) => {
-const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['test-invite'] });
-  const peer = await startDesktopPeer(t, relay);
-  const p = createPhoneHarness(t, relay);
-  await p.connection.start({ invitation: (await peer.createInvitation()).parsed });
-  p.connection.confirmConnect();
-  await linked(p, 'connected');
+for (const to of ['phone', 'desktop']) {
+  test(`tampered ciphertext frame to the ${to} is rejected by Noise AEAD and drops the connection`, async (t) => {
+    const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['test-invite'] });
+    const peer = await startDesktopPeer(t, relay);
+    const p = createPhoneHarness(t, relay);
+    await p.connection.start({ invitation: (await peer.createInvitation()).parsed });
+    p.connection.confirmConnect();
+    await linked(p, 'connected');
+    // The phone says `front` right after its welcome. The fault hits the next frame either way, so that has to be in first.
+    await until('front is in', () => peer.receivedFromPhone.some((m) => m.t === 'front'));
 
-  const chId = p.storage.peek().pairing.channelId;
-  relay.injectFault('tamper-next');
-  peer.sendInner(chId, { t: 'update', n: 1, change: { office: { name: 'Tampered', lang: 'en' } } });
-  await until('connection dropped after tampered frame', () => p.view().link !== 'connected');
-  assert.notEqual(p.view().snapshot.office.name, 'Tampered');
-});
+    const received = peer.receivedFromPhone.length;
+    peer.tamperExpected = to === 'desktop';
+    relay.injectFault('tamper-next');
+    if (to === 'phone') {
+      peer.sendInner(p.storage.peek().pairing.channelId, { t: 'update', n: 1, change: { office: { name: 'Tampered', lang: 'en' } } });
+    } else {
+      p.connection.send({ t: 'ask', ids: ['tampered-01'] });
+    }
+    await until('connection dropped after tampered frame', () => p.view().link !== 'connected');
+    assert.equal(p.view().link, 'desktop-unavailable');
+    assert.notEqual(p.view().snapshot.office.name, 'Tampered');
+    assert.equal(peer.receivedFromPhone.length, received);
+    assert.equal(peer.tampered, to === 'desktop' ? 1 : 0);
+  });
+}
 
 test('deriveRelayOrigin maps staging, prod, and local dev origins accurately', () => {
   assert.equal(deriveRelayOrigin('https://phone.officespecies.com'), 'https://relay.officespecies.com');
