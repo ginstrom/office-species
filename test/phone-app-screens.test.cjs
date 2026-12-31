@@ -386,6 +386,24 @@ test('a database the browser closed is opened again and uses v2 schema', async (
   assert.equal(await storage.load(), null);
 });
 
+test('a spent admission ticket is cleared from its own pairing only, and nothing else is', async (t) => {
+  const indexed = fakeIndexedDB();
+  globalThis.indexedDB = indexed;
+  t.after(() => { delete globalThis.indexedDB; });
+  const storage = loadTs('src/phone/storage.ts').createStorage();
+  const pairing = samplePairing('d1');
+  const withTicket = { ...pairing, channelTicket: 'cached-ticket', channelTicketExpiresAt: 2000 };
+  await storage.spendTicket('d1');
+  assert.equal(await storage.load(), null);
+  await storage.save(withTicket);
+  await storage.keepOpen('d1', [{ id: 'mine' }]);
+  await storage.spendTicket('d2');
+  assert.deepEqual(indexed.stores.get('pairing').get('current'), withTicket);
+  await storage.spendTicket('d1');
+  assert.deepEqual(indexed.stores.get('pairing').get('current'), pairing);
+  assert.deepEqual((await storage.load()).open, [{ id: 'mine' }]);
+});
+
 test('open commands and sanitized view are kept with their own device only', async (t) => {
   const indexed = fakeIndexedDB();
   globalThis.indexedDB = indexed;

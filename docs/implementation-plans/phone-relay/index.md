@@ -45,8 +45,9 @@ Task files that produce or consume a contract MUST copy the relevant contract bl
 - **Key storage note:** Standard Noise X25519 keys in JS/WASM are stored as extractable bytes in versioned IndexedDB; accepted and documented in `relay-01` because the PWA origin is already in the TCB.
 
 ### `X2` — Outer Relay Wire Envelope & Multiplexing (`src/shared/phone/relayProtocol.ts`, `relay/`)
-- **Desktop ↔ Worker WebSocket:** Multiplexed binary frames carrying an outer header `{ channelId: string /* 'pair' | channelId */, kind: 'data' | 'open' | 'close' | 'error', payload?: Uint8Array }` (compact binary framing with strict max frame size ≤ `PHONE_LIMITS.relayFrameBytes`).
+- **Desktop ↔ Worker WebSocket:** Multiplexed binary frames carrying an outer header `{ channelId: string /* 'pair' | channelId */, connection: number, kind: 'data' | 'open' | 'close' | 'error', payload?: Uint8Array }` (compact binary framing with strict max frame size ≤ `PHONE_LIMITS.relayFrameBytes`).
 - **Phone ↔ Worker WebSocket:** Single-channel binary frames; the Worker/DO tags frames with the phone's `channelId` (or `'pair'`) from the WebSocket attachment when forwarding to the desktop, and strips/routes by `channelId` when forwarding desktop → phone. Never broadcasts between phones.
+- **Connection number:** Envelope version `0x02` carries a 6-byte number after `channelId`, in both directions. The relay gives every socket it accepts a higher one and keeps it in the socket attachment. The relay and the desktop drop `data`, `close` and `error` frames whose number isn't the channel's current one. The desktop only echoes it.
 - **Liveness:** Edge-handled `setWebSocketAutoResponse` ping/pong (`"ping"` → `"pong"` text or control frame) without waking the DO. Application-level `beat` frames are removed.
 
 ### `X3` — Relay HTTP & Upgrade Admission API (`relay/`)

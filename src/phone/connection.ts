@@ -602,9 +602,10 @@ export class PhoneConnection {
       pairing.channelTicketExpiresAt - this.deps.clock.now() >= 10_000
     ) {
       const ticket = pairing.channelTicket;
-      // Consume one-shot cached ticket in memory so retries fetch a fresh ticket via `/v1/tickets`.
+      // One-shot: later connections fetch a fresh one. The copy in memory counts when storage refuses.
       pairing.channelTicket = undefined;
       pairing.channelTicketExpiresAt = undefined;
+      try { await this.deps.storage.spendTicket(pairing.deviceId); } catch { /* the copy in memory is spent */ }
       return { ok: true, ticket };
     }
 

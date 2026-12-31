@@ -173,6 +173,7 @@ function defaultSetTimeout(cb: () => void, ms: number): NodeJS.Timeout {
 
 interface PhoneChannelState {
   channelId: string;
+  connection: number;
   deviceId: string;
   hs: NoiseHandshake | null;
   session: NoiseSession | null;
@@ -184,6 +185,7 @@ interface PhoneChannelState {
 
 interface PendingPair {
   request: string;
+  connection: number;
   publicKeyB64u: string;
   pairSession: NoiseSession;
 }
@@ -213,6 +215,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   let detachStore: (() => void) | null = null;
 
   let activeInvitation: { secret: Uint8Array; until: number } | null = null;
+  let pairConnection: number | null = null; // the pairing slot's current connection, if any
   let pairHs: NoiseHandshake | null = null;
   let pairHsTimer: unknown = null;
   let pendingPair: PendingPair | null = null;
@@ -288,6 +291,10 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     }
   }
 
+  function closeConnection(channelId: string, connection: number): void {
+    sendOuterFrame({ channelId, connection, kind: 'close' });
+  }
+
   function closePairState(sendCloseFrame: boolean): void {
     if (pairHsTimer !== null) {
       cancelTimer(pairHsTimer);
@@ -300,26 +307,20 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     if (pendingPair) {
       try {
         const ct = pendingPair.pairSession.encrypt(textEncoder.encode(JSON.stringify({ t: 'no', why: 'declined' })));
-        sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'data', payload: ct });
+        sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection: pendingPair.connection, kind: 'data', payload: ct });
       } catch { /* ignore */ }
       pendingPair.pairSession.destroy();
       pendingPair = null;
       emitPairing();
     }
-    if (sendCloseFrame) {
-      sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
-    }
+    if (sendCloseFrame && pairConnection !== null) closeConnection(PAIR_CHANNEL_ID, pairConnection);
   }
 
-  function closePhoneChannel(channelId: string, sendCloseFrame: boolean, notifyClosed = false): void {
-    const ch = channels.get(channelId);
-    if (!ch) {
-      if (sendCloseFrame) sendOuterFrame({ channelId, kind: 'close' });
-      return;
-    }
+  /** Closes this one connection, and never a newer one on the same channel. */
+  function closePhoneChannel(ch: PhoneChannelState, sendCloseFrame: boolean, notifyClosed = false): void {
     if (ch.closed) return;
     ch.closed = true;
-    channels.delete(channelId);
+    if (channels.get(ch.channelId) === ch) channels.delete(ch.channelId);
     if (ch.hsTimer !== null) {
       cancelTimer(ch.hsTimer);
       ch.hsTimer = null;
@@ -337,15 +338,14 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     if (notifyClosed && conn) {
       try { conn.closed(); } catch { /* ignore */ }
     }
-    if (sendCloseFrame) {
-      sendOuterFrame({ channelId, kind: 'close' });
-    }
+    if (sendCloseFrame) closeConnection(ch.channelId, ch.connection);
   }
 
   function closeAllChannels(notifyClosed: boolean): void {
     closePairState(false);
-    for (const channelId of [...channels.keys()]) {
-      closePhoneChannel(channelId, false, notifyClosed);
+    pairConnection = null;
+    for (const ch of [...channels.values()]) {
+      closePhoneChannel(ch, false, notifyClosed);
     }
   }
 
@@ -483,15 +483,15 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     }, waitMs);
   }
 
-  function abortPairHandshake(hs: NoiseHandshake): void {
+  function abortPairHandshake(hs: NoiseHandshake, connection: number): void {
     hs.destroy();
     clearActiveInvitation();
-    sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+    closeConnection(PAIR_CHANNEL_ID, connection);
   }
 
   function abortPhoneHandshake(state: PhoneChannelState, hs: NoiseHandshake): void {
     hs.destroy();
-    closePhoneChannel(state.channelId, true, false);
+    closePhoneChannel(state, true, false);
   }
 
   async function connectOutbound(): Promise<void> {
@@ -601,16 +601,18 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   }
 
   function handlePairFrame(config: PhoneRelayConfig, frame: RelayFrame): void {
+    const { connection } = frame;
     if (frame.kind === 'open') {
       closePairState(false);
+      pairConnection = connection;
       if (!activeInvitation || now() >= activeInvitation.until || store.waiting() !== null) {
         clearActiveInvitation();
-        sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+        closeConnection(PAIR_CHANNEL_ID, connection);
         return;
       }
       const desktopKeys = readDesktopKeys(config);
       if (!desktopKeys) {
-        sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+        closeConnection(PAIR_CHANNEL_ID, connection);
         return;
       }
       try {
@@ -632,13 +634,16 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         if (pairHs) {
           pairHs.destroy();
           pairHs = null;
-          sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+          closeConnection(PAIR_CHANNEL_ID, connection);
         }
       }, handshakeTimeoutMs);
       return;
     }
 
+    if (pairConnection !== null && connection !== pairConnection) return;
+
     if (frame.kind === 'close' || frame.kind === 'error') {
+      pairConnection = null;
       if (pendingPair) {
         const req = pendingPair.request;
         pendingPair.pairSession.destroy();
@@ -659,7 +664,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
     if (frame.kind !== 'data' || !frame.payload) return;
     if (!pairHs || !activeInvitation || now() >= activeInvitation.until) {
-      closePairState(true);
+      closePairState(false);
+      closeConnection(PAIR_CHANNEL_ID, connection);
       return;
     }
 
@@ -674,18 +680,18 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     try {
       helloBytes = hs.readMessage(frame.payload);
     } catch {
-      return abortPairHandshake(hs);
+      return abortPairHandshake(hs, connection);
     }
 
     if (helloBytes.byteLength === 0 || helloBytes.byteLength > PHONE_LIMITS.fromPhoneBytes) {
-      return abortPairHandshake(hs);
+      return abortPairHandshake(hs, connection);
     }
 
     let hello: unknown;
     try {
       hello = JSON.parse(textDecoder.decode(helloBytes));
     } catch {
-      return abortPairHandshake(hs);
+      return abortPairHandshake(hs, connection);
     }
 
     if (
@@ -694,7 +700,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       hello.protocolVersion !== RELAY_PROTOCOL_VERSION ||
       (hello.platform !== 'ios' && hello.platform !== 'android' && hello.platform !== 'other')
     ) {
-      return abortPairHandshake(hs);
+      return abortPairHandshake(hs, connection);
     }
 
     let msg2: Uint8Array;
@@ -703,13 +709,13 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       msg2 = hs.writeMessage(new Uint8Array(0));
       pairSession = hs.split();
     } catch {
-      return abortPairHandshake(hs);
+      return abortPairHandshake(hs, connection);
     }
 
     // Pairing secret is single-use: wipe it immediately once handshake completes.
     clearActiveInvitation();
 
-    if (!sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'data', payload: msg2 })) {
+    if (!sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection, kind: 'data', payload: msg2 })) {
       pairSession.destroy();
       return;
     }
@@ -717,7 +723,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     const phonePub = pairSession.remoteStaticPublicKey;
     if (!phonePub) {
       pairSession.destroy();
-      sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+      closeConnection(PAIR_CHANNEL_ID, connection);
       return;
     }
 
@@ -731,31 +737,33 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     if (!cand) {
       try {
         const ct = pairSession.encrypt(textEncoder.encode(JSON.stringify({ t: 'no', why: 'declined' })));
-        sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'data', payload: ct });
+        sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection, kind: 'data', payload: ct });
       } catch { /* ignore */ }
       pairSession.destroy();
-      sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+      closeConnection(PAIR_CHANNEL_ID, connection);
       return;
     }
 
     pendingPair = {
       request: cand.request,
+      connection,
       publicKeyB64u,
       pairSession
     };
     emitPairing();
   }
 
-  function handlePhoneOpen(config: PhoneRelayConfig, channelId: string): void {
-    closePhoneChannel(channelId, false, true);
+  function handlePhoneOpen(config: PhoneRelayConfig, channelId: string, connection: number): void {
+    const previous = channels.get(channelId);
+    if (previous) closePhoneChannel(previous, false, true);
 
     if (store.state() !== 'ready') {
-      sendOuterFrame({ channelId, kind: 'close' });
+      closeConnection(channelId, connection);
       return;
     }
     const device = store.list().find((d) => d.channelId === channelId);
     if (!device) {
-      sendOuterFrame({ channelId, kind: 'close' });
+      closeConnection(channelId, connection);
       if (!pendingRevokes.has(channelId)) {
         void revokeChannel(channelId);
       }
@@ -764,18 +772,18 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     deviceChannelMap.set(device.id, device.channelId);
 
     if (channels.size >= PHONE_LIMITS.phones) {
-      sendOuterFrame({ channelId, kind: 'close' });
+      closeConnection(channelId, connection);
       return;
     }
     if (!sessions.admit(channelId)) {
-      sendOuterFrame({ channelId, kind: 'close' });
+      closeConnection(channelId, connection);
       return;
     }
 
     const desktopKeys = readDesktopKeys(config);
     const phonePub = decodeBase64UrlExact(device.publicKey, 32);
     if (!desktopKeys || !phonePub) {
-      sendOuterFrame({ channelId, kind: 'close' });
+      closeConnection(channelId, connection);
       return;
     }
 
@@ -790,12 +798,13 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         remoteStaticPublicKey: phonePub
       });
     } catch {
-      sendOuterFrame({ channelId, kind: 'close' });
+      closeConnection(channelId, connection);
       return;
     }
 
     const state: PhoneChannelState = {
       channelId,
+      connection,
       deviceId: device.id,
       hs,
       session: null,
@@ -808,7 +817,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     state.hsTimer = scheduleTimer(() => {
       state.hsTimer = null;
       if (mine !== generation || state.closed || state.session) return;
-      closePhoneChannel(channelId, true, true);
+      closePhoneChannel(state, true, true);
     }, handshakeTimeoutMs);
     channels.set(channelId, state);
   }
@@ -877,13 +886,13 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
     if (state.revoked || state.closed) {
       session.destroy();
-      closePhoneChannel(state.channelId, true, false);
+      closePhoneChannel(state, true, false);
       return;
     }
 
     state.session = session;
-    if (!sendOuterFrame({ channelId: state.channelId, kind: 'data', payload: msg2 })) {
-      closePhoneChannel(state.channelId, true, false);
+    if (!sendOuterFrame({ channelId: state.channelId, connection: state.connection, kind: 'data', payload: msg2 })) {
+      closePhoneChannel(state, true, false);
       return;
     }
 
@@ -892,23 +901,23 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         if (state.closed || !state.session || !socket || socket.readyState !== WS_OPEN) return;
         if (socket.bufferedAmount > BUFFER_LIMIT) {
           log('[phone] dropped a phone that was not reading');
-          closePhoneChannel(state.channelId, true, true);
+          closePhoneChannel(state, true, true);
           return;
         }
         let ct: Uint8Array;
         try {
           ct = state.session.encrypt(textEncoder.encode(text));
         } catch {
-          closePhoneChannel(state.channelId, true, true);
+          closePhoneChannel(state, true, true);
           return;
         }
-        sendOuterFrame({ channelId: state.channelId, kind: 'data', payload: ct });
+        sendOuterFrame({ channelId: state.channelId, connection: state.connection, kind: 'data', payload: ct });
       },
       end() {
-        closePhoneChannel(state.channelId, true, false);
+        closePhoneChannel(state, true, false);
       },
       drop() {
-        closePhoneChannel(state.channelId, true, false);
+        closePhoneChannel(state, true, false);
       },
       buffered() {
         return socket && socket.readyState === WS_OPEN ? socket.bufferedAmount : 0;
@@ -923,7 +932,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
   function handlePhoneData(state: PhoneChannelState, payload: Uint8Array): void {
     if (state.revoked || state.closed) {
-      closePhoneChannel(state.channelId, true, true);
+      closePhoneChannel(state, true, true);
       return;
     }
     if (state.hs) {
@@ -931,7 +940,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       return;
     }
     if (!state.session || !state.conn) {
-      closePhoneChannel(state.channelId, true, true);
+      closePhoneChannel(state, true, true);
       return;
     }
 
@@ -941,7 +950,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     } catch {
       log('[phone] relay channel frame failed authentication');
       const conn = state.conn;
-      closePhoneChannel(state.channelId, true, false);
+      closePhoneChannel(state, true, false);
       conn.broke();
       return;
     }
@@ -949,7 +958,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     // Enforce decoded payload size cap BEFORE UTF-8 decode or JSON parsing.
     if (plaintextBytes.byteLength === 0 || plaintextBytes.byteLength > PHONE_LIMITS.fromPhoneBytes) {
       const conn = state.conn;
-      closePhoneChannel(state.channelId, true, false);
+      closePhoneChannel(state, true, false);
       conn.broke();
       return;
     }
@@ -959,7 +968,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       text = textDecoder.decode(plaintextBytes);
     } catch {
       const conn = state.conn;
-      closePhoneChannel(state.channelId, true, false);
+      closePhoneChannel(state, true, false);
       conn.broke();
       return;
     }
@@ -974,19 +983,20 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     }
 
     if (frame.kind === 'open') {
-      handlePhoneOpen(config, frame.channelId);
+      handlePhoneOpen(config, frame.channelId, frame.connection);
       return;
     }
+    const ch = channels.get(frame.channelId);
     if (frame.kind === 'close' || frame.kind === 'error') {
-      closePhoneChannel(frame.channelId, false, true);
+      if (ch?.connection === frame.connection) closePhoneChannel(ch, false, true);
       return;
     }
     if (frame.kind === 'data' && frame.payload) {
-      const ch = channels.get(frame.channelId);
       if (!ch) {
-        sendOuterFrame({ channelId: frame.channelId, kind: 'close' });
+        closeConnection(frame.channelId, frame.connection);
         return;
       }
+      if (ch.connection !== frame.connection) return;
       handlePhoneData(ch, frame.payload);
     }
   }
@@ -1003,7 +1013,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         // Let synchronous sessions.attach() send `bye: removed` if registered after us,
         // then guarantee local teardown even if sessions.attach() was not used.
         queueMicrotask(() => {
-          if (!ch.closed) closePhoneChannel(channelId, true, true);
+          closePhoneChannel(ch, true, true);
         });
       }
       void revokeChannel(channelId);
@@ -1023,7 +1033,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       const config = store.keys().relay;
       if (!config) {
         confirmed.pairSession.destroy();
-        sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+        closeConnection(PAIR_CHANNEL_ID, confirmed.connection);
         return;
       }
 
@@ -1033,9 +1043,9 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
           if (!minted.ok || !minted.renewalToken) {
             try {
               const failCt = confirmed.pairSession.encrypt(textEncoder.encode(JSON.stringify({ t: 'no', why: 'declined' })));
-              sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'data', payload: failCt });
+              sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection: confirmed.connection, kind: 'data', payload: failCt });
             } catch { /* ignore */ }
-            sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+            closeConnection(PAIR_CHANNEL_ID, confirmed.connection);
             return;
           }
           const payload = textEncoder.encode(
@@ -1051,7 +1061,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
             })
           );
           const ct = confirmed.pairSession.encrypt(payload);
-          sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'data', payload: ct });
+          sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection: confirmed.connection, kind: 'data', payload: ct });
         } finally {
           confirmed.pairSession.destroy();
         }

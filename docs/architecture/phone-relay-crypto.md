@@ -117,7 +117,8 @@ Because `h` binds `psk`, `s_desktop`, `s_phone`, and `prologue`, matching codes 
 - **Directional ciphers:** Initiator sends on `c1` and receives on `c2`; Responder sends on `c2` and receives on `c1`.
 - **Strict sequential nonces:** Each `CipherState` maintains a monotonic 64-bit counter `n` starting at `0` (`MAX_NONCE = 2^64 - 1`, reserved for Noise `REKEY` and forbidden for transport messages).
 - **Ordered-stream replay/reorder rejection:** Because WebSockets provide an ordered stream per channel, the receiver expects counter `n` without transmitting the nonce on the wire. Replaying frame `k`, reordering frame `k+1` ahead of `k`, dropping a frame, or flipping any ciphertext/tag bit fails AEAD authentication (`decrypt` throws) and leaves `n` unincremented (per Noise Rev. 34 §5.1). Callers must close and re-handshake the channel on any transport decryption error.
-- **Outer envelope bounds (`X2`):** Compact binary multiplexing header (`version = 0x01`, `kind`, `channelId`) caps total outer frames at `PHONE_LIMITS.relayFrameBytes` (`262_144` bytes).
+- **Outer envelope bounds (`X2`):** Compact binary multiplexing header (`version = 0x02`, `kind`, `channelId`, `connection`) caps total outer frames at `PHONE_LIMITS.relayFrameBytes` (`262_144` bytes).
+- **Connection numbers (`X2`):** The relay numbers each socket it accepts, and both ends drop frames that don't carry the channel's current number, so a late frame can't reach a newer connection. The number is routing data outside the Noise channel and proves nothing: a relay that lies about it can only drop frames or misdeliver ciphertext that fails authentication.
 
 ---
 

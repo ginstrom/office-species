@@ -1513,6 +1513,7 @@ test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero dupli
     async load() { return pairing ? { pairing: structuredClone(pairing), ...(savedView ? { view: structuredClone(savedView) } : {}), ...(savedOpen ? { open: structuredClone(savedOpen) } : {}) } : null; },
     async save(next) { pairing = structuredClone(next); savedView = null; savedOpen = null; },
     async keep(id, v) { if (pairing?.deviceId === id) savedView = structuredClone(v); },
+    async spendTicket(id) { if (pairing?.deviceId === id) { delete pairing.channelTicket; delete pairing.channelTicketExpiresAt; } },
     async keepOpen(id, o) { if (pairing?.deviceId === id) savedOpen = structuredClone(o); },
     async forget() { pairing = null; savedView = null; savedOpen = null; return true; },
     async loadPrefs() { return structuredClone(prefs); },

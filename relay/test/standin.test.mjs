@@ -123,6 +123,14 @@ class RawWsHarness {
   }
 }
 
+/** The frame, checked to be this kind on this channel with a connection number. */
+function nextIs(message, channelId, kind) {
+  const frame = decodeRelayFrame(message);
+  assert.deepEqual(frame, { channelId, connection: frame?.connection, kind });
+  assert.ok(Number.isSafeInteger(frame.connection));
+  return frame;
+}
+
 async function openRawWs(url, options) {
   const ws = options?.protocols ? new WebSocket(url, options.protocols, options) : new WebSocket(url, options);
   const harness = new RawWsHarness(ws);
@@ -323,19 +331,19 @@ test('standin.mjs multiplexes pair + 5 phone cap, isolates channels, auto-respon
       headers: { Origin: ALLOWED_PWA_ORIGIN }
     });
     assert.equal(pairWs.ws.protocol, RELAY_SUBPROTOCOL);
-    assert.deepEqual(decodeRelayFrame(await desktopWs.nextMessage()), { channelId: PAIR_CHANNEL_ID, kind: 'open' });
+    nextIs(await desktopWs.nextMessage(), PAIR_CHANNEL_ID, 'open');
 
     const p1Ws = await openRawWs(`${wsBase}/v1/ws/phone?route=${reg.routeId}`, {
       protocols: [RELAY_SUBPROTOCOL, `ticket.${phones[0].ticket}`],
       headers: { Origin: ALLOWED_PWA_ORIGIN }
     });
-    assert.deepEqual(decodeRelayFrame(await desktopWs.nextMessage()), { channelId: 'ph-1', kind: 'open' });
+    nextIs(await desktopWs.nextMessage(), 'ph-1', 'open');
 
     const p2Ws = await openRawWs(`${wsBase}/v1/ws/phone?route=${reg.routeId}`, {
       protocols: [RELAY_SUBPROTOCOL, `ticket.${phones[1].ticket}`],
       headers: { Origin: ALLOWED_PWA_ORIGIN }
     });
-    assert.deepEqual(decodeRelayFrame(await desktopWs.nextMessage()), { channelId: 'ph-2', kind: 'open' });
+    const openP2 = nextIs(await desktopWs.nextMessage(), 'ph-2', 'open');
 
     // Edge ping/pong without forwarding to desktop
     p1Ws.send(RELAY_HEARTBEAT_PING);
@@ -352,9 +360,23 @@ test('standin.mjs multiplexes pair + 5 phone cap, isolates channels, auto-respon
     await pairWs.expectNoMessage(40);
 
     // Desktop -> p2 only
-    desktopWs.send(encodeRelayFrame({ channelId: 'ph-2', kind: 'data', payload: new Uint8Array([9, 8]) }));
+    desktopWs.send(encodeRelayFrame({ channelId: 'ph-2', connection: openP2.connection, kind: 'data', payload: new Uint8Array([9, 8]) }));
     assert.deepEqual(Array.from(await p2Ws.nextMessage()), [9, 8]);
     await p1Ws.expectNoMessage(40);
+
+    // A replaced connection's number no longer reaches the phone, and the replaced socket no longer speaks for it
+    const p2Next = await openRawWs(`${wsBase}/v1/ws/phone?route=${reg.routeId}`, {
+      protocols: [RELAY_SUBPROTOCOL, `ticket.${phones[1].ticket}`],
+      headers: { Origin: ALLOWED_PWA_ORIGIN }
+    });
+    const reopenP2 = nextIs(await desktopWs.nextMessage(), 'ph-2', 'open');
+    assert.ok(reopenP2.connection > openP2.connection);
+    for (const kind of ['data', 'close', 'error']) {
+      desktopWs.send(encodeRelayFrame({ channelId: 'ph-2', connection: openP2.connection, kind, payload: new Uint8Array([6]) }));
+    }
+    desktopWs.send(encodeRelayFrame({ channelId: 'ph-2', connection: reopenP2.connection, kind: 'data', payload: new Uint8Array([7]) }));
+    assert.deepEqual(Array.from(await p2Next.nextMessage()), [7]);
+    await desktopWs.expectNoMessage(40);
 
     // Oversized frame disconnects socket with 1009
     const p3Ws = await openRawWs(`${wsBase}/v1/ws/phone?route=${reg.routeId}`, {
@@ -365,7 +387,7 @@ test('standin.mjs multiplexes pair + 5 phone cap, isolates channels, auto-respon
     const p3Closed = p3Ws.waitForClose();
     p3Ws.send(new Uint8Array(PHONE_LIMITS.relayFrameBytes + 1));
     assert.equal((await p3Closed).code, 1009);
-    assert.deepEqual(decodeRelayFrame(await desktopWs.nextMessage()), { channelId: 'ph-3', kind: 'close' });
+    nextIs(await desktopWs.nextMessage(), 'ph-3', 'close');
 
     // Revoke ph-1 closes active socket and rejects renewal
     const p1Closed = p1Ws.waitForClose();
@@ -375,12 +397,12 @@ test('standin.mjs multiplexes pair + 5 phone cap, isolates channels, auto-respon
     });
     assert.equal(revokeRes.status, 200);
     assert.equal((await p1Closed).code, 4003);
-    assert.deepEqual(decodeRelayFrame(await desktopWs.nextMessage()), { channelId: 'ph-1', kind: 'close' });
+    nextIs(await desktopWs.nextMessage(), 'ph-1', 'close');
     const renewRevoked = await mint('phone', 'ph-1', phones[0].renewalToken, { Origin: ALLOWED_PWA_ORIGIN });
     assert.equal(renewRevoked.status, 403);
 
     // Reset closes all sockets, rotates desktopToken, and invalidates prior unexpired tickets
-    const p2Closed = p2Ws.waitForClose();
+    const p2Closed = p2Next.waitForClose();
     const dClosed = desktopWs.waitForClose();
     const resetRes = await fetch(`${relay.relayOrigin}/v1/reset?route=${reg.routeId}`, {
       method: 'POST',

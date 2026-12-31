@@ -95,6 +95,12 @@ function memoryStorage() {
         view = structuredClone(sanitized);
       }
     },
+    async spendTicket(deviceId) {
+      if (this.refuse) throw new Error('refused');
+      if (pairing?.deviceId !== deviceId) return;
+      delete pairing.channelTicket;
+      delete pairing.channelTicketExpiresAt;
+    },
     async keepOpen(deviceId, nextOpen) {
       if (this.refuse) throw new Error('refused');
       if (pairing?.deviceId === deviceId) open = structuredClone(nextOpen);
@@ -152,6 +158,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
     pairHs: null,
     pairSession: null,
     pendingConfirm: null,
+    connections: new Map(), // channelId -> its current connection number
     devices: new Map(), // channelId -> { deviceId, publicKey, name }
     handshakes: new Map(),
     sessions: new Map(),
@@ -210,7 +217,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
     },
     sendFrame(frame) {
       if (!peer.ws || peer.ws.readyState !== WebSocket.OPEN) return;
-      peer.ws.send(relayProto.encodeRelayFrame(frame));
+      peer.ws.send(relayProto.encodeRelayFrame({ connection: peer.connections.get(frame.channelId), ...frame }));
     },
     sendInner(channelId, msg) {
       const session = peer.sessions.get(channelId);
@@ -251,6 +258,8 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
       peer.pairSession = null;
     },
     async onFrame(frame) {
+      if (frame.kind === 'open') peer.connections.set(frame.channelId, frame.connection);
+      else if (peer.connections.get(frame.channelId) !== frame.connection) return;
       if (frame.channelId === relayProto.PAIR_CHANNEL_ID) {
         if (frame.kind === 'open') {
           peer.pairHs?.destroy();
@@ -754,6 +763,55 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: [
   assert.equal(storage.peek().pairing, null);
   assert.equal(pRev.view().snapshot, null);
   assert.deepEqual(pRev.clock.waits(), []);
+});
+
+test('the admission ticket from pairing is used once, across restarts and when storage refuses the change', async () => {
+  const b64u = (n) => Buffer.alloc(32, n).toString('base64url');
+  const clock = { now: () => 1_000_000, setTimeout: () => 0, clearTimeout() {} };
+  const pairing = {
+    schemaVersion: 2, routeId: 'route_test_1234', desktopPublicKey: b64u(9), deviceId: 'd1', channelId: 'ch-d1',
+    devicePublicKey: b64u(8), deviceSecretKey: b64u(7), renewalToken: 'renewal-token-1', pairedAt: 1, pwaOrigin: PWA_ORIGIN,
+    channelTicket: 'cached-ticket', channelTicketExpiresAt: 1_060_000
+  };
+  const open = (storage) => {
+    const tickets = [];
+    const connection = new PhoneConnection({
+      socket: (_url, protocols) => {
+        tickets.push(protocols[1]);
+        return { send() {}, close() {}, onopen: null, onmessage: null, onclose: null, onerror: null };
+      },
+      fetch: async () => new Response(JSON.stringify({ ticket: 'fresh-ticket', expiresAt: 1_060_000 })),
+      clock, storage, origin: PWA_ORIGIN, relayOrigin: 'https://relay.example.test', kind: 'ios',
+      reload: { once: () => false, done() {} }, random: () => 0.5, isOnline: () => true
+    });
+    return { connection, tickets };
+  };
+
+  const storage = memoryStorage();
+  await storage.save(pairing);
+  for (const want of ['ticket.cached-ticket', 'ticket.fresh-ticket']) {
+    const app = open(storage);
+    await app.connection.start();
+    await until('socket opened', () => app.tickets.length > 0);
+    app.connection.stop();
+    assert.deepEqual(app.tickets, [want]);
+  }
+  assert.equal(storage.peek().pairing.channelTicket, undefined);
+  assert.equal(storage.peek().pairing.renewalToken, 'renewal-token-1');
+
+  // Storage that stops working after the start: the copy in memory is still spent.
+  const refusing = memoryStorage();
+  await refusing.save(pairing);
+  const load = refusing.load.bind(refusing);
+  refusing.load = async () => { const saved = await load(); refusing.refuse = true; return saved; };
+  const app = open(refusing);
+  await app.connection.start();
+  await until('socket opened', () => app.tickets.length === 1);
+  app.connection.front(false);
+  app.connection.front(true);
+  await until('second socket opened', () => app.tickets.length === 2);
+  app.connection.stop();
+  assert.deepEqual(app.tickets, ['ticket.cached-ticket', 'ticket.fresh-ticket']);
 });
 
 test('tampered ciphertext frame is rejected by Noise AEAD and drops the connection', async (t) => {

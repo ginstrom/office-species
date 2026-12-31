@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { PHONE_LIMITS } from '../../src/shared/phone/limits';
 import {
   PAIR_CHANNEL_ID,
+  RELAY_FRAME_HEADER_BYTES,
   RELAY_HEARTBEAT_PING,
   RELAY_HEARTBEAT_PONG,
   RELAY_SUBPROTOCOL,
@@ -30,6 +31,8 @@ export const DESKTOP_MAX_FRAMES_PER_SEC = 120;
 interface SocketAttachment {
   role: TicketRole;
   channelId: string;
+  /** Rises with every socket the installation accepts; tells a channel's sockets apart. */
+  connection: number;
   issuedAt: number;
 }
 
@@ -54,6 +57,13 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+function readAttachment(ws: WebSocket): SocketAttachment | null {
+  const att = ws.deserializeAttachment() as SocketAttachment | null;
+  if (!att || typeof att.channelId !== 'string' || typeof att.role !== 'string') return null;
+  if (!Number.isSafeInteger(att.connection) || !isValidChannelForRole(att.role, att.channelId)) return null;
+  return att;
+}
+
 function toUint8Array(message: ArrayBuffer | ArrayBufferView): Uint8Array {
   if (message instanceof ArrayBuffer) {
     return new Uint8Array(message);
@@ -63,6 +73,7 @@ function toUint8Array(message: ArrayBuffer | ArrayBufferView): Uint8Array {
 
 export class InstallationDO extends DurableObject<RelayEnv> {
   private socketsByChannel = new Map<string, WebSocket>();
+  private lastConnection = 0;
   private rateWindows = new Map<WebSocket, { sec: number; count: number }>();
 
   constructor(ctx: DurableObjectState, env: RelayEnv) {
@@ -100,23 +111,20 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     `);
   }
 
-  /** Rebuilds the in-memory channel-to-WebSocket map from hibernated sockets. */
+  /** Rebuilds the in-memory channel-to-WebSocket map from hibernated sockets: the newest per channel. */
   rebuildChannelMap(): number {
     this.socketsByChannel.clear();
-    const sockets = this.ctx.getWebSockets();
-    for (const ws of sockets) {
-      const att = ws.deserializeAttachment() as SocketAttachment | null;
-      if (!att || typeof att.channelId !== 'string' || typeof att.role !== 'string') continue;
-      if (!isValidChannelForRole(att.role, att.channelId)) continue;
-      const existing = this.socketsByChannel.get(att.channelId);
-      if (existing && existing !== ws) {
-        try {
-          existing.close(4001, 'superseded');
-        } catch {
-          // ignore close errors on stale sockets
-        }
+    const newestFirst = this.ctx.getWebSockets()
+      .map((ws) => ({ ws, att: readAttachment(ws) }))
+      .filter((s): s is { ws: WebSocket; att: SocketAttachment } => s.att !== null)
+      .sort((a, b) => b.att.connection - a.att.connection);
+    for (const { ws, att } of newestFirst) {
+      this.lastConnection = Math.max(this.lastConnection, att.connection);
+      if (this.socketsByChannel.has(att.channelId)) {
+        this.closeSocketSafely(ws, 4001, 'superseded');
+      } else {
+        this.socketsByChannel.set(att.channelId, ws);
       }
-      this.socketsByChannel.set(att.channelId, ws);
     }
     return this.socketsByChannel.size;
   }
@@ -405,6 +413,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       }
     }
 
+    const current = this.socketsByChannel.get(body.channelId);
     let closedCount = 0;
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment() as SocketAttachment | null;
@@ -415,8 +424,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       }
     }
     this.socketsByChannel.delete(body.channelId);
-    if (closedCount > 0) {
-      this.notifyDesktopLifecycle(body.channelId, 'close');
+    if (current) {
+      this.notifyDesktopLifecycle(current, 'close');
     }
 
     emitMetric('channel_revoked', { outcome: 'ok', closedCount });
@@ -520,9 +529,12 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       this.socketsByChannel.delete(channelId);
     }
 
+    // The clock keeps numbers rising after a wake with no sockets left to read the last one from.
+    this.lastConnection = Math.max(Date.now(), this.lastConnection + 1);
     const attachment: SocketAttachment = {
       role,
       channelId,
+      connection: this.lastConnection,
       issuedAt: Date.now()
     };
     this.ctx.acceptWebSocket(server, [role, `ch:${channelId}`]);
@@ -532,11 +544,11 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     emitMetric('ws_connect_accepted', { role, outcome: 'ok', status: 101 });
 
     if (role === 'pair' || role === 'phone') {
-      this.notifyDesktopLifecycle(channelId, 'open');
+      this.notifyDesktopLifecycle(server, 'open');
     } else {
       for (const [chId, sock] of this.socketsByChannel.entries()) {
         if (chId !== DESKTOP_CHANNEL_ID && sock !== server) {
-          this.notifyDesktopLifecycle(chId, 'open');
+          this.notifyDesktopLifecycle(sock, 'open');
         }
       }
     }
@@ -549,14 +561,13 @@ export class InstallationDO extends DurableObject<RelayEnv> {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    const att = ws.deserializeAttachment() as SocketAttachment | null;
-    if (!att || !isValidChannelForRole(att.role, att.channelId)) {
+    const att = readAttachment(ws);
+    if (!att) {
       this.closeSocketSafely(ws, 1008, 'missing attachment');
       return;
     }
-    if (!this.socketsByChannel.has(att.channelId)) {
-      this.socketsByChannel.set(att.channelId, ws);
-    }
+    // Superseded, dropped or revoked, with frames still on their way.
+    if (this.socketsByChannel.get(att.channelId) !== ws) return;
 
     if (typeof message === 'string') {
       this.dropSocket(ws, att.channelId, att.role, 1003, 'binary frames required');
@@ -577,7 +588,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
 
     if (att.role === 'pair' || att.role === 'phone') {
       const channelBytes = textEncoder.encode(att.channelId);
-      if (3 + channelBytes.byteLength + bytes.byteLength > PHONE_LIMITS.relayFrameBytes) {
+      if (RELAY_FRAME_HEADER_BYTES + channelBytes.byteLength + bytes.byteLength > PHONE_LIMITS.relayFrameBytes) {
         emitMetric('frame_oversized', { role: att.role, outcome: 'rejected', bytes: bytes.byteLength });
         this.dropSocket(ws, att.channelId, att.role, 1009, 'frame size out of bounds');
         return;
@@ -590,6 +601,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       }
       const outer = encodeRelayFrame({
         channelId: att.channelId,
+        connection: att.connection,
         kind: 'data',
         payload: bytes
       });
@@ -607,17 +619,17 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     }
 
     const targetWs = this.socketsByChannel.get(frame.channelId);
-    if (!targetWs) {
+    const targetAtt = targetWs ? readAttachment(targetWs) : null;
+    if (!targetWs || !targetAtt || targetAtt.connection !== frame.connection) {
       emitMetric('frame_dropped', {
         role: 'desktop',
-        reason: 'channel_absent',
+        reason: targetAtt ? 'connection_replaced' : 'channel_absent',
         bytes: frame.payload?.byteLength ?? 0
       });
       return;
     }
 
-    const targetAtt = targetWs.deserializeAttachment() as SocketAttachment | null;
-    const targetRole: TicketRole = targetAtt?.role ?? (frame.channelId === PAIR_CHANNEL_ID ? 'pair' : 'phone');
+    const targetRole = targetAtt.role;
 
     if (frame.kind === 'data') {
       const payload = frame.payload ?? new Uint8Array(0);
@@ -651,7 +663,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       this.socketsByChannel.delete(att.channelId);
       emitMetric('ws_disconnect', { role: att.role, code });
       if (att.role === 'pair' || att.role === 'phone') {
-        this.notifyDesktopLifecycle(att.channelId, 'close');
+        this.notifyDesktopLifecycle(ws, 'close');
       }
     }
   }
@@ -672,10 +684,11 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     return true;
   }
 
-  private notifyDesktopLifecycle(channelId: string, kind: 'open' | 'close'): void {
+  private notifyDesktopLifecycle(ws: WebSocket, kind: 'open' | 'close'): void {
     const desktopWs = this.socketsByChannel.get(DESKTOP_CHANNEL_ID);
-    if (!desktopWs) return;
-    const frame = encodeRelayFrame({ channelId, kind });
+    const att = readAttachment(ws);
+    if (!desktopWs || !att) return;
+    const frame = encodeRelayFrame({ channelId: att.channelId, connection: att.connection, kind });
     this.safeSend(desktopWs, DESKTOP_CHANNEL_ID, 'desktop', frame);
   }
 
@@ -715,7 +728,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     this.closeSocketSafely(ws, code, reason);
     emitMetric('ws_disconnect', { role, code, reason });
     if (notifyDesktop && (role === 'pair' || role === 'phone')) {
-      this.notifyDesktopLifecycle(channelId, 'close');
+      this.notifyDesktopLifecycle(ws, 'close');
     }
   }
 

@@ -411,44 +411,59 @@ test('Noise primitives and full IK transcript match independent node:crypto BLAK
 test('outer relay envelope round-trips valid frames and enforces size and kind bounds', () => {
   for (const kind of ['data', 'open', 'close', 'error']) {
     const payload = kind === 'open' ? undefined : utf8(`payload-${kind}`);
-    const frame = payload ? { channelId: 'pair', kind, payload } : { channelId: 'chan_01', kind };
+    const frame = payload ? { channelId: 'pair', connection: 1_798_718_400_000, kind, payload } : { channelId: 'chan_01', connection: 7, kind };
     const encoded = relay.encodeRelayFrame(frame);
     assert.ok(encoded instanceof Uint8Array);
     assert.deepEqual(relay.decodeRelayFrame(encoded), frame);
   }
 
   // Exact max frame size succeeds
-  const headerOverhead = 3 + 'chan_01'.length;
+  const headerOverhead = relay.RELAY_FRAME_HEADER_BYTES + 'chan_01'.length;
   const maxPayload = new Uint8Array(PHONE_LIMITS.relayFrameBytes - headerOverhead);
   maxPayload[0] = 42;
   maxPayload[maxPayload.length - 1] = 99;
-  const maxEncoded = relay.encodeRelayFrame({ channelId: 'chan_01', kind: 'data', payload: maxPayload });
+  const maxEncoded = relay.encodeRelayFrame({ channelId: 'chan_01', connection: 7, kind: 'data', payload: maxPayload });
   assert.equal(maxEncoded.byteLength, PHONE_LIMITS.relayFrameBytes);
-  assert.deepEqual(relay.decodeRelayFrame(maxEncoded), { channelId: 'chan_01', kind: 'data', payload: maxPayload });
+  assert.deepEqual(relay.decodeRelayFrame(maxEncoded), { channelId: 'chan_01', connection: 7, kind: 'data', payload: maxPayload });
 
   // Oversized (> relayFrameBytes) rejected by both encode and decode
   const tooBig = new Uint8Array(PHONE_LIMITS.relayFrameBytes - headerOverhead + 1);
-  assert.throws(() => relay.encodeRelayFrame({ channelId: 'chan_01', kind: 'data', payload: tooBig }));
+  assert.throws(() => relay.encodeRelayFrame({ channelId: 'chan_01', connection: 7, kind: 'data', payload: tooBig }));
   const fakeOversized = new Uint8Array(PHONE_LIMITS.relayFrameBytes + 1);
-  fakeOversized[0] = 1;
-  fakeOversized[1] = 1;
-  fakeOversized[2] = 4;
-  fakeOversized.set(utf8('pair'), 3);
+  fakeOversized.set(relay.encodeRelayFrame({ channelId: 'pair', connection: 7, kind: 'data' }));
   assert.equal(relay.decodeRelayFrame(fakeOversized), null);
 
   // Unknown frame kind rejected
-  const unknownKind = relay.encodeRelayFrame({ channelId: 'pair', kind: 'data', payload: utf8('x') });
+  const unknownKind = relay.encodeRelayFrame({ channelId: 'pair', connection: 7, kind: 'data', payload: utf8('x') });
   unknownKind[1] = 0x7f;
   assert.equal(relay.decodeRelayFrame(unknownKind), null);
-  assert.throws(() => relay.encodeRelayFrame({ channelId: 'pair', kind: 'bogus' }));
+  assert.throws(() => relay.encodeRelayFrame({ channelId: 'pair', connection: 7, kind: 'bogus' }));
 
   // Unknown envelope version, truncated frames, bad channelId rejected
-  const badVer = relay.encodeRelayFrame({ channelId: 'pair', kind: 'open' });
-  badVer[0] = 0x02;
-  assert.equal(relay.decodeRelayFrame(badVer), null);
-  assert.equal(relay.decodeRelayFrame(new Uint8Array([1, 1, 4])), null);
-  assert.throws(() => relay.encodeRelayFrame({ channelId: '', kind: 'open' }));
-  assert.throws(() => relay.encodeRelayFrame({ channelId: 'bad/channel', kind: 'open' }));
+  const good = relay.encodeRelayFrame({ channelId: 'pair', connection: 7, kind: 'open' });
+  for (const version of [0x01, 0x03]) {
+    const badVer = new Uint8Array(good);
+    badVer[0] = version;
+    assert.equal(relay.decodeRelayFrame(badVer), null);
+  }
+  for (let length = 0; length < good.byteLength; length++) {
+    assert.equal(relay.decodeRelayFrame(good.slice(0, length)), null, `truncated to ${length}`);
+  }
+  assert.throws(() => relay.encodeRelayFrame({ channelId: '', connection: 7, kind: 'open' }));
+  assert.throws(() => relay.encodeRelayFrame({ channelId: 'bad/channel', connection: 7, kind: 'open' }));
+});
+
+test('outer relay envelope carries the connection number as six big-endian bytes after the channel', () => {
+  const encoded = relay.encodeRelayFrame({ channelId: 'pair', connection: 0x010203040506, kind: 'data', payload: utf8('x') });
+  assert.deepEqual([...encoded], [2, 1, 4, ...utf8('pair'), 1, 2, 3, 4, 5, 6, ...utf8('x')]);
+
+  for (const connection of [0, 2 ** 32, 2 ** 48 - 1]) {
+    const frame = { channelId: 'pair', connection, kind: 'close' };
+    assert.deepEqual(relay.decodeRelayFrame(relay.encodeRelayFrame(frame)), frame);
+  }
+  for (const connection of [undefined, -1, 1.5, NaN, 2 ** 48, '7']) {
+    assert.throws(() => relay.encodeRelayFrame({ channelId: 'pair', connection, kind: 'close' }), /connection/);
+  }
 });
 
 // ── QR Invitation Fragment Encoder / Decoder ─────────────────────────────────

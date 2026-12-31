@@ -379,13 +379,13 @@ describe('Office Species Relay', () => {
     const phoneAWs = connA.client!;
 
     const openA = decodeRelayFrame(toBytes(await desktopWs.nextMessage()));
-    expect(openA).toEqual({ channelId: 'phoneA', kind: 'open' });
+    expect(openA).toEqual({ channelId: 'phoneA', connection: expect.any(Number), kind: 'open' });
 
     const connB = await connectPhoneWs(routeId, phoneBData.ticket);
     expect(connB.res.status).toBe(101);
     const phoneBWs = connB.client!;
     const openB = decodeRelayFrame(toBytes(await desktopWs.nextMessage()));
-    expect(openB).toEqual({ channelId: 'phoneB', kind: 'open' });
+    expect(openB).toEqual({ channelId: 'phoneB', connection: expect.any(Number), kind: 'open' });
 
     // Edge auto-response ping/pong keeps socket alive without waking/triggering DO message routing
     phoneAWs.send(RELAY_HEARTBEAT_PING);
@@ -403,7 +403,7 @@ describe('Office Species Relay', () => {
 
     // Desktop -> Phone B only (stripped of outer envelope; never Phone A)
     const replyToB = new Uint8Array([99, 88, 77]);
-    desktopWs.send(encodeRelayFrame({ channelId: 'phoneB', kind: 'data', payload: replyToB }));
+    desktopWs.send(encodeRelayFrame({ channelId: 'phoneB', connection: openB!.connection, kind: 'data', payload: replyToB }));
     const receivedByB = toBytes(await phoneBWs.nextMessage());
     expect(Array.from(receivedByB)).toEqual([99, 88, 77]);
     await phoneAWs.expectNoMessage(60);
@@ -411,8 +411,8 @@ describe('Office Species Relay', () => {
     // Phone A disconnects -> desktop receives close frame; frames sent to absent Phone A drop cleanly
     phoneAWs.close(1000, 'bye');
     const closeFrame = decodeRelayFrame(toBytes(await desktopWs.nextMessage()));
-    expect(closeFrame).toEqual({ channelId: 'phoneA', kind: 'close' });
-    desktopWs.send(encodeRelayFrame({ channelId: 'phoneA', kind: 'data', payload: new Uint8Array([1, 2, 3]) }));
+    expect(closeFrame).toEqual({ channelId: 'phoneA', connection: openA!.connection, kind: 'close' });
+    desktopWs.send(encodeRelayFrame({ channelId: 'phoneA', connection: openA!.connection, kind: 'data', payload: new Uint8Array([1, 2, 3]) }));
     await phoneBWs.expectNoMessage(50);
 
     // Phone A can renew its ticket using its renewalToken (with Origin header)
@@ -508,7 +508,7 @@ describe('Office Species Relay', () => {
     p1.send(new Uint8Array(PHONE_LIMITS.relayFrameBytes + 1));
     expect((await p1Closed).code).toBe(1009);
     const closeNotify = decodeRelayFrame(toBytes(await desktopWs.nextMessage()));
-    expect(closeNotify).toEqual({ channelId: 'p1', kind: 'close' });
+    expect(closeNotify).toEqual({ channelId: 'p1', connection: expect.any(Number), kind: 'close' });
 
     // 2. Rate limit disconnects p2 cleanly (send 62 frames so even across a 1s wall-clock boundary > 30/s triggers)
     const p2 = (await connectPhoneWs(routeId, phone2Data.ticket)).client!;
@@ -535,7 +535,7 @@ describe('Office Species Relay', () => {
 
     // 3. Slow consumer (bufferedAmount > relayPendingBytes) is disconnected instead of queueing
     const p3 = (await connectPhoneWs(routeId, phone3Data.ticket)).client!;
-    await desktopWs.nextMessage(); // open p3
+    const openP3 = decodeRelayFrame(toBytes(await desktopWs.nextMessage()));
     const stub = env.INSTALLATION.get(env.INSTALLATION.idFromName(`route:${routeId}`));
     await runInDurableObject(stub, async (_instance, state) => {
       const p3Server = state.getWebSockets('ch:p3')[0];
@@ -547,7 +547,7 @@ describe('Office Species Relay', () => {
     });
 
     const p3Closed = p3.waitForClose();
-    desktopWs.send(encodeRelayFrame({ channelId: 'p3', kind: 'data', payload: new Uint8Array([7, 8, 9]) }));
+    desktopWs.send(encodeRelayFrame({ channelId: 'p3', connection: openP3!.connection, kind: 'data', payload: new Uint8Array([7, 8, 9]) }));
     expect((await p3Closed).code).toBe(1008);
 
     desktopWs.close(1000);
@@ -604,6 +604,7 @@ describe('Office Species Relay', () => {
     const phoneWs = (await connectPhoneWs(routeId, renewedPhoneTicket, ALLOWED_ORIGIN, killEnv)).client!;
     expect(decodeRelayFrame(toBytes(await desktopWs.nextMessage()))).toEqual({
       channelId: 'existing1',
+      connection: expect.any(Number),
       kind: 'open'
     });
 
@@ -625,8 +626,8 @@ describe('Office Species Relay', () => {
     const desktopWs = await connectDesktopWs(routeId, desktopTicket);
     const phoneA = (await connectPhoneWs(routeId, phoneAData.ticket)).client!;
     const phoneB = (await connectPhoneWs(routeId, phoneBData.ticket)).client!;
-    await desktopWs.nextMessage(); // open hibA
-    await desktopWs.nextMessage(); // open hibB
+    const openHibA = decodeRelayFrame(toBytes(await desktopWs.nextMessage()))!;
+    const openHibB = decodeRelayFrame(toBytes(await desktopWs.nextMessage()))!;
 
     // Simulate Durable Object eviction / hibernation while keeping WebSockets open.
     const stub = env.INSTALLATION.get(env.INSTALLATION.idFromName(`route:${routeId}`));
@@ -636,10 +637,12 @@ describe('Office Species Relay', () => {
     phoneB.send(new Uint8Array([11, 22, 33]));
     const fromB = decodeRelayFrame(toBytes(await desktopWs.nextMessage()));
     expect(fromB?.channelId).toBe('hibB');
+    expect(fromB?.connection).toBe(openHibB.connection);
     expect(Array.from(fromB?.payload ?? [])).toEqual([11, 22, 33]);
 
-    // Also verify desktop -> Phone A routes after wake.
-    desktopWs.send(encodeRelayFrame({ channelId: 'hibA', kind: 'data', payload: new Uint8Array([44, 55]) }));
+    // Also verify desktop -> Phone A routes after wake, for its own connection number only.
+    desktopWs.send(encodeRelayFrame({ channelId: 'hibA', connection: openHibA.connection - 1, kind: 'close' }));
+    desktopWs.send(encodeRelayFrame({ channelId: 'hibA', connection: openHibA.connection, kind: 'data', payload: new Uint8Array([44, 55]) }));
     expect(Array.from(toBytes(await phoneA.nextMessage()))).toEqual([44, 55]);
 
     await runInDurableObject(stub, async (instance) => {
@@ -649,6 +652,102 @@ describe('Office Species Relay', () => {
     desktopWs.close(1000);
     phoneA.close(1000);
     phoneB.close(1000);
+  });
+
+  /** A desktop and a phone channel whose first socket was replaced by a second. */
+  async function replacedPhone(channelId: string) {
+    const { routeId, desktopToken } = await registerInstallation('pilot-invite-01');
+    const ticket = async (role: 'desktop' | 'phone') =>
+      ((await (await mintTicket(routeId, desktopToken, role, role === 'phone' ? channelId : undefined)).json()) as { ticket: string }).ticket;
+    const stub = env.INSTALLATION.get(env.INSTALLATION.idFromName(`route:${routeId}`));
+    const desktopWs = await connectDesktopWs(routeId, await ticket('desktop'));
+    const oldPhone = (await connectPhoneWs(routeId, await ticket('phone'))).client!;
+    const first = decodeRelayFrame(toBytes(await desktopWs.nextMessage()))!;
+    const oldServer = await runInDurableObject(stub, async (_instance, state) => state.getWebSockets(`ch:${channelId}`)[0]);
+    const oldClosed = oldPhone.waitForClose();
+    const phone = (await connectPhoneWs(routeId, await ticket('phone'))).client!;
+    const second = decodeRelayFrame(toBytes(await desktopWs.nextMessage()))!;
+    expect((await oldClosed).code).toBe(4001);
+    return { stub, desktopWs, oldServer, phone, first, second };
+  }
+
+  it('drops desktop data, close and error frames for a connection the phone has replaced', async () => {
+    const { desktopWs, phone, first, second } = await replacedPhone('stale1');
+    expect([first.kind, second.kind]).toEqual(['open', 'open']);
+    expect(second.connection).toBeGreaterThan(first.connection);
+
+    for (const connection of [first.connection, second.connection + 1]) {
+      desktopWs.send(encodeRelayFrame({ channelId: 'stale1', connection, kind: 'data', payload: new Uint8Array([6, 6, 6]) }));
+      desktopWs.send(encodeRelayFrame({ channelId: 'stale1', connection, kind: 'close' }));
+      desktopWs.send(encodeRelayFrame({ channelId: 'stale1', connection, kind: 'error' }));
+    }
+    desktopWs.send(encodeRelayFrame({ channelId: 'stale1', connection: second.connection, kind: 'data', payload: new Uint8Array([1]) }));
+    expect(Array.from(toBytes(await phone.nextMessage()))).toEqual([1]);
+
+    phone.send(new Uint8Array([2]));
+    expect(decodeRelayFrame(toBytes(await desktopWs.nextMessage()))).toEqual({
+      channelId: 'stale1', connection: second.connection, kind: 'data', payload: new Uint8Array([2])
+    });
+    const closed = phone.waitForClose();
+    desktopWs.send(encodeRelayFrame({ channelId: 'stale1', connection: second.connection, kind: 'close' }));
+    expect((await closed).code).toBe(1000);
+    desktopWs.close(1000);
+  });
+
+  it('ignores a superseded socket: its frames are not forwarded and its faults close nothing', async () => {
+    const { stub, desktopWs, oldServer, phone, second } = await replacedPhone('stale2');
+    await runInDurableObject(stub, async (instance) => {
+      await instance.webSocketMessage(oldServer, new Uint8Array([6, 6, 6]).buffer);
+      await instance.webSocketMessage(oldServer, 'not-a-ping-text-frame');
+      await instance.webSocketClose(oldServer, 1006, '', false);
+    });
+    await desktopWs.expectNoMessage(60);
+
+    phone.send(new Uint8Array([3]));
+    expect(decodeRelayFrame(toBytes(await desktopWs.nextMessage()))?.connection).toBe(second.connection);
+    desktopWs.close(1000);
+    phone.close(1000);
+  });
+
+  it('keeps the newest connection of a channel on wake, and numbers the next one above it', async () => {
+    const { routeId, desktopToken } = await registerInstallation('pilot-invite-01');
+    const ticketFor = async (role: 'desktop' | 'phone', channelId?: string) =>
+      ((await (await mintTicket(routeId, desktopToken, role, channelId)).json()) as { ticket: string }).ticket;
+    const desktopWs = await connectDesktopWs(routeId, await ticketFor('desktop'));
+    const phone = (await connectPhoneWs(routeId, await ticketFor('phone', 'wake1'))).client!;
+    const other = (await connectPhoneWs(routeId, await ticketFor('phone', 'wake2'))).client!;
+    await desktopWs.nextMessage(); // open wake1
+    await desktopWs.nextMessage(); // open wake2
+
+    // Two sockets left on one channel, the newer listed first. Its number is ahead of the clock.
+    const stub = env.INSTALLATION.get(env.INSTALLATION.idFromName(`route:${routeId}`));
+    const ahead = Date.now() + 3_600_000;
+    await runInDurableObject(stub, async (_instance, state) => {
+      const phones = state.getWebSockets('phone');
+      expect(phones.length).toBe(2);
+      phones.forEach((ws, i) => {
+        const att = ws.deserializeAttachment() as Record<string, unknown>;
+        ws.serializeAttachment({ ...att, channelId: 'wake1', connection: ahead - i });
+      });
+    });
+    const superseded = Promise.race([phone.waitForClose(), other.waitForClose()]);
+    await evictDurableObject(stub, { webSockets: 'hibernate' });
+    await runInDurableObject(stub, async (instance) => {
+      expect(instance.getActiveChannels().sort()).toEqual(['desktop', 'wake1']);
+    });
+    expect((await superseded).code).toBe(4001);
+    for (const ws of [phone, other]) {
+      try { ws.send(new Uint8Array([5])); } catch { /* the superseded one */ }
+    }
+    expect(decodeRelayFrame(toBytes(await desktopWs.nextMessage()))?.connection).toBe(ahead);
+    await desktopWs.expectNoMessage(60);
+
+    const next = (await connectPhoneWs(routeId, await ticketFor('phone', 'wake1'))).client!;
+    expect(decodeRelayFrame(toBytes(await desktopWs.nextMessage()))).toEqual({
+      channelId: 'wake1', connection: ahead + 1, kind: 'open'
+    });
+    desktopWs.close(1000);
+    next.close(1000);
   });
 
   it('never logs tokens, invite codes, routeIds, channelIds, origins, or binary payloads', async () => {
@@ -772,7 +871,11 @@ describe('Office Species Relay', () => {
 
     // Desktop sending kind:'close' closes the targeted phone socket cleanly.
     const pair2Close = pair2.waitForClose();
-    desktopWs.send(encodeRelayFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' }));
+    desktopWs.send(encodeRelayFrame({
+      channelId: PAIR_CHANNEL_ID,
+      connection: opens.find((f) => f?.channelId === PAIR_CHANNEL_ID)!.connection,
+      kind: 'close'
+    }));
     expect((await pair2Close).code).toBe(1000);
 
     // Non-ping text frame on phone socket is rejected with 1003.

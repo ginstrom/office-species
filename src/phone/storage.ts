@@ -79,6 +79,8 @@ export interface PhoneStorage {
   save(pairing: SavedPairing): Promise<void>;
   /** Only if this device is still the one saved. */
   keep(deviceId: string, view: SavedView): Promise<void>;
+  /** Clears the one-shot admission ticket. Only if this device is still the one saved. */
+  spendTicket(deviceId: string): Promise<void>;
   /** Only if this device is still the one saved. */
   keepOpen(deviceId: string, open: SentCommand[]): Promise<void>;
   /** Deletes what is saved, unless a device is named and another is saved by now: then false. */
@@ -221,6 +223,20 @@ export function createStorage(): PhoneStorage {
             lang: view.lang
           };
           tx.objectStore(STORE_VIEW).put(record, KEY_LAST);
+        }
+      };
+      await finishTx(tx, () => undefined);
+    },
+
+    async spendTicket(deviceId) {
+      const tx = await begin(STORE_PAIRING, 'readwrite');
+      const store = tx.objectStore(STORE_PAIRING);
+      const read = store.get(KEY_CURRENT);
+      read.onsuccess = () => {
+        const current = read.result;
+        if (isValidPairing(current) && current.deviceId === deviceId) {
+          const { channelTicket: _, channelTicketExpiresAt: __, ...rest } = current;
+          store.put(rest, KEY_CURRENT);
         }
       };
       await finishTx(tx, () => undefined);

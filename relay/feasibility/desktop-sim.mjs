@@ -59,6 +59,7 @@ export class DesktopSim {
     this.desktopKeys = null;
     this.pairingSecret = null;
     this.pairedChannels = new Map(); // channelId -> { publicKey: Uint8Array }
+    this.channelConnections = new Map(); // channelId -> its current connection number
     this.channelHandshakes = new Map(); // channelId -> NoiseHandshake
     this.channelSessions = new Map(); // channelId -> NoiseSession
     this.channelCodes = new Map(); // channelId -> string
@@ -307,13 +308,17 @@ export class DesktopSim {
 
   sendOuterFrame(frame) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
-    this.ws.send(relayProto.encodeRelayFrame(frame));
+    const connection = frame.connection ?? this.channelConnections.get(frame.channelId);
+    if (connection === undefined) return false;
+    this.ws.send(relayProto.encodeRelayFrame({ ...frame, connection }));
     return true;
   }
 
   async handleOuterFrame(bytes) {
     const frame = relayProto.decodeRelayFrame(bytes);
     if (!frame) return;
+    if (frame.kind === 'open') this.channelConnections.set(frame.channelId, frame.connection);
+    else if (this.channelConnections.get(frame.channelId) !== frame.connection) return;
 
     if (frame.channelId === relayProto.PAIR_CHANNEL_ID) {
       await this.handlePairFrame(frame);
@@ -381,6 +386,7 @@ export class DesktopSim {
         const msg2 = hs.writeMessage(new Uint8Array(0));
         this.sendOuterFrame({
           channelId: relayProto.PAIR_CHANNEL_ID,
+          connection: frame.connection,
           kind: 'data',
           payload: msg2
         });
@@ -413,6 +419,7 @@ export class DesktopSim {
         const encryptedPaired = pairSession.encrypt(pairedJson);
         this.sendOuterFrame({
           channelId: relayProto.PAIR_CHANNEL_ID,
+          connection: frame.connection,
           kind: 'data',
           payload: encryptedPaired
         });
@@ -420,7 +427,7 @@ export class DesktopSim {
       } catch (err) {
         hs.destroy();
         this.log(`Pairing failed: ${err instanceof Error ? err.message : 'unknown error'}`);
-        this.sendOuterFrame({ channelId: relayProto.PAIR_CHANNEL_ID, kind: 'error' });
+        this.sendOuterFrame({ channelId: relayProto.PAIR_CHANNEL_ID, connection: frame.connection, kind: 'error' });
       } finally {
         pairSession?.destroy();
       }

@@ -381,6 +381,11 @@ function memoryStorage() {
     async keep(deviceId, nextView) {
       if (pairing?.deviceId === deviceId) view = structuredClone(nextView);
     },
+    async spendTicket(deviceId) {
+      if (pairing?.deviceId !== deviceId) return;
+      delete pairing.channelTicket;
+      delete pairing.channelTicketExpiresAt;
+    },
     async keepOpen(deviceId, nextOpen) {
       if (pairing?.deviceId === deviceId) open = structuredClone(nextOpen);
     },

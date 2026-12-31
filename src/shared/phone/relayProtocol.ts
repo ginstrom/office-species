@@ -15,7 +15,11 @@ export const PAIR_CHANNEL_ID = 'pair';
 export const RELAY_HEARTBEAT_PING = 'ping';
 export const RELAY_HEARTBEAT_PONG = 'pong';
 
-const OUTER_ENVELOPE_VERSION = 0x01;
+const OUTER_ENVELOPE_VERSION = 0x02;
+const CONNECTION_BYTES = 6;
+const MAX_CONNECTION = 2 ** (8 * CONNECTION_BYTES) - 1;
+/** Bytes an outer frame adds to its payload, besides the channel ID. */
+export const RELAY_FRAME_HEADER_BYTES = 3 + CONNECTION_BYTES;
 const KEY_BYTES = 32;
 const B64U_32_LEN = 43;
 
@@ -32,6 +36,8 @@ export type RelayFrameKind = 'data' | 'open' | 'close' | 'error';
 
 export interface RelayFrame {
   channelId: string;
+  /** Which of the channel's sockets the frame belongs to. Set by the relay, opaque to the desktop. */
+  connection: number;
   kind: RelayFrameKind;
   payload?: Uint8Array;
 }
@@ -270,12 +276,15 @@ export function readRelayInvitation(rawUrl: string, options?: InvitationOptions)
 
 /**
  * Encode an outer relay multiplexing frame (`X2`):
- * `[version=0x01][kind:1B][channelIdLen:1B][channelId:utf8][payload...]`
+ * `[version=0x02][kind:1B][channelIdLen:1B][channelId:utf8][connection:6B big-endian][payload...]`
  */
 export function encodeRelayFrame(frame: RelayFrame): Uint8Array {
   if (!frame || typeof frame !== 'object') throw new Error('Invalid relay frame');
   if (typeof frame.channelId !== 'string' || !CHANNEL_ID_RE.test(frame.channelId)) {
     throw new Error('Invalid relay channelId');
+  }
+  if (!Number.isSafeInteger(frame.connection) || frame.connection < 0 || frame.connection > MAX_CONNECTION) {
+    throw new Error('Invalid relay connection number');
   }
   const kindByte = Object.prototype.hasOwnProperty.call(KIND_TO_BYTE, frame.kind) ? KIND_TO_BYTE[frame.kind] : undefined;
   if (kindByte === undefined) {
@@ -290,7 +299,8 @@ export function encodeRelayFrame(frame: RelayFrame): Uint8Array {
     throw new Error('Relay frame payload must be a Uint8Array');
   }
   const payloadLen = payload?.byteLength ?? 0;
-  const totalLen = 3 + channelBytes.byteLength + payloadLen;
+  const payloadStart = RELAY_FRAME_HEADER_BYTES + channelBytes.byteLength;
+  const totalLen = payloadStart + payloadLen;
   if (totalLen > PHONE_LIMITS.relayFrameBytes) {
     throw new Error(`Relay frame exceeds max size (${totalLen} > ${PHONE_LIMITS.relayFrameBytes})`);
   }
@@ -300,8 +310,11 @@ export function encodeRelayFrame(frame: RelayFrame): Uint8Array {
   out[1] = kindByte;
   out[2] = channelBytes.byteLength;
   out.set(channelBytes, 3);
+  const view = new DataView(out.buffer);
+  view.setUint16(3 + channelBytes.byteLength, Math.floor(frame.connection / 2 ** 32));
+  view.setUint32(5 + channelBytes.byteLength, frame.connection % 2 ** 32);
   if (payload && payloadLen > 0) {
-    out.set(payload, 3 + channelBytes.byteLength);
+    out.set(payload, payloadStart);
   }
   return out;
 }
@@ -309,14 +322,14 @@ export function encodeRelayFrame(frame: RelayFrame): Uint8Array {
 /** Decode and bounds-check an outer relay multiplexing frame, returning null if malformed or oversized. */
 export function decodeRelayFrame(bytes: Uint8Array): RelayFrame | null {
   if (!(bytes instanceof Uint8Array)) return null;
-  if (bytes.byteLength < 4 || bytes.byteLength > PHONE_LIMITS.relayFrameBytes) return null;
+  if (bytes.byteLength <= RELAY_FRAME_HEADER_BYTES || bytes.byteLength > PHONE_LIMITS.relayFrameBytes) return null;
   if (bytes[0] !== OUTER_ENVELOPE_VERSION) return null;
 
   const kind = BYTE_TO_KIND[bytes[1]];
   if (!kind) return null;
 
   const channelLen = bytes[2];
-  if (channelLen < 1 || channelLen > 64 || 3 + channelLen > bytes.byteLength) return null;
+  if (channelLen < 1 || channelLen > 64 || RELAY_FRAME_HEADER_BYTES + channelLen > bytes.byteLength) return null;
 
   let channelId: string;
   try {
@@ -326,12 +339,16 @@ export function decodeRelayFrame(bytes: Uint8Array): RelayFrame | null {
   }
   if (!CHANNEL_ID_RE.test(channelId)) return null;
 
-  const payloadStart = 3 + channelLen;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const connection = view.getUint16(3 + channelLen) * 2 ** 32 + view.getUint32(5 + channelLen);
+
+  const payloadStart = RELAY_FRAME_HEADER_BYTES + channelLen;
   if (payloadStart === bytes.byteLength) {
-    return kind === 'data' ? { channelId, kind, payload: new Uint8Array(0) } : { channelId, kind };
+    return kind === 'data' ? { channelId, connection, kind, payload: new Uint8Array(0) } : { channelId, connection, kind };
   }
   return {
     channelId,
+    connection,
     kind,
     payload: bytes.slice(payloadStart)
   };

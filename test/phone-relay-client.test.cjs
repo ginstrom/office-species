@@ -106,6 +106,11 @@ function memoryStorage() {
         });
       }
     },
+    async spendTicket(deviceId) {
+      if (pairing?.deviceId !== deviceId) return;
+      delete pairing.channelTicket;
+      delete pairing.channelTicketExpiresAt;
+    },
     async keepOpen(deviceId, nextOpen) {
       if (pairing?.deviceId === deviceId) open = structuredClone(nextOpen);
     },
@@ -266,6 +271,7 @@ async function startMaliciousRelayProxy(t, innerRelay) {
   const wireLog = []; // { dir: 'p->d' | 'd->p' | 'd-raw', raw: Uint8Array, frame: RelayFrame | null }
   const desktopSockets = new Set();
   const upstreamByClient = new Map();
+  const connections = new Map(); // channelId -> its current connection number, as the relay announced it
   let mode = 'none';
   let holdPair = null;
   let capturedForReplay = null;
@@ -336,6 +342,7 @@ async function startMaliciousRelayProxy(t, innerRelay) {
       const frame = isDesktop ? relayProto.decodeRelayFrame(bytes) : null;
       wireLog.push({ dir: isDesktop ? 'p->d' : 'd->p', raw: new Uint8Array(bytes), frame });
 
+      if (frame?.kind === 'open') connections.set(frame.channelId, frame.connection);
       if (isDesktop && frame?.kind === 'data' && frame.payload) {
         if (mode === 'capture-next') {
           mode = 'none';
@@ -344,7 +351,7 @@ async function startMaliciousRelayProxy(t, innerRelay) {
           mode = 'none';
           const bad = new Uint8Array(frame.payload);
           bad[bad.byteLength - 1] ^= 0xff;
-          clientWs.send(relayProto.encodeRelayFrame({ channelId: frame.channelId, kind: 'data', payload: bad }), { binary: true });
+          clientWs.send(relayProto.encodeRelayFrame({ ...frame, payload: bad }), { binary: true });
           return;
         } else if (mode === 'reorder-next-p2d') {
           if (!holdPair) {
@@ -361,6 +368,7 @@ async function startMaliciousRelayProxy(t, innerRelay) {
           mode = 'none';
           const forged = relayProto.encodeRelayFrame({
             channelId: crossRouteTargetChannel,
+            connection: connections.get(crossRouteTargetChannel),
             kind: 'data',
             payload: frame.payload
           });
@@ -423,8 +431,9 @@ async function startMaliciousRelayProxy(t, innerRelay) {
         if (ws.readyState === WebSocket.OPEN) ws.send(capturedForReplay, { binary: true });
       }
     },
-    injectToDesktop(channelId, payloadBytes) {
-      const frame = relayProto.encodeRelayFrame({ channelId, kind: 'data', payload: payloadBytes });
+    connectionOf: (channelId) => connections.get(channelId),
+    injectToDesktop(channelId, payloadBytes, over = {}) {
+      const frame = relayProto.encodeRelayFrame({ channelId, connection: connections.get(channelId), kind: 'data', payload: payloadBytes, ...over });
       for (const ws of desktopSockets) {
         if (ws.readyState === WebSocket.OPEN) ws.send(frame, { binary: true });
       }
@@ -539,11 +548,11 @@ test('jittered backoff stays within 1s..60s, handles 429/503, and reconnectNow w
 });
 
 /**
- * The relay addresses a phone by channel, not by connection, so a frame the desktop sent to a phone's
- * old connection reaches its new one if the phone replaced it meanwhile. `hold()` keeps the desktop's
- * next frame back until the relay has announced the phone's next connection.
+ * `hold()` keeps the desktop's next frame back until the relay has announced the phone's next
+ * connection. The relay drops it there, because it carries the old connection's number. With
+ * `renumber` it gets the new one's, so it does hit the new connection.
  */
-function lateDesktopFrame() {
+function lateDesktopFrame({ renumber = false } = {}) {
   let holding = false;
   let held = null;
   return {
@@ -562,10 +571,13 @@ function lateDesktopFrame() {
       };
       // Registered before the client's own listener: the late frame leaves before the client sees `open`.
       ws.on('message', (data, isBinary) => {
-        if (!held || !isBinary || relayProto.decodeRelayFrame(new Uint8Array(data))?.kind !== 'open') return;
+        const opened = held && isBinary ? relayProto.decodeRelayFrame(new Uint8Array(data)) : null;
+        if (opened?.kind !== 'open') return;
         const late = held;
         held = null;
-        send(late);
+        send(renumber
+          ? relayProto.encodeRelayFrame({ ...relayProto.decodeRelayFrame(late), connection: opened.connection })
+          : late);
       });
       return ws;
     },
@@ -586,12 +598,40 @@ test('a close meant for the phone\'s old connection does not cost its new one a 
   env.client.reconnectNow();
   await until('desktop back', () => env.client.status() === 'connected');
   late.hold(); // the desktop's `close`, its answer to `front: false` under the old session
+  const before = phone.sockets.length;
   phone.connection.front(false);
   await wait(50);
   phone.connection.front(true);
 
   await until('phone connected again', () => late.delivered() && phone.view().link === 'connected' && env.sessions.list().length === 1);
+  await wait(50);
+  assert.equal(phone.view().link, 'connected');
+  assert.equal(phone.sockets.length, before + 1, 'one new connection');
   assert.deepEqual(phone.clock.waits(), [], 'no backoff');
+});
+
+test('the phone\'s immediate retry is there again after each welcome', async (t) => {
+  const relay = await startRelay(t, { inviteCodes: ['beta-rearm'] });
+  const late = lateDesktopFrame({ renumber: true });
+  const env = createDesktopEnv(t, relay, { clientDeps: { connectSocket: late.connectSocket } });
+  await env.client.register({ inviteCode: 'beta-rearm', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Rearm Phone');
+
+  for (const round of ['first', 'second']) {
+    env.client.reconnectNow();
+    await until('desktop back', () => env.client.status() === 'connected');
+    late.hold();
+    const before = phone.sockets.length;
+    phone.connection.front(false);
+    await wait(50);
+    phone.connection.front(true);
+
+    await until(`${round} retry`, () => late.delivered() && phone.sockets.length === before + 2);
+    await until(`connected after the ${round} retry`, () => phone.view().link === 'connected' && env.sessions.list().length === 1);
+    assert.deepEqual(phone.clock.waits(), [], `no backoff after the ${round} close`);
+  }
 });
 
 test('data meant for the phone\'s old connection does not cost its new one a backoff', async (t) => {
@@ -605,11 +645,119 @@ test('data meant for the phone\'s old connection does not cost its new one a bac
 
   late.hold();
   env.sessions.list()[0].send({ t: 'beat' });
+  const before = phone.sockets.length;
   phone.connection.front(false);
   phone.connection.front(true);
 
   await until('phone connected again', () => late.delivered() && phone.view().link === 'connected' && env.sessions.list().length === 1);
+  await wait(50);
+  assert.equal(phone.view().link, 'connected');
+  assert.equal(phone.sockets.length, before + 1, 'one new connection');
   assert.deepEqual(phone.clock.waits(), [], 'no backoff');
+});
+
+test('the desktop drops frames that carry another connection\'s number', async (t) => {
+  const relay = await startRelay(t, { inviteCodes: ['beta-stale'] });
+  const mal = await startMaliciousRelayProxy(t, relay);
+  const env = createDesktopEnv(t, mal);
+  await env.client.register({ inviteCode: 'beta-stale', relayOrigin: mal.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  const stale = (channelId) => {
+    for (const kind of ['data', 'close', 'error']) {
+      mal.injectToDesktop(channelId, textEncoder.encode('stale'), { kind, connection: mal.connectionOf(channelId) - 1 });
+    }
+  };
+
+  // The pairing slot, while the desktop waits for the person to confirm.
+  const inv = await env.client.createInvitation('en');
+  const captured = captureAndStripInvitation(inv.url, () => {}, { allowInsecureLocalhost: true });
+  const phone = createPhoneHarness(t, mal.relayOrigin);
+  await phone.connection.start({ invitation: captured.invitation });
+  phone.connection.confirmConnect();
+  const waiting = await until('waiting candidate', () => env.store.waiting());
+  await until('code on the phone', () => phone.view().pairing?.step === 'check');
+  stale(relayProto.PAIR_CHANNEL_ID);
+  await wait(50);
+  assert.equal(env.store.waiting()?.request, waiting.request);
+  const device = env.store.confirm(waiting.request, 'Stale Phone');
+
+  // The phone's own channel.
+  await until('phone connected', () => phone.view().link === 'connected' && env.sessions.list().length === 1);
+  const before = phone.sockets.length;
+  stale(device.channelId);
+  await wait(50);
+  assert.equal(env.sessions.list().length, 1);
+  assert.equal(phone.view().link, 'connected');
+  assert.equal(phone.sockets.length, before);
+});
+
+test('a session that ends late does not close the phone\'s next connection', async (t) => {
+  const relay = await startRelay(t, { inviteCodes: ['beta-old-link'] });
+  const env = createDesktopEnv(t, relay);
+  const links = [];
+  const connect = env.sessions.connect;
+  env.sessions.connect = (channel, link, info) => {
+    links.push(link);
+    return connect.call(env.sessions, channel, link, info);
+  };
+  await env.client.register({ inviteCode: 'beta-old-link', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Old Link Phone');
+  phone.connection.front(false);
+  phone.connection.front(true);
+  await until('phone connected again', () => links.length === 2 && phone.view().link === 'connected' && env.sessions.list().length === 1);
+
+  const before = phone.sockets.length;
+  links[0].end();
+  links[0].drop();
+  await wait(50);
+  assert.equal(env.sessions.list().length, 1);
+  assert.equal(phone.view().link, 'connected');
+  assert.equal(phone.sockets.length, before);
+});
+
+test('credentials minted for one pairing connection never reach the next one', async (t) => {
+  const relay = await startRelay(t, { inviteCodes: ['beta-pair-late'] });
+  const mal = await startMaliciousRelayProxy(t, relay);
+  let release = null;
+  const env = createDesktopEnv(t, mal, {
+    fetch: async (url, init) => {
+      if (String(url).endsWith('/v1/tickets') && JSON.parse(init.body).role === 'phone') {
+        await new Promise((resolve) => { release = resolve; });
+      }
+      return fetch(url, init);
+    }
+  });
+  await env.client.register({ inviteCode: 'beta-pair-late', relayOrigin: mal.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  const inv = await env.client.createInvitation('en');
+  const captured = captureAndStripInvitation(inv.url, () => {}, { allowInsecureLocalhost: true });
+  const phone = createPhoneHarness(t, mal.relayOrigin);
+  await phone.connection.start({ invitation: captured.invitation });
+  phone.connection.confirmConnect();
+  const waiting = await until('waiting candidate', () => env.store.waiting());
+  env.store.confirm(waiting.request, 'First Phone');
+  await until('mint under way', () => release);
+
+  const first = mal.connectionOf(relayProto.PAIR_CHANNEL_ID);
+  const second = new WebSocket(
+    `${mal.relayOrigin.replace(/^http/, 'ws')}/v1/ws/phone?route=${captured.invitation.routeId}`,
+    [relayProto.RELAY_SUBPROTOCOL, `ticket.${captured.invitation.pairingTicket}`],
+    { headers: { Origin: PWA_ORIGIN } }
+  );
+  t.after(() => second.terminate());
+  const received = [];
+  second.on('message', (data) => received.push(data));
+  await until('second pairing connection', () => mal.connectionOf(relayProto.PAIR_CHANNEL_ID) !== first);
+  const sent = mal.wireLog.length;
+  release();
+  const late = await until('credentials sent', () => mal.wireLog.slice(sent).find((w) => w.dir === 'd-raw' && w.frame?.channelId === relayProto.PAIR_CHANNEL_ID && w.frame.kind === 'data'));
+  assert.equal(late.frame.connection, first);
+  await wait(50);
+  assert.deepEqual(received, []);
 });
 
 test('a desktop that keeps closing the phone\'s channel gets one immediate retry, then backoff', async (t) => {

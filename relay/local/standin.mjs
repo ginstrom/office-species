@@ -20,7 +20,8 @@ const {
   decodeBase64UrlExact,
   decodeRelayFrame,
   encodeBase64Url,
-  encodeRelayFrame
+  encodeRelayFrame,
+  RELAY_FRAME_HEADER_BYTES
 } = loadTs('src/shared/phone/relayProtocol.ts');
 
 const ROUTE_ID_RE = /^[A-Za-z0-9_-]{8,128}$/;
@@ -183,10 +184,12 @@ export async function startStandinRelay(options = {}) {
   let pairingKillSwitch = Boolean(options.pairingKillSwitch);
 
   const installations = new Map(); // routeId -> InstallationState
-  const socketMeta = new WeakMap(); // ws -> { routeId, role, channelId, rateSec, rateCount }
+  const socketMeta = new WeakMap(); // ws -> { routeId, role, channelId, connection, rateSec, rateCount }
+
+  let lastConnection = 0;
 
   let faultMode = 'none';
-  const reorderHold = new Map(); // `${routeId}:${fromChannel}->${toChannel}` -> Uint8Array
+  const reorderHold = new Map(); // `${routeId}:${fromChannel}->${toChannel}` -> Uint8Array as it goes on the wire
 
   const counters = {
     registrations: 0,
@@ -299,10 +302,11 @@ export async function startStandinRelay(options = {}) {
     }
   }
 
-  function notifyDesktopLifecycle(inst, channelId, kind) {
+  function notifyDesktopLifecycle(inst, ws, kind) {
     const desktopWs = inst.socketsByChannel.get(DESKTOP_CHANNEL_ID);
     if (!desktopWs || desktopWs.readyState !== WebSocket.OPEN) return;
-    const frame = encodeRelayFrame({ channelId, kind });
+    const { channelId, connection } = socketMeta.get(ws);
+    const frame = encodeRelayFrame({ channelId, connection, kind });
     desktopWs.send(frame, { binary: true });
   }
 
@@ -313,7 +317,7 @@ export async function startStandinRelay(options = {}) {
     closeSocketSafely(ws, code, reason);
     emitMetric('ws_disconnect', { role, code, reason });
     if (notifyDesktop && (role === 'pair' || role === 'phone')) {
-      notifyDesktopLifecycle(inst, channelId, 'close');
+      notifyDesktopLifecycle(inst, ws, 'close');
     }
   }
 
@@ -354,10 +358,11 @@ export async function startStandinRelay(options = {}) {
     return copy;
   }
 
-  function forwardDataWithFaults(inst, fromChannelId, toChannelId, toWs, toRole, innerPayload) {
+  function forwardDataWithFaults(inst, fromWs, toChannelId, toWs, toRole, innerPayload) {
+    const { channelId: fromChannelId, connection } = socketMeta.get(fromWs);
     const encodeWire = (pl) =>
       toRole === 'desktop'
-        ? encodeRelayFrame({ channelId: fromChannelId, kind: 'data', payload: pl })
+        ? encodeRelayFrame({ channelId: fromChannelId, connection, kind: 'data', payload: pl })
         : pl;
 
     const currentMode = faultMode;
@@ -398,7 +403,7 @@ export async function startStandinRelay(options = {}) {
       const dirKey = `${inst.routeId}:${fromChannelId}->${toChannelId}`;
       const held = reorderHold.get(dirKey);
       if (!held) {
-        reorderHold.set(dirKey, new Uint8Array(innerPayload));
+        reorderHold.set(dirKey, new Uint8Array(encodeWire(innerPayload)));
         return;
       }
       reorderHold.delete(dirKey);
@@ -408,7 +413,7 @@ export async function startStandinRelay(options = {}) {
       if (safeSendBinary(inst, toWs, toChannelId, toRole, encodeWire(innerPayload))) {
         counters.framesForwarded += 1;
       }
-      if (safeSendBinary(inst, toWs, toChannelId, toRole, encodeWire(held))) {
+      if (safeSendBinary(inst, toWs, toChannelId, toRole, held)) {
         counters.framesForwarded += 1;
       }
       return;
@@ -740,7 +745,7 @@ export async function startStandinRelay(options = {}) {
       inst.socketsByChannel.delete(channelId);
       closeSocketSafely(active, 4003, 'channel revoked');
       closedCount = 1;
-      notifyDesktopLifecycle(inst, channelId, 'close');
+      notifyDesktopLifecycle(inst, active, 'close');
     }
     emitMetric('channel_revoked', { outcome: 'ok', closedCount });
     sendJson(res, 200, { ok: true, channelId, closedCount });
@@ -784,10 +789,12 @@ export async function startStandinRelay(options = {}) {
   });
 
   function attachSocketHandlers(inst, ws, role, channelId) {
+    lastConnection = Math.max(Date.now(), lastConnection + 1);
     socketMeta.set(ws, {
       routeId: inst.routeId,
       role,
       channelId,
+      connection: lastConnection,
       rateSec: 0,
       rateCount: 0
     });
@@ -800,16 +807,18 @@ export async function startStandinRelay(options = {}) {
     inst.socketsByChannel.set(channelId, ws);
 
     if (role === 'pair' || role === 'phone') {
-      notifyDesktopLifecycle(inst, channelId, 'open');
+      notifyDesktopLifecycle(inst, ws, 'open');
     } else {
       for (const [chId, sock] of inst.socketsByChannel.entries()) {
         if (chId !== DESKTOP_CHANNEL_ID && sock !== ws) {
-          notifyDesktopLifecycle(inst, chId, 'open');
+          notifyDesktopLifecycle(inst, sock, 'open');
         }
       }
     }
 
     ws.on('message', (raw, isBinary) => {
+      // Superseded, dropped or revoked, with frames still on their way.
+      if (inst.socketsByChannel.get(channelId) !== ws) return;
       if (!isBinary) {
         const text = raw.toString('utf8');
         if (text === RELAY_HEARTBEAT_PING) {
@@ -836,7 +845,7 @@ export async function startStandinRelay(options = {}) {
 
       if (role === 'pair' || role === 'phone') {
         const channelBytes = textEncoder.encode(channelId);
-        if (3 + channelBytes.byteLength + bytes.byteLength > PHONE_LIMITS.relayFrameBytes) {
+        if (RELAY_FRAME_HEADER_BYTES + channelBytes.byteLength + bytes.byteLength > PHONE_LIMITS.relayFrameBytes) {
           emitMetric('frame_oversized', { role, outcome: 'rejected', bytes: bytes.byteLength });
           dropSocket(inst, ws, channelId, role, 1009, 'frame size out of bounds');
           return;
@@ -847,7 +856,7 @@ export async function startStandinRelay(options = {}) {
           emitMetric('frame_dropped', { role, reason: 'desktop_absent', bytes: bytes.byteLength });
           return;
         }
-        forwardDataWithFaults(inst, channelId, DESKTOP_CHANNEL_ID, desktopWs, 'desktop', bytes);
+        forwardDataWithFaults(inst, ws, DESKTOP_CHANNEL_ID, desktopWs, 'desktop', bytes);
         return;
       }
 
@@ -858,21 +867,21 @@ export async function startStandinRelay(options = {}) {
         return;
       }
       const targetWs = inst.socketsByChannel.get(frame.channelId);
-      if (!targetWs) {
+      const targetMeta = targetWs && socketMeta.get(targetWs);
+      if (!targetMeta || targetMeta.connection !== frame.connection) {
         counters.framesDropped += 1;
         emitMetric('frame_dropped', {
           role: 'desktop',
-          reason: 'channel_absent',
+          reason: targetMeta ? 'connection_replaced' : 'channel_absent',
           bytes: frame.payload?.byteLength ?? 0
         });
         return;
       }
-      const targetMeta = socketMeta.get(targetWs);
-      const targetRole = targetMeta?.role ?? (frame.channelId === PAIR_CHANNEL_ID ? 'pair' : 'phone');
+      const targetRole = targetMeta.role;
 
       if (frame.kind === 'data') {
         const payload = frame.payload ?? new Uint8Array(0);
-        forwardDataWithFaults(inst, DESKTOP_CHANNEL_ID, frame.channelId, targetWs, targetRole, payload);
+        forwardDataWithFaults(inst, ws, frame.channelId, targetWs, targetRole, payload);
         return;
       }
       if (frame.kind === 'close') {
@@ -889,7 +898,7 @@ export async function startStandinRelay(options = {}) {
         inst.socketsByChannel.delete(channelId);
         emitMetric('ws_disconnect', { role, code });
         if (role === 'pair' || role === 'phone') {
-          notifyDesktopLifecycle(inst, channelId, 'close');
+          notifyDesktopLifecycle(inst, ws, 'close');
         }
       }
     };
