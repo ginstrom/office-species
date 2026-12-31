@@ -151,4 +151,13 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 - `noCamera` says to allow the camera in EN and JA. The nine draft languages keep only their first sentence.
 - Checks: typecheck #2414, sessions #2419, devices #2410, commands, app alerts and relay client in #2417 (its one failure was a syntax error in the sessions test, fixed in #2419), check:locales after the locale edits passed. The step's final runs on the committed head are in the worker's report.
 
+**Done since: a phone notices a desktop that vanished without closing.** With the page visible and 60 s of silence, `connection.ts` sends `opened` with the alert ID `still-there`. The desktop says any unknown ID back (`open`) and records nothing. No message at all within 10 s is a lost connection.
+- `ask` wouldn't do: the desktop writes a row for an ID it doesn't know, and `front` has no answer.
+- Nothing is sent while hidden. On return the phone already made a new connection at once, and still does.
+- Cost: at most one check and one answer a minute, so 30 minutes of viewing a day is at most 30 of each, 60 relay messages per phone.
+- `demo-phone.cjs`: during `silence` the phone now does lose the connection, after 70 s.
+- Checks: red #2464, green #2470, typecheck #2472.
+
+**Done since: the first reconnect wait is spread** over 1-5 s on both ends (`relayFirstWaitMaxMs`), where it was always 1 s. The second is 1-5 s and the third 2-5 s; from the fourth on nothing changed. Checks: red #2467, green #2476.
+
 **Left from the search:** `phone.pair.installTitle` and `phone.pair.install` look unused too (they weren't on the list). `tools/live-approval.cjs` still sends `pair`; it's in the list of tools to convert above.

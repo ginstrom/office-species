@@ -785,15 +785,20 @@ test('jittered backoff stays within 1s..60s and foreground/online reconnects imm
     }
   }
 
-const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  // The first wait is spread, so that a relay deploy doesn't bring every client back at once.
+  assert.deepEqual([0, 0.25, 0.5, 1].map((r) => computeJitteredBackoffMs(0, () => r)), [1000, 2000, 3000, 5000]);
+  assert.deepEqual([0, 1].map((r) => computeJitteredBackoffMs(4, () => r)), [8000, 16_000]);
+  assert.deepEqual([0, 1].map((r) => computeJitteredBackoffMs(9, () => r)), [30_000, 60_000]);
+
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   const peer = await startDesktopPeer(t, relay);
-  const p = createPhoneHarness(t, relay, { random: () => 1 });
+  const p = createPhoneHarness(t, relay, { random: () => 0.5 });
   await p.connection.start({ invitation: (await peer.createInvitation()).parsed });
   p.connection.confirmConnect();
   await linked(p, 'connected');
 
   await peer.disconnect();
-  // Trigger reconnect while desktop is absent -> relay opens, KK handshake times out -> desktop-unavailable + backoff 1000ms, 2000ms.
+  // Trigger reconnect while desktop is absent -> relay opens, KK handshake times out -> desktop-unavailable + backoff, 1-5 s both times.
   p.connection.offline();
   p.connection.online();
   // The timer starts before the socket opens, and a timeout before that is `relay-unavailable`.
@@ -801,12 +806,12 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   await until('handshake timeout timer', opened);
   p.clock.advance(15_000);
   await linked(p, 'desktop-unavailable');
-  assert.deepEqual(p.clock.waits(), [1000]);
-  p.clock.advance(1000);
+  assert.deepEqual(p.clock.waits(), [3000]);
+  p.clock.advance(3000);
   await until('second handshake timeout timer', opened);
   p.clock.advance(15_000);
   await linked(p, 'desktop-unavailable');
-  assert.deepEqual(p.clock.waits(), [2000]);
+  assert.deepEqual(p.clock.waits(), [3000]);
 
   await peer.connect();
   p.connection.online();

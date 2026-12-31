@@ -520,8 +520,13 @@ test('jittered backoff stays within 1s..60s, handles 429/503, and reconnectNow w
     }
   }
 
+  // The first wait is spread, so that a relay deploy doesn't bring every client back at once.
+  assert.deepEqual([0, 0.25, 0.5, 1].map((r) => computeJitteredBackoffMs(0, () => r)), [1000, 2000, 3000, 5000]);
+  assert.deepEqual([0, 1].map((r) => computeJitteredBackoffMs(4, () => r)), [8000, 16_000]);
+  assert.deepEqual([0, 1].map((r) => computeJitteredBackoffMs(9, () => r)), [30_000, 60_000]);
+
   const relay = await startRelay(t);
-  const env = createDesktopEnv(t, relay, { random: () => 1 });
+  const env = createDesktopEnv(t, relay, { random: () => 0.5 });
   await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
@@ -533,7 +538,7 @@ test('jittered backoff stays within 1s..60s, handles 429/503, and reconnectNow w
   // Force-close desktop socket -> enters reconnecting with 1s..60s backoff
   relay.forceClose('desktop');
   await until('reconnecting', () => env.client.status() === 'reconnecting' && env.clock.waits().length === 1);
-  assert.equal(env.clock.waits()[0], 1000);
+  assert.equal(env.clock.waits()[0], 3000);
 
   // Simulated OS sleep/wake reconnectNow cancels backoff and restores fresh Noise KK session
   env.client.reconnectNow();
@@ -557,7 +562,7 @@ test('jittered backoff stays within 1s..60s, handles 429/503, and reconnectNow w
   await errEnv.client.start();
   await until('quota-exceeded', () => errEnv.client.status() === 'quota-exceeded');
   mintStatus = 503;
-  errEnv.clock.advance(1000);
+  errEnv.clock.advance(5000);
   await until('unavailable', () => errEnv.client.status() === 'unavailable');
 });
 
@@ -850,11 +855,11 @@ test('a desktop that keeps closing the phone\'s channel gets one immediate retry
   await refused.start();
   await until('first backoff', () => refused.view().link === 'desktop-unavailable');
   assert.equal(opened, 2);
-  assert.deepEqual(clock.waits(), [1000]);
-  clock.advance(1000);
+  assert.deepEqual(clock.waits(), [5000]);
+  clock.advance(5000);
   await until('second backoff', () => refused.view().link === 'desktop-unavailable' && clock.waits().length === 1);
   assert.equal(opened, 3, 'no second immediate retry before a welcome');
-  assert.deepEqual(clock.waits(), [2000]);
+  assert.deepEqual(clock.waits(), [5000]);
 });
 
 test('a phone that connects too often is turned away by the desktop for a minute', async (t) => {

@@ -200,15 +200,19 @@ export function deriveRelayOrigin(pageOrigin: string, buildRelayOrigin?: string)
   return 'https://relay.officespecies.com';
 }
 
-/** Compute jittered exponential backoff strictly bounded within [1s, 60s] (`R2`). */
+/**
+ * Compute jittered exponential backoff strictly bounded within [1s, 60s] (`R2`). The first waits spread up to
+ * `relayFirstWaitMaxMs`, so that a relay deploy doesn't bring every client back at once.
+ */
 export function computeJitteredBackoffMs(attempt: number, randomFn: () => number = Math.random): number {
   const min = PHONE_LIMITS.relayBackoffMinMs;
   const max = PHONE_LIMITS.relayBackoffMaxMs;
   const safeAttempt = Math.max(0, Math.min(10, Math.floor(attempt)));
   const exp = Math.min(max, min * Math.pow(2, safeAttempt));
   const r = Math.min(1, Math.max(0, randomFn()));
-  const jittered = Math.round(exp * (0.5 + 0.5 * r));
-  return Math.min(max, Math.max(min, jittered));
+  const low = Math.max(min, exp / 2);
+  const high = Math.max(PHONE_LIMITS.relayFirstWaitMaxMs, exp);
+  return Math.round(low + (high - low) * r);
 }
 
 function toWsOrigin(httpOrigin: string): string {
