@@ -85,7 +85,7 @@ const MESSAGE_BYTES = 512;
 export const VIEW_BYTES = PHONE_LIMITS.relayFrameBytes - FRAME_BYTES - MESSAGE_BYTES;
 /** How much of a long text is kept in a view that's too large. */
 const CUT_CHARS = 40;
-/** How much of a finished job's history is kept in one: how it began, and how it ended. */
+/** How much of a job's history is kept in one: how it began, and how it went lately. */
 const FIRST_EVENTS = 1;
 const LAST_EVENTS = 3;
 
@@ -131,9 +131,11 @@ function cut(text: string): string {
   return letters.length > CUT_CHARS ? `${letters.slice(0, CUT_CHARS - 1).join('')}…` : text;
 }
 
-const shortHistory = (job: PhoneJob): PhoneJob => ({
-  ...job, events: [...job.events.slice(0, FIRST_EVENTS), ...job.events.slice(-LAST_EVENTS)]
-});
+/** The last stop stays too: it's what a stopped job waits for the person about. */
+function shortHistory(job: PhoneJob): PhoneJob {
+  const stop = job.events.map((e) => e.kind).lastIndexOf('stopped');
+  return { ...job, events: job.events.filter((_, i, all) => i < FIRST_EVENTS || i === stop || i >= all.length - LAST_EVENTS) };
+}
 
 /** What it asks the person stays whole. */
 const cutJob = (job: PhoneJob): PhoneJob => ({
@@ -158,9 +160,10 @@ interface Shown { snapshot: PhoneSnapshot; next: Map<string, Change>; text: Map<
 
 /**
  * The view as it's sent. One that's too large for the relay loses, until it fits, the middle of its finished
- * jobs' histories, then its oldest finished jobs, then the ends of long texts, then the oldest open jobs that
- * nobody waits for. A job left out is only absent: the phone hears `dropJob`, never an ending, and `office.left`
- * counts them. Each job is written once, and once more if it's shortened.
+ * jobs' histories, then its oldest finished jobs, then the middle of the open jobs' histories and last of those
+ * that wait for the person, then the ends of long texts, then the oldest open jobs that nobody waits for. A job
+ * left out is only absent: the phone hears `dropJob`, never an ending, and `office.left` counts them. Each job is
+ * written once, and once more if it's shortened.
  */
 function toFit(whole: PhoneSnapshot): Shown {
   const next = parts(whole);
@@ -171,11 +174,29 @@ function toFit(whole: PhoneSnapshot): Shown {
   const waits = waitsFor(whole);
   const oldestFirst = (at: (j: PhoneJob) => string, jobs: PhoneJob[]): PhoneJob[] => jobs.sort((a, b) => at(a).localeCompare(at(b)));
   const spare = whole.jobs.filter((j) => !waits(j));
+  /** The sizes of jobs with a shorter history, which are written again only once nothing more is taken from them. */
+  const unwritten = new Map<string, number>();
+  const bytesOf = (key: string): number => unwritten.get(key) ?? Buffer.byteLength(text.get(key)!);
   const replace = (key: string, change: Change): void => {
     const shorter = JSON.stringify(change);
-    size += Buffer.byteLength(shorter) - Buffer.byteLength(text.get(key)!);
+    size += Buffer.byteLength(shorter) - bytesOf(key);
     next.set(key, change);
     text.set(key, shorter);
+    unwritten.delete(key);
+  };
+  const shorten = (jobs: PhoneJob[]): void => {
+    for (const job of jobs) {
+      if (size <= VIEW_BYTES) return;
+      const short = shortHistory(job);
+      const kept = new Set(short.events);
+      // Each with its comma: the last event always stays.
+      const gone = job.events.reduce((sum, e) => sum + (kept.has(e) ? 0 : Buffer.byteLength(JSON.stringify(e)) + 1), 0);
+      if (!gone) continue;
+      const key = jobKey(job);
+      unwritten.set(key, bytesOf(key) - gone);
+      size -= gone;
+      next.set(key, { job: short });
+    }
   };
   let { office } = whole;
   const leaveOut = (jobs: PhoneJob[]): void => {
@@ -183,9 +204,10 @@ function toFit(whole: PhoneSnapshot): Shown {
       if (size <= VIEW_BYTES) return;
       const key = jobKey(job);
       // With its comma. The very last job has none, which leaves the size a byte too low: MESSAGE_BYTES has room.
-      size -= Buffer.byteLength(text.get(key)!) - '{"job":}'.length + 1;
+      size -= bytesOf(key) - '{"job":}'.length + 1;
       next.delete(key);
       text.delete(key);
+      unwritten.delete(key);
       // Each time, since the number takes room too.
       office = { ...office, left: (office.left ?? 0) + 1 };
       replace('office', { office });
@@ -193,26 +215,28 @@ function toFit(whole: PhoneSnapshot): Shown {
   };
 
   const finished = oldestFirst((j) => j.closedAt ?? j.openedAt, spare.filter((j) => j.state !== 'open'));
-  for (const job of finished) {
-    if (size <= VIEW_BYTES) break;
-    if (job.events.length > FIRST_EVENTS + LAST_EVENTS) replace(jobKey(job), { job: shortHistory(job) });
-  }
+  const open = oldestFirst((j) => j.openedAt, spare.filter((j) => j.state === 'open'));
+  shorten(finished);
   leaveOut(finished);
+  shorten(open);
+  shorten(oldestFirst((j) => j.openedAt, whole.jobs.filter(waits)));
   let { questions } = whole;
   if (size > VIEW_BYTES && questions.some((q) => q.earlier.length)) {
     questions = questions.map(cutEarlier);
     replace('questions', { questions });
   }
-  for (const job of oldestFirst((j) => j.openedAt, whole.jobs.filter((j) => next.has(jobKey(j))))) {
-    if (size <= VIEW_BYTES) break;
-    replace(jobKey(job), { job: cutJob(job) });
-  }
-  leaveOut(oldestFirst((j) => j.openedAt, spare.filter((j) => j.state === 'open')));
-
-  const jobs = whole.jobs.flatMap((j) => {
+  const left = (): PhoneJob[] => whole.jobs.flatMap((j) => {
     const change = next.get(jobKey(j));
     return change && 'job' in change ? [change.job] : [];
   });
+  for (const job of oldestFirst((j) => j.openedAt, left())) {
+    if (size <= VIEW_BYTES) break;
+    replace(jobKey(job), { job: cutJob(job) });
+  }
+  leaveOut(open);
+  for (const key of unwritten.keys()) text.set(key, JSON.stringify(next.get(key)));
+
+  const jobs = left();
   return { snapshot: { ...whole, office, questions, jobs }, next, text, tooLarge: size > VIEW_BYTES };
 }
 
