@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1 (unreleased)
+## 0.1.1
 
 - Fixed: on Linux, `md-run` could report LOST for a command that worked, when a Codex agent had no network access, and could fail when two agents used it at the same moment ([#59](https://github.com/ginstrom/office-species/issues/59))
 - Fixed: stop didn't stop a Codex agent. It went on running commands, and the phone said the stop had been applied. A stop also undid a pause. Now neither the agent nor its sub agents start a new command once you press stop, though one that's already running finishes. For Codex, the phone says it's applied when the turn has ended ([#51](https://github.com/ginstrom/office-species/issues/51))
