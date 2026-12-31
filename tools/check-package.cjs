@@ -192,6 +192,10 @@ async function main([program, ...before]) {
     if (open.length) throw new Error(`with phone access off, it listens on ${open.join(', ')}`);
     if (fs.readdirSync(at(DATA, 'phone')).join() !== 'office.json') throw new Error('with phone access off, it made phone files');
     console.log('ok  phone access off opens no port');
+    for (const name of ['config.json', 'harness.db']) {
+      if (!fs.existsSync(at(DATA, name)) || fs.existsSync(at(USER, name))) throw new Error(`${name} isn't in the data folder alone`);
+    }
+    console.log('ok  its files are in the data folder');
     await running.quit();
     const net_ = fs.existsSync(at('net.json')) ? fs.readFileSync(at('net.json'), 'utf8') : '';
     if (!net_) throw new Error('no network log was written');
