@@ -24,17 +24,44 @@ const {
   RELAY_FRAME_HEADER_BYTES
 } = loadTs('src/shared/phone/relayProtocol.ts');
 
+const {
+  ADMISSION,
+  DESKTOP_TOKEN_TTL_MS,
+  NO_COUNTS,
+  PAIRING_DISABLED,
+  addressBucket,
+  channelFrameRefusal,
+  decideRegistration,
+  extendedExpiry,
+  frameRefusal,
+  networkBucket,
+  nextExpiryCheck,
+  readLimits,
+  socketRefusal,
+  takeChange,
+  takeChannelFrames,
+  takeFrames,
+  takeHandshake,
+  usedPercent,
+  utcDay,
+  warningsDue
+} = loadTs('relay/src/admission.ts');
+
 const ROUTE_ID_RE = /^[A-Za-z0-9_-]{8,128}$/;
 const CHANNEL_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const TICKET_RE = /^[A-Za-z0-9_.-]{8,512}$/;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
 const DESKTOP_CHANNEL_ID = 'desktop';
-const DESKTOP_TOKEN_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+/** As in the Worker: phones take it for a desktop they can't reach. */
+const DESKTOP_GONE_CODE = 4005;
 const DEFAULT_TICKET_TTL_MS = 120_000;
 const MAX_TICKET_TTL_MS = 900_000;
 const PHONE_MAX_FRAMES_PER_SEC = 30;
 const DESKTOP_MAX_FRAMES_PER_SEC = 120;
+
+/** Rows the Worker writes for each. A registration's are in both of its objects, a change's its count and what changed. */
+const ROWS = { registration: 5, networkCount: 2, handshake: 1, change: 2, extension: 1 };
 
 const VALID_FAULT_MODES = new Set(['none', 'drop-next', 'duplicate-next', 'tamper-next', 'reorder-pair']);
 const textEncoder = new TextEncoder();
@@ -103,23 +130,6 @@ function toUint8Array(data) {
   return new Uint8Array(Buffer.from(data));
 }
 
-function buildInviteHashSet(inviteCodes) {
-  if (!inviteCodes) return null;
-  const rawList = Array.isArray(inviteCodes) ? inviteCodes : String(inviteCodes).split(',');
-  const hashes = new Set();
-  for (const raw of rawList) {
-    const entry = String(raw).trim();
-    if (!entry) continue;
-    if (entry.startsWith('sha256:')) {
-      const hex = entry.slice('sha256:'.length).toLowerCase();
-      if (SHA256_HEX_RE.test(hex)) hashes.add(hex);
-    } else {
-      hashes.add(sha256Hex(entry));
-    }
-  }
-  return hashes.size > 0 ? hashes : null;
-}
-
 function sendJson(res, status, body, extraHeaders = {}) {
   const json = JSON.stringify(body);
   res.writeHead(status, {
@@ -130,7 +140,11 @@ function sendJson(res, status, body, extraHeaders = {}) {
   res.end(json);
 }
 
-function rejectUpgrade(socket, status, errorCode) {
+function sendRefusal(res, refusal, extraHeaders = {}) {
+  sendJson(res, refusal.status, { error: refusal.error }, { ...extraHeaders, 'Retry-After': refusal.retryAfterSec });
+}
+
+function rejectUpgrade(socket, status, errorCode, retryAfterSec) {
   const statusText =
     status === 400
       ? 'Bad Request'
@@ -144,12 +158,15 @@ function rejectUpgrade(socket, status, errorCode) {
               ? 'Conflict'
               : status === 426
                 ? 'Upgrade Required'
-                : status === 503
-                  ? 'Service Unavailable'
-                  : 'Error';
+                : status === 429
+                  ? 'Too Many Requests'
+                  : status === 503
+                    ? 'Service Unavailable'
+                    : 'Error';
   const body = JSON.stringify({ error: errorCode });
+  const retryAfter = retryAfterSec === undefined ? '' : `Retry-After: ${retryAfterSec}\r\n`;
   socket.write(
-    `HTTP/1.1 ${status} ${statusText}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`
+    `HTTP/1.1 ${status} ${statusText}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(body)}\r\n${retryAfter}Connection: close\r\n\r\n${body}`
   );
   socket.destroy();
 }
@@ -172,15 +189,19 @@ async function readJsonBody(req) {
 /**
  * Start the local Node stand-in relay implementing the exact `X2` & `X3` contract,
  * plus fault injection for automated tests and local emulator verification.
+ *
+ * It admits by the Worker's own policy (../src/admission.ts), but counts every request instead of
+ * sampling, and believes a CF-Connecting-IP header, so that one machine can stand for many addresses.
  */
 export async function startStandinRelay(options = {}) {
   const host = options.host ?? '127.0.0.1';
   const port = options.port ?? 0;
   const allowedPwaOrigin = options.allowedPwaOrigin ?? 'http://127.0.0.1:8788';
   const signingKey = options.signingKey ?? randomBytes(32).toString('hex');
-  const configuredInviteHashes = buildInviteHashSet(options.inviteCodes);
-  const usedInviteHashes = new Set();
   const onLog = options.onLog ?? null;
+  const limits = { ...readLimits({}), ...options.limits };
+  const emptyDay = (day) => ({ day, registrations: 0, byAddress: new Map(), byNetwork: new Map(), worker: 0, object: 0, rows: 0, warned: 0 });
+  let dayCounts = emptyDay(utcDay(Date.now()));
   let pairingKillSwitch = Boolean(options.pairingKillSwitch);
 
   const installations = new Map(); // routeId -> InstallationState
@@ -203,10 +224,110 @@ export async function startStandinRelay(options = {}) {
   function emitMetric(event, fields = {}) {
     if (!onLog) return;
     const entry = { ts: Date.now(), event };
-    for (const key of ['role', 'outcome', 'reason', 'status', 'code', 'frames', 'bytes', 'closedCount', 'fault']) {
+    for (const key of ['role', 'outcome', 'reason', 'status', 'code', 'frames', 'bytes', 'closedCount', 'fault', 'percent', 'workerRequests', 'objectRequests', 'rowsWritten']) {
       if (fields[key] !== undefined) entry[key] = fields[key];
     }
     onLog(JSON.stringify(entry));
+  }
+
+  function today() {
+    const day = utcDay(Date.now());
+    if (dayCounts.day !== day) dayCounts = emptyDay(day);
+    return dayCounts;
+  }
+
+  function noteUse(worker, object, rows = 0) {
+    const day = today();
+    day.worker += worker;
+    day.object += object;
+    day.rows += rows;
+    for (const percent of warningsDue(usedPercent(day, limits), day.warned)) {
+      day.warned = percent;
+      emitMetric('budget_warning', {
+        percent,
+        workerRequests: day.worker,
+        objectRequests: Math.round(day.object),
+        rowsWritten: Math.round(day.rows)
+      });
+    }
+  }
+
+  function admitRegistration(address) {
+    const now = Date.now();
+    const day = today();
+    const bucket = addressBucket(address);
+    const fromAddress = day.byAddress.get(bucket) ?? [];
+    const network = networkBucket(address);
+    const fromNetwork = day.byNetwork.get(network) ?? 0;
+    const refusal = decideRegistration({ now, fromAddress, fromNetwork, registrationsToday: day.registrations, usage: day, limits });
+    if (refusal) return refusal;
+    day.byAddress.set(bucket, [...fromAddress, now]);
+    if (network) day.byNetwork.set(network, fromNetwork + 1);
+    day.registrations += 1;
+    noteUse(0, 0, ROWS.registration + (network ? ROWS.networkCount : 0));
+    return null;
+  }
+
+  /** The refusal for one socket too many on this channel, or null with the handshake counted. */
+  function refuseConnection(inst, role, channelId) {
+    const ownSockets = [...inst.sockets].filter((ws) => socketMeta.get(ws).channelId === channelId).length;
+    const refusal =
+      frameRefusal(inst.counts, limits, Date.now()) ??
+      channelFrameRefusal(inst.counts, limits, role, channelId, Date.now()) ??
+      socketRefusal(role, ownSockets);
+    if (refusal) return refusal;
+    const taken = takeHandshake(inst.counts, role, channelId, Date.now());
+    if (!taken.ok) return taken.refusal;
+    inst.counts = taken.counts;
+    noteUse(0, 0, ROWS.handshake);
+    return null;
+  }
+
+  /** Counts a frame by itself, where the Worker counts 500 at a time. False when it used up the route's day. */
+  function countFrame(inst) {
+    noteUse(0, 1 / ADMISSION.messagesPerRequest, 1 / ADMISSION.framesPerCount);
+    inst.counts = takeFrames(inst.counts, 1, Date.now());
+    if (!frameRefusal(inst.counts, limits, Date.now())) return true;
+    const closedCount = inst.socketsByChannel.size;
+    for (const ws of inst.socketsByChannel.values()) closeSocketSafely(ws, 4029, 'daily frame limit');
+    inst.socketsByChannel.clear();
+    emitMetric('route_frame_limit', { outcome: 'rejected', closedCount });
+    return false;
+  }
+
+  /** Counts a frame from or to a phone or pairing, by itself too. False when it used up that channel's day, and closed it alone. */
+  function countChannelFrame(inst, ws, role, channelId) {
+    noteUse(0, 0, 1 / ADMISSION.channelFramesPerCount);
+    inst.counts = takeChannelFrames(inst.counts, role, channelId, 1, Date.now());
+    if (!channelFrameRefusal(inst.counts, limits, role, channelId, Date.now())) return true;
+    emitMetric('channel_frame_limit', { role, outcome: 'rejected' });
+    dropSocket(inst, ws, channelId, role, 4029, 'daily frame limit');
+    return false;
+  }
+
+  /** Does what the Worker's alarm does, but only when somebody asks for the route: no timer runs for 180 days. */
+  function findInstallation(routeId) {
+    const inst = installations.get(routeId);
+    if (!inst || Date.now() < inst.checkAt) return inst;
+    const socketOpen = [...inst.sockets].some((ws) => ws.readyState === ws.OPEN);
+    inst.checkAt = nextExpiryCheck(inst.expiresAt, Date.now(), socketOpen);
+    if (inst.checkAt !== null) return inst;
+    installations.delete(routeId);
+    emitMetric('installation_expired', { outcome: 'ok' });
+    return undefined;
+  }
+
+  function refuseChange(inst) {
+    const taken = takeChange(inst.counts, Date.now());
+    if (!taken.ok) return taken.refusal;
+    inst.counts = taken.counts;
+    noteUse(0, 0, ROWS.change);
+    return null;
+  }
+
+  function rejectConnection(socket, role, refusal) {
+    emitMetric('ws_connect_rejected', { role, outcome: 'rejected', reason: refusal.error, status: refusal.status });
+    rejectUpgrade(socket, refusal.status, refusal.error, refusal.retryAfterSec);
   }
 
   function signTicket({ routeId, role, channelId, epoch, ttlMs = DEFAULT_TICKET_TTL_MS }) {
@@ -274,7 +395,7 @@ export async function startStandinRelay(options = {}) {
     if (obj.exp - nowMs > MAX_TICKET_TTL_MS) {
       return { ok: false, reason: 'invalid_claims' };
     }
-    const inst = installations.get(obj.r);
+    const inst = findInstallation(obj.r);
     if (!inst || inst.epoch !== obj.ep) {
       return { ok: false, reason: 'ticket_invalidated' };
     }
@@ -310,12 +431,21 @@ export async function startStandinRelay(options = {}) {
     desktopWs.send(frame, { binary: true });
   }
 
-  function dropSocket(inst, ws, channelId, role, code, reason, notifyDesktop = true) {
-    if (inst.socketsByChannel.get(channelId) === ws) {
+  /** The desktop is gone: its phones and pairing would wait for it in vain. */
+  function closePhones(inst) {
+    for (const [channelId, ws] of inst.socketsByChannel) {
+      if (channelId === DESKTOP_CHANNEL_ID) continue;
       inst.socketsByChannel.delete(channelId);
+      closeSocketSafely(ws, DESKTOP_GONE_CODE, 'desktop gone');
     }
+  }
+
+  function dropSocket(inst, ws, channelId, role, code, reason, notifyDesktop = true) {
+    const current = inst.socketsByChannel.get(channelId) === ws;
+    if (current) inst.socketsByChannel.delete(channelId);
     closeSocketSafely(ws, code, reason);
     emitMetric('ws_disconnect', { role, code, reason });
+    if (current && role === 'desktop') closePhones(inst);
     if (notifyDesktop && (role === 'pair' || role === 'phone')) {
       notifyDesktopLifecycle(inst, ws, 'close');
     }
@@ -431,32 +561,17 @@ export async function startStandinRelay(options = {}) {
       return;
     }
 
-    if (configuredInviteHashes) {
-      const inviteHeader = req.headers['x-invite-code'];
-      const provided = typeof inviteHeader === 'string' ? inviteHeader.trim() : '';
-      if (provided.length < 4 || provided.length > 128) {
-        emitMetric('register', { outcome: 'rejected', reason: 'invalid_invite', status: 403 });
-        sendJson(res, 403, { error: 'invalid_invite' });
-        return;
-      }
-      const providedHash = sha256Hex(provided);
-      let matched = false;
-      for (const candidate of configuredInviteHashes) {
-        if (constantTimeEqual(providedHash, candidate)) {
-          matched = true;
-        }
-      }
-      if (!matched) {
-        emitMetric('register', { outcome: 'rejected', reason: 'invalid_invite', status: 403 });
-        sendJson(res, 403, { error: 'invalid_invite' });
-        return;
-      }
-      if (usedInviteHashes.has(providedHash)) {
-        emitMetric('register', { outcome: 'rejected', reason: 'invite_used', status: 403 });
-        sendJson(res, 403, { error: 'invite_used' });
-        return;
-      }
-      usedInviteHashes.add(providedHash);
+    if (pairingKillSwitch) {
+      emitMetric('kill_switch_blocked', { outcome: 'rejected', reason: 'kill_switch', status: PAIRING_DISABLED.status });
+      sendRefusal(res, PAIRING_DISABLED);
+      return;
+    }
+
+    const refusal = admitRegistration(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress);
+    if (refusal) {
+      emitMetric('register', { outcome: 'rejected', reason: refusal.error, status: refusal.status });
+      sendRefusal(res, refusal);
+      return;
     }
 
     const routeId = randomBase64Url(24);
@@ -468,9 +583,12 @@ export async function startStandinRelay(options = {}) {
       routeId,
       desktopTokenHash,
       expiresAt,
+      checkAt: nextExpiryCheck(expiresAt, Date.now(), false),
       epoch: 1,
       channels: new Map(),
-      socketsByChannel: new Map()
+      socketsByChannel: new Map(),
+      sockets: new Set(), // closing ones too
+      counts: NO_COUNTS
     });
     counters.registrations += 1;
     emitMetric('register', { outcome: 'ok', status: 201 });
@@ -552,10 +670,10 @@ export async function startStandinRelay(options = {}) {
       return;
     }
 
-    const inst = installations.get(routeId);
+    const inst = findInstallation(routeId);
     if (!inst) {
-      emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unknown_route', status: 404 });
-      sendJson(res, 404, { error: 'unknown_route' }, cors);
+      emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unknown_route', status: 401 });
+      sendJson(res, 401, { error: 'unauthorized' }, cors);
       return;
     }
 
@@ -568,6 +686,11 @@ export async function startStandinRelay(options = {}) {
 
     if (isDesktop) {
       if (role === 'desktop') {
+        const extended = extendedExpiry(inst.expiresAt, now);
+        if (extended !== null) {
+          inst.expiresAt = extended;
+          noteUse(0, 0, ROWS.extension);
+        }
         const signed = signTicket({
           routeId,
           role: 'desktop',
@@ -581,6 +704,12 @@ export async function startStandinRelay(options = {}) {
       }
 
       if (role === 'pair') {
+        const capped = channelFrameRefusal(inst.counts, limits, 'pair', PAIR_CHANNEL_ID, now);
+        if (capped) {
+          emitMetric('ticket_mint', { role: 'pair', outcome: 'rejected', reason: capped.error });
+          sendRefusal(res, capped, cors);
+          return;
+        }
         const signed = signTicket({
           routeId,
           role: 'pair',
@@ -611,7 +740,19 @@ export async function startStandinRelay(options = {}) {
           sendJson(res, 403, { error: 'channel_revoked' }, cors);
           return;
         }
-        if (typeof body.renewalTokenHash === 'string') {
+        const capped = channelFrameRefusal(inst.counts, limits, 'phone', channelId, now);
+        if (capped) {
+          emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: capped.error });
+          sendRefusal(res, capped, cors);
+          return;
+        }
+        if (typeof body.renewalTokenHash === 'string' && body.renewalTokenHash !== existing.renewalTokenHash) {
+          const refusal = refuseChange(inst);
+          if (refusal) {
+            emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
+            sendRefusal(res, refusal, cors);
+            return;
+          }
           existing.renewalTokenHash = body.renewalTokenHash;
         }
       } else {
@@ -622,6 +763,12 @@ export async function startStandinRelay(options = {}) {
         if (activeCount >= PHONE_LIMITS.phones) {
           emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_limit_reached' });
           sendJson(res, 409, { error: 'channel_limit_reached' }, cors);
+          return;
+        }
+        const refusal = refuseChange(inst);
+        if (refusal) {
+          emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
+          sendRefusal(res, refusal, cors);
           return;
         }
         let storedHash;
@@ -656,7 +803,7 @@ export async function startStandinRelay(options = {}) {
       return;
     }
 
-    // Phone renewal flow
+    // Phone renewal flow. Refusals look the same until the token is checked, like the Worker's
     if (role !== 'phone') {
       emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unauthorized' });
       sendJson(res, 401, { error: 'unauthorized' }, cors);
@@ -665,7 +812,7 @@ export async function startStandinRelay(options = {}) {
     const channelId = typeof body.channelId === 'string' ? body.channelId : null;
     if (!channelId || !isValidChannelForRole('phone', channelId)) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'invalid_channel' });
-      sendJson(res, 400, { error: 'invalid_channel' }, cors);
+      sendJson(res, 401, { error: 'unauthorized' }, cors);
       return;
     }
     const ch = inst.channels.get(channelId);
@@ -676,12 +823,20 @@ export async function startStandinRelay(options = {}) {
     }
     if (ch.revoked) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_revoked' });
-      sendJson(res, 403, { error: 'channel_revoked' }, cors);
+      sendJson(res, 401, { error: 'unauthorized' }, cors);
       return;
     }
     if (!ch.renewalTokenHash || !constantTimeEqual(tokenHash, ch.renewalTokenHash)) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'invalid_renewal_token' });
       sendJson(res, 401, { error: 'unauthorized' }, cors);
+      return;
+    }
+
+    const refusal =
+      frameRefusal(inst.counts, limits, now) ?? channelFrameRefusal(inst.counts, limits, 'phone', channelId, now);
+    if (refusal) {
+      emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
+      sendRefusal(res, refusal, cors);
       return;
     }
 
@@ -721,7 +876,7 @@ export async function startStandinRelay(options = {}) {
       sendJson(res, 400, { error: 'invalid_route' });
       return null;
     }
-    const inst = installations.get(routeId);
+    const inst = findInstallation(routeId);
     if (!inst || inst.expiresAt <= Date.now() || !constantTimeEqual(sha256Hex(token), inst.desktopTokenHash)) {
       sendJson(res, 401, { error: 'unauthorized' });
       return null;
@@ -736,8 +891,14 @@ export async function startStandinRelay(options = {}) {
       sendJson(res, 400, { error: 'invalid_channel' });
       return;
     }
-    if (channelId !== PAIR_CHANNEL_ID) {
+    const known = inst.channels.get(channelId);
+    if (known && !known.revoked) {
+      // Put back at the end, so that the first revoked ones are the oldest.
+      inst.channels.delete(channelId);
       inst.channels.set(channelId, { renewalTokenHash: null, revoked: true });
+      const revoked = [...inst.channels].filter(([, ch]) => ch.revoked);
+      for (const [id] of revoked.slice(0, -ADMISSION.revokedChannelsKept)) inst.channels.delete(id);
+      noteUse(0, 0, 1);
     }
     let closedCount = 0;
     const active = inst.socketsByChannel.get(channelId);
@@ -754,6 +915,11 @@ export async function startStandinRelay(options = {}) {
   async function handleReset(req, res, url) {
     const inst = await resolveRouteAndVerifyDesktop(req, res, url);
     if (!inst) return;
+    const refusal = refuseChange(inst);
+    if (refusal) {
+      sendRefusal(res, refusal);
+      return;
+    }
 
     let closedCount = 0;
     for (const ws of inst.socketsByChannel.values()) {
@@ -761,6 +927,7 @@ export async function startStandinRelay(options = {}) {
       closedCount += 1;
     }
     inst.socketsByChannel.clear();
+    noteUse(0, 0, inst.channels.size);
     inst.channels.clear();
     inst.epoch += 1;
 
@@ -799,6 +966,7 @@ export async function startStandinRelay(options = {}) {
       rateCount: 0
     });
 
+    inst.sockets.add(ws);
     const previous = inst.socketsByChannel.get(channelId);
     if (previous && previous !== ws) {
       inst.socketsByChannel.delete(channelId);
@@ -831,6 +999,8 @@ export async function startStandinRelay(options = {}) {
         dropSocket(inst, ws, channelId, role, 1003, 'binary frames required');
         return;
       }
+      if (!countFrame(inst)) return;
+      if (role !== 'desktop' && !countChannelFrame(inst, ws, role, channelId)) return;
 
       const bytes = toUint8Array(raw);
       if (bytes.byteLength === 0 || bytes.byteLength > PHONE_LIMITS.relayFrameBytes) {
@@ -878,6 +1048,7 @@ export async function startStandinRelay(options = {}) {
         return;
       }
       const targetRole = targetMeta.role;
+      if (!countChannelFrame(inst, targetWs, targetRole, frame.channelId)) return;
 
       if (frame.kind === 'data') {
         const payload = frame.payload ?? new Uint8Array(0);
@@ -899,16 +1070,22 @@ export async function startStandinRelay(options = {}) {
         emitMetric('ws_disconnect', { role, code });
         if (role === 'pair' || role === 'phone') {
           notifyDesktopLifecycle(inst, ws, 'close');
+        } else {
+          closePhones(inst);
         }
       }
     };
 
-    ws.on('close', (code) => handleTeardown(code));
+    ws.on('close', (code) => {
+      inst.sockets.delete(ws);
+      handleTeardown(code);
+    });
     ws.on('error', () => handleTeardown(1011));
   }
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    noteUse(1, req.method === 'POST' ? 1 : 0);
 
     if (req.method === 'GET' && url.pathname === '/v1/health') {
       sendJson(res, 200, { ok: true });
@@ -940,6 +1117,7 @@ export async function startStandinRelay(options = {}) {
 
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    noteUse(1, 1);
 
     if (url.pathname === '/v1/ws/desktop') {
       emitMetric('ws_connect_attempt', { role: 'desktop' });
@@ -983,9 +1161,14 @@ export async function startStandinRelay(options = {}) {
         rejectUpgrade(socket, 403, 'route_mismatch');
         return;
       }
-      const inst = installations.get(routeId);
+      const inst = findInstallation(routeId);
       if (!inst) {
         rejectUpgrade(socket, 404, 'unknown_route');
+        return;
+      }
+      const refusal = refuseConnection(inst, 'desktop', DESKTOP_CHANNEL_ID);
+      if (refusal) {
+        rejectConnection(socket, 'desktop', refusal);
         return;
       }
       wss.handleUpgrade(req, socket, head, (ws) => {
@@ -1042,7 +1225,7 @@ export async function startStandinRelay(options = {}) {
         rejectUpgrade(socket, 503, 'pairing_disabled');
         return;
       }
-      const inst = installations.get(routeId);
+      const inst = findInstallation(routeId);
       if (!inst) {
         rejectUpgrade(socket, 404, 'unknown_route');
         return;
@@ -1064,6 +1247,11 @@ export async function startStandinRelay(options = {}) {
             return;
           }
         }
+      }
+      const refusal = refuseConnection(inst, role, channelId);
+      if (refusal) {
+        rejectConnection(socket, role, refusal);
+        return;
       }
       wss.handleUpgrade(req, socket, head, (ws) => {
         emitMetric('ws_connect_accepted', { role, outcome: 'ok', status: 101 });
@@ -1163,15 +1351,13 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     options: {
       host: { type: 'string', default: '127.0.0.1' },
       port: { type: 'string', default: '8787' },
-      'pwa-origin': { type: 'string', default: 'http://127.0.0.1:8788' },
-      invite: { type: 'string' }
+      'pwa-origin': { type: 'string', default: 'http://127.0.0.1:8788' }
     }
   });
   startStandinRelay({
     host: values.host,
     port: Number(values.port),
-    allowedPwaOrigin: values['pwa-origin'],
-    inviteCodes: values.invite
+    allowedPwaOrigin: values['pwa-origin']
   })
     .then((relay) => {
       console.log(`[standin] Listening at ${relay.relayOrigin} (allowed PWA origin: ${values['pwa-origin']})`);

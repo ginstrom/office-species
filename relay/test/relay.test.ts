@@ -122,11 +122,8 @@ class WsClient {
   }
 }
 
-async function registerInstallation(inviteCode = 'pilot-invite-01') {
-  const res = await SELF.fetch('https://relay.example.test/v1/register', {
-    method: 'POST',
-    headers: { 'X-Invite-Code': inviteCode }
-  });
+async function registerInstallation() {
+  const res = await SELF.fetch('https://relay.example.test/v1/register', { method: 'POST' });
   expect(res.status).toBe(201);
   return (await res.json()) as { routeId: string; desktopToken: string; expiresAt: number };
 }
@@ -191,37 +188,20 @@ describe('Office Species Relay', () => {
     await reset();
   });
 
-  it('gates POST /v1/register on single-use X-Invite-Code and returns routeId, desktopToken, expiresAt', async () => {
-    const missing = await SELF.fetch('https://relay.example.test/v1/register', { method: 'POST' });
-    expect(missing.status).toBe(403);
-
-    const invalid = await SELF.fetch('https://relay.example.test/v1/register', {
-      method: 'POST',
-      headers: { 'X-Invite-Code': 'wrong-invite-code' }
-    });
-    expect(invalid.status).toBe(403);
-
-    const ok = await SELF.fetch('https://relay.example.test/v1/register', {
-      method: 'POST',
-      headers: { 'X-Invite-Code': 'pilot-invite-01' }
-    });
-    expect(ok.status).toBe(201);
-    const body = (await ok.json()) as { routeId: string; desktopToken: string; expiresAt: number };
-    expect(body.routeId).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
-    expect(body.desktopToken).toMatch(/^[A-Za-z0-9_-]{32,128}$/);
-    expect(body.expiresAt).toBeGreaterThan(Date.now());
-
-    // Reusing the same single-use invite code must fail.
-    const reuse = await SELF.fetch('https://relay.example.test/v1/register', {
-      method: 'POST',
-      headers: { 'X-Invite-Code': 'pilot-invite-01' }
-    });
-    expect(reuse.status).toBe(403);
+  it('registers without an invite code, ignores one, and returns routeId, desktopToken, expiresAt', async () => {
+    for (const headers of [{}, { 'X-Invite-Code': 'wrong-invite-code' }] as Array<Record<string, string>>) {
+      const ok = await SELF.fetch('https://relay.example.test/v1/register', { method: 'POST', headers });
+      expect(ok.status).toBe(201);
+      const body = (await ok.json()) as { routeId: string; desktopToken: string; expiresAt: number };
+      expect(body.routeId).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
+      expect(body.desktopToken).toMatch(/^[A-Za-z0-9_-]{32,128}$/);
+      expect(body.expiresAt).toBeGreaterThan(Date.now());
+    }
   });
 
   it('rejects missing/wrong Origin, cookies, expired tickets, wrong role, and wrong routeId at Worker before reaching DO', async () => {
-    const { routeId, desktopToken } = await registerInstallation('pilot-invite-01');
-    const other = await registerInstallation('pilot-invite-02');
+    const { routeId, desktopToken } = await registerInstallation();
+    const other = await registerInstallation();
 
     const desktopTicketRes = await mintTicket(routeId, desktopToken, 'desktop');
     expect(desktopTicketRes.status).toBe(200);
@@ -278,6 +258,7 @@ describe('Office Species Relay', () => {
       routeId,
       role: 'pair',
       channelId: PAIR_CHANNEL_ID,
+      epoch: 1,
       nowMs: Date.now() - 120_000,
       ttlMs: 60_000
     });
@@ -361,7 +342,7 @@ describe('Office Species Relay', () => {
   });
 
   it('multiplexes desktop <-> pair & phones, isolates channels (never broadcasts between phones), and echoes subprotocol', async () => {
-    const { routeId, desktopToken } = await registerInstallation('pilot-invite-01');
+    const { routeId, desktopToken } = await registerInstallation();
     const desktopTicket = ((await (await mintTicket(routeId, desktopToken, 'desktop')).json()) as { ticket: string }).ticket;
 
     const phoneARes = await mintTicket(routeId, desktopToken, 'phone', 'phoneA');
@@ -427,7 +408,7 @@ describe('Office Species Relay', () => {
   });
 
   it('enforces max 5 paired phones, channel revocation, and full installation reset', async () => {
-    const { routeId, desktopToken } = await registerInstallation('pilot-invite-01');
+    const { routeId, desktopToken } = await registerInstallation();
     const desktopTicket = ((await (await mintTicket(routeId, desktopToken, 'desktop')).json()) as { ticket: string }).ticket;
 
     const renewals: Array<{ channelId: string; ticket: string; renewalToken: string }> = [];
@@ -461,7 +442,7 @@ describe('Office Species Relay', () => {
     const renewRevoked = await mintTicket(routeId, renewals[0].renewalToken, 'phone', 'ch-1', {
       Origin: ALLOWED_ORIGIN
     });
-    expect(renewRevoked.status).toBe(403);
+    expect(renewRevoked.status).toBe(401);
 
     const reconnectRevoked = await connectPhoneWs(routeId, renewals[0].ticket);
     expect(reconnectRevoked.res.status).toBe(403);
@@ -492,12 +473,42 @@ describe('Office Species Relay', () => {
     expect(newDesktopMint.status).toBe(200);
   });
 
-  it('disconnects sockets exceeding frame size, send rate, or pending buffer bounds', async () => {
-    const { routeId, desktopToken } = await registerInstallation('pilot-invite-01');
+  it('answers a caller without a valid token the same, whatever exists', async () => {
+    const { routeId, desktopToken } = await registerInstallation();
+    const made: string[] = [];
+    for (const channelId of ['live', 'revoked']) {
+      const res = await mintTicket(routeId, desktopToken, 'phone', channelId);
+      made.push(((await res.json()) as { renewalToken: string }).renewalToken);
+    }
+    const revoked = await SELF.fetch(`https://relay.example.test/v1/channels/revoked/revoke?route=${routeId}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${desktopToken}` }
+    });
+    expect(revoked.status).toBe(200);
+
+    const wrong = 'x'.repeat(43);
+    for (const headers of [{}, { Origin: ALLOWED_ORIGIN }] as Array<Record<string, string>>) {
+      const refused = [
+        await mintTicket(routeId, made[1], 'phone', 'revoked', headers),
+        await mintTicket(routeId, made[0], 'phone', 'revoked', headers)
+      ];
+      for (const route of [routeId, 'unknownRoute12345']) {
+        for (const role of ['desktop', 'pair'] as const) refused.push(await mintTicket(route, wrong, role, undefined, headers));
+        for (const channelId of ['live', 'revoked', 'unknown', 'not valid', 'desktop', undefined]) {
+          refused.push(await mintTicket(route, wrong, 'phone', channelId, headers));
+        }
+      }
+      const answers = await Promise.all(refused.map(async (res) =>
+        JSON.stringify([res.status, await res.text(), [...res.headers]])));
+      expect(new Set(answers).size).toBe(1);
+      expect(JSON.parse(answers[0]).slice(0, 2)).toEqual([401, '{"error":"unauthorized"}']);
+    }
+  });
+
+  it('disconnects sockets exceeding frame size or send rate', async () => {
+    const { routeId, desktopToken } = await registerInstallation();
     const desktopTicket = ((await (await mintTicket(routeId, desktopToken, 'desktop')).json()) as { ticket: string }).ticket;
     const phone1Data = (await (await mintTicket(routeId, desktopToken, 'phone', 'p1')).json()) as { ticket: string };
     const phone2Data = (await (await mintTicket(routeId, desktopToken, 'phone', 'p2')).json()) as { ticket: string };
-    const phone3Data = (await (await mintTicket(routeId, desktopToken, 'phone', 'p3')).json()) as { ticket: string };
 
     const desktopWs = await connectDesktopWs(routeId, desktopTicket);
     const p1 = (await connectPhoneWs(routeId, phone1Data.ticket)).client!;
@@ -533,28 +544,32 @@ describe('Office Species Relay', () => {
     }
     expect(sawP2Close).toBe(true);
 
-    // 3. Slow consumer (bufferedAmount > relayPendingBytes) is disconnected instead of queueing
-    const p3 = (await connectPhoneWs(routeId, phone3Data.ticket)).client!;
-    const openP3 = decodeRelayFrame(toBytes(await desktopWs.nextMessage()));
+    desktopWs.close(1000);
+  });
+
+  // The value is made up: the runtime these tests use doesn't report one. Nothing relies on this check.
+  it('drops a socket as an extra, should a runtime report too much waiting for it', async () => {
+    const { routeId, desktopToken } = await registerInstallation();
+    const desktopTicket = ((await (await mintTicket(routeId, desktopToken, 'desktop')).json()) as { ticket: string }).ticket;
+    const phoneData = (await (await mintTicket(routeId, desktopToken, 'phone', 'p1')).json()) as { ticket: string };
+    const desktopWs = await connectDesktopWs(routeId, desktopTicket);
+    const phone = (await connectPhoneWs(routeId, phoneData.ticket)).client!;
+    const open = decodeRelayFrame(toBytes(await desktopWs.nextMessage()));
     const stub = env.INSTALLATION.get(env.INSTALLATION.idFromName(`route:${routeId}`));
-    await runInDurableObject(stub, async (_instance, state) => {
-      const p3Server = state.getWebSockets('ch:p3')[0];
-      expect(p3Server).toBeTruthy();
-      Object.defineProperty(p3Server, 'bufferedAmount', {
+    await runInDurableObject(stub, (_instance, state) => {
+      Object.defineProperty(state.getWebSockets('ch:p1')[0], 'bufferedAmount', {
         configurable: true,
         get: () => PHONE_LIMITS.relayPendingBytes + 1
       });
     });
-
-    const p3Closed = p3.waitForClose();
-    desktopWs.send(encodeRelayFrame({ channelId: 'p3', connection: openP3!.connection, kind: 'data', payload: new Uint8Array([7, 8, 9]) }));
-    expect((await p3Closed).code).toBe(1008);
-
+    const closed = phone.waitForClose();
+    desktopWs.send(encodeRelayFrame({ channelId: 'p1', connection: open!.connection, kind: 'data', payload: new Uint8Array([7]) }));
+    expect((await closed).code).toBe(1008);
     desktopWs.close(1000);
   });
 
   it('enforces PAIRING_KILL_SWITCH=true on pairing tickets/sockets while keeping existing paired channels working', async () => {
-    const { routeId, desktopToken } = await registerInstallation('pilot-invite-01');
+    const { routeId, desktopToken } = await registerInstallation();
     const desktopTicket = ((await (await mintTicket(routeId, desktopToken, 'desktop')).json()) as { ticket: string }).ticket;
     const preMintedPairTicket = ((await (await mintTicket(routeId, desktopToken, 'pair')).json()) as { ticket: string }).ticket;
     const phoneData = (await (await mintTicket(routeId, desktopToken, 'phone', 'existing1')).json()) as {
@@ -618,7 +633,7 @@ describe('Office Species Relay', () => {
   });
 
   it('rebuilds live channel map from hibernated WebSockets on DO wake', async () => {
-    const { routeId, desktopToken } = await registerInstallation('pilot-invite-01');
+    const { routeId, desktopToken } = await registerInstallation();
     const desktopTicket = ((await (await mintTicket(routeId, desktopToken, 'desktop')).json()) as { ticket: string }).ticket;
     const phoneAData = (await (await mintTicket(routeId, desktopToken, 'phone', 'hibA')).json()) as { ticket: string };
     const phoneBData = (await (await mintTicket(routeId, desktopToken, 'phone', 'hibB')).json()) as { ticket: string };
@@ -656,7 +671,7 @@ describe('Office Species Relay', () => {
 
   /** A desktop and a phone channel whose first socket was replaced by a second. */
   async function replacedPhone(channelId: string) {
-    const { routeId, desktopToken } = await registerInstallation('pilot-invite-01');
+    const { routeId, desktopToken } = await registerInstallation();
     const ticket = async (role: 'desktop' | 'phone') =>
       ((await (await mintTicket(routeId, desktopToken, role, role === 'phone' ? channelId : undefined)).json()) as { ticket: string }).ticket;
     const stub = env.INSTALLATION.get(env.INSTALLATION.idFromName(`route:${routeId}`));
@@ -710,7 +725,7 @@ describe('Office Species Relay', () => {
   });
 
   it('keeps the newest connection of a channel on wake, and numbers the next one above it', async () => {
-    const { routeId, desktopToken } = await registerInstallation('pilot-invite-01');
+    const { routeId, desktopToken } = await registerInstallation();
     const ticketFor = async (role: 'desktop' | 'phone', channelId?: string) =>
       ((await (await mintTicket(routeId, desktopToken, role, channelId)).json()) as { ticket: string }).ticket;
     const desktopWs = await connectDesktopWs(routeId, await ticketFor('desktop'));
@@ -750,7 +765,7 @@ describe('Office Species Relay', () => {
     next.close(1000);
   });
 
-  it('never logs tokens, invite codes, routeIds, channelIds, origins, or binary payloads', async () => {
+  it('never logs tokens, routeIds, channelIds, origins, or binary payloads', async () => {
     const loggedLines: string[] = [];
     const origLog = console.log;
     vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
@@ -758,8 +773,7 @@ describe('Office Species Relay', () => {
       origLog(...args);
     });
 
-    const invite = 'pilot-invite-03';
-    const { routeId, desktopToken } = await registerInstallation(invite);
+    const { routeId, desktopToken } = await registerInstallation();
     const desktopTicket = ((await (await mintTicket(routeId, desktopToken, 'desktop')).json()) as { ticket: string }).ticket;
     const secretChannelId = 'secretChanXYZ99';
     const phoneRes = await mintTicket(routeId, desktopToken, 'phone', secretChannelId);
@@ -789,7 +803,6 @@ describe('Office Species Relay', () => {
     }
 
     const forbidden = [
-      invite,
       routeId,
       desktopToken,
       desktopTicket,
@@ -804,24 +817,12 @@ describe('Office Species Relay', () => {
     }
   });
 
-  it('supports pair slot superseding, phone-before-desktop open notification, desktop-supplied renewalTokenHash, hashed invite codes, and rejects unknown routes and text frames', async () => {
-    const hashedSecret = 'hashed-pilot-code-xyz';
-    const hashedInvite = `sha256:${await sha256Hex(hashedSecret)}`;
-    const customEnv: RelayEnv = { ...env, BETA_INVITE_CODES: hashedInvite };
+  it('supports pair slot superseding, phone-before-desktop open notification, desktop-supplied renewalTokenHash, and rejects unknown routes and text frames', async () => {
+    const { routeId, desktopToken } = await registerInstallation();
 
-    const regRes = await worker.fetch(
-      new Request('https://relay.example.test/v1/register', {
-        method: 'POST',
-        headers: { 'X-Invite-Code': hashedSecret }
-      }),
-      customEnv
-    );
-    expect(regRes.status).toBe(201);
-    const { routeId, desktopToken } = (await regRes.json()) as { routeId: string; desktopToken: string };
-
-    // Unknown routeId must fail with 404 rather than silently creating a DO.
+    // An unknown routeId is refused like a wrong token.
     const unknownMint = await mintTicket('unknownRoute12345', desktopToken, 'desktop');
-    expect(unknownMint.status).toBe(404);
+    expect(unknownMint.status).toBe(401);
 
     // Desktop provides renewalTokenHash directly when minting a phone ticket.
     const clientRenewalToken = 'client-generated-renewal-secret-token-value-12345';

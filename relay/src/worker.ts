@@ -1,21 +1,21 @@
 import { RELAY_SUBPROTOCOL } from '../../src/shared/phone/relayProtocol';
+import { ADMISSION, DESKTOP_TOKEN_TTL_MS, PAIRING_DISABLED, type Refusal, UNAVAILABLE, addressBucket, bucketMessage, networkBucket } from './admission';
+import { AdmissionDO } from './admissionDo';
 import type { RelayEnv } from './env';
 import { InstallationDO } from './installationDo';
 import { emitMetric } from './metrics';
 import {
-  DESKTOP_TOKEN_TTL_MS,
   ROUTE_ID_RE,
+  hmacSha256Hex,
   parseBearerToken,
   parsePhoneSubprotocol,
   randomBase64Url,
   sha256Hex,
-  verifyInviteCode,
   verifyTicket
 } from './tickets';
+import { admissionStub, reportSample, sampled } from './usage';
 
-export { InstallationDO };
-
-const INVITE_LEDGER_KEY = 'sys:invites';
+export { AdmissionDO, InstallationDO };
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8' });
@@ -23,6 +23,13 @@ function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string,
     for (const [k, v] of Object.entries(extraHeaders)) headers.set(k, v);
   }
   return new Response(JSON.stringify(body), { status, headers });
+}
+
+function refusalResponse(refusal: Refusal, extraHeaders?: Record<string, string>): Response {
+  return jsonResponse({ error: refusal.error }, refusal.status, {
+    ...extraHeaders,
+    'Retry-After': String(refusal.retryAfterSec)
+  });
 }
 
 function getInstallationStub(env: RelayEnv, routeId: string): DurableObjectStub {
@@ -43,7 +50,8 @@ function corsHeadersForOrigin(origin: string | null, env: RelayEnv): Record<stri
 }
 
 export default {
-  async fetch(request: Request, env: RelayEnv): Promise<Response> {
+  async fetch(request: Request, env: RelayEnv, ctx?: ExecutionContext): Promise<Response> {
+    if (sampled(ADMISSION.sampleEvery)) reportSample(env, ctx, 'worker');
     const url = new URL(request.url);
 
     if (request.method === 'GET' && url.pathname === '/v1/health') {
@@ -83,27 +91,32 @@ export default {
   }
 };
 
+/** Null lets the registration through. Without an answer from the admission object nobody registers. */
+async function admitRegistration(request: Request, env: RelayEnv): Promise<Refusal | null> {
+  try {
+    const address = request.headers.get('CF-Connecting-IP');
+    const now = Date.now();
+    const hash = (bucket: string) => hmacSha256Hex(env.TICKET_SIGNING_KEY, bucketMessage(bucket, now));
+    const network = networkBucket(address);
+    return await admissionStub(env).register(await hash(addressBucket(address)), network && (await hash(network)));
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
 async function handleRegister(request: Request, env: RelayEnv): Promise<Response> {
   if (request.headers.has('Cookie')) {
     emitMetric('register', { outcome: 'rejected', reason: 'cookies_forbidden', status: 403 });
     return jsonResponse({ error: 'cookies_forbidden' }, 403);
   }
-  const inviteHeader = request.headers.get('X-Invite-Code');
-  const inviteCheck = await verifyInviteCode(inviteHeader, env.BETA_INVITE_CODES);
-  if (!inviteCheck.ok) {
-    emitMetric('register', { outcome: 'rejected', reason: 'invalid_invite', status: 403 });
-    return jsonResponse({ error: 'invalid_invite' }, 403);
+  if (isKillSwitchEnabled(env)) {
+    emitMetric('kill_switch_blocked', { outcome: 'rejected', reason: 'kill_switch', status: PAIRING_DISABLED.status });
+    return refusalResponse(PAIRING_DISABLED);
   }
-
-  const inviteLedger = env.INSTALLATION.get(env.INSTALLATION.idFromName(INVITE_LEDGER_KEY));
-  const consumeRes = await inviteLedger.fetch('https://do.internal/internal/consume-invite', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ codeHash: inviteCheck.codeHash })
-  });
-  if (!consumeRes.ok) {
-    emitMetric('register', { outcome: 'rejected', reason: 'invite_used', status: 403 });
-    return jsonResponse({ error: 'invite_used' }, 403);
+  const refusal = await admitRegistration(request, env);
+  if (refusal) {
+    emitMetric('register', { outcome: 'rejected', reason: refusal.error, status: refusal.status });
+    return refusalResponse(refusal);
   }
 
   const routeId = randomBase64Url(24);
@@ -208,7 +221,8 @@ async function handleMintTicket(request: Request, env: RelayEnv): Promise<Respon
   });
 
   const payload = await doRes.json();
-  return jsonResponse(payload, doRes.status, cors);
+  const retryAfter = doRes.headers.get('Retry-After');
+  return jsonResponse(payload, doRes.status, retryAfter ? { ...cors, 'Retry-After': retryAfter } : cors);
 }
 
 async function handleRevokeChannel(
@@ -326,6 +340,7 @@ async function handleDesktopWsUpgrade(request: Request, env: RelayEnv, url: URL)
       'X-Relay-Route-Id': verified.claims.routeId,
       'X-Relay-Role': verified.claims.role,
       'X-Relay-Channel-Id': verified.claims.channelId,
+      'X-Relay-Epoch': String(verified.claims.epoch),
       'X-Relay-Echo-Subprotocol': '0'
     }
   });
@@ -367,7 +382,7 @@ async function handlePhoneWsUpgrade(request: Request, env: RelayEnv, url: URL): 
     return jsonResponse({ error: verified.reason }, 401);
   }
 
-  const { role, channelId, routeId: claimRoute } = verified.claims;
+  const { role, channelId, routeId: claimRoute, epoch } = verified.claims;
   if (role !== 'pair' && role !== 'phone') {
     emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: 'wrong_role', status: 403 });
     return jsonResponse({ error: 'wrong_role' }, 403);
@@ -390,6 +405,7 @@ async function handlePhoneWsUpgrade(request: Request, env: RelayEnv, url: URL): 
       'X-Relay-Route-Id': claimRoute,
       'X-Relay-Role': role,
       'X-Relay-Channel-Id': channelId,
+      'X-Relay-Epoch': String(epoch),
       'X-Relay-Echo-Subprotocol': '1'
     }
   });

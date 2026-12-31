@@ -1058,6 +1058,7 @@
       },
       "reset": "Full reset",
       "resetAsk": "This revokes every paired phone on the relay, rotates your desktop keys, clears local data, and turns phone access off.",
+      "resetAskUnreadable": "Phones paired with this computer can no longer connect to it. The relay is not told. The old phone files are kept under another name until you reset the whole app (General → “reset & start over”).",
       "test": {
         "send": "Send a test alert",
         "hint": "Press the button, then lock your phone. The alert comes 10 seconds later.",

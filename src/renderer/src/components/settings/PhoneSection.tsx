@@ -256,7 +256,7 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
           setHadQr(false);
           void act(window.cth.phoneReset());
         }}>
-          {t('settings.phone.resetAsk')}
+          {t(unreadable ? 'settings.phone.resetAskUnreadable' : 'settings.phone.resetAsk')}
         </Confirm>
       ) : (
         <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking('reset')}>

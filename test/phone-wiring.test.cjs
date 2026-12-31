@@ -653,6 +653,85 @@ test('a secrets file the system won\'t open has its own error, and only a full r
   assert.equal((await env.call('phone:enable')).error, undefined);
 });
 
+const connectRelaySocket = (url, headers) => Object.assign(new WebSocket(url, { headers }), { binaryType: 'arraybuffer' });
+const held = { skip: process.platform === 'win32' || process.getuid() === 0 };
+for (const [why, options, block] of [
+  ['unreadable', held, (env) => {
+    fs.chmodSync(path.join(env.dir, 'secrets.json'), 0);
+    return () => fs.chmodSync(path.join(env.dir, 'secrets.json'), 0o600);
+  }],
+  ['no-sealing', {}, (env) => {
+    env.sealing = false;
+    return () => { env.sealing = true; };
+  }]
+]) {
+  /** Phone access is on, and at this start the store can't be opened. */
+  const blocked = async (t, over) => {
+    const { env } = await enabledEnv(t, over);
+    await env.phone.stop('quit');
+    const open = block(env);
+    await env.make().start();
+    assert.equal((await env.state()).error, why);
+    return { env, open };
+  };
+
+  test(`${why}: opening phone settings starts the relay once the store can be opened`, options, async (t) => {
+    let sockets = 0;
+    const { env, open } = await blocked(t, {
+      connectSocket: (...args) => { sockets++; return connectRelaySocket(...args); }
+    });
+    const before = sockets;
+    await env.state();
+    await wait(50);
+    assert.equal(sockets, before, 'not while it still cannot be opened');
+
+    open();
+    await env.phone.tick();
+    await env.call('phone:glance');
+    await wait(50);
+    assert.equal(sockets, before, 'nothing starts by itself');
+
+    env.window.sent.length = 0;
+    const [first] = await Promise.all([env.state(), env.state(), env.state()]);
+    assert.equal(first.error, why, 'the answer does not wait for the relay');
+    await until('the windows are told', () => env.window.last()?.relayStatus === 'connected');
+    assert.equal(env.window.last().error, undefined);
+    assert.equal(sockets, before + 1);
+  });
+
+  test(`${why}: turning phone access off and on starts the relay once the store can be opened`, options, async (t) => {
+    const { env, open } = await blocked(t);
+    open();
+    const off = await env.call('phone:disable');
+    assert.deepEqual([off.error, off.state.error, off.state.on], [undefined, undefined, false]);
+    await env.state();
+    await wait(50);
+    assert.deepEqual([(await env.state()).on, (await env.state()).relayStatus], [false, 'off'], 'no retry while off');
+    const on = await env.call('phone:enable');
+    assert.deepEqual([on.error, on.state.error], [undefined, undefined]);
+    await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  });
+
+  test(`${why}: waking the computer clears the error, or has it when the store can't be opened then`, options, async (t) => {
+    const { env, open } = await blocked(t);
+    env.phone.suspend();
+    open();
+    await env.phone.resume();
+    await until('connected', async () => (await env.state()).relayStatus === 'connected');
+    assert.equal((await env.state()).error, undefined);
+    if (why === 'unreadable') return; // Once read, the file isn't read again.
+
+    env.phone.suspend();
+    const again = block(env);
+    await env.phone.resume();
+    assert.equal((await env.state()).error, why);
+    again();
+    await env.state();
+    await until('connected again', async () => (await env.state()).relayStatus === 'connected');
+    assert.equal((await env.state()).error, undefined);
+  });
+}
+
 test('phone.forget removes everything locally even if sealing is unavailable', async (t) => {
   const { env } = await enabledEnv(t);
   await env.phone.stop('quit');
@@ -661,6 +740,31 @@ test('phone.forget removes everything locally even if sealing is unavailable', a
   await phone.start();
   await phone.forget();
   assert.equal(fs.existsSync(env.dir), false);
+});
+
+test('forget leaves nothing of files the system won\'t open, before or after a full reset', { skip: process.platform === 'win32' || process.getuid() === 0 }, async (t) => {
+  for (const name of ['secrets.json', 'secret-store.key']) {
+    for (const order of ['reset, forget', 'forget, reset']) {
+      const { env } = await enabledEnv(t);
+      await env.phone.stop('quit');
+      fs.chmodSync(path.join(env.dir, name), 0);
+      const phone = env.make();
+      await phone.start();
+      const aside = () => (fs.existsSync(env.dir) ? fs.readdirSync(env.dir) : []).filter((f) => f.includes('.set-aside-'));
+      if (order === 'reset, forget') {
+        assert.equal((await env.call('phone:reset')).error, undefined);
+        assert.ok(aside().length > 0, name);
+      }
+      await phone.forget();
+      assert.equal(fs.existsSync(env.dir), false, `${name}: ${order}`);
+      if (order === 'forget, reset') {
+        assert.equal((await env.call('phone:reset')).error, undefined);
+        assert.deepEqual(aside(), [], name);
+        const store = env.store();
+        assert.deepEqual([store.list(), store.keys()], [[], {}]);
+      }
+    }
+  }
 });
 
 test('an off that could not be saved is retried on disable, tick, or quit', async (t) => {
@@ -827,4 +931,77 @@ test('a test alert tapped after its send timed out has arrived', async (t) => {
   assert.equal(await env.state(), 'failed');
   await env.open();
   assert.equal(await env.state(), 'opened');
+});
+
+/** A paired phone's alert is on its way to the push service, and the relay can't be reached. */
+async function pushInFlight(t) {
+  const needs = [];
+  const net = { down: false };
+  const answers = [];
+  const { env, relay } = await enabledEnv(t, {
+    fetch: (...args) => (net.down ? Promise.reject(new Error('unreachable')) : fetch(...args)),
+    send: () => new Promise((resolve, reject) => answers.push((statusCode) => reject(Object.assign(new Error('gone'), { statusCode }))))
+  });
+  env.host.view.attention.now = () => ({ agents: {}, needs, people: needs.length });
+  const phone = await connectedPhone(t, env, relay, 'Old');
+  await phone.alerts(['decision']);
+  phone.conn.stop();
+  await until('the phone is gone', async () => !(await env.state()).phones[0].connected);
+  env.time += 60_000;
+  needs.push({ id: 'need-1', kind: 'question', job: 'job-1', since: env.time, reply: true });
+  const ticking = env.phone.tick();
+  await until('sent', () => answers.length > 0);
+  assert.ok(fs.existsSync(path.join(env.dir, 'alerts.json')));
+  net.down = true;
+  return { env, relay, net, answer: async (status) => { answers[0](status); await ticking; } };
+}
+
+for (const status of [404, 410]) {
+  test(`a push answered with ${status} after forget, with the relay unreachable, brings no phone file back`, async (t) => {
+    const { env, answer } = await pushInFlight(t);
+    await env.phone.forget();
+    assert.equal(fs.existsSync(env.dir), false);
+    await answer(status);
+    await env.phone.tick();
+    assert.equal(fs.existsSync(env.dir), false);
+    const state = await env.state();
+    assert.deepEqual([state.on, state.registered, state.phones], [false, false, []]);
+    assert.equal(fs.existsSync(env.dir), false);
+  });
+}
+
+test('after forget with the relay unreachable, phone access can be set up again, and a late push answer leaves it alone', async (t) => {
+  const { env, relay, net, answer } = await pushInFlight(t);
+  await env.phone.forget();
+  net.down = false;
+  assert.equal((await env.call('phone:enable')).error, undefined);
+  const phone = await connectedPhone(t, env, relay, 'New');
+  await phone.alerts(['decision']);
+  await answer(410);
+  const store = env.store();
+  assert.deepEqual(store.list().map((p) => [p.id, p.name, p.alerts]),
+    [[phone.id, 'New', { kinds: ['decision'], subscription: subscription(), stopped: false }]]);
+  assert.ok(store.keys().relay);
+  const box = JSON.parse(fs.readFileSync(path.join(env.dir, 'alerts.json'), 'utf8'));
+  assert.deepEqual(Object.keys(box.on), [phone.id]);
+});
+
+test('a command still being checked when forget runs, with the relay unreachable, brings no phone file back', async (t) => {
+  let release;
+  let reached = false;
+  const hold = new Promise((resolve) => { release = resolve; });
+  const net = { down: false };
+  const { env, relay } = await enabledEnv(t, {
+    fetch: (...args) => (net.down ? Promise.reject(new Error('unreachable')) : fetch(...args)),
+    at: (point) => { if (point === 'save') { reached = true; return hold; } }
+  });
+  const phone = await connectedPhone(t, env, relay, 'Old');
+  assert.equal((await env.call('phone:permit', { id: phone.id, can: ['command'] })).error, undefined);
+  phone.conn.send({ t: 'command', id: 'command-1', expires: env.time + 10_000, do: { a: 'tell-bear', text: 'hello' } });
+  await until('the command is held', () => reached);
+  net.down = true;
+  await env.phone.forget();
+  release();
+  await wait(30);
+  assert.equal(fs.existsSync(env.dir), false);
 });

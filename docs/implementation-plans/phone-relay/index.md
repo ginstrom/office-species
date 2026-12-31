@@ -15,6 +15,17 @@ Replaces NetBird and the desktop-hosted phone website with a hosted HTTPS PWA (`
 - **Prior phone reference:** [docs/phone.md](../../phone.md)
 - **Plan folder:** `docs/implementation-plans/phone-relay/`
 
+## Changed on 31 December 2026: native apps replace the hosted web page
+
+Ryan decided that native iOS and Android apps replace the hosted phone web page, so that a compromise of our hosting can't compromise a computer. **Where the rest of this plan says otherwise, this section wins.**
+
+- **The relay stays:** the Worker and the desktop's side of it.
+- **Stopped, because the hosted page is being replaced:** its deployment on Cloudflare Pages, the service worker rollback drill, the hosted docs and guides, and the sign-off of the hosted code. That sign-off was never given.
+- **Waits for the native apps:** the user guides, the README and the changelog; the checks on real phones and the novice pilot; the old-version check; converting `tools/live-approval.cjs`; and approvals from a phone, which stay off (`REMOTE_APPROVALS` is `false`).
+- **Still open for the relay itself:** a first deploy to staging with its load test, access-log and idle-cost checks, and the Linux runs.
+- 0.2.0 waits for the native apps. Their design isn't part of this plan.
+- Nothing in this plan was ever deployed.
+
 ## Scope
 
 1. **Stage 1 (Feasibility):** Security review and Noise selection, shared wire/multiplexing contracts, new `relay/` Cloudflare Worker + SQLite Durable Object package, hosted staging test PWA, and real-device cellular/hibernation/access-log/24-hour idle cost gate.
@@ -116,7 +127,7 @@ Task files that produce or consume a contract MUST copy the relevant contract bl
 | relay-09 | [09-instructions-and-command-safety.md](09-instructions-and-command-safety.md) | 4 | Desktop-only instructions switch, `payloadHash` on `CommandRow`, execution-time rechecks & disconnect/restart recovery | relay-07 | done (`06726d8`; macOS verified, Linux CI pending) |
 | relay-10 | [10-approvals-and-security-signoff.md](10-approvals-and-security-signoff.md) | 5 | Separate approvals switch, strict replay/expiry/race rejection & explicit hosted-code deployment security sign-off | relay-08, relay-09 | done (`d64cb70`, `fd27342`; approvals off until sign-off; Linux CI pending) |
 | relay-10b | [10b-channel-connection-numbers.md](10b-channel-connection-numbers.md) | 5 | Connection number on relay channel frames, so a late frame can't close a new connection; re-arm test and one-shot ticket fix | relay-10 | done (`fdd18de`) |
-| relay-11 | [11-cutover-admission-and-cleanup.md](11-cutover-admission-and-cleanup.md) | 6 | Public admission controls, upgrade migration, legacy NetBird/LAN/cert deletion, Pages build cutover & updated docs | relay-10b | in progress |
+| relay-11 | [11-cutover-admission-and-cleanup.md](11-cutover-admission-and-cleanup.md) | 6 | Public admission controls, upgrade migration, legacy NetBird/LAN/cert deletion, Pages build cutover & updated docs | relay-10b | done for the relay and the desktop; the rest is replaced by the native apps or waits for them ([record](11-cutover-admission-and-cleanup.md#where-this-step-stands)) |
 
 ## Execution Order & Checkpoints
 
@@ -161,6 +172,8 @@ Task files that produce or consume a contract MUST copy the relevant contract bl
 | R12 | macOS & Linux tests, EN/JA, keyring unavailable, sleep, extra floors, competing phones, 1-version-old PWA, malicious relay test double | relay-05, relay-07, relay-08, relay-09, relay-10, relay-11 |
 
 ## Completion Criteria
+
+Not met as written: see [the change of 31 December 2026](#changed-on-31-december-2026-native-apps-replace-the-hosted-web-page).
 
 - All steps (`relay-01` through `relay-11`, with `relay-10b`) are marked `done` with commit hashes in this index and verification evidence in each task file's `Execution record`.
 - All 6 stage exit gates in [phone-relay.md](../../designs/phone-relay.md) have recorded evidence (including physical iPhone & Android checks and Stage 5 hosted-code security sign-off).

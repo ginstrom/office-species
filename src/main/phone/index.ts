@@ -428,6 +428,8 @@ export function createPhone(host: PhoneHost): Phone {
     if (timer) clearInterval(timer);
     timer = setInterval(() => void tick(), TICK_MS);
     timer.unref();
+    // It can be opened now, and reaching the relay can take a while.
+    error = undefined;
     await madeRelay.start();
     if (!detachSessions) detachSessions = madeSessions.attach();
     if (asleep || closed) {
@@ -557,6 +559,7 @@ export function createPhone(host: PhoneHost): Phone {
     removeOfficeFile(host.dir);
     rmSync(join(host.dir, 'alerts.json'), { force: true });
     rmSync(join(host.dir, 'commands.jsonl'), { force: true });
+    outbox?.close();
     outbox = null;
     gate?.close();
     gate = null;
@@ -581,43 +584,85 @@ export function createPhone(host: PhoneHost): Phone {
     } catch {
       log('[phone] phone access could not be removed');
     }
-    // The keys and the phones have to be gone either way.
-    if (!failed) return;
     try {
-      await off();
-      if (timer) clearInterval(timer);
-      timer = null;
+      if (failed) await off();
+    } catch {
+      log('[phone] phone access could not be turned off');
+    }
+    if (timer) clearInterval(timer);
+    timer = null;
+    // A push or a command can still be on its way, and must not write the folder again. What is used next is made anew.
+    outbox?.close();
+    outbox = null;
+    gate?.close();
+    gate = null;
+    store?.close();
+    store = null;
+    file = { on: false };
+    unsavedOff = false;
+    unsavedAlways = false;
+    error = undefined;
+    // The whole folder, whatever came of that: files that a full reset set aside still hold keys and phones.
+    try {
       rmSync(host.dir, { recursive: true, force: true });
     } catch {
       log('[phone] the phone folder could not be deleted');
     }
   }
 
+  /** Phone access is on: opens the store and starts the relay, or says why not. */
+  async function open(): Promise<void> {
+    const sealed = devices().state();
+    if (sealed === 'damaged') {
+      await off();
+      error = 'damaged';
+      return;
+    }
+    if (sealed === 'no-sealing' || sealed === 'unreadable') {
+      error = sealed;
+      return;
+    }
+    if (!devices().keys().relay) {
+      await off();
+      error = 'not-registered';
+      return;
+    }
+    await startRelay();
+  }
+
   async function start(): Promise<void> {
     try {
       file = readOfficeFile(host.dir, now(), log);
       if (!file.on || host.floor) return;
-      const sealed = devices().state();
-      if (sealed === 'damaged') {
-        await off();
-        error = 'damaged';
-        return;
-      }
-      if (sealed === 'no-sealing' || sealed === 'unreadable') {
-        error = sealed;
-        return;
-      }
-      if (!devices().keys().relay) {
-        await off();
-        error = 'not-registered';
-        return;
-      }
-      await startRelay();
+      await open();
+      // Telling the windows would ask the keychain once more.
+      if (error) return;
     } catch {
       log('[phone] phone access could not be started');
       error = 'failed';
     }
     push();
+  }
+
+  /** The store could not be opened before. */
+  const blocked = (): boolean => !closed && !asleep && file.on && !host.floor && (error === 'no-sealing' || error === 'unreadable');
+  let retrying = false;
+
+  /** Only when the person looks, never on a timer: the keychain can ask them to unlock it. */
+  function retry(): void {
+    if (retrying) return;
+    retrying = true;
+    // After the answer to the window that asked, which is older than what this tells it.
+    setImmediate(() => void serial(async () => {
+      if (!blocked()) return;
+      try {
+        await open();
+      } catch {
+        log('[phone] phone access could not be started');
+        error = 'failed';
+      }
+      push();
+    }).finally(() => { retrying = false; }));
   }
 
   // ── The settings page IPC ─────────────────────────────────────────────────
@@ -690,7 +735,12 @@ export function createPhone(host: PhoneHost): Phone {
 
   const saved = (ok: boolean): PhoneError | undefined => (ok ? undefined : 'not-saved');
 
-  handle('phone:state', (window) => state(window));
+  // Asked when the person opens phone settings or presses the phone button.
+  handle('phone:state', (window) => {
+    const answer = state(window);
+    if (blocked() && (answer.sealing === 'ready' || answer.sealing === 'damaged')) retry();
+    return answer;
+  });
   handle('phone:glance', () => glance());
   handle('phone:record', (): RecordRow[] => (host.floor ? [] : commands().record()));
   action('phone:enable', enable);
@@ -793,8 +843,10 @@ export function createPhone(host: PhoneHost): Phone {
       return serial(async () => {
         if (closed || !file.on || host.floor) return;
         try {
-          if (devices().state() !== 'ready' || !devices().keys().relay) return;
-          await startRelay();
+          const sealed = devices().state();
+          if (sealed === 'no-sealing' || sealed === 'unreadable') error = sealed;
+          else if (sealed !== 'ready' || !devices().keys().relay) return;
+          else await startRelay();
         } catch {
           log('[phone] phone access could not start again');
           error = 'failed';

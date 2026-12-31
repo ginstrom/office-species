@@ -80,6 +80,8 @@ export interface DeviceStore {
   keys(): PhoneKeys;
   setKeys(k: PhoneKeys): void;
   onChange(cb: (e: DeviceChange) => void): () => void;
+  /** The folder is about to go: drops what is in memory, and never reads or writes it again. */
+  close(): void;
 }
 
 export interface DeviceStoreDeps {
@@ -169,6 +171,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   let devices: PhoneDevice[] = [];
   let keys: PhoneKeys = {};
   let loaded = false;
+  let closed = false;
   let damaged = false;
   /** Something was taken away that the file still holds. */
   let unsaved = false;
@@ -256,6 +259,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
 
   /** Writes both values. A failure is logged once a minute at most. */
   function write(nextDevices: PhoneDevice[], nextKeys: PhoneKeys): boolean {
+    if (closed) return false;
     let ok = false;
     if (loaded && sealing()) {
       try {
@@ -284,7 +288,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
    * taken away and is not saved yet. True when the system can encrypt.
    */
   function ready(): boolean {
-    if (!sealing()) return false;
+    if (closed || !sealing()) return false;
     if (!loaded) {
       if (!readable()) return false;
       const got = read();
@@ -530,7 +534,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     },
 
     setUnreadableAside() {
-      if (!sealing()) return;
+      if (closed || !sealing()) return;
       const names = refused();
       // Nothing opens the phones without their key, so they go with it.
       if (names.includes(keyFile) && !names.includes(file) && existsSync(file)) names.unshift(file);
@@ -562,6 +566,14 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     onChange(cb) {
       listeners.add(cb);
       return () => { listeners.delete(cb); };
+    },
+
+    close() {
+      closed = true;
+      endCode();
+      devices = [];
+      keys = {};
+      listeners.clear();
     }
   };
 }

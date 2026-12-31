@@ -38,6 +38,8 @@ export interface AlertOutbox {
   test(device: string, alertId: string): Promise<boolean>;
   /** Are decision alerts on and working? */
   canReach(device: string): boolean;
+  /** The folder is about to go: drops what is in memory, and never writes again, whatever a send still answers. */
+  close(): void;
 }
 
 /** web-push's `sendNotification`, as far as it is used. */
@@ -304,6 +306,7 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
   /** Alerts being sent now. */
   const sending = new Set<string>();
   let box: Outbox | null = null;
+  let closed = false;
   /** What the file holds. */
   let saved = '';
   let deskUnknown = false;
@@ -337,6 +340,7 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
 
   /** False: it is not on disk, so nothing may be sent. */
   function save(): boolean {
+    if (closed) return false;
     const text = JSON.stringify(load());
     if (text === saved) return true;
     // Nothing to keep, and nothing kept before.
@@ -487,6 +491,7 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
     const { statusCode: status, headers } = (error ?? {}) as { statusCode?: number; headers?: Record<string, string> };
     // Never the error itself: it names the subscription.
     log(`[phone] an alert could not be sent${status ? ` (${status})` : ''}`);
+    if (closed) return;
     if (status === 404 || status === 410) {
       for (const row of rows) row.state = 'done';
       const current = deps.store.get(phone.id);
@@ -604,6 +609,10 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
     canReach(device) {
       const phone = deps.store.get(device);
       return !!phone && reachable(phone).includes('decision');
+    },
+    close() {
+      closed = true;
+      box = { on: {}, rows: [] };
     }
   };
 }

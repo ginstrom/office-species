@@ -167,10 +167,9 @@ function createOriginWebSocketFactory(origin) {
     });
 }
 
-test('standin.mjs implements X3 registration, single-use invites, CORS, Origin/Cookie rejection, and ticket minting', async () => {
+test('standin.mjs implements X3 registration without an invite code, CORS, Origin/Cookie rejection, and ticket minting', async () => {
   const relay = await startStandinRelay({
-    allowedPwaOrigin: ALLOWED_PWA_ORIGIN,
-    inviteCodes: ['standin-invite-1', 'standin-invite-2']
+    allowedPwaOrigin: ALLOWED_PWA_ORIGIN
   });
 
   try {
@@ -178,32 +177,18 @@ test('standin.mjs implements X3 registration, single-use invites, CORS, Origin/C
     assert.equal(health.status, 200);
     assert.deepEqual(await health.json(), { ok: true });
 
-    // Invite enforcement when inviteCodes configured
-    const noInvite = await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' });
-    assert.equal(noInvite.status, 403);
-
     const cookieReg = await fetch(`${relay.relayOrigin}/v1/register`, {
       method: 'POST',
-      headers: { 'X-Invite-Code': 'standin-invite-1', Cookie: 'foo=bar' }
+      headers: { Cookie: 'foo=bar' }
     });
     assert.equal(cookieReg.status, 403);
 
-    const regRes = await fetch(`${relay.relayOrigin}/v1/register`, {
-      method: 'POST',
-      headers: { 'X-Invite-Code': 'standin-invite-1' }
-    });
+    const regRes = await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' });
     assert.equal(regRes.status, 201);
     const { routeId, desktopToken, expiresAt } = await regRes.json();
     assert.ok(routeId);
     assert.ok(desktopToken);
     assert.ok(expiresAt > Date.now());
-
-    // Single-use invite cannot be reused
-    const reuseRes = await fetch(`${relay.relayOrigin}/v1/register`, {
-      method: 'POST',
-      headers: { 'X-Invite-Code': 'standin-invite-1' }
-    });
-    assert.equal(reuseRes.status, 403);
 
     // CORS preflight on /v1/tickets
     const badCors = await fetch(`${relay.relayOrigin}/v1/tickets`, {
@@ -399,7 +384,23 @@ test('standin.mjs multiplexes pair + 5 phone cap, isolates channels, auto-respon
     assert.equal((await p1Closed).code, 4003);
     nextIs(await desktopWs.nextMessage(), 'ph-1', 'close');
     const renewRevoked = await mint('phone', 'ph-1', phones[0].renewalToken, { Origin: ALLOWED_PWA_ORIGIN });
-    assert.equal(renewRevoked.status, 403);
+    assert.equal(renewRevoked.status, 401);
+
+    // Without a valid token the answer is the same, whatever exists
+    const refused = [];
+    for (const routeId of [reg.routeId, 'unknownRoute12345']) {
+      for (const [role, channelId] of [
+        ['desktop'], ['pair'], ['phone', 'ph-1'], ['phone', 'ph-2'], ['phone', 'unknown'], ['phone', 'not valid'], ['phone', 'desktop'], ['phone']
+      ]) {
+        refused.push(await fetch(`${relay.relayOrigin}/v1/tickets`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${'x'.repeat(43)}`, 'Content-Type': 'application/json', Origin: ALLOWED_PWA_ORIGIN },
+          body: JSON.stringify({ routeId, role, channelId })
+        }));
+      }
+    }
+    const answers = await Promise.all(refused.map(async (res) => `${res.status} ${await res.text()}`));
+    assert.deepEqual([...new Set(answers)], ['401 {"error":"unauthorized"}']);
 
     // Reset closes all sockets, rotates desktopToken, and invalidates prior unexpired tickets
     const p2Closed = p2Next.waitForClose();
@@ -447,15 +448,13 @@ test('standin.mjs multiplexes pair + 5 phone cap, isolates channels, auto-respon
 
 test('Noise IKpsk1 pairing, KK reconnect, encrypted echo, ping/pong, and fault injection over standin.mjs', async () => {
   const relay = await startStandinRelay({
-    allowedPwaOrigin: ALLOWED_PWA_ORIGIN,
-    inviteCodes: ['local-test-invite']
+    allowedPwaOrigin: ALLOWED_PWA_ORIGIN
   });
 
   const desktop = new DesktopSim({
     relayOrigin: relay.relayOrigin,
     pwaOrigin: ALLOWED_PWA_ORIGIN,
     allowInsecureLocalhost: true,
-    inviteCode: 'local-test-invite',
     onLog: () => {}
   });
 
@@ -659,5 +658,314 @@ test('dev-local.mjs default mode builds feasibility PWA pinned to standin relay 
   } finally {
     await phone.disconnect(true);
     await dev.close();
+  }
+});
+
+test('standin.mjs registers by the same limits as the Worker', async () => {
+  const lines = [];
+  const relay = await startStandinRelay({
+    allowedPwaOrigin: ALLOWED_PWA_ORIGIN,
+    limits: { registrationsPerDay: 7, requestsPerDay: 100 },
+    onLog: (line) => lines.push(JSON.parse(line))
+  });
+  const register = async (address) => {
+    const res = await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST', headers: { 'CF-Connecting-IP': address } });
+    return { status: res.status, error: (await res.json()).error, wait: Number(res.headers.get('retry-after')) };
+  };
+  try {
+    for (let i = 0; i < 5; i++) assert.equal((await register('203.0.113.7')).status, 201);
+    const sixth = await register('203.0.113.7');
+    assert.deepEqual([sixth.status, sixth.error], [429, 'registration_rate_limited']);
+    assert.ok(sixth.wait > 3500 && sixth.wait <= 3600);
+
+    assert.equal((await register('203.0.113.8')).status, 201);
+    assert.equal((await register('203.0.113.9')).status, 201);
+    assert.equal((await register('203.0.113.10')).error, 'registration_daily_limit');
+
+    const wide = await startStandinRelay({ limits: { registrationsPerNetworkPerDay: 2 } });
+    try {
+      const from = async (address) =>
+        (await fetch(`${wide.relayOrigin}/v1/register`, { method: 'POST', headers: { 'CF-Connecting-IP': address } })).status;
+      assert.deepEqual(
+        [await from('2001:db8:1:1::1'), await from('2001:db8:1:2::1'), await from('2001:db8:1:3::1'), await from('2001:db8:2:1::1')],
+        [201, 201, 429, 201]
+      );
+    } finally {
+      await wide.close();
+    }
+
+    relay.setPairingKillSwitch(true);
+    const off = await register('203.0.113.11');
+    assert.deepEqual([off.status, off.error, off.wait > 0], [503, 'pairing_disabled', true]);
+
+    for (let i = 0; i < 100; i++) await fetch(`${relay.relayOrigin}/v1/health`);
+    assert.deepEqual(lines.filter((l) => l.event === 'budget_warning').map((l) => l.percent), [50, 75, 90]);
+  } finally {
+    await relay.close();
+  }
+});
+
+test('standin.mjs warns and closes registration on rows written alone, like the Worker', async () => {
+  const lines = [];
+  const relay = await startStandinRelay({
+    limits: { rowsPerDay: 20 },
+    onLog: (line) => lines.push(JSON.parse(line))
+  });
+  try {
+    const statuses = [];
+    for (let i = 0; i < 6; i++) {
+      const res = await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST', headers: { 'CF-Connecting-IP': `203.0.113.${i}` } });
+      statuses.push(res.status);
+    }
+    assert.equal(statuses[0], 201);
+    assert.equal(statuses.at(-1), 503);
+    const warned = lines.filter((l) => l.event === 'budget_warning');
+    assert.deepEqual(warned.map((l) => l.percent), [50, 75, 90]);
+    assert.ok(warned.at(-1).rowsWritten >= 18);
+  } finally {
+    await relay.close();
+  }
+});
+
+test('standin.mjs extends the token of a desktop in use and forgets an expired one, like the Worker', async (t) => {
+  const start = Date.now();
+  let now = start;
+  t.mock.method(Date, 'now', () => now);
+  const relay = await startStandinRelay();
+  try {
+    const { routeId, desktopToken } = await (await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' })).json();
+    const mint = async () => (await fetch(`${relay.relayOrigin}/v1/tickets`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${desktopToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ routeId, role: 'desktop' })
+    })).status;
+    for (const [day, status] of [[150, 200], [300, 200], [480, 401], [481, 401]]) {
+      now = start + day * 86_400_000;
+      assert.equal(await mint(), status, `day ${day}`);
+    }
+  } finally {
+    await relay.close();
+  }
+});
+
+test('standin.mjs caps handshakes, sockets and changes like the Worker', async () => {
+  const relay = await startStandinRelay({ allowedPwaOrigin: ALLOWED_PWA_ORIGIN });
+  const reg = await (await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' })).json();
+  const auth = { Authorization: `Bearer ${reg.desktopToken}` };
+  const answer = async (res) => ({ status: res.status, wait: Number(res.headers.get('retry-after')), ...(await res.json()) });
+  const mint = async (role, channelId) => answer(await fetch(`${relay.relayOrigin}/v1/tickets`, {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ routeId: reg.routeId, role, channelId })
+  }));
+  const revoke = async (channelId) => answer(await fetch(
+    `${relay.relayOrigin}/v1/channels/${channelId}/revoke?route=${reg.routeId}`, { method: 'POST', headers: auth }
+  ));
+  const sockets = [];
+  const upgrade = (role, ticket) => new Promise((resolve, reject) => {
+    const url = `${relay.relayOrigin.replace('http', 'ws')}/v1/ws/${role}?route=${reg.routeId}`;
+    const ws = role === 'desktop'
+      ? new WebSocket(url, { headers: { Authorization: `Bearer ${ticket}` } })
+      : new WebSocket(url, ['officespecies-v1', `ticket.${ticket}`], { headers: { Origin: ALLOWED_PWA_ORIGIN } });
+    ws.on('open', () => {
+      sockets.push(ws);
+      ws.pause(); // never answers a close
+      resolve({ status: 101 });
+    });
+    ws.on('unexpected-response', (_req, res) => {
+      let body = '';
+      res.on('data', (d) => { body += d; });
+      res.on('end', () => resolve({ status: res.statusCode, wait: Number(res.headers['retry-after']), ...JSON.parse(body) }));
+    });
+    ws.on('error', reject);
+  });
+  try {
+    const phone = (await mint('phone', 'p1')).ticket;
+    for (let i = 0; i < 6; i++) assert.equal((await upgrade('phone', phone)).status, 101);
+    const full = await upgrade('phone', phone);
+    assert.deepEqual([full.status, full.error], [429, 'route_socket_limit']);
+    assert.equal((await upgrade('phone', (await mint('pair')).ticket)).status, 101);
+
+    const { ticket } = await mint('desktop');
+    for (let i = 0; i < 20; i++) assert.equal((await upgrade('desktop', ticket)).status, 101);
+    const refused = await upgrade('desktop', ticket);
+    assert.deepEqual([refused.status, refused.error], [429, 'route_handshake_limit']);
+    assert.ok(refused.wait > 0 && refused.wait <= 60);
+
+    // An unknown channel leaves nothing behind when revoked: it can still be made.
+    assert.equal((await revoke('c1')).status, 200);
+    for (let i = 1; i < 50; i++) {
+      assert.equal((await mint('phone', `c${i}`)).status, 200);
+      assert.equal((await revoke(`c${i}`)).status, 200);
+    }
+    const change = await mint('phone', 'c50');
+    assert.deepEqual([change.status, change.error, change.wait > 0], [429, 'route_change_limit', true]);
+    assert.equal((await revoke('p1')).closedCount, 1);
+  } finally {
+    for (const ws of sockets) ws.terminate();
+    await relay.close();
+  }
+});
+
+test('standin.mjs caps the frames of a route per day like the Worker', async (t) => {
+  let now = Date.UTC(2027, 0, 5, 12);
+  t.mock.method(Date, 'now', () => now);
+  const relay = await startStandinRelay({ allowedPwaOrigin: ALLOWED_PWA_ORIGIN, limits: { framesPerRoutePerDay: 20 } });
+  const sockets = [];
+  const register = async () => (await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' })).json();
+  const answer = async (res) => ({ status: res.status, wait: Number(res.headers.get('retry-after')), ...(await res.json()) });
+  const mint = async (reg, role, token = reg.desktopToken, headers = {}) => answer(await fetch(`${relay.relayOrigin}/v1/tickets`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ routeId: reg.routeId, role, ...(role === 'phone' ? { channelId: 'p1' } : {}) })
+  }));
+  const upgrade = (reg, role, ticket) => new Promise((resolve, reject) => {
+    const url = `${relay.relayOrigin.replace('http', 'ws')}/v1/ws/${role}?route=${reg.routeId}`;
+    const ws = role === 'desktop'
+      ? new WebSocket(url, { headers: { Authorization: `Bearer ${ticket}` } })
+      : new WebSocket(url, ['officespecies-v1', `ticket.${ticket}`], { headers: { Origin: ALLOWED_PWA_ORIGIN } });
+    sockets.push(ws);
+    const closed = new Promise((done) => ws.on('close', done));
+    ws.on('open', () => resolve({ status: 101, ws, closed }));
+    ws.on('unexpected-response', (_req, res) => {
+      let body = '';
+      res.on('data', (d) => { body += d; });
+      res.on('end', () => resolve({ status: res.statusCode, wait: Number(res.headers['retry-after']), ...JSON.parse(body) }));
+    });
+    ws.on('error', reject);
+  });
+  try {
+    const reg = await register();
+    const other = await register();
+    const first = await mint(reg, 'phone');
+    const desktopTicket = (await mint(reg, 'desktop')).ticket;
+    const desktop = await upgrade(reg, 'desktop', desktopTicket);
+    const phone = await upgrade(reg, 'phone', first.ticket);
+    for (let i = 0; i < 19; i++) phone.ws.send(Buffer.from([1]));
+    phone.ws.send(RELAY_HEARTBEAT_PING);
+    await new Promise((resolve) => phone.ws.once('message', resolve)); // the pong: not a frame
+    assert.equal(phone.ws.readyState, WebSocket.OPEN);
+    phone.ws.send(Buffer.from([1]));
+    assert.deepEqual(await Promise.all([desktop.closed, phone.closed]), [4029, 4029]);
+
+    const midnight = 12 * 3600;
+    for (const refused of [
+      await upgrade(reg, 'desktop', desktopTicket),
+      await upgrade(reg, 'phone', first.ticket),
+      await mint(reg, 'phone', first.renewalToken, { Origin: ALLOWED_PWA_ORIGIN })
+    ]) assert.deepEqual([refused.status, refused.error, refused.wait], [429, 'route_frame_limit', midnight]);
+
+    assert.equal((await upgrade(other, 'desktop', (await mint(other, 'desktop')).ticket)).status, 101);
+    const auth = { method: 'POST', headers: { Authorization: `Bearer ${reg.desktopToken}` } };
+    assert.equal((await fetch(`${relay.relayOrigin}/v1/channels/p1/revoke?route=${reg.routeId}`, auth)).status, 200);
+
+    now += midnight * 1000;
+    assert.equal((await upgrade(reg, 'desktop', (await mint(reg, 'desktop')).ticket)).status, 101);
+    assert.equal((await fetch(`${relay.relayOrigin}/v1/reset?route=${reg.routeId}`, auth)).status, 200);
+  } finally {
+    for (const ws of sockets) ws.terminate();
+    await relay.close();
+  }
+});
+
+test('standin.mjs caps the frames of a channel per day, both ways, and leaves the others alone, like the Worker', async () => {
+  const relay = await startStandinRelay({ allowedPwaOrigin: ALLOWED_PWA_ORIGIN, limits: { framesPerPhonePerDay: 20, framesPerPairingPerDay: 10 } });
+  const sockets = [];
+  const reg = await (await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' })).json();
+  const mint = (role, channelId, token = reg.desktopToken) => fetch(`${relay.relayOrigin}/v1/tickets`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ routeId: reg.routeId, role, channelId })
+  });
+  const connect = async (role, ticket) => {
+    const url = `${relay.relayOrigin.replace('http', 'ws')}/v1/ws/${role === 'desktop' ? 'desktop' : 'phone'}?route=${reg.routeId}`;
+    const client = await openRawWs(url, role === 'desktop'
+      ? { headers: { Authorization: `Bearer ${ticket}` } }
+      : { protocols: [RELAY_SUBPROTOCOL, `ticket.${ticket}`], headers: { Origin: ALLOWED_PWA_ORIGIN } });
+    sockets.push(client);
+    return client;
+  };
+  try {
+    const desktop = await connect('desktop', (await (await mint('desktop')).json()).ticket);
+    const other = await connect('phone', (await (await mint('phone', 'p2')).json()).ticket);
+    const { connection: otherConnection } = nextIs(await desktop.nextMessage(), 'p2', 'open');
+    for (const [role, channelId, cap] of [['phone', 'p1', 20], ['pair', 'pair', 10]]) {
+      const { ticket, renewalToken } = await (await mint(role, channelId)).json();
+      const own = await connect(role, ticket);
+      const { connection } = nextIs(await desktop.nextMessage(), channelId, 'open');
+      for (let i = 0; i < cap / 2; i++) {
+        own.send(Buffer.from([1]));
+        assert.equal(decodeRelayFrame(await desktop.nextMessage()).kind, 'data');
+        desktop.send(encodeRelayFrame({ channelId, connection, kind: 'data', payload: new Uint8Array([2]) }));
+      }
+      assert.equal((await own.waitForClose()).code, 4029);
+      nextIs(await desktop.nextMessage(), channelId, 'close');
+      await assert.rejects(connect(role, ticket), { statusCode: 429 });
+      for (const token of [reg.desktopToken, renewalToken].filter(Boolean)) {
+        const refused = await mint(role, channelId, token);
+        assert.deepEqual([refused.status, (await refused.json()).error], [429, 'route_frame_limit']);
+        assert.ok(Number(refused.headers.get('retry-after')) > 0);
+      }
+    }
+    desktop.send(encodeRelayFrame({ channelId: 'p2', connection: otherConnection, kind: 'data', payload: new Uint8Array([3]) }));
+    assert.deepEqual(Array.from(await other.nextMessage()), [3]);
+    assert.equal(desktop.closedInfo, null);
+  } finally {
+    for (const { ws } of sockets) ws.terminate();
+    await relay.close();
+  }
+});
+
+test('standin.mjs closes the phones of a desktop that went away, but not of one that reconnected, like the Worker', async () => {
+  const relay = await startStandinRelay({ allowedPwaOrigin: ALLOWED_PWA_ORIGIN });
+  const sockets = [];
+  const reg = await (await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' })).json();
+  const auth = { Authorization: `Bearer ${reg.desktopToken}` };
+  const connect = async (role, channelId) => {
+    const minted = await fetch(`${relay.relayOrigin}/v1/tickets`, {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ routeId: reg.routeId, role, channelId })
+    });
+    const { ticket } = await minted.json();
+    const url = `${relay.relayOrigin.replace('http', 'ws')}/v1/ws/${role === 'desktop' ? 'desktop' : 'phone'}?route=${reg.routeId}`;
+    const client = await openRawWs(url, role === 'desktop'
+      ? { headers: { Authorization: `Bearer ${ticket}` } }
+      : { protocols: [RELAY_SUBPROTOCOL, `ticket.${ticket}`], headers: { Origin: ALLOWED_PWA_ORIGIN } });
+    sockets.push(client);
+    return client;
+  };
+  const codes = async (...clients) => (await Promise.all(clients.map((c) => c.waitForClose()))).map((c) => c.code);
+  try {
+    for (const leave of [
+      (desktop) => desktop.close(1000),
+      (desktop) => desktop.ws.terminate(),
+      (desktop) => desktop.send(Buffer.from([9, 9, 9])) // malformed: the relay drops it
+    ]) {
+      const desktop = await connect('desktop');
+      const others = [await connect('phone', 'p1'), await connect('phone', 'p2'), await connect('pair')];
+      leave(desktop);
+      assert.deepEqual(await codes(...others), [4005, 4005, 4005]);
+    }
+
+    // Nobody there: a phone waits, and the next desktop hears of it.
+    const phone = await connect('phone', 'p1');
+    const old = await connect('desktop');
+    nextIs(await old.nextMessage(), 'p1', 'open');
+    old.ws.pause(); // closes back only when resumed
+    const desktop = await connect('desktop');
+    nextIs(await desktop.nextMessage(), 'p1', 'open');
+    old.ws.resume();
+    assert.deepEqual(await codes(old), [4001]);
+    phone.send(Buffer.from([42]));
+    assert.deepEqual(Array.from(decodeRelayFrame(await desktop.nextMessage()).payload), [42]);
+    assert.equal(phone.closedInfo, null);
+
+    const revoked = await fetch(`${relay.relayOrigin}/v1/channels/p1/revoke?route=${reg.routeId}`, { method: 'POST', headers: auth });
+    assert.equal(revoked.status, 200);
+    assert.deepEqual(await codes(phone), [4003]);
+  } finally {
+    for (const { ws } of sockets) ws.terminate();
+    await relay.close();
   }
 });
