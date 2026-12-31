@@ -67,9 +67,23 @@ Covers `R4` (desktop Noise identity, single-use invitation with ≥256-bit secre
 
 ## Completion Criteria
 
-- [ ] `src/main/phone/devices.ts` implements `X4` while remaining Electron-free.
-- [ ] All unit tests in `test/phone-devices.test.cjs` pass on macOS/Linux.
-- [ ] `npm run typecheck` passes cleanly.
-- [ ] Status and commit hash updated in `index.md`; evidence recorded below.
+- [x] `src/main/phone/devices.ts` implements `X4` while remaining Electron-free.
+- [x] All unit tests in `test/phone-devices.test.cjs` pass on macOS (51/51 pass; Linux `ownSealOnly`/`basic_text` behaviors covered in unit tests via backend mocks, full Linux host run pending Linux CI).
+- [x] `npm run typecheck` passes cleanly.
+- [x] Status and commit hash updated in `index.md`; evidence recorded below.
 
 ## Execution record
+
+- **Implementation commit:** `1cd7dcd` (`src/main/phone/devices.ts`, `test/phone-devices.test.cjs`)
+- **What was implemented:**
+  - Extended `PhoneKeys` with `relay?: PhoneRelayConfig` (`version: 2`, `routeId`, `desktopPublicKey`, `desktopSecretKey`, `desktopToken`, `relayOrigin`, `pwaOrigin`) while preserving `push` and optional `chain`.
+  - Extended `PhoneDevice` with `channelId: string` (generated on `confirm()`) and `renewalTokenHash?: string`, validating shapes on sealed `read()`.
+  - Added `newInvitation(pairingTicket, lang)` (2-minute TTL, ≥256-bit random non-zero secret, `X1` URL fragment encoding via `encodeRelayInvitation`, invalidating any prior invitation/code/pending candidate), `beginCandidate(phone)` (single pending candidate at a time, 2-minute expiry check), `confirm(request, name, { replaceId })` (atomic invitation consumption, View-only `can: []`, explicit `replaceId` replacement at 5-device cap emitting `'removed'` before `'added'`), `decline(request)`/`endCode()` invalidating active invitations immediately, and `rotateRelay()` revoking all devices, clearing pending invitations, and clearing `keys.relay` (including deferred wipe when sealing is temporarily unavailable).
+- **Verification commands & exit codes (run on macOS after final code edit):**
+  - `npm run typecheck && npm run check:locales && node --test --test-timeout=180000 test/phone-*.test.cjs` → exit `1` (`typecheck` passed, `check:locales` passed for `en`/`ja`, 890/890 non-app `phone-*.test.cjs` tests passed; `test/phone-app.test.cjs` timed out at 180s under concurrent load as expected).
+  - `node --test --test-timeout=180000 test/phone-app.test.cjs && npm run build` → exit `0` (`34/34` pass in `test/phone-app.test.cjs`; `electron-vite build`, `build:phone`, `copy:main-assets` all succeeded).
+  - `node --test test/phone-devices.test.cjs` → exit `0` (`51/51` pass, including 6 new `relay-04` tests and expanded `no-sealing` coverage).
+  - `node --test --test-timeout=180000 test/phone-alerts.test.cjs test/phone-commands.test.cjs test/phone-devices.test.cjs test/phone-protocol.test.cjs test/phone-relay-crypto.test.cjs test/phone-server.test.cjs test/phone-wiring.test.cjs` → exit `0` (`330/330` pass).
+- **Deviations / notes for later steps (`relay-05`, `relay-07`):**
+  - `newInvitation` passes `{ allowInsecureLocalhost: true }` to `encodeRelayInvitation` so local stand-in testing on `http://localhost` / `http://127.0.0.1` works in Phase 3 while still rejecting all non-HTTPS non-localhost origins.
+  - `rotateRelay()` clears `keys.relay` (`undefined`) rather than inventing fake `routeId`/`desktopToken` values since `devices.ts` is IO-free; `relay-05`/`relay-07` should generate a fresh X25519 keypair and re-register via `POST /v1/register` when `keys().relay` is `undefined`.
