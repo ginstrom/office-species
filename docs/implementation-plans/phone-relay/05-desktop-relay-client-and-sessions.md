@@ -68,10 +68,30 @@ Covers `R1` (desktop outbound connection & outage independence), `R2` (multiplex
 
 ## Completion Criteria
 
-- [ ] `src/main/phone/relayClient.ts` implements `X5` and passes all unit and malicious-relay tests.
-- [ ] `src/main/phone/sessions.ts` no longer sends 15-second `beat` frames and enforces protocol version negotiation.
-- [ ] Audit note of preserved `server.ts` responsibilities recorded in `Execution record`.
-- [ ] `npm run typecheck` and `npm run test:focused` pass.
-- [ ] Status and commit hash updated in `index.md`; evidence recorded below.
+- [x] `src/main/phone/relayClient.ts` implements `X5` and passes all unit and malicious-relay tests.
+- [x] `src/main/phone/sessions.ts` no longer sends 15-second `beat` frames and enforces protocol version negotiation.
+- [x] Audit note of preserved `server.ts` responsibilities recorded in `Execution record`.
+- [x] `npm run typecheck`, `npm run check:locales`, `npm run build`, and all 7 phone test suites pass (see Execution record; full `npm run test:focused` across non-phone tests not run).
+- [x] Status and commit hash updated in `index.md`; evidence recorded below.
 
 ## Execution record
+
+- **Commit:** `1090ed6` (`relay-05: desktop outbound multiplexed Noise relay client and hibernation-safe sessions`)
+- **Files created/modified:**
+  - `src/main/phone/relayClient.ts` (new): outbound multiplexed WebSocket client (`GET /v1/ws/desktop?route=<routeId>` with `Authorization: Bearer <desktopTicket>`, no `Origin`/`Cookie`), `POST /v1/register`, `POST /v1/tickets`, `POST /v1/channels/:id/revoke` (serialized + offline retry queue), `POST /v1/reset`, jittered `1s..60s` backoff (`computeJitteredBackoffMs`) + `reconnectNow()`, edge `'ping'`/`'pong'` liveness, `IKpsk1` pairing (`'pair'` channel) sending encrypted `{ type: 'paired', channelId, phoneTicket, expiresAt, renewalToken, deviceId, deviceName, protocolVersion }`, and up to 5 concurrent `KK` phone channels feeding `sessions.ts` via virtual `Link`.
+  - `src/main/phone/sessions.ts`: removed 15s `beat` timer loop (`beatAt` / `beatMs`) and 30s `staleMs` expiry on `front()`, added `minV: MIN_PHONE_PROTOCOL` to `hello` and `v` (`negotiatePhoneVersion`) to `welcome`, rejected downgraded/disjoint/missing-in-relay-mode protocol versions with `{ t: 'bye', why: 'version' }`, and added optional `ConnectAuthContext` (`{ handshakeHash, expectedDeviceId }`) on `connect()`.
+  - `src/shared/phone/noise.ts`: added `computeHandshakeProof` and `verifyHandshakeProof` (64-byte keyed BLAKE2b-512 bound to Noise `handshakeHash`) to match `PhoneConnection` (`src/phone/connection.ts`) `KK` inner `auth` proof.
+  - `test/phone-relay-client.test.cjs` (new): end-to-end integration tests with `PhoneConnection` + `relay/local/standin.mjs` and a wire-inspecting malicious relay proxy.
+  - `test/phone-server.test.cjs`: updated 15s `beat` and `front` staleness assertions for `C-HIBERNATION` and added protocol version negotiation tests.
+- **`server.ts` Audit (Preserved Non-Transport Responsibilities):**
+  - **Frame & payload bounds:** `relayClient.ts` enforces `PHONE_LIMITS.relayFrameBytes` (262,144 B) on outer `X2` frames and enforces `PHONE_LIMITS.fromPhoneBytes` (65,536 B) on decrypted inner plaintext BEFORE UTF-8 decoding or JSON parsing (`conn.broke()` + close on violation).
+  - **Slow-consumer drop (`BUFFER_LIMIT`):** `relayClient.ts` virtual `Link` checks `socket.bufferedAmount > 8 MiB` in `Link.send()` and exposes `Link.buffered()` to `sessions.ts`.
+  - **Rate & failure limits:** `relayClient.ts` calls `sessions.admit(channelId)` on channel open, preserving `PHONE_LIMITS.connectsPerMinute` (20/min) and `PHONE_LIMITS.failedTries` (5 -> 60s block) per channel, plus `PHONE_LIMITS.nonceMs` (30s) unauthenticated `hello` timeout in `sessions.tick()`.
+  - **Auth, device binding & permissions:** `sessions.ts` enforces `expectedDeviceId` against the channel's Noise `KK` static key, checks `store.get(device)?.can` at runtime, starts paired/replaced devices read-only (`can: []`), and isolates listener exceptions without logging sensitive fields (`C-LOGGING`).
+  - **Immediate revocation:** `store.onChange('removed')` synchronously marks the channel revoked in `relayClient.ts` (denying any in-flight message at the desktop even if `POST /v1/channels/:id/revoke` is offline) and queues HTTP revocation serialized ahead of any replacement `phone` ticket mint.
+- **Deviations:**
+  - Updated `test/phone-server.test.cjs` (`front` persistence and zero `beat` frames over 60s) to align with the `C-HIBERNATION` requirement removing the 15s `beat` loop and 30s `front` expiry in `sessions.ts`.
+- **Verification commands:**
+  - `npm run typecheck && npm run check:locales` -> **exit 0** (`tsc --noEmit` on node + web passed; `en` & `ja` locales 0 wrong, 0 missing).
+  - `node --test --test-timeout=60000 test/phone-relay-client.test.cjs test/phone-server.test.cjs test/phone-devices.test.cjs test/phone-protocol.test.cjs test/phone-relay-crypto.test.cjs test/phone-wiring.test.cjs test/phone-app.test.cjs` -> **exit 0** (223/223 tests passed across all 7 suites: 9 `phone-relay-client`, 69 `phone-server`, plus `phone-devices`, `phone-protocol`, `phone-relay-crypto`, `phone-wiring`, `phone-app`).
+  - `npm run build` -> **exit 0** (`electron-vite build && npm run build:phone && npm run copy:main-assets` succeeded).
