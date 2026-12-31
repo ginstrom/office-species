@@ -627,6 +627,32 @@ test('phone:reset rotates relay, deletes phones/keys/files, and turns access off
   await until('phone closed on reset', () => phone.view().link !== 'connected');
 });
 
+test('a secrets file the system won\'t open has its own error, and only a full reset gets past it', { skip: process.platform === 'win32' || process.getuid() === 0 }, async (t) => {
+  const { env } = await enabledEnv(t);
+  await env.phone.stop('quit');
+  const file = path.join(env.dir, 'secrets.json');
+  fs.chmodSync(file, 0);
+  await env.make().start();
+  const state = await env.state();
+  assert.deepEqual([state.sealing, state.error, state.registered], ['unreadable', 'unreadable', false]);
+  await env.call('phone:disable');
+  assert.equal((await env.call('phone:enable')).error, 'unreadable');
+  assert.ok(fs.existsSync(file));
+
+  env.sealing = false;
+  assert.equal((await env.call('phone:reset')).error, 'not-saved');
+  assert.ok(fs.existsSync(file), 'a locked keyring leaves the file');
+  env.sealing = true;
+
+  const reset = await env.call('phone:reset');
+  assert.deepEqual([reset.error, reset.state.sealing, reset.state.error, reset.state.on], [undefined, 'ready', undefined, false]);
+  const aside = () => fs.readdirSync(env.dir).filter((f) => f.startsWith('secrets.json.set-aside-')).length;
+  assert.equal(aside(), 1);
+  await env.call('phone:reset');
+  assert.equal(aside(), 1, 'a later reset keeps it');
+  assert.equal((await env.call('phone:enable')).error, undefined);
+});
+
 test('phone.forget removes everything locally even if sealing is unavailable', async (t) => {
   const { env } = await enabledEnv(t);
   await env.phone.stop('quit');

@@ -104,6 +104,7 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
   const on = state.on;
   const approves = state.phones.some((phone) => canAnswerApprovals(phone));
   const unsealed = state.sealing === 'no-sealing';
+  const unreadable = state.sealing === 'unreadable';
   const problem = problemOf(error, state);
   const showPairArea = canShowPairQr(state);
 
@@ -172,7 +173,11 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
         <p data-phone-unsealed style={body}>{t('settings.phone.error.no-sealing')}</p>
       )}
 
-      {!state.floor && !unsealed && !on && (
+      {!state.floor && unreadable && problem !== 'unreadable' && (
+        <p data-phone-unreadable style={body}>{t('settings.phone.error.unreadable')}</p>
+      )}
+
+      {!state.floor && !unsealed && !unreadable && !on && (
         <div style={box} data-phone-connect-box>
           <PixelButton size="sm" disabled={busy} onClick={() => { void handleEnable(); }}>
             {t('settings.phone.connectPhone')}
@@ -245,7 +250,7 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
         </p>
       )}
 
-      {!state.floor && (on || state.registered || state.phones.length > 0) && (asking === 'reset' ? (
+      {!state.floor && (on || unreadable || state.registered || state.phones.length > 0) && (asking === 'reset' ? (
         <Confirm yes={t('settings.phone.reset')} onNo={() => setAsking(null)} onYes={() => {
           setAsking(null);
           setHadQr(false);

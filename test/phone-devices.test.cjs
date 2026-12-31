@@ -889,10 +889,47 @@ test('a file that cannot be opened right now is left alone, and read once it can
     const before = fs.readFileSync(env.file, 'utf8');
     const unlock = lock(env);
     const store = env.open();
-    assert.equal(store.state(), 'no-sealing', why);
+    assert.equal(store.state(), why.endsWith('cannot be read') ? 'unreadable' : 'no-sealing', why);
     assert.deepEqual(store.list(), [], why);
     unlock();
     assert.equal(fs.readFileSync(env.file, 'utf8'), before, why);
     assert.deepEqual([store.state(), store.list(), store.keys()], ['ready', phones, keys], why);
   }
+});
+
+test('only asking for it sets files the system won\'t open aside, and never while the keyring is locked', { skip: process.platform === 'win32' || process.getuid() === 0 }, (t) => {
+  for (const [name, moved] of [['secrets.json', ['secrets.json']], ['secret-store.key', ['secret-store.key', 'secrets.json']]]) {
+    const env = office(t);
+    sealFile(env, [{ ...oldPhone(1), channelId: 'channel-1' }], { push: PUSH, relay: relayConfig() });
+    const file = path.join(env.dir, name);
+    const bytes = fs.readFileSync(file);
+    const before = fs.readdirSync(env.dir).sort();
+    fs.chmodSync(file, 0);
+    const store = env.open();
+    store.list();
+    assert.equal(store.removeAll(), false);
+    store.rotateRelay();
+    store.setKeys({});
+    const keychain = env.cipher;
+    env.cipher = none;
+    assert.equal(store.state(), 'no-sealing');
+    store.setUnreadableAside();
+    env.cipher = keychain;
+    assert.deepEqual([fs.readdirSync(env.dir).sort(), store.state()], [before, 'unreadable'], name);
+
+    store.setUnreadableAside();
+    assert.equal(store.state(), 'ready', name);
+    assert.equal(store.removeAll(), true);
+    const aside = fs.readdirSync(env.dir).filter((f) => f.includes('.set-aside-')).sort();
+    assert.deepEqual(aside.map((f) => f.split('.set-aside-')[0]), moved);
+    const kept = path.join(env.dir, aside.find((f) => f.startsWith(name)));
+    fs.chmodSync(kept, 0o600);
+    assert.deepEqual(fs.readFileSync(kept), bytes);
+    assert.equal(env.open().state(), 'ready');
+  }
+  const readable = office(t);
+  pair(readable.store);
+  const before = fs.readdirSync(readable.dir);
+  readable.store.setUnreadableAside();
+  assert.deepEqual(fs.readdirSync(readable.dir), before, 'a file that opens stays');
 });

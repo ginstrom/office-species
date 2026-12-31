@@ -1070,6 +1070,7 @@
       },
       "error": {
         "no-sealing": "This computer cannot keep keys encrypted, so setup cannot go on. On Linux, install gnome-keyring or KWallet, unlock it, and start the app again.",
+        "unreadable": "The system won't let the app open its saved phone settings. Correct the file permissions, or use Full reset: the old files are kept under another name, and you set up your phones again.",
         "damaged": "The list of phones was damaged. It was set aside and phone access was turned off. Enable it again to set up.",
         "try-later": "New phone setups are limited right now. Try again later.",
         "quota-exceeded": "The relay quota has been exceeded. Try again later.",

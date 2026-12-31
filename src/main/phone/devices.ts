@@ -54,7 +54,8 @@ export interface PhoneKeys {
 export type DeviceChange = { id: string; what: 'added' | 'permissions' | 'removed' | 'alerts' | 'name' };
 
 export interface DeviceStore {
-  state(): 'ready' | 'no-sealing' | 'damaged';
+  /** `unreadable`: the system encrypts, but won't let the app open its files (wrong mode or owner). */
+  state(): 'ready' | 'no-sealing' | 'unreadable' | 'damaged';
   list(): PhoneDevice[];
   get(id: string): PhoneDevice | undefined;
   /** Replaces any active invitation, and drops a pending candidate. */
@@ -74,6 +75,8 @@ export interface DeviceStore {
   removeAll(): boolean;
   /** Clears pending invitations, revokes all devices, and clears relay config on full reset. */
   rotateRelay(): void;
+  /** Only for a full reset the person asked for: renames files the system won't open. A locked keyring leaves them. */
+  setUnreadableAside(): void;
   keys(): PhoneKeys;
   setKeys(k: PhoneKeys): void;
   onChange(cb: (e: DeviceChange) => void): () => void;
@@ -213,6 +216,18 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     return true;
   }
 
+  /** The files that are there and that their mode or owner keeps from us. Waiting doesn't help with those. */
+  function refused(): string[] {
+    return [file, keyFile].filter((name) => {
+      try {
+        closeSync(openSync(name, 'r'));
+        return false;
+      } catch (e) {
+        return ['EACCES', 'EPERM'].includes((e as NodeJS.ErrnoException).code ?? '');
+      }
+    });
+  }
+
   /** What the file holds, or null when there is a file and it is not wholly ours. */
   function read(): { devices: PhoneDevice[]; keys: PhoneKeys } | null {
     try {
@@ -334,7 +349,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   }
 
   return {
-    state: () => (!ready() ? 'no-sealing' : damaged ? 'damaged' : 'ready'),
+    state: () => (!ready() ? (sealing() && refused().length > 0 ? 'unreadable' : 'no-sealing') : damaged ? 'damaged' : 'ready'),
     list: () => {
       ready();
       return devices.map(shown);
@@ -511,6 +526,25 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       log('[phone] rotated relay');
       for (const { id } of gone) {
         emit('removed', id);
+      }
+    },
+
+    setUnreadableAside() {
+      if (!sealing()) return;
+      const names = refused();
+      // Nothing opens the phones without their key, so they go with it.
+      if (names.includes(keyFile) && !names.includes(file) && existsSync(file)) names.unshift(file);
+      for (const name of names) {
+        const base = `${name}.set-aside-${now()}`;
+        let to = base;
+        for (let n = 1; existsSync(to); n++) to = `${base}-${n}`;
+        try {
+          renameSync(name, to);
+          log('[phone] a file the system would not open was set aside');
+        } catch {
+          log('[phone] a file the system would not open could not be set aside');
+          return;
+        }
       }
     },
 

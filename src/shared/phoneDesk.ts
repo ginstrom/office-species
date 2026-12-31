@@ -17,6 +17,7 @@ export type RelayStatus =
 /** Why something in the settings didn't work. Each has its words in `settings.phone.error`. */
 export type PhoneError =
   | 'no-sealing'
+  | 'unreadable'
   | 'damaged'
   | 'try-later'
   | 'quota-exceeded'
@@ -53,7 +54,7 @@ export interface PhoneState {
   on: boolean;
   /** Whether this installation has sealed relay credentials from registration. */
   registered: boolean;
-  sealing: 'ready' | 'no-sealing' | 'damaged';
+  sealing: 'ready' | 'no-sealing' | 'unreadable' | 'damaged';
   relayStatus: RelayStatus;
   error?: PhoneError;
   /** Phones also answer Codex and helpers while somebody is at the computer. Their terminals show nothing meanwhile. */

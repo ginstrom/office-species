@@ -132,6 +132,17 @@ test('relay-10: PhoneSection exposes separate Approvals switch requiring Instruc
       return renderToStaticMarkup(React.createElement(PhoneSection, { onShowKeepAwake: () => {} }));
     };
 
+    // Files the system won't open: said as such, with only the full reset to press.
+    const off = { on: false, registered: false, relayStatus: 'off', phones: [] };
+    const unreadable = renderWith([], { ...off, sealing: 'unreadable' });
+    assert.ok(dict.settings.phone.error.unreadable, lang);
+    assert.match(unreadable, /data-phone-unreadable/, lang);
+    assert.ok(unreadable.includes(`<button>${dict.settings.phone.reset}</button>`), lang);
+    assert.doesNotMatch(unreadable, /data-phone-connect-box|data-phone-unsealed/, lang);
+    const locked = renderWith([], { ...off, sealing: 'no-sealing' });
+    assert.match(locked, /data-phone-unsealed/, lang);
+    assert.ok(!locked.includes(`<button>${dict.settings.phone.reset}</button>`), lang);
+
     // View-only phone: command OFF, approve OFF and disabled
     const viewOnlyHtml = renderWith([]);
     assert.match(viewOnlyHtml, /data-phone-command-switch/, lang);

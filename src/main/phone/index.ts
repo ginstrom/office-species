@@ -251,7 +251,7 @@ export function createPhone(host: PhoneHost): Phone {
     const on = file.on && !host.floor;
     const relayStatus: RelayStatus = !on
       ? 'off'
-      : error === 'no-sealing' || error === 'damaged'
+      : error === 'no-sealing' || error === 'unreadable' || error === 'damaged'
         ? 'error'
         : relay?.status() ?? 'off';
     const problem: PhoneError | undefined = error
@@ -507,7 +507,8 @@ export function createPhone(host: PhoneHost): Phone {
     if (host.floor) return 'floor';
     if (closed) return 'failed';
     const phones = devices();
-    if (phones.state() === 'no-sealing') return 'no-sealing';
+    const sealed = phones.state();
+    if (sealed === 'no-sealing' || sealed === 'unreadable') return sealed;
     if (phones.state() === 'damaged') phones.setKeys(phones.keys());
     if (phones.state() !== 'ready') return 'not-saved';
 
@@ -538,19 +539,21 @@ export function createPhone(host: PhoneHost): Phone {
     return undefined;
   }
 
-  async function resetAll(): Promise<PhoneError | undefined> {
+  /** `asked`: the person pressed "Full reset", which also gets past files the system won't open. */
+  async function resetAll(asked = false): Promise<PhoneError | undefined> {
     const phones = devices();
     if (phones.state() === 'ready' && phones.keys().relay) {
       const { relay: madeRelay } = ensureRelay();
       const res = await madeRelay.reset();
       if (!res.ok) return mapRelayError(res.error);
     }
+    if (asked) phones.setUnreadableAside();
     const removed = phones.removeAll();
     phones.rotateRelay();
     phones.setKeys({});
     const savedAll = removed && Object.keys(phones.keys()).length === 0;
     await off();
-    if (!savedAll) return 'not-saved';
+    if (!savedAll) return phones.state() === 'unreadable' ? 'unreadable' : 'not-saved';
     removeOfficeFile(host.dir);
     rmSync(join(host.dir, 'alerts.json'), { force: true });
     rmSync(join(host.dir, 'commands.jsonl'), { force: true });
@@ -600,8 +603,8 @@ export function createPhone(host: PhoneHost): Phone {
         error = 'damaged';
         return;
       }
-      if (sealed === 'no-sealing') {
-        error = 'no-sealing';
+      if (sealed === 'no-sealing' || sealed === 'unreadable') {
+        error = sealed;
         return;
       }
       if (!devices().keys().relay) {
@@ -695,7 +698,7 @@ export function createPhone(host: PhoneHost): Phone {
     await off();
     return error;
   });
-  action('phone:reset', () => (host.floor ? 'floor' : resetAll()));
+  action('phone:reset', () => (host.floor ? 'floor' : resetAll(true)));
   action('phone:newCode', async (_arg, window) => {
     if (host.floor) return 'floor';
     if (!file.on || !relay) return 'failed';
