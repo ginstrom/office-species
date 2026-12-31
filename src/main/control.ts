@@ -46,11 +46,24 @@ interface AgentControl {
 /** A queued note, numbered so that one can be told from another with the same words. */
 export interface SteerNote { note: number; text: string }
 
+/** What whoever queued a note can still do about it. */
+export interface QueuedSteer {
+  note: number;
+  /** The note goes out only if this holds at that moment, also after it came back. Otherwise it is dropped. */
+  onlyWhile(still: () => boolean): void;
+  /** Takes it out of the queue, which counts as dropped. False: it isn't there, so it is on its way or gone. */
+  withdraw(): boolean;
+  /** It arrived, so it can't come back. */
+  arrived(): void;
+}
+
 export class ControlRegistry {
   private readonly map = new Map<string, AgentControl>();
   private readonly listeners = new Set<(agentId: string) => void>();
   private readonly dropped = new Set<(note: number) => void>();
   private notes = 0;
+  /** By note. Kept while a note is on its way, as one that comes back is still tied. */
+  private readonly checks = new Map<number, () => boolean>();
 
   /** Hear of every change to an agent's controls, whoever made it, a hook
    *  taking a steer included. Returns the unsubscribe. */
@@ -67,6 +80,7 @@ export class ControlRegistry {
 
   private drop(notes: SteerNote[]): void {
     for (const { note } of notes) {
+      this.checks.delete(note);
       for (const cb of this.dropped) {
         try { cb(note); } catch (e) { console.error('[control] a dropped-note listener failed:', e); }
       }
@@ -116,13 +130,28 @@ export class ControlRegistry {
       if (on) c.gatedTools.add(tool); else c.gatedTools.delete(tool);
     });
   }
-  /** The note's number, or undefined when there was nothing to say. */
-  steer(id: string, text: string): number | undefined {
+  /** Undefined when there was nothing to say. */
+  steer(id: string, text: string): QueuedSteer | undefined {
     const t = text.trim();
     if (!t) return undefined;
     const note = ++this.notes;
     this.change(id, () => this.queueSteer(id, { note, text: t.slice(0, 10000) })); // hook additionalContext cap
-    return note;
+    return {
+      note,
+      onlyWhile: (still) => { this.checks.set(note, still); },
+      withdraw: () => this.change(id, () => {
+        const q = this.ensure(id).steerQueue;
+        const at = q.findIndex((n) => n.note === note);
+        if (at < 0) return false;
+        this.drop(q.splice(at, 1));
+        return true;
+      }),
+      arrived: () => { this.checks.delete(note); }
+    };
+  }
+  /** A check that fails to answer holds the note back: this is asked inside a hook. */
+  private mayGo(note: number): boolean {
+    try { return this.checks.get(note)?.() ?? true; } catch (e) { console.error('[control] a note\'s check failed:', e); return false; }
   }
   private queueSteer(id: string, added: SteerNote): void {
     const q = this.ensure(id).steerQueue;
@@ -175,8 +204,17 @@ export class ControlRegistry {
   /** Put back a steer whose hook reply could not be written, first in line again. */
   returnSteer(id: string, text: string, note = ++this.notes): void { this.change(id, () => { this.ensure(id).steerQueue.unshift({ note, text }); }); }
 
-  /** Dequeue one pending steer note for delivery, or undefined. */
-  takeNote(id: string): SteerNote | undefined { return this.change(id, () => this.map.get(id)?.steerQueue.shift()); }
+  /** Dequeue one pending steer note for delivery, or undefined. Those that may not go any more are dropped. */
+  takeNote(id: string): SteerNote | undefined {
+    return this.change(id, () => {
+      const q = this.map.get(id)?.steerQueue;
+      for (let next = q?.shift(); next; next = q?.shift()) {
+        if (this.mayGo(next.note)) return next;
+        this.drop([next]);
+      }
+      return undefined;
+    });
+  }
   takeSteer(id: string): string | undefined { return this.takeNote(id)?.text; }
 
   snapshot(id: string): AgentControlSnapshot {

@@ -695,7 +695,7 @@ async function effects(t) {
   const o = await office(t);
   let steers = 0;
   const steer = o.control.steer.bind(o.control);
-  o.control.steer = (...args) => { steers++; steer(...args); };
+  o.control.steer = (...args) => { steers++; return steer(...args); };
   return {
     o,
     each: {
@@ -905,6 +905,87 @@ test('two notes with the same words, the second sent while the first is being wr
   assert.equal(o.last(second.id).stage, 'acknowledged');
   o.hook('pig', 'PostToolUse');
   assert.equal(o.last(second.id).stage, 'applied');
+});
+
+/** A hook whose reply is on its way out, until `end`. */
+function hookOut(o, agent = 'pig') {
+  const conn = new EventEmitter();
+  let written;
+  let said;
+  conn.destroyed = false;
+  conn.end = (data, cb) => { said = String(data ?? ''); written = cb; };
+  o.server.serve(conn);
+  conn.emit('data', Buffer.from(`${JSON.stringify({ agent_id: agent, hook_event_name: 'PostToolUse' })}\n`));
+  return { said, end: () => written() };
+}
+
+test('a queued note is withdrawn with the permission, the phone, the office or the session, and says why', async (t) => {
+  for (const [what, take, reason] of [
+    ['permission', (o) => { o.phones.set(PHONE, { name: 'My phone', can: [] }); o.gate.recheckPermissions(PHONE); }, 'not-permitted'],
+    ['phone', (o) => { o.phones.delete(PHONE); o.gate.dropDevice(PHONE); }, 'not-permitted'],
+    ['office', (o) => { o.where = 'office-B'; o.gate.tick(); }, 'changed'],
+    ['session', (o) => { o.terminals.set('pig', START + 5000); o.gate.tick(); }, 'changed']
+  ]) {
+    const o = await office(t);
+    o.where = 'office-A';
+    o.open({ officeId: () => o.where });
+    o.control.steer('pig', 'from the desk');
+    await o.gate.take(o.session(), o.message(steerPig(o, `push it ${WORD}`)));
+    take(o);
+    assert.equal(o.control.snapshot('pig').pendingSteers, 1, `${what}: only the desk's own is left`);
+    assert.equal(o.control.takeSteer('pig'), 'from the desk', what);
+    assert.equal(o.control.takeSteer('pig'), undefined, what);
+    const [row] = o.gate.record();
+    assert.deepEqual([row.stage, row.reason], ['refused', reason], what);
+  }
+});
+
+test('a note is checked again as it would be delivered, before anybody noticed the change', async (t) => {
+  for (const [what, take, reason] of [
+    ['permission', (o) => o.phones.set(PHONE, { name: 'My phone', can: [] }), 'not-permitted'],
+    ['phone', (o) => o.phones.delete(PHONE), 'not-permitted'],
+    ['office', (o) => { o.where = 'office-B'; }, 'changed'],
+    ['session', (o) => o.terminals.set('pig', START + 5000), 'changed']
+  ]) {
+    const o = await office(t);
+    o.where = 'office-A';
+    o.open({ officeId: () => o.where });
+    const m = o.message(steerPig(o, WORD));
+    await o.gate.take(o.session(), m);
+    take(o);
+    const out = hookOut(o);
+    out.end();
+    assert.doesNotMatch(out.said, new RegExp(WORD), what);
+    assert.deepEqual([o.last(m.id).stage, o.last(m.id).reason], ['refused', reason], what);
+  }
+});
+
+test('a note already on its way out when the permission goes is recorded by whether it arrived', async (t) => {
+  for (const [arrives, end] of [[true, ['applied', undefined]], [false, ['refused', 'not-permitted']]]) {
+    for (const removed of [false, true]) {
+      const o = await office(t);
+      await o.gate.take(o.session(), o.message(steerPig(o, WORD)));
+      const out = arrives ? hookOut(o) : { said: WORD, taken: o.control.takeNote('pig') };
+      assert.match(out.said, new RegExp(WORD));
+      if (removed) { o.phones.delete(PHONE); o.gate.dropDevice(PHONE); } else {
+        o.phones.set(PHONE, { name: 'My phone', can: [] });
+        o.gate.recheckPermissions(PHONE);
+      }
+      assert.equal(o.gate.record()[0].stage, 'acknowledged', 'nobody knows yet');
+      if (arrives) out.end(); else o.control.returnSteer('pig', out.taken.text, out.taken.note);
+      o.gate.tick();
+      const [row] = o.gate.record();
+      assert.deepEqual([row.stage, row.reason], end);
+      assert.equal(o.control.takeNote('pig'), undefined, 'and it does not go out again');
+    }
+  }
+});
+
+test('a closed gate lets none of its queued notes out', async (t) => {
+  const o = await office(t);
+  await o.gate.take(o.session(), o.message(steerPig(o, WORD)));
+  o.gate.close();
+  assert.equal(o.control.takeNote('pig'), undefined);
 });
 
 test('a closed gate writes nothing more', async (t) => {

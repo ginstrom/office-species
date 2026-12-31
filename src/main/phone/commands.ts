@@ -30,7 +30,7 @@ import { redactSecrets as clean } from '../../shared/redactSecrets';
 import { resolveTask } from '../../shared/ticketKeys';
 import type { ApprovalDesk, Held, Settled } from '../../core/approvals';
 import type { HookServer } from '../../core/hookServer';
-import type { ControlRegistry } from '../control';
+import type { ControlRegistry, QueuedSteer } from '../control';
 import type { Registry } from '../hive';
 import type { answerAsPerson } from '../humanAnswers';
 import { createCommandRecord, type CommandRow } from './commandRecord';
@@ -54,7 +54,7 @@ export interface CommandGate {
   dropDevice(id: string): void;
   /** Recheck stored grant (`can`) for a device and immediately invalidate any pending commands no longer permitted. */
   recheckPermissions(id: string): void;
-  /** Every second or so: a stop whose session is over, or any waiting command whose office changed, is taken back. */
+  /** Every second or so: a stop or a steer whose session is over, or any waiting command whose office changed, is taken back. */
   tick(): void;
   /** Nothing is run, said or written after this. */
   close(): void;
@@ -110,11 +110,12 @@ type Refusal = Outcome & { stage: 'refused' };
 /** What to do about a command whose target is as the phone saw it. */
 type Run = (row: CommandRow) => Outcome | Promise<Outcome>;
 /**
- * A steer, a stop or an approval on its way. `start`: the session a stop is for. `note`: which queued note it is.
+ * A steer, a stop or an approval on its way. `start`: the session a stop or a steer is for. `queued`: which note it is.
+ * `off`: why a steer may not go any more. It is settled only once it's known whether it went. `quiet`: its phone is gone.
  * `early`: what became of an approval, heard before its answer was known to have arrived.
  */
 type Waiting = { row: CommandRow; agent: string; officeId: string } & (
-  { what: 'stop'; start: string } | { what: 'steer'; note: number | undefined } | { what: 'approve'; id: string; early?: { how: Settled; at: number } });
+  { what: 'stop'; start: string } | { what: 'steer'; start: string; queued: QueuedSteer; off?: RefusedWhy; quiet?: boolean } | { what: 'approve'; id: string; early?: { how: Settled; at: number } });
 
 const refused = (reason: RefusedWhy, more: Partial<Refusal> = {}): Refusal => ({ stage: 'refused', reason, ...more });
 const applied: Outcome = { stage: 'applied' };
@@ -224,7 +225,21 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     settle(w.row, outcome, quietly);
   }
 
+  /** Why a queued note may not go to the agent, if so. */
+  function steerOff(w: Extract<Waiting, { what: 'steer' }>): RefusedWhy | undefined {
+    if (w.off) return w.off;
+    if (w.officeId !== activeOffice()) return 'changed';
+    if (!deps.phone(w.row.device)?.can.includes('command')) return 'not-permitted';
+    return w.start === session(w.agent) ? undefined : 'changed';
+  }
+
   function waitingInvalidated(key: string, w: Waiting): boolean {
+    if (w.what === 'steer') {
+      w.off = steerOff(w);
+      // Taken from the queue it is settled by `onDropped`. One on its way is settled when it arrives or comes back.
+      if (w.off) w.queued.withdraw();
+      return !!w.off;
+    }
     if (w.officeId !== activeOffice()) {
       finish(key, w.row.handed ? { stage: 'unknown' } : refused('changed'));
       return true;
@@ -241,13 +256,20 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     office.onLanded(({ agentId, what, note }) => {
       for (const [key, w] of [...waiting]) {
         if (w.agent !== agentId || w.what !== what) continue;
+        if (w.what === 'steer') {
+          if (w.queued.note !== note) continue;
+          w.queued.arrived();
+          finish(key, applied, w.quiet);
+          continue;
+        }
         if (waitingInvalidated(key, w)) continue;
         if (w.what === 'stop') finish(key, w.start === session(agentId) ? applied : refused('changed'));
-        else if (w.note === note) finish(key, applied);
       }
     }),
     office.control.onDropped((note) => {
-      for (const [key, w] of [...waiting]) if (w.what === 'steer' && w.note === note) finish(key, refused('not-available'));
+      for (const [key, w] of [...waiting]) {
+        if (w.what === 'steer' && w.queued.note === note) finish(key, refused(steerOff(w) ?? 'not-available'), w.quiet);
+      }
     }),
     ...(office.approvals ? [office.approvals.onSettled((id, how) => {
       for (const [key, w] of [...waiting]) {
@@ -323,8 +345,12 @@ export function createCommandGate(deps: GateDeps): CommandGate {
         return { stage: 'acknowledged' };
       };
       case 'steer': return (row) => {
-        const note = control.steer(command.agent, command.text);
-        waiting.set(keyOf(row), { row, agent: command.agent, officeId: startOffice, what: 'steer', note });
+        const queued = control.steer(command.agent, command.text);
+        if (!queued) return refused('invalid');
+        const key = keyOf(row);
+        const w = { row, agent: command.agent, officeId: startOffice, what: 'steer' as const, start: command.start, queued };
+        waiting.set(key, w);
+        queued.onlyWhile(() => waiting.has(key) && !steerOff(w));
         return { stage: 'acknowledged' };
       };
     }
@@ -565,6 +591,12 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     dropDevice(id) {
       for (const [key, w] of [...waiting]) {
         if (w.row.device !== id) continue;
+        if (w.what === 'steer') {
+          w.off = 'not-permitted';
+          w.quiet = true;
+          w.queued.withdraw();
+          continue;
+        }
         // It is queued already, so whether it arrives isn't the phone's to know any more.
         finish(key, { stage: 'unknown' }, true);
       }
