@@ -5,7 +5,12 @@
  * origins built in, and only a development run (the demos) takes others.
  * No electron import.
  */
-export interface PhoneOrigins { relayOrigin: string; pwaOrigin: string }
+export interface PhoneOrigins {
+  relayOrigin: string;
+  pwaOrigin: string;
+  /** These are the only ones: a registration saved with others, by a development run, is dropped. */
+  builtIn?: true;
+}
 
 const PRODUCTION: PhoneOrigins = { relayOrigin: 'https://relay.officespecies.com', pwaOrigin: 'https://phone.officespecies.com' };
 const STAGING: PhoneOrigins = { relayOrigin: 'https://relay-staging.officespecies.com', pwaOrigin: 'https://phone-staging.officespecies.com' };
@@ -20,7 +25,7 @@ function allowed(address: string | undefined): string | null {
 
 /** An override that isn't allowed counts as none: staging is used. */
 export function phoneOrigins(packaged: boolean, env: Readonly<Record<string, string | undefined>>): PhoneOrigins {
-  if (packaged) return { ...PRODUCTION };
+  if (packaged) return { ...PRODUCTION, builtIn: true };
   return {
     relayOrigin: allowed(env.OFFICE_SPECIES_RELAY_ORIGIN) ?? STAGING.relayOrigin,
     pwaOrigin: allowed(env.OFFICE_SPECIES_PWA_ORIGIN) ?? STAGING.pwaOrigin

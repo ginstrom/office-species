@@ -18,7 +18,7 @@ const both = (origin) => ({ OFFICE_SPECIES_RELAY_ORIGIN: origin, OFFICE_SPECIES_
 
 test('a packaged app uses the production origins, whatever its environment says', () => {
   for (const env of [{}, both(''), both('https://evil.example'), both('http://127.0.0.1:8788'), both(STAGING.pwaOrigin), both('nonsense')]) {
-    assert.deepEqual(phoneOrigins(true, env), PRODUCTION, JSON.stringify(env));
+    assert.deepEqual(phoneOrigins(true, env), { ...PRODUCTION, builtIn: true }, JSON.stringify(env));
   }
 });
 

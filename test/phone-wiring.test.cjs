@@ -402,6 +402,137 @@ test('restart reconnects automatically, and unreachable relay leaves desktop sta
   });
 });
 
+/** Phone access on with a phone paired, as a development run leaves it, and then the packaged app on the same files:
+ *  its relay is `relay`, and `net` has every address asked and every token sent since. */
+async function packagedAfter(t, { off = false, same = {}, owed = false } = {}) {
+  const net = { asked: [], sockets: [], tokens: [], answer: null };
+  const { env, relay: first } = await enabledEnv(t, {
+    fetch: (url, init) => {
+      if (!net.on) return owed && String(url).includes('/v1/reset') ? status(500)() : fetch(url, init);
+      net.asked.push(new URL(url).origin);
+      net.tokens.push(init?.headers?.Authorization);
+      return net.answer ? net.answer() : fetch(url, init);
+    },
+    connectSocket: (url, headers) => {
+      if (net.on) net.sockets.push(new URL(url).host);
+      return connectRelaySocket(url, headers);
+    }
+  });
+  if (owed) {
+    await env.call('phone:reset');
+    assert.equal((await env.call('phone:enable')).error, undefined);
+  }
+  await connectedPhone(t, env, first, 'Old');
+  if (off) await env.call('phone:disable');
+  const { routeId, desktopToken } = env.phone.store().keys().relay;
+  await env.phone.stop('quit');
+  const relay = await startRelay(t, { allowedPwaOrigin: BUILT_IN });
+  Object.assign(env.host, { builtIn: true, relayOrigin: relay.relayOrigin, pwaOrigin: BUILT_IN }, same.relay ? { relayOrigin: first.relayOrigin } : {}, same.pwa ? { pwaOrigin: PWA_ORIGIN } : {});
+  net.on = true;
+  return { env, net, first, relay, old: { routeId, desktopToken } };
+}
+const BUILT_IN = 'https://phone.officespecies.com';
+
+test('a packaged app that finds phone access on at other addresses drops that and registers at its own', async (t) => {
+  const { env, net, relay, old } = await packagedAfter(t);
+  await env.make().start();
+  await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  const now = await env.state();
+  assert.deepEqual([now.on, now.registered, now.phones, now.error, now.reset], [true, true, [], undefined, undefined]);
+  assert.deepEqual([...new Set(net.asked)], [relay.relayOrigin]);
+  assert.deepEqual([...new Set(net.sockets)], [new URL(relay.relayOrigin).host]);
+  assert.ok(!net.tokens.some((token) => token?.includes(old.desktopToken)), 'the old token is sent nowhere');
+  const { state } = await env.call('phone:newCode');
+  assert.equal(new URL(state.pairing.url).origin, BUILT_IN);
+
+  const kept = env.store();
+  assert.deepEqual([kept.list(), kept.keys().relay.relayOrigin, kept.keys().relay.pwaOrigin], [[], relay.relayOrigin, BUILT_IN]);
+  assert.notEqual(kept.keys().relay.routeId, old.routeId);
+  // The next start keeps that registration.
+  await env.phone.stop('quit');
+  await env.make().start();
+  await until('connected again', async () => (await env.state()).relayStatus === 'connected');
+  assert.equal(env.store().keys().relay.routeId, kept.keys().relay.routeId);
+});
+
+test('one other address is enough: the relay\'s or the phone app\'s', async (t) => {
+  for (const same of [{ relay: true }, { pwa: true }]) {
+    const { env, old } = await packagedAfter(t, { off: true, same });
+    await env.make().start();
+    const state = await env.state();
+    assert.deepEqual([state.registered, state.phones, state.error], [false, [], 'not-registered'], JSON.stringify(same));
+    await env.phone.stop('quit');
+    assert.notEqual(env.store().keys().relay?.routeId, old.routeId);
+  }
+});
+
+test('a packaged app that finds phone access off at other addresses says that it is not set up, and registers when it is turned on', async (t) => {
+  const { env, net, relay } = await packagedAfter(t, { off: true });
+  await env.make().start();
+  const state = await env.state();
+  assert.deepEqual([state.on, state.registered, state.phones, state.error], [false, false, [], 'not-registered']);
+  assert.deepEqual(net.asked, []);
+  const on = await env.call('phone:enable');
+  assert.deepEqual([on.error, on.state.error, on.state.registered], [undefined, undefined, true]);
+  assert.equal(env.store().keys().relay.relayOrigin, relay.relayOrigin);
+  assert.deepEqual([...new Set(net.asked)], [relay.relayOrigin]);
+  await env.call('phone:reset');
+  assert.deepEqual([(await env.state()).error, (await env.state()).reset], [undefined, 'done']);
+});
+
+test('a packaged app that cannot register at its own addresses turns phone access off and says that it is not set up', async (t) => {
+  const { env, net, relay } = await packagedAfter(t);
+  net.answer = async () => { throw new Error('offline'); };
+  await env.make().start();
+  const state = await env.state();
+  assert.deepEqual([state.on, state.phones, state.error], [false, [], 'not-registered']);
+  assert.deepEqual(net.asked, [relay.relayOrigin]);
+  net.answer = null;
+  assert.equal((await env.call('phone:enable')).error, undefined);
+});
+
+test('turning off while a packaged app registers at its own addresses leaves it off', async (t) => {
+  const { env, net } = await packagedAfter(t);
+  let release;
+  net.answer = () => new Promise((resolve) => { release = () => resolve(status(500)()); });
+  const started = env.make().start();
+  await until('it registers', () => release);
+  const off = await env.call('phone:disable');
+  release();
+  await started;
+  assert.deepEqual([off.error, off.state.on, (await env.state()).on], [undefined, false, false]);
+  assert.deepEqual(net.sockets, []);
+});
+
+test('a packaged app whose keychain opens only when the computer wakes registers at its own addresses then', async (t) => {
+  const { env, net, relay } = await packagedAfter(t);
+  env.sealing = false;
+  await env.make().start();
+  env.phone.suspend();
+  env.sealing = true;
+  await env.phone.resume();
+  await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  assert.deepEqual([...new Set(net.asked)], [relay.relayOrigin]);
+});
+
+test('a packaged app does not tell a relay at another address of a reset either', async (t) => {
+  const { env, net, first } = await packagedAfter(t, { owed: true });
+  await env.make().start();
+  await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  await wait(50);
+  assert.ok(!net.asked.includes(first.relayOrigin));
+  assert.deepEqual(env.store().pendingResets(), []);
+});
+
+test('an app that is not packaged keeps a registration at other addresses', async (t) => {
+  const { env, old } = await packagedAfter(t);
+  delete env.host.builtIn;
+  await env.make().start();
+  await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  assert.equal(env.store().keys().relay.routeId, old.routeId);
+  assert.deepEqual(env.store().list().map((p) => p.name), ['Old']);
+});
+
 test('suspend disconnects cleanly and closes active pairing; resume reconnects; quit refuses resume', async (t) => {
   const { env } = await enabledEnv(t);
   const qr = await env.call('phone:newCode');
@@ -729,6 +860,86 @@ for (const [what, answer] of [
     assert.equal((await env.state()).reset, undefined);
   });
 }
+
+test('quitting while the relay is told of a full reset: it is told at the next start, and nothing is noted after that', async (t) => {
+  const { env, net, old } = await resettable(t);
+  const marker = path.join(env.dir, 'reset-owed');
+  let noted;
+  net.answer = () => { noted = fs.existsSync(marker); return new Promise(() => {}); };
+  void env.call('phone:reset');
+  await until('the relay is asked', () => net.resets.length === 1);
+  assert.equal(noted, true, 'noted before the relay is asked');
+  await env.phone.stop('quit');
+  assert.equal(env.store().pendingResets().length, 1);
+
+  net.answer = null;
+  await env.make().start();
+  await until('the relay was told', () => env.store().pendingResets().length === 0);
+  assert.equal(net.resets.length, 2);
+  assert.equal(net.resets[1][1], `Bearer ${old.desktopToken}`);
+  await until('nothing is noted', () => !fs.existsSync(marker));
+});
+
+/** From the next `make` on, a keychain that can refuse, as a person's Deny does, and counts how often it was asked then. */
+function refusable(env) {
+  const { cipher } = env.host;
+  const keychain = { refuses: false, asked: 0 };
+  const ask = (work) => {
+    if (!keychain.refuses) return work();
+    keychain.asked++;
+    throw new Error('denied');
+  };
+  env.host.cipher = () => ({ available: () => true, encrypt: (x) => ask(() => cipher().encrypt(x)), decrypt: (b) => ask(() => cipher().decrypt(b)) });
+  return keychain;
+}
+
+for (const access of ['off', 'on']) {
+  test(`with a reset owed, phone access ${access} and the keychain refusing, a start asks it once, and again only when phone settings are opened`, async (t) => {
+    const { env, net } = await resettable(t);
+    net.answer = status(500);
+    await env.call('phone:reset');
+    if (access === 'on') assert.equal((await env.call('phone:enable')).error, undefined);
+    await env.phone.stop('quit');
+    const before = net.resets.length;
+    const keychain = refusable(env);
+    keychain.refuses = true;
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    await env.make().start();
+    for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(600_000);
+    for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.reset();
+    assert.equal(keychain.asked, 1);
+    assert.equal(net.resets.length, before);
+
+    keychain.refuses = false;
+    net.answer = null;
+    await env.state();
+    await until('the relay was told', () => env.store().pendingResets().length === 0);
+    assert.equal(net.resets.length, before + 1);
+  });
+}
+
+test('a keychain that locks while the relay is still owed a reset is asked once more, not every minute', async (t) => {
+  const { env, net } = await resettable(t);
+  net.answer = status(500);
+  await env.call('phone:reset');
+  await env.phone.stop('quit');
+  const keychain = refusable(env);
+  const before = net.resets.length;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await env.make().start();
+  for (let i = 0; net.resets.length === before && i < 500; i++) await new Promise((resolve) => setImmediate(resolve));
+  for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+  keychain.refuses = true;
+  for (let minute = 0; minute < 5; minute++) {
+    t.mock.timers.tick(60_000);
+    for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+  }
+  t.mock.timers.reset();
+  assert.equal(keychain.asked, 1);
+  assert.equal(net.resets.length, before + 1);
+});
 
 test('after an untold reset phone access can be turned on again, and the old route is still told', async (t) => {
   const { env, relay, net, old } = await resettable(t);

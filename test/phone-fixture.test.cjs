@@ -23,18 +23,30 @@ const SERVE = path.resolve(__dirname, '..', 'tools/phone-fixture/serve.cjs');
 // Every test starts the fixture. The first start compiles its TypeScript, and the others use that.
 const COMPILED = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-fixture-compiled-'));
 test.after(() => fs.rmSync(COMPILED, { recursive: true, force: true }));
+/** For the fixture to stop by itself, on a busy machine. */
+const STOP_MS = 20_000;
 
 /** Its own temporary and home folders, so what it leaves behind can be seen. */
 function sandbox(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-fixture-'));
   const running = [];
-  // What still runs is stopped before its folders go.
+  // What still runs is stopped before its folders go. Asked first: the office's git runs in a process group of its own,
+  // so a killed fixture leaves it writing in there, and one that stops by itself waits for it.
   t.after(async () => {
     for (const { child, exit } of running) {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      await exit;
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGTERM');
+        const late = setTimeout(() => child.kill('SIGKILL'), STOP_MS);
+        await exit;
+        clearTimeout(late);
+      }
     }
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    // A hook that throws keeps the next ones from running: the phone would never be stopped, nor the test file end.
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    } catch (e) {
+      t.diagnostic(`left behind: ${e.message}`);
+    }
   });
   const tmp = path.join(dir, 'tmp');
   const home = path.join(dir, 'home');
