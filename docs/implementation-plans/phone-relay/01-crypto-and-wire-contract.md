@@ -73,9 +73,24 @@ Covers `R2` (wire bounds/liveness), `R4` (Noise selection, QR fragment format, v
 
 ## Completion Criteria
 
-- [ ] `docs/architecture/phone-relay-crypto.md` records the Noise library choice, handshake patterns, verification-code derivation, and IndexedDB key-storage review.
-- [ ] `src/shared/phone/noise.ts` and `src/shared/phone/relayProtocol.ts` compile cleanly under both `tsconfig.node.json` and `tsconfig.web.json`.
-- [ ] All unit tests in `test/phone-relay-crypto.test.cjs` and existing `npm run test:focused` pass.
-- [ ] Status and commit hash updated in `index.md`; evidence recorded below.
+- [x] `docs/architecture/phone-relay-crypto.md` records the Noise library choice, handshake patterns, verification-code derivation, and IndexedDB key-storage review.
+- [x] `src/shared/phone/noise.ts` and `src/shared/phone/relayProtocol.ts` compile cleanly under both `tsconfig.node.json` and `tsconfig.web.json`.
+- [x] All unit tests in `test/phone-relay-crypto.test.cjs` and existing `npm run test:focused` pass.
+- [x] Status and commit hash updated in `index.md`; evidence recorded below.
 
 ## Execution record
+
+- **Implementation commit:** `1fe717de932833ce898724e39b7d8688c2acc083` (`1fe717d`)
+- **Decisions & notes for downstream steps:**
+  - Selected `libsodium-wrappers` (`^0.8.4`, already installed) with spec-exact Noise Rev. 34 `25519_ChaChaPoly_BLAKE2b` in `src/shared/phone/noise.ts` (no new dependencies added). Callers must `await readyNoise()` before synchronous Noise calls.
+  - Selected `Noise_IKpsk1_25519_ChaChaPoly_BLAKE2b` for initial QR pairing (so desktop rejects wrong QR secret `psk` on `msg1` before sending `msg2` or displaying a verification code) and `Noise_KK_25519_ChaChaPoly_BLAKE2b` for reconnects (binding `channelId`, `routeId`, `protocolVersion`, and mode `'pair' | 'session'` in the length-prefixed prologue).
+  - Verification code is a 6-digit uniform code (`000000`–`999999`) derived locally on both sides from the 64-byte Noise handshake hash `h` via rejection sampling over domain-separated `BLAKE2b-256("office-species-verify-v1" || h)`.
+  - `PHONE_LIMITS` adds `relayFrameBytes: 262_144`, `relayBackoffMinMs: 1_000`, `relayBackoffMaxMs: 60_000`, `relayPendingBytes: 1_048_576`; `test/phone-protocol.test.cjs` contract assertion updated to include those 4 fields.
+  - Inner protocol version negotiation adds optional `v` / `minV` fields on `hello`, `welcome`, `auth`, and `pair`, plus `negotiatePhoneVersion()` and `verifyNegotiatedWelcome()` in `src/shared/phone/protocol.ts`, keeping existing `readFromPhone` / `readFromOffice` callers compatible.
+- **Verification commands:**
+  - `node --test test/phone-relay-crypto.test.cjs` (Red phase, before implementation): `exit 1` (failed as expected on missing `src/shared/phone/noise.ts`).
+  - `npm run typecheck` (`tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json`): `exit 0`.
+  - `node --test test/phone-relay-crypto.test.cjs test/phone-protocol.test.cjs`: `exit 0` (`28/28` passed, `0` failed).
+  - `npm run check:locales`: `exit 0` (`en` and `ja` supported: `0` wrong, `0` missing).
+  - `npm run build` (`electron-vite build && npm run build:phone && npm run copy:main-assets`): `exit 0`.
+  - `npm run test:focused > /tmp/relay-01-final-test.log 2>&1; echo "exit $?"`: `exit 0` (`tests 2920`, `pass 2913`, `fail 0`, `skipped 7`, `cancelled 0`, after running `node tools/ensure-pty-perms.cjs` in worktree `node_modules`).
