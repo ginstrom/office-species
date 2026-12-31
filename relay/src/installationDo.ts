@@ -9,12 +9,28 @@ import {
   decodeRelayFrame,
   encodeRelayFrame
 } from '../../src/shared/phone/relayProtocol';
+import {
+  ADMISSION,
+  DESKTOP_TOKEN_TTL_MS,
+  NO_COUNTS,
+  type Refusal,
+  type RouteCounts,
+  channelFrameRefusal,
+  extendedExpiry,
+  frameRefusal,
+  nextExpiryCheck,
+  readLimits,
+  socketRefusal,
+  takeChange,
+  takeChannelFrames,
+  takeFrames,
+  takeHandshake
+} from './admission';
 import type { RelayEnv } from './env';
 import { emitMetric } from './metrics';
 import {
   CHANNEL_ID_RE,
   DESKTOP_CHANNEL_ID,
-  DESKTOP_TOKEN_TTL_MS,
   ROUTE_ID_RE,
   SHA256_HEX_RE,
   type TicketRole,
@@ -24,9 +40,17 @@ import {
   sha256Hex,
   signTicket
 } from './tickets';
+import { reportSample, sampleRows, sampled } from './usage';
 
 export const PHONE_MAX_FRAMES_PER_SEC = 30;
 export const DESKTOP_MAX_FRAMES_PER_SEC = 120;
+/**
+ * Closes phones and pairing when the desktop's socket goes. Phones take a code they don't know for a desktop
+ * they can't reach, and try again after a wait: 4001, 4003 and 4004 mean something else to them.
+ */
+const DESKTOP_GONE_CODE = 4005;
+/** So many incoming messages come to the requests that one sampled report stands for. */
+const MESSAGES_PER_SAMPLE = ADMISSION.sampleEvery * ADMISSION.messagesPerRequest;
 
 interface SocketAttachment {
   role: TicketRole;
@@ -34,12 +58,15 @@ interface SocketAttachment {
   /** Rises with every socket the installation accepts; tells a channel's sockets apart. */
   connection: number;
   issuedAt: number;
+  /** Closed by the relay, or its end already handled. Kept here so that a wake still knows. */
+  ended?: true;
 }
 
 interface InstallationRow {
   route_id: string;
   desktop_token_hash: string;
   expires_at: number;
+  epoch: number;
 }
 
 interface ChannelRow {
@@ -55,6 +82,12 @@ function jsonResponse(body: unknown, status = 200): Response {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8' }
   });
+}
+
+function refusalResponse(refusal: Refusal): Response {
+  const response = jsonResponse({ error: refusal.error }, refusal.status);
+  response.headers.set('Retry-After', String(refusal.retryAfterSec));
+  return response;
 }
 
 function readAttachment(ws: WebSocket): SocketAttachment | null {
@@ -74,6 +107,17 @@ function toUint8Array(message: ArrayBuffer | ArrayBufferView): Uint8Array {
 export class InstallationDO extends DurableObject<RelayEnv> {
   private socketsByChannel = new Map<string, WebSocket>();
   private lastConnection = 0;
+  /** Whether this route was ever registered. Asking about one that wasn't must store nothing. */
+  private registered = false;
+  /** Sockets whose dropped frames were logged once already. */
+  private dropLogged = new WeakSet<WebSocket>();
+  /**
+   * Frames until the next 500 are written down. Sleeping loses it, so each wake starts at a random point:
+   * on average every frame then counts for one, however short the wakes.
+   */
+  private framesToCount = 1 + Math.floor(Math.random() * ADMISSION.framesPerCount);
+  /** The same for each phone and for pairing, 100 at a time. */
+  private channelFramesToCount = new Map<string, number>();
   private rateWindows = new Map<WebSocket, { sec: number; count: number }>();
 
   constructor(ctx: DurableObjectState, env: RelayEnv) {
@@ -82,9 +126,17 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       new WebSocketRequestResponsePair(RELAY_HEARTBEAT_PING, RELAY_HEARTBEAT_PONG)
     );
     this.ctx.blockConcurrencyWhile(async () => {
-      this.initSchema();
+      this.registered = this.hasSchema();
+      // Tables added since the route was registered.
+      if (this.registered) this.initSchema();
       this.rebuildChannelMap();
     });
+  }
+
+  private hasSchema(): boolean {
+    return this.ctx.storage.sql
+      .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'installation'")
+      .toArray().length > 0;
   }
 
   private initSchema(): void {
@@ -94,6 +146,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
         route_id TEXT NOT NULL,
         desktop_token_hash TEXT NOT NULL,
         expires_at INTEGER NOT NULL,
+        epoch INTEGER NOT NULL DEFAULT 1,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
@@ -103,15 +156,18 @@ export class InstallationDO extends DurableObject<RelayEnv> {
         revoked INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
         revoked_at INTEGER
-      );
-      CREATE TABLE IF NOT EXISTS used_invites (
-        code_hash TEXT PRIMARY KEY,
-        used_at INTEGER NOT NULL
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS counts (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        json TEXT NOT NULL
       );
     `);
   }
 
-  /** Rebuilds the in-memory channel-to-WebSocket map from hibernated sockets: the newest per channel. */
+  /**
+   * Rebuilds the in-memory channel-to-WebSocket map from hibernated sockets: the newest per channel. Not one
+   * the relay has closed: until its client closes back it is still listed, and still delivers frames.
+   */
   rebuildChannelMap(): number {
     this.socketsByChannel.clear();
     const newestFirst = this.ctx.getWebSockets()
@@ -120,6 +176,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       .sort((a, b) => b.att.connection - a.att.connection);
     for (const { ws, att } of newestFirst) {
       this.lastConnection = Math.max(this.lastConnection, att.connection);
+      if (ws.readyState !== WebSocket.OPEN || att.ended) continue;
       if (this.socketsByChannel.has(att.channelId)) {
         this.closeSocketSafely(ws, 4001, 'superseded');
       } else {
@@ -135,26 +192,66 @@ export class InstallationDO extends DurableObject<RelayEnv> {
   }
 
   private getInstallation(): InstallationRow | null {
+    if (!this.registered) return null;
     const rows = this.ctx.storage.sql
-      .exec('SELECT route_id, desktop_token_hash, expires_at FROM installation WHERE id = 1')
+      .exec('SELECT route_id, desktop_token_hash, expires_at, epoch FROM installation WHERE id = 1')
       .toArray() as unknown as InstallationRow[];
     return rows.length > 0 ? rows[0] : null;
   }
 
+  /** Runs a statement that writes, and returns how many rows it wrote. */
+  private write(query: string, ...bindings: SqlStorageValue[]): number {
+    const { rowsWritten } = this.ctx.storage.sql.exec(query, ...bindings);
+    sampleRows(this.env, this.ctx, rowsWritten);
+    return rowsWritten;
+  }
+
+  private readCounts(): RouteCounts {
+    const row = this.ctx.storage.sql.exec<{ json: string }>('SELECT json FROM counts WHERE id = 1').toArray()[0];
+    return row ? { ...NO_COUNTS, ...(JSON.parse(row.json) as Partial<RouteCounts>) } : NO_COUNTS;
+  }
+
+  /** One row, whatever changed. Stored, so that sleeping doesn't reset the caps. */
+  private writeCounts(counts: RouteCounts): void {
+    this.write(
+      'INSERT INTO counts (id, json) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET json = excluded.json',
+      JSON.stringify(counts)
+    );
+  }
+
+  /** Counts a change to what this route stores, or says why there can't be one. */
+  private refuseChange(): Refusal | null {
+    const taken = takeChange(this.readCounts(), Date.now());
+    if (!taken.ok) return taken.refusal;
+    this.writeCounts(taken.counts);
+    return null;
+  }
+
+  /** Looks only once the hash is made: a reset may come in while it waits, and voids the token. */
   private async verifyDesktopToken(routeId: string, token: string): Promise<InstallationRow | null> {
+    const tokenHash = await sha256Hex(token);
     const inst = this.getInstallation();
     if (!inst || inst.route_id !== routeId) return null;
     if (inst.expires_at <= Date.now()) return null;
-    const tokenHash = await sha256Hex(token);
     if (!constantTimeEqual(tokenHash, inst.desktop_token_hash)) return null;
     return inst;
   }
 
+  /** Only if the row is still as it was read: a second request, or a reset, may have come in between. */
+  private extendToken(inst: InstallationRow, now: number): void {
+    const expiresAt = extendedExpiry(inst.expires_at, now);
+    if (expiresAt === null) return;
+    this.write(
+      'UPDATE installation SET expires_at = ?, updated_at = ? WHERE id = 1 AND expires_at = ?',
+      expiresAt,
+      now,
+      inst.expires_at
+    );
+  }
+
   async fetch(request: Request): Promise<Response> {
+    if (sampled(ADMISSION.sampleEvery)) reportSample(this.env, this.ctx, 'object');
     const url = new URL(request.url);
-    if (request.method === 'POST' && url.pathname === '/internal/consume-invite') {
-      return this.handleConsumeInvite(request);
-    }
     if (request.method === 'POST' && url.pathname === '/internal/init') {
       return this.handleInit(request);
     }
@@ -173,24 +270,22 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     return jsonResponse({ error: 'not_found' }, 404);
   }
 
-  private async handleConsumeInvite(request: Request): Promise<Response> {
-    const body = (await request.json()) as { codeHash?: string };
-    const codeHash = body.codeHash;
-    if (!codeHash || !SHA256_HEX_RE.test(codeHash)) {
-      return jsonResponse({ error: 'invalid_invite' }, 400);
-    }
-    const existing = this.ctx.storage.sql
-      .exec('SELECT code_hash FROM used_invites WHERE code_hash = ?', codeHash)
-      .toArray();
-    if (existing.length > 0) {
-      return jsonResponse({ error: 'invite_used' }, 409);
-    }
-    this.ctx.storage.sql.exec(
-      'INSERT INTO used_invites (code_hash, used_at) VALUES (?, ?)',
-      codeHash,
-      Date.now()
-    );
-    return jsonResponse({ ok: true });
+  /** Setting an alarm counts as a row written. Renewals leave it alone: it looks at the expiry when it fires. */
+  private async checkExpiryAt(time: number): Promise<void> {
+    sampleRows(this.env, this.ctx, 1);
+    await this.ctx.storage.setAlarm(time);
+  }
+
+  /** Deletes a registration nobody uses any more. Nothing may wait between the look and the deletion. */
+  async alarm(): Promise<void> {
+    const inst = this.getInstallation();
+    if (!inst) return;
+    const socketOpen = this.ctx.getWebSockets().some((ws) => ws.readyState === WebSocket.OPEN);
+    const next = nextExpiryCheck(inst.expires_at, Date.now(), socketOpen);
+    if (next !== null) return this.checkExpiryAt(next);
+    await this.ctx.storage.deleteAll();
+    this.registered = false;
+    emitMetric('installation_expired', { outcome: 'ok' });
   }
 
   private async handleInit(request: Request): Promise<Response> {
@@ -213,7 +308,9 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       return jsonResponse({ error: 'already_initialized' }, 409);
     }
     const now = Date.now();
-    this.ctx.storage.sql.exec(
+    this.initSchema();
+    this.registered = true;
+    this.write(
       `INSERT INTO installation (id, route_id, desktop_token_hash, expires_at, created_at, updated_at)
        VALUES (1, ?, ?, ?, ?, ?)`,
       body.routeId,
@@ -222,6 +319,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       now,
       now
     );
+    await this.checkExpiryAt(nextExpiryCheck(body.expiresAt, now, false) ?? now);
     return jsonResponse({ ok: true }, 201);
   }
 
@@ -242,14 +340,14 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     if (role !== 'desktop' && role !== 'pair' && role !== 'phone') {
       return jsonResponse({ error: 'invalid_role' }, 400);
     }
+    const tokenHash = await sha256Hex(token);
     const inst = this.getInstallation();
     if (!inst || inst.route_id !== routeId) {
       emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unknown_route' });
-      return jsonResponse({ error: 'unknown_route' }, 404);
+      return jsonResponse({ error: 'unauthorized' }, 401);
     }
 
     const now = Date.now();
-    const tokenHash = await sha256Hex(token);
     const isDesktop =
       !body.fromOrigin &&
       inst.expires_at > now &&
@@ -257,10 +355,12 @@ export class InstallationDO extends DurableObject<RelayEnv> {
 
     if (isDesktop) {
       if (role === 'desktop') {
+        this.extendToken(inst, now);
         const signed = await signTicket(this.env.TICKET_SIGNING_KEY, {
           routeId,
           role: 'desktop',
-          channelId: DESKTOP_CHANNEL_ID
+          channelId: DESKTOP_CHANNEL_ID,
+          epoch: inst.epoch
         });
         emitMetric('ticket_mint', { role: 'desktop', outcome: 'ok' });
         return jsonResponse({ ...signed, role: 'desktop', channelId: DESKTOP_CHANNEL_ID });
@@ -270,10 +370,16 @@ export class InstallationDO extends DurableObject<RelayEnv> {
           emitMetric('kill_switch_blocked', { role: 'pair', outcome: 'rejected', reason: 'kill_switch' });
           return jsonResponse({ error: 'pairing_disabled' }, 503);
         }
+        const capped = channelFrameRefusal(this.readCounts(), readLimits(this.env), 'pair', PAIR_CHANNEL_ID, now);
+        if (capped) {
+          emitMetric('ticket_mint', { role: 'pair', outcome: 'rejected', reason: capped.error });
+          return refusalResponse(capped);
+        }
         const signed = await signTicket(this.env.TICKET_SIGNING_KEY, {
           routeId,
           role: 'pair',
-          channelId: PAIR_CHANNEL_ID
+          channelId: PAIR_CHANNEL_ID,
+          epoch: inst.epoch
         });
         emitMetric('ticket_mint', { role: 'pair', outcome: 'ok' });
         return jsonResponse({ ...signed, role: 'pair', channelId: PAIR_CHANNEL_ID });
@@ -288,6 +394,15 @@ export class InstallationDO extends DurableObject<RelayEnv> {
         return jsonResponse({ error: 'invalid_renewal_hash' }, 400);
       }
 
+      // Made first: from the look at the channels to the write nothing may wait, or two requests pass one cap.
+      const newRenewalToken = body.renewalTokenHash ? undefined : randomBase64Url(32);
+      const newHash = body.renewalTokenHash ?? (await sha256Hex(newRenewalToken!));
+      // A reset meanwhile voided the token: it must not add a phone to what the reset left.
+      if (this.getInstallation()?.epoch !== inst.epoch) {
+        emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'unauthorized' });
+        return jsonResponse({ error: 'unauthorized' }, 401);
+      }
+
       const existingRows = this.ctx.storage.sql
         .exec('SELECT channel_id, renewal_token_hash, revoked FROM channels WHERE channel_id = ?', channelId)
         .toArray() as unknown as ChannelRow[];
@@ -299,8 +414,18 @@ export class InstallationDO extends DurableObject<RelayEnv> {
           emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_revoked' });
           return jsonResponse({ error: 'channel_revoked' }, 403);
         }
-        if (body.renewalTokenHash) {
-          this.ctx.storage.sql.exec(
+        const capped = channelFrameRefusal(this.readCounts(), readLimits(this.env), 'phone', channelId, now);
+        if (capped) {
+          emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: capped.error });
+          return refusalResponse(capped);
+        }
+        if (body.renewalTokenHash && body.renewalTokenHash !== existing.renewal_token_hash) {
+          const refusal = this.refuseChange();
+          if (refusal) {
+            emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
+            return refusalResponse(refusal);
+          }
+          this.write(
             'UPDATE channels SET renewal_token_hash = ? WHERE channel_id = ?',
             body.renewalTokenHash,
             channelId
@@ -314,17 +439,16 @@ export class InstallationDO extends DurableObject<RelayEnv> {
           emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_limit_reached' });
           return jsonResponse({ error: 'channel_limit_reached' }, 409);
         }
-        let storedHash: string;
-        if (body.renewalTokenHash) {
-          storedHash = body.renewalTokenHash;
-        } else {
-          issuedRenewalToken = randomBase64Url(32);
-          storedHash = await sha256Hex(issuedRenewalToken);
+        const refusal = this.refuseChange();
+        if (refusal) {
+          emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
+          return refusalResponse(refusal);
         }
-        this.ctx.storage.sql.exec(
+        issuedRenewalToken = newRenewalToken;
+        this.write(
           'INSERT INTO channels (channel_id, renewal_token_hash, revoked, created_at) VALUES (?, ?, 0, ?)',
           channelId,
-          storedHash,
+          newHash,
           now
         );
       }
@@ -332,7 +456,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       const signed = await signTicket(this.env.TICKET_SIGNING_KEY, {
         routeId,
         role: 'phone',
-        channelId
+        channelId,
+        epoch: inst.epoch
       });
       emitMetric('ticket_mint', { role: 'phone', outcome: 'ok' });
       return jsonResponse({
@@ -343,7 +468,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       });
     }
 
-    // Renewal flow authenticated by phone's channel renewal token
+    // Renewal flow authenticated by phone's channel renewal token. Until that is checked, every refusal looks
+    // the same: it must not tell which routes and channels exist. Only the metrics know the reason.
     if (role !== 'phone') {
       emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unauthorized' });
       return jsonResponse({ error: 'unauthorized' }, 401);
@@ -351,7 +477,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     const channelId = body.channelId;
     if (!channelId || !isValidChannelForRole('phone', channelId)) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'invalid_channel' });
-      return jsonResponse({ error: 'invalid_channel' }, 400);
+      return jsonResponse({ error: 'unauthorized' }, 401);
     }
     const rows = this.ctx.storage.sql
       .exec('SELECT channel_id, renewal_token_hash, revoked FROM channels WHERE channel_id = ?', channelId)
@@ -363,17 +489,27 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     const ch = rows[0];
     if (ch.revoked !== 0) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_revoked' });
-      return jsonResponse({ error: 'channel_revoked' }, 403);
+      return jsonResponse({ error: 'unauthorized' }, 401);
     }
     if (!ch.renewal_token_hash || !constantTimeEqual(tokenHash, ch.renewal_token_hash)) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'invalid_renewal_token' });
       return jsonResponse({ error: 'unauthorized' }, 401);
     }
 
+    // A browser can't read why a handshake was refused, but it can read this.
+    const counts = this.readCounts();
+    const limits = readLimits(this.env);
+    const refusal = frameRefusal(counts, limits, now) ?? channelFrameRefusal(counts, limits, 'phone', channelId, now);
+    if (refusal) {
+      emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
+      return refusalResponse(refusal);
+    }
+
     const signed = await signTicket(this.env.TICKET_SIGNING_KEY, {
       routeId,
       role: 'phone',
-      channelId
+      channelId,
+      epoch: inst.epoch
     });
     emitMetric('ticket_mint', { role: 'phone', outcome: 'ok' });
     return jsonResponse({ ...signed, role: 'phone', channelId });
@@ -392,23 +528,18 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       return jsonResponse({ error: 'invalid_channel' }, 400);
     }
 
-    const now = Date.now();
+    // A channel the relay doesn't know has no way in either, so there is nothing to store about it.
     if (body.channelId !== PAIR_CHANNEL_ID) {
-      const existing = this.ctx.storage.sql
-        .exec('SELECT channel_id FROM channels WHERE channel_id = ?', body.channelId)
-        .toArray();
-      if (existing.length > 0) {
-        this.ctx.storage.sql.exec(
-          'UPDATE channels SET revoked = 1, renewal_token_hash = NULL, revoked_at = ? WHERE channel_id = ?',
-          now,
-          body.channelId
-        );
-      } else {
-        this.ctx.storage.sql.exec(
-          'INSERT INTO channels (channel_id, renewal_token_hash, revoked, created_at, revoked_at) VALUES (?, NULL, 1, ?, ?)',
-          body.channelId,
-          now,
-          now
+      const revoked = this.write(
+        'UPDATE channels SET revoked = 1, renewal_token_hash = NULL, revoked_at = ? WHERE channel_id = ? AND revoked = 0',
+        Date.now(),
+        body.channelId
+      );
+      if (revoked > 0) {
+        this.write(
+          `DELETE FROM channels WHERE channel_id IN (
+             SELECT channel_id FROM channels WHERE revoked = 1 ORDER BY revoked_at DESC LIMIT -1 OFFSET ?)`,
+          ADMISSION.revokedChannelsKept
         );
       }
     }
@@ -437,10 +568,15 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     if (!body.routeId || !body.token) {
       return jsonResponse({ error: 'invalid_request' }, 400);
     }
+    // Made first: from the look at the old token to the last write nothing may wait.
+    const newDesktopToken = randomBase64Url(32);
+    const newHash = await sha256Hex(newDesktopToken);
     const inst = await this.verifyDesktopToken(body.routeId, body.token);
     if (!inst) {
       return jsonResponse({ error: 'unauthorized' }, 401);
     }
+    const refusal = this.refuseChange();
+    if (refusal) return refusalResponse(refusal);
 
     let closedCount = 0;
     for (const ws of this.ctx.getWebSockets()) {
@@ -449,14 +585,12 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     }
     this.socketsByChannel.clear();
     this.rateWindows.clear();
-    this.ctx.storage.sql.exec('DELETE FROM channels');
+    this.write('DELETE FROM channels');
 
-    const newDesktopToken = randomBase64Url(32);
-    const newHash = await sha256Hex(newDesktopToken);
     const now = Date.now();
     const expiresAt = now + DESKTOP_TOKEN_TTL_MS;
-    this.ctx.storage.sql.exec(
-      'UPDATE installation SET desktop_token_hash = ?, expires_at = ?, updated_at = ? WHERE id = 1',
+    this.write(
+      'UPDATE installation SET desktop_token_hash = ?, expires_at = ?, epoch = epoch + 1, updated_at = ? WHERE id = 1',
       newHash,
       expiresAt,
       now
@@ -492,6 +626,10 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       emitMetric('ws_connect_rejected', { role, outcome: 'rejected', reason: 'unknown_route', status: 404 });
       return jsonResponse({ error: 'unknown_route' }, 404);
     }
+    if (request.headers.get('X-Relay-Epoch') !== String(inst.epoch)) {
+      emitMetric('ws_connect_rejected', { role, outcome: 'rejected', reason: 'ticket_invalidated', status: 401 });
+      return jsonResponse({ error: 'ticket_invalidated' }, 401);
+    }
 
     if (role === 'pair' && this.env.PAIRING_KILL_SWITCH === 'true') {
       emitMetric('kill_switch_blocked', { role: 'pair', outcome: 'rejected', reason: 'kill_switch', status: 503 });
@@ -516,6 +654,12 @@ export class InstallationDO extends DurableObject<RelayEnv> {
           return jsonResponse({ error: 'channel_limit_reached' }, 409);
         }
       }
+    }
+
+    const refusal = this.refuseConnection(role, channelId);
+    if (refusal) {
+      emitMetric('ws_connect_rejected', { role, outcome: 'rejected', reason: refusal.error, status: refusal.status });
+      return refusalResponse(refusal);
     }
 
     const pair = new WebSocketPair();
@@ -560,7 +704,59 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     return new Response(null, { status: 101, webSocket: client, headers });
   }
 
+  /** Holds each channel to its own sockets and handshakes, so that none can use up another's. */
+  private refuseConnection(role: TicketRole, channelId: string): Refusal | null {
+    const counts = this.readCounts();
+    const now = Date.now();
+    const limits = readLimits(this.env);
+    const refusal =
+      frameRefusal(counts, limits, now) ??
+      channelFrameRefusal(counts, limits, role, channelId, now) ??
+      socketRefusal(role, this.ctx.getWebSockets(`ch:${channelId}`).length);
+    if (refusal) return refusal;
+    const taken = takeHandshake(counts, role, channelId, now);
+    if (!taken.ok) return taken.refusal;
+    this.writeCounts(taken.counts);
+    return null;
+  }
+
+  /** Counts a frame. False when it used up the route's day, and with it closed every socket. */
+  private countFrame(): boolean {
+    this.framesToCount -= 1;
+    if (this.framesToCount > 0) return true;
+    this.framesToCount = ADMISSION.framesPerCount;
+    const now = Date.now();
+    const counts = takeFrames(this.readCounts(), ADMISSION.framesPerCount, now);
+    this.writeCounts(counts);
+    if (!frameRefusal(counts, readLimits(this.env), now)) return true;
+    const closedCount = this.socketsByChannel.size;
+    for (const ws of this.socketsByChannel.values()) this.closeSocketSafely(ws, 4029, 'daily frame limit');
+    this.socketsByChannel.clear();
+    this.rateWindows.clear();
+    emitMetric('route_frame_limit', { outcome: 'rejected', closedCount });
+    return false;
+  }
+
+  /** Counts a frame from or to a phone or pairing. False when it used up that channel's day, and closed it alone. */
+  private countChannelFrame(ws: WebSocket, role: 'pair' | 'phone', channelId: string): boolean {
+    const step = ADMISSION.channelFramesPerCount;
+    const left = (this.channelFramesToCount.get(channelId) ?? 1 + Math.floor(Math.random() * step)) - 1;
+    this.channelFramesToCount.set(channelId, left > 0 ? left : step);
+    if (left > 0) return true;
+    const now = Date.now();
+    const counts = takeChannelFrames(this.readCounts(), role, channelId, step, now);
+    this.writeCounts(counts);
+    if (!channelFrameRefusal(counts, readLimits(this.env), role, channelId, now)) return true;
+    emitMetric('channel_frame_limit', { role, outcome: 'rejected' });
+    this.dropSocket(ws, channelId, role, 4029, 'daily frame limit');
+    return false;
+  }
+
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (sampled(MESSAGES_PER_SAMPLE)) {
+      reportSample(this.env, this.ctx, 'object');
+      emitMetric('frames_sampled', { frames: MESSAGES_PER_SAMPLE });
+    }
     const att = readAttachment(ws);
     if (!att) {
       this.closeSocketSafely(ws, 1008, 'missing attachment');
@@ -568,6 +764,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     }
     // Superseded, dropped or revoked, with frames still on their way.
     if (this.socketsByChannel.get(att.channelId) !== ws) return;
+    if (!this.countFrame()) return;
+    if (att.role !== 'desktop' && !this.countChannelFrame(ws, att.role, att.channelId)) return;
 
     if (typeof message === 'string') {
       this.dropSocket(ws, att.channelId, att.role, 1003, 'binary frames required');
@@ -596,7 +794,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
 
       const desktopWs = this.socketsByChannel.get(DESKTOP_CHANNEL_ID);
       if (!desktopWs) {
-        emitMetric('frame_dropped', { role: att.role, reason: 'desktop_absent', bytes: bytes.byteLength });
+        this.logDrop(ws, att.role, 'desktop_absent');
         return;
       }
       const outer = encodeRelayFrame({
@@ -605,9 +803,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
         kind: 'data',
         payload: bytes
       });
-      if (this.safeSend(desktopWs, DESKTOP_CHANNEL_ID, 'desktop', outer)) {
-        emitMetric('frame_forwarded', { role: att.role, frames: 1, bytes: bytes.byteLength });
-      }
+      this.safeSend(desktopWs, DESKTOP_CHANNEL_ID, 'desktop', outer);
       return;
     }
 
@@ -621,21 +817,15 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     const targetWs = this.socketsByChannel.get(frame.channelId);
     const targetAtt = targetWs ? readAttachment(targetWs) : null;
     if (!targetWs || !targetAtt || targetAtt.connection !== frame.connection) {
-      emitMetric('frame_dropped', {
-        role: 'desktop',
-        reason: targetAtt ? 'connection_replaced' : 'channel_absent',
-        bytes: frame.payload?.byteLength ?? 0
-      });
+      this.logDrop(ws, 'desktop', targetAtt ? 'connection_replaced' : 'channel_absent');
       return;
     }
 
     const targetRole = targetAtt.role;
+    if (targetRole === 'desktop' || !this.countChannelFrame(targetWs, targetRole, frame.channelId)) return;
 
     if (frame.kind === 'data') {
-      const payload = frame.payload ?? new Uint8Array(0);
-      if (this.safeSend(targetWs, frame.channelId, targetRole, payload)) {
-        emitMetric('frame_forwarded', { role: 'desktop', frames: 1, bytes: payload.byteLength });
-      }
+      this.safeSend(targetWs, frame.channelId, targetRole, frame.payload ?? new Uint8Array(0));
       return;
     }
     if (frame.kind === 'close') {
@@ -659,12 +849,28 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     this.rateWindows.delete(ws);
     const att = ws.deserializeAttachment() as SocketAttachment | null;
     if (!att) return;
-    if (this.socketsByChannel.get(att.channelId) === ws) {
+    const current = this.socketsByChannel.get(att.channelId);
+    // A socket whose close woke the object is no longer open, so the rebuilt map doesn't have it.
+    const closedAsleep = !current && !att.ended;
+    this.markEnded(ws);
+    if (current === ws || closedAsleep) {
       this.socketsByChannel.delete(att.channelId);
       emitMetric('ws_disconnect', { role: att.role, code });
       if (att.role === 'pair' || att.role === 'phone') {
         this.notifyDesktopLifecycle(ws, 'close');
+      } else {
+        this.closePhones();
       }
+    }
+  }
+
+  /** The desktop is gone: its phones and pairing would wait for it in vain. */
+  private closePhones(): void {
+    for (const [channelId, ws] of this.socketsByChannel) {
+      if (channelId === DESKTOP_CHANNEL_ID) continue;
+      this.socketsByChannel.delete(channelId);
+      this.rateWindows.delete(ws);
+      this.closeSocketSafely(ws, DESKTOP_GONE_CODE, 'desktop gone');
     }
   }
 
@@ -684,6 +890,12 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     return true;
   }
 
+  private logDrop(ws: WebSocket, role: TicketRole, reason: string): void {
+    if (this.dropLogged.has(ws)) return;
+    this.dropLogged.add(ws);
+    emitMetric('frame_dropped', { role, reason });
+  }
+
   private notifyDesktopLifecycle(ws: WebSocket, kind: 'open' | 'close'): void {
     const desktopWs = this.socketsByChannel.get(DESKTOP_CHANNEL_ID);
     const att = readAttachment(ws);
@@ -698,6 +910,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     targetRole: TicketRole,
     data: Uint8Array
   ): boolean {
+    // An extra, not relied on: a runtime need not have bufferedAmount, and in local workerd this does nothing
+    // today. What limits memory is the caps on frame size, frames per second and sockets.
     const buffered = target.bufferedAmount ?? 0;
     if (buffered > PHONE_LIMITS.relayPendingBytes) {
       emitMetric('slow_consumer', { role: targetRole, outcome: 'rejected', bytes: buffered });
@@ -722,17 +936,23 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     notifyDesktop = true
   ): void {
     this.rateWindows.delete(ws);
-    if (this.socketsByChannel.get(channelId) === ws) {
-      this.socketsByChannel.delete(channelId);
-    }
+    const current = this.socketsByChannel.get(channelId) === ws;
+    if (current) this.socketsByChannel.delete(channelId);
     this.closeSocketSafely(ws, code, reason);
     emitMetric('ws_disconnect', { role, code, reason });
+    if (current && role === 'desktop') this.closePhones();
     if (notifyDesktop && (role === 'pair' || role === 'phone')) {
       this.notifyDesktopLifecycle(ws, 'close');
     }
   }
 
+  private markEnded(ws: WebSocket): void {
+    const att = readAttachment(ws);
+    if (att && !att.ended) ws.serializeAttachment({ ...att, ended: true });
+  }
+
   private closeSocketSafely(ws: WebSocket, code: number, reason: string): void {
+    this.markEnded(ws);
     try {
       ws.close(code, reason);
     } catch {

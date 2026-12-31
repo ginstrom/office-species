@@ -11,7 +11,6 @@ export const TICKET_RE = /^[A-Za-z0-9_.-]{8,512}$/;
 export const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
 export const DESKTOP_CHANNEL_ID = 'desktop';
-export const DESKTOP_TOKEN_TTL_MS = 180 * 24 * 60 * 60 * 1000;
 export const DEFAULT_TICKET_TTL_MS = 120_000;
 export const MAX_TICKET_TTL_MS = 900_000;
 
@@ -22,6 +21,8 @@ export interface TicketClaims {
   role: TicketRole;
   channelId: string;
   exp: number;
+  /** Rises with each reset of the installation. The object refuses a ticket from an earlier one. */
+  epoch: number;
 }
 
 const textEncoder = new TextEncoder();
@@ -41,6 +42,12 @@ export async function sha256Hex(value: string): Promise<string> {
     hex += bytes[i].toString(16).padStart(2, '0');
   }
   return hex;
+}
+
+export async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', textEncoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, textEncoder.encode(message)));
+  return Array.from(signature, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 export function constantTimeEqual(a: string, b: string): boolean {
@@ -80,6 +87,7 @@ export async function signTicket(
     routeId: string;
     role: TicketRole;
     channelId: string;
+    epoch: number;
     ttlMs?: number;
     nowMs?: number;
   }
@@ -96,7 +104,8 @@ export async function signTicket(
     r: input.routeId,
     role: input.role,
     c: input.channelId,
-    exp: expiresAt
+    exp: expiresAt,
+    ep: input.epoch
   });
   const payloadPart = encodeBase64Url(textEncoder.encode(payloadJson));
   const key = await importHmacKey(signingKey, 'sign');
@@ -161,6 +170,7 @@ export async function verifyTicket(
   const role = obj.role;
   const channelId = obj.c;
   const exp = obj.exp;
+  const epoch = obj.ep;
 
   if (
     typeof routeId !== 'string' ||
@@ -169,7 +179,9 @@ export async function verifyTicket(
     typeof channelId !== 'string' ||
     !isValidChannelForRole(role, channelId) ||
     typeof exp !== 'number' ||
-    !Number.isSafeInteger(exp)
+    !Number.isSafeInteger(exp) ||
+    typeof epoch !== 'number' ||
+    !Number.isSafeInteger(epoch)
   ) {
     return { ok: false, reason: 'invalid_claims' };
   }
@@ -181,7 +193,7 @@ export async function verifyTicket(
   }
   return {
     ok: true,
-    claims: { routeId, role, channelId, exp }
+    claims: { routeId, role, channelId, exp, epoch }
   };
 }
 
@@ -222,26 +234,4 @@ export function parsePhoneSubprotocol(
   if (!hasProto) return { ok: false, reason: 'missing_subprotocol' };
   if (!ticket) return { ok: false, reason: 'missing_ticket' };
   return { ok: true, ticket };
-}
-
-export async function verifyInviteCode(
-  provided: string | null,
-  configuredCodes: string | undefined
-): Promise<{ ok: true; codeHash: string } | { ok: false }> {
-  if (!provided || !configuredCodes) return { ok: false };
-  const trimmed = provided.trim();
-  if (trimmed.length < 4 || trimmed.length > 128) return { ok: false };
-  const providedHash = await sha256Hex(trimmed);
-  let matched = false;
-  for (const rawEntry of configuredCodes.split(',')) {
-    const entry = rawEntry.trim();
-    if (!entry) continue;
-    const entryHash = entry.startsWith('sha256:')
-      ? entry.slice('sha256:'.length).toLowerCase()
-      : await sha256Hex(entry);
-    if (SHA256_HEX_RE.test(entryHash) && constantTimeEqual(providedHash, entryHash)) {
-      matched = true;
-    }
-  }
-  return matched ? { ok: true, codeHash: providedHash } : { ok: false };
 }
