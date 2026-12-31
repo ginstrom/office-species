@@ -1027,6 +1027,7 @@
         "name": "Device label",
         "replace": "Replace existing phone",
         "replaceNone": "Add as a new phone",
+        "replaceChoose": "Choose a phone",
         "limitReached": "You have reached the limit of {{max}} paired phones. Choose one to replace.",
         "pair": "Confirm & pair",
         "decline": "They differ, cancel"

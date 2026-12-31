@@ -282,3 +282,183 @@ test('the list says that the relay cannot be reached', (t) => {
   t.after(got.restore);
   assert.match(got.html, /settings\.phone\.relayStatus\.unavailable/);
 });
+
+/**
+ * The section with a phone waiting to pair, kept between renders as React keeps it: a component starts over when its
+ * place or its `key` changes. `push` is a state from the main process, a copy as it arrives over IPC.
+ */
+function confirming(phones, waiting = { request: 'r1', suggestedName: 'iPhone', kind: 'ios', check: '123456' }) {
+  const state = {
+    floor: false, on: true, registered: true, sealing: 'ready', relayStatus: 'connected', always: false,
+    phones, waiting, pairing: null, test: null
+  };
+  const kept = new Map();
+  let now;
+  let effects;
+  let shown;
+  let push;
+  let focused = 0;
+  let changed = false;
+  const calls = [];
+  const cell = (first) => {
+    const at = now.at++;
+    if (!(at in now.cells)) now.cells[at] = first();
+    return now.cells[at];
+  };
+  const same = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
+  const react = {
+    ...React,
+    useState(init) {
+      const it = cell(() => ({ value: typeof init === 'function' ? init() : init }));
+      return [it.value, (next) => { it.value = typeof next === 'function' ? next(it.value) : next; changed = true; }];
+    },
+    useRef: (first) => cell(() => ({ current: first })),
+    useCallback: (fn) => cell(() => fn),
+    useEffect(run, deps) {
+      const it = cell(() => ({}));
+      if (!same(it.deps, deps)) effects.push(run);
+      it.deps = deps;
+    }
+  };
+  const { PhoneSection } = loadTs('src/renderer/src/components/settings/PhoneSection.tsx', {
+    react,
+    'react-i18next': { useTranslation: () => ({ t: (key) => key, i18n: { language: 'en' } }) },
+    '../PixelButton': { PixelButton: ({ children, disabled, onClick }) => React.createElement('button', { disabled, onClick }, children) },
+    './classicChrome': { settingsKit: {} },
+    './classicBits': { classicInput: {} }
+  });
+
+  const walk = (node, at, seen) => {
+    if (Array.isArray(node)) return node.forEach((child, i) => walk(child, `${at}/${child?.key ?? i}`, seen));
+    if (!React.isValidElement(node)) return undefined;
+    if (typeof node.type === 'function') {
+      const id = `${at}<${node.type.name}:${node.key}>`;
+      seen.add(id);
+      if (!kept.has(id)) kept.set(id, { cells: [] });
+      now = kept.get(id);
+      now.at = 0;
+      return walk(node.type(node.props), id, seen);
+    }
+    if (node.ref) node.ref.current = { focus: () => { focused += 1; } };
+    if (typeof node.type === 'string') shown.push(node);
+    return walk(node.props.children, `${at}<${String(node.type)}:${node.key}>`, seen);
+  };
+  const render = () => {
+    changed = false;
+    const seen = new Set();
+    [effects, shown] = [[], []];
+    walk(React.createElement(PhoneSection, { onShowKeepAwake() {} }), '', seen);
+    for (const id of kept.keys()) if (!seen.has(id)) kept.delete(id);
+    for (const run of effects) run();
+    if (changed) render(); // an effect set something
+  };
+  const find = (attribute) => shown.find((e) => attribute in e.props);
+  const optionsOf = () => React.Children.toArray(find('data-phone-replace').props.children)
+    .map(({ props }) => ({ value: props.value, words: props.children, disabled: props.disabled === true }));
+
+  const was = global.window;
+  global.window = {
+    cth: {
+      onPhoneChanged: (take) => { push = take; return () => {}; },
+      phoneState: () => new Promise(() => {}),
+      phoneConfirm: (asked) => { calls.push(asked); return new Promise(() => {}); }
+    }
+  };
+  const pushed = (over = {}) => { push(structuredClone({ ...state, ...over })); render(); };
+  render();
+  pushed();
+  return {
+    push: pushed,
+    name: () => find('data-phone-name').props.value,
+    type: (value) => { find('data-phone-name').props.onChange({ target: { value } }); render(); },
+    enter: () => find('data-phone-name').props.onKeyDown({ key: 'Enter', nativeEvent: {} }),
+    replaces: () => find('data-phone-replace').props.value,
+    choose: (value) => { find('data-phone-replace').props.onChange({ target: { value } }); render(); },
+    options: optionsOf,
+    pairButton: () => find('data-phone-pair').props.children.props,
+    focused: () => focused,
+    calls,
+    restore: () => { global.window = was; }
+  };
+}
+
+const paired = (...ids) => ids.map((id) => ({
+  id, name: `Phone ${id}`, kind: 'ios', can: [], pairedAt: 1, connected: false, alerts: { kinds: [], stopped: false }
+}));
+const PLACEHOLDER = { value: '', words: 'settings.phone.confirm.replaceChoose', disabled: true };
+const ADD = { value: '', words: 'settings.phone.confirm.replaceNone', disabled: false };
+
+test('relay-11: a new state keeps the typed name and the phone to replace, and leaves the focus alone', (t) => {
+  const step = confirming(paired('a', 'b', 'c', 'd', 'e'));
+  t.after(step.restore);
+  assert.equal(step.name(), 'iPhone');
+  assert.equal(step.replaces(), 'a');
+  step.type('My phone');
+  step.choose('c');
+
+  step.push({ always: true });
+  assert.equal(step.name(), 'My phone');
+  assert.equal(step.replaces(), 'c');
+  assert.equal(step.focused(), 1);
+
+  // Another phone asks: its own name, and the choice from the start.
+  step.push({ waiting: { request: 'r2', suggestedName: 'Pixel', kind: 'android', check: '654321' } });
+  assert.equal(step.name(), 'Pixel');
+  assert.equal(step.replaces(), 'a');
+  assert.equal(step.focused(), 2);
+});
+
+test('relay-11: when the phone to replace is gone at the limit, neither the button nor Enter pairs until one is chosen', (t) => {
+  const step = confirming(paired('a', 'b', 'c', 'd', 'e'));
+  t.after(step.restore);
+  assert.ok(!step.options().some((o) => o.value === ''), 'nothing to choose while one is chosen');
+  step.choose('c');
+
+  step.push({ phones: paired('a', 'b', 'd', 'e', 'f') });
+  assert.equal(step.replaces(), '');
+  assert.deepEqual(step.options()[0], PLACEHOLDER);
+  assert.equal(step.pairButton().disabled, true);
+  step.enter();
+  assert.deepEqual(step.calls, []);
+
+  step.choose('f');
+  assert.equal(step.pairButton().disabled, false);
+  assert.ok(!step.options().some((o) => o.value === ''));
+  step.enter();
+  assert.deepEqual(step.calls, [{ request: 'r1', name: 'iPhone', replaceId: 'f' }]);
+});
+
+test('relay-11: reaching the limit while a phone waits asks which to replace', (t) => {
+  const step = confirming(paired('a', 'b', 'c', 'd'));
+  t.after(step.restore);
+  step.push({ phones: paired('a', 'b', 'c', 'd', 'e') });
+  assert.deepEqual(step.options()[0], PLACEHOLDER);
+  step.enter();
+  assert.deepEqual(step.calls, []);
+});
+
+test('relay-11: below the limit again, the phone is added and replaces nothing', (t) => {
+  // The chosen one is the one that went.
+  const chosen = confirming(paired('a', 'b', 'c', 'd', 'e'));
+  t.after(chosen.restore);
+  chosen.choose('c');
+  chosen.push({ phones: paired('a', 'b', 'd', 'e') });
+  assert.deepEqual(chosen.options()[0], ADD);
+  assert.equal(chosen.replaces(), '');
+  assert.equal(chosen.pairButton().disabled, false);
+  chosen.enter();
+  assert.deepEqual(chosen.calls, [{ request: 'r1', name: 'iPhone' }]);
+
+  // Another one went, and the person had chosen none: the first was only the default.
+  const untouched = confirming(paired('a', 'b', 'c', 'd', 'e'));
+  t.after(untouched.restore);
+  untouched.push({ phones: paired('a', 'b', 'd', 'e') });
+  assert.equal(untouched.replaces(), '');
+
+  // One the person chose stays chosen.
+  const kept = confirming(paired('a', 'b', 'c', 'd', 'e'));
+  t.after(kept.restore);
+  kept.choose('b');
+  kept.push({ phones: paired('a', 'b', 'd', 'e') });
+  assert.equal(kept.replaces(), 'b');
+});
