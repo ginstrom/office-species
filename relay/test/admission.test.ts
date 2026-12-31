@@ -224,6 +224,61 @@ it('stores nothing when asked about a route nobody registered', async () => {
   });
 });
 
+describe('registration lifetime', () => {
+  const DAY = 24 * HOUR;
+  async function setUp() {
+    at(NOON);
+    const { routeId, desktopToken, expiresAt } =
+      (await (await register()).json()) as { routeId: string; desktopToken: string; expiresAt: number };
+    const stub = env.INSTALLATION.get(env.INSTALLATION.idFromName(`route:${routeId}`));
+    const mint = (role: 'desktop' | 'pair' | 'phone', token = desktopToken, channelId?: string) =>
+      SELF.fetch('https://relay.example.test/v1/tickets', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ routeId, role, channelId })
+      });
+    const row = () => runInDurableObject(stub, (_instance, state) =>
+      state.storage.sql.exec<{ expires_at: number; updated_at: number }>('SELECT expires_at, updated_at FROM installation').one());
+    return { routeId, desktopToken, expiresAt, stub, mint, row };
+  }
+
+  it('keeps a desktop in use, and its phones, past 180 days', async () => {
+    const { mint } = await setUp();
+    const { renewalToken } = (await (await mint('phone', undefined, 'p1')).json()) as { renewalToken: string };
+    for (const day of [150, 300, 450]) {
+      at(NOON + day * DAY);
+      expect((await mint('desktop')).status).toBe(200);
+      expect((await mint('phone', renewalToken, 'p1')).status).toBe(200);
+    }
+  });
+
+  it('extends the token at most once a day, and only for the desktop\'s own ticket', async () => {
+    const { expiresAt, mint, row } = await setUp();
+    at(NOON + DAY - 1);
+    await mint('desktop');
+    expect((await row()).expires_at).toBe(expiresAt);
+
+    at(NOON + DAY);
+    await mint('pair');
+    await mint('phone', undefined, 'p1');
+    await mint('desktop', 'x'.repeat(43));
+    expect((await row()).expires_at).toBe(expiresAt);
+    await Promise.all([mint('desktop'), mint('desktop')]);
+    expect(await row()).toEqual({ expires_at: expiresAt + DAY, updated_at: NOON + DAY });
+
+    at(NOON + 2 * DAY - 1);
+    await mint('desktop');
+    expect((await row()).expires_at).toBe(expiresAt + DAY);
+  });
+
+  it('does not bring back an expired token', async () => {
+    const { expiresAt, mint, row } = await setUp();
+    at(expiresAt);
+    expect((await mint('desktop')).status).toBe(401);
+    expect((await row()).expires_at).toBe(expiresAt);
+  });
+});
+
 describe('per-route caps', () => {
   type Role = 'desktop' | 'pair' | 'phone';
   async function setUp() {

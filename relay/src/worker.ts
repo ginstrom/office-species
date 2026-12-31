@@ -1,11 +1,10 @@
 import { RELAY_SUBPROTOCOL } from '../../src/shared/phone/relayProtocol';
-import { ADMISSION, PAIRING_DISABLED, type Refusal, UNAVAILABLE, addressMessage } from './admission';
+import { ADMISSION, DESKTOP_TOKEN_TTL_MS, PAIRING_DISABLED, type Refusal, UNAVAILABLE, addressMessage } from './admission';
 import { AdmissionDO } from './admissionDo';
 import type { RelayEnv } from './env';
 import { InstallationDO } from './installationDo';
 import { emitMetric } from './metrics';
 import {
-  DESKTOP_TOKEN_TTL_MS,
   ROUTE_ID_RE,
   hmacSha256Hex,
   parseBearerToken,

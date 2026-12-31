@@ -9,13 +9,22 @@ import {
   decodeRelayFrame,
   encodeRelayFrame
 } from '../../src/shared/phone/relayProtocol';
-import { ADMISSION, NO_COUNTS, type Refusal, type RouteCounts, socketRefusal, takeChange, takeHandshake } from './admission';
+import {
+  ADMISSION,
+  DESKTOP_TOKEN_TTL_MS,
+  NO_COUNTS,
+  type Refusal,
+  type RouteCounts,
+  extendedExpiry,
+  socketRefusal,
+  takeChange,
+  takeHandshake
+} from './admission';
 import type { RelayEnv } from './env';
 import { emitMetric } from './metrics';
 import {
   CHANNEL_ID_RE,
   DESKTOP_CHANNEL_ID,
-  DESKTOP_TOKEN_TTL_MS,
   ROUTE_ID_RE,
   SHA256_HEX_RE,
   type TicketRole,
@@ -201,6 +210,18 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     return inst;
   }
 
+  /** Only if the row is still as it was read: a second request, or a reset, may have come in between. */
+  private extendToken(inst: InstallationRow, now: number): void {
+    const expiresAt = extendedExpiry(inst.expires_at, now);
+    if (expiresAt === null) return;
+    this.write(
+      'UPDATE installation SET expires_at = ?, updated_at = ? WHERE id = 1 AND expires_at = ?',
+      expiresAt,
+      now,
+      inst.expires_at
+    );
+  }
+
   async fetch(request: Request): Promise<Response> {
     if (sampled(ADMISSION.sampleEvery)) reportSample(this.env, this.ctx, 'object');
     const url = new URL(request.url);
@@ -288,6 +309,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
 
     if (isDesktop) {
       if (role === 'desktop') {
+        this.extendToken(inst, now);
         const signed = await signTicket(this.env.TICKET_SIGNING_KEY, {
           routeId,
           role: 'desktop',

@@ -39,6 +39,9 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
+/** How long a desktop's registration lasts after it last asked for a ticket, to within a day. */
+export const DESKTOP_TOKEN_TTL_MS = 180 * DAY_MS;
+
 export type RefusalError =
   | 'registration_rate_limited'
   | 'registration_daily_limit'
@@ -238,6 +241,12 @@ export function addressBucket(address: string | null | undefined): string {
     groups.push(...after);
   }
   return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+
+/** The new expiry for a desktop token in use, or null when the last one is less than a day old: each is a row written. */
+export function extendedExpiry(expiresAt: number, now: number): number | null {
+  const next = now + DESKTOP_TOKEN_TTL_MS;
+  return next - expiresAt >= DAY_MS ? next : null;
 }
 
 /** The text whose HMAC stands for an address. The day is in it, so the same address can't be followed from one to the next. */

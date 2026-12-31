@@ -11,7 +11,6 @@ export const TICKET_RE = /^[A-Za-z0-9_.-]{8,512}$/;
 export const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
 export const DESKTOP_CHANNEL_ID = 'desktop';
-export const DESKTOP_TOKEN_TTL_MS = 180 * 24 * 60 * 60 * 1000;
 export const DEFAULT_TICKET_TTL_MS = 120_000;
 export const MAX_TICKET_TTL_MS = 900_000;
 

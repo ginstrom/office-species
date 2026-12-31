@@ -714,6 +714,27 @@ test('standin.mjs warns and closes registration on rows written alone, like the 
   }
 });
 
+test('standin.mjs extends the token of a desktop in use, like the Worker', async (t) => {
+  const start = Date.now();
+  let now = start;
+  t.mock.method(Date, 'now', () => now);
+  const relay = await startStandinRelay();
+  try {
+    const { routeId, desktopToken } = await (await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' })).json();
+    const mint = async () => (await fetch(`${relay.relayOrigin}/v1/tickets`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${desktopToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ routeId, role: 'desktop' })
+    })).status;
+    for (const [day, status] of [[150, 200], [300, 200], [480, 401]]) {
+      now = start + day * 86_400_000;
+      assert.equal(await mint(), status, `day ${day}`);
+    }
+  } finally {
+    await relay.close();
+  }
+});
+
 test('standin.mjs caps handshakes, sockets and changes like the Worker', async () => {
   const relay = await startStandinRelay({ allowedPwaOrigin: ALLOWED_PWA_ORIGIN });
   const reg = await (await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' })).json();

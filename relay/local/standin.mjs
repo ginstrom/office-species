@@ -26,10 +26,12 @@ const {
 
 const {
   ADMISSION,
+  DESKTOP_TOKEN_TTL_MS,
   NO_COUNTS,
   PAIRING_DISABLED,
   addressBucket,
   decideRegistration,
+  extendedExpiry,
   readLimits,
   socketRefusal,
   takeChange,
@@ -45,14 +47,13 @@ const TICKET_RE = /^[A-Za-z0-9_.-]{8,512}$/;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
 const DESKTOP_CHANNEL_ID = 'desktop';
-const DESKTOP_TOKEN_TTL_MS = 180 * 24 * 60 * 60 * 1000;
 const DEFAULT_TICKET_TTL_MS = 120_000;
 const MAX_TICKET_TTL_MS = 900_000;
 const PHONE_MAX_FRAMES_PER_SEC = 30;
 const DESKTOP_MAX_FRAMES_PER_SEC = 120;
 
 /** Rows the Worker writes for each. A registration's are in both of its objects, a change's its count and what changed. */
-const ROWS = { registration: 4, handshake: 1, change: 2 };
+const ROWS = { registration: 4, handshake: 1, change: 2, extension: 1 };
 
 const VALID_FAULT_MODES = new Set(['none', 'drop-next', 'duplicate-next', 'tamper-next', 'reorder-pair']);
 const textEncoder = new TextEncoder();
@@ -676,6 +677,11 @@ export async function startStandinRelay(options = {}) {
 
     if (isDesktop) {
       if (role === 'desktop') {
+        const extended = extendedExpiry(inst.expiresAt, now);
+        if (extended !== null) {
+          inst.expiresAt = extended;
+          noteUse(0, 0, ROWS.extension);
+        }
         const signed = signTicket({
           routeId,
           role: 'desktop',
