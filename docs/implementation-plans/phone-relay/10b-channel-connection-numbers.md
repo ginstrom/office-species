@@ -45,10 +45,22 @@ Implemented in one commit; every check below ran on it.
 - The relay numbers a socket `max(Date.now(), last + 1)` when it accepts it, in the existing socket attachment. There is no storage write and no timer. On wake, `last` comes back from the attachments and the newest socket of each channel wins.
 - The relay ignores a socket that is no longer its channel's current one. Before, a superseded socket's frames were forwarded and its faults announced a `close` for the new connection.
 - On the desktop, a phone channel and the pairing slot keep their number. A pending pairing keeps its own across the ticket mint, so its credentials can't reach a later pairing connection.
-- `storage.spendTicket(deviceId)` clears the admission ticket in one transaction before it is used. The copy in memory is cleared too, for when storage refuses.
+- `storage.spendTicket(deviceId)` clears the admission ticket in one transaction before it is used. The phone also remembers the tickets it has used, for when storage refuses.
 
 **Deviations.** `relay/feasibility/desktop-sim.mjs`, the test peers and the malicious proxy speak `0x02` as well. A frame the stand-in relay holds for `reorder-pair` now keeps the number it was sent with.
 
 **For `relay-11`**
 - Deploy the Worker and the desktop together. An old and a new one reject each other's frames, and the desktop then reconnects about every second while a phone is attached. The phone's wire format is unchanged.
 - The Worker logs `frame_dropped` with reason `connection_replaced` for a frame dropped by its number.
+
+### After review
+
+| Finding | Outcome | Runs |
+|---|---|---|
+| A used admission ticket came back when storage refused writes but not reads | Fixed: `PhoneConnection` remembers used tickets and skips them after a load. Tested with storage that refuses only the write | failing #2293, passing #2296 |
+| The `cutOff` comment said the relay addresses phones by channel | Fixed | |
+| "tampered ciphertext frame" test was unreliable (#2271) | Test only. The phone says `front` right after its welcome, and the fault sometimes hit that frame, which the test's own desktop didn't handle. Setting the fault at that moment fails every time, before `fdd18de` too. The test now waits for `front` and covers both directions. The real desktop client drops the session cleanly (`phone-relay-client`, `phone-commands`) | #2296, #2300 |
+| "jittered backoff" test was unreliable (#2288 to #2290) | Test only. It ran the handshake timer out before the socket had opened, which is rightly `relay-unavailable`. A relay that answers 60 ms late fails the old test every time. The test now waits for the socket | #2296 |
+| `test/phone-fixture.test.cjs` took 148 s (#2281) | Each of its fixture processes compiled 120 TypeScript modules again. `test/load-ts.cjs` can keep compiled files in the folder `LOAD_TS_CACHE`, and only this test sets it. 33 s at a similar load, with every assertion kept | #2295 |
+
+#2296 is `phone-app` 25 times in a row. Also run: `npm run typecheck` (#2299), the other phone tests (#2300) and `cd relay && npm test` (#2301), all passing. `npm run test:focused` is still left to the coordinator.
