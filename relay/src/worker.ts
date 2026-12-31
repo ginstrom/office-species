@@ -1,5 +1,5 @@
 import { RELAY_SUBPROTOCOL } from '../../src/shared/phone/relayProtocol';
-import { PAIRING_DISABLED, type Refusal, UNAVAILABLE, addressMessage } from './admission';
+import { ADMISSION, PAIRING_DISABLED, type Refusal, UNAVAILABLE, addressMessage } from './admission';
 import { AdmissionDO } from './admissionDo';
 import type { RelayEnv } from './env';
 import { InstallationDO } from './installationDo';
@@ -14,10 +14,9 @@ import {
   sha256Hex,
   verifyTicket
 } from './tickets';
+import { admissionStub, reportSample, sampled } from './usage';
 
 export { AdmissionDO, InstallationDO };
-
-const ADMISSION_NAME = 'admission';
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8' });
@@ -52,7 +51,8 @@ function corsHeadersForOrigin(origin: string | null, env: RelayEnv): Record<stri
 }
 
 export default {
-  async fetch(request: Request, env: RelayEnv): Promise<Response> {
+  async fetch(request: Request, env: RelayEnv, ctx?: ExecutionContext): Promise<Response> {
+    if (sampled(ADMISSION.sampleEvery)) reportSample(env, ctx, 'worker');
     const url = new URL(request.url);
 
     if (request.method === 'GET' && url.pathname === '/v1/health') {
@@ -97,7 +97,7 @@ async function admitRegistration(request: Request, env: RelayEnv): Promise<Refus
   try {
     const message = addressMessage(request.headers.get('CF-Connecting-IP'), Date.now());
     const addressHash = await hmacSha256Hex(env.TICKET_SIGNING_KEY, message);
-    return await env.ADMISSION.get(env.ADMISSION.idFromName(ADMISSION_NAME)).register(addressHash);
+    return await admissionStub(env).register(addressHash);
   } catch {
     return UNAVAILABLE;
   }

@@ -49,7 +49,7 @@ export class AdmissionDO extends DurableObject<RelayEnv> {
     });
     if (refusal) return refusal;
     this.startDay(day);
-    this.ctx.storage.sql.exec('UPDATE days SET registrations = registrations + 1 WHERE day = ?', day);
+    this.ctx.storage.sql.exec('UPDATE days SET registrations = registrations + 1, object = object + 1 WHERE day = ?', day);
     this.ctx.storage.sql.exec('INSERT INTO registrations (day, address_hash, at) VALUES (?, ?, ?)', day, addressHash, now);
     return null;
   }
@@ -61,7 +61,7 @@ export class AdmissionDO extends DurableObject<RelayEnv> {
     this.ctx.storage.sql.exec(
       'UPDATE days SET worker = worker + ?, object = object + ? WHERE day = ?',
       used.worker,
-      used.object,
+      used.object + 1, // this report is a request too
       day
     );
     const today = this.readDay(day);

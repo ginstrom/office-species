@@ -5,7 +5,7 @@ export type RelayMetricEvent =
   | 'ws_connect_accepted'
   | 'ws_connect_rejected'
   | 'ws_disconnect'
-  | 'frame_forwarded'
+  | 'frames_sampled'
   | 'frame_dropped'
   | 'rate_limited'
   | 'frame_oversized'

@@ -220,3 +220,84 @@ describe('per-route caps', () => {
     await expectRefusal(await connect('phone', phone), 429, 'route_socket_limit');
   });
 });
+
+describe('daily use', () => {
+  const capture = () => {
+    const lines: Array<Record<string, unknown>> = [];
+    vi.spyOn(console, 'log').mockImplementation((line: unknown) => { lines.push(JSON.parse(String(line))); });
+    return lines;
+  };
+  const usage = () => runInDurableObject(admission(), (_instance, state) =>
+    state.storage.sql.exec('SELECT worker, object FROM days').toArray()[0] ?? null);
+
+  it('lets one request in 50 stand for the rest, and adds what the report itself costs', async () => {
+    const health = 'https://relay.example.test/v1/health';
+    vi.spyOn(Math, 'random').mockReturnValue(1 / ADMISSION.sampleEvery);
+    await SELF.fetch(health);
+    expect(await usage()).toBeNull();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    await SELF.fetch(health);
+    await vi.waitFor(async () => expect(await usage()).toEqual({ worker: 50, object: 1 }));
+  });
+
+  it('samples requests and messages that reach an installation object', async () => {
+    const lines = capture();
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const { routeId } = (await (await register()).json()) as { routeId: string };
+    const stub = env.INSTALLATION.get(env.INSTALLATION.idFromName(`route:${routeId}`));
+    const before = (await usage())!.object as number;
+
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    await stub.fetch('https://do.internal/internal/nothing');
+    await vi.waitFor(async () => expect((await usage())!.object).toBe(before + 51));
+
+    vi.spyOn(Math, 'random').mockReturnValue(1 / (ADMISSION.sampleEvery * ADMISSION.messagesPerRequest));
+    const message = () => runInDurableObject(stub, async (instance) => {
+      const server = new WebSocketPair()[1];
+      server.accept();
+      await instance.webSocketMessage(server, new ArrayBuffer(1));
+    });
+    await message();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    await message();
+    await vi.waitFor(async () => expect((await usage())!.object).toBe(before + 102));
+    expect(lines.filter((l) => l.event === 'frames_sampled')).toEqual([{ ts: expect.any(Number), event: 'frames_sampled', frames: 1000 }]);
+  });
+
+  it('logs 50, 75 and 90% once a day each, throttles, closes, and starts over at 00:00 UTC', async () => {
+    at(NOON);
+    const lines = capture();
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const warnings = () => lines.filter((l) => l.event === 'budget_warning').map((l) => l.percent);
+    const report = (worker: number) => admission().report({ worker, object: 0 });
+
+    await report(49_000);
+    expect(warnings()).toEqual([]);
+    await report(2_000);
+    await report(2_000);
+    expect(warnings()).toEqual([50]);
+    await report(40_000);
+    expect(warnings()).toEqual([50, 75, 90]);
+    await expectRefusal(await register(), 503, 'registration_budget');
+
+    at(NOON + 12 * HOUR);
+    expect((await register()).status).toBe(201);
+    await report(50_000);
+    expect(warnings()).toEqual([50, 75, 90, 50]);
+  });
+
+  it('does not log each frame', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const { routeId } = (await (await register()).json()) as { routeId: string };
+    const stub = env.INSTALLATION.get(env.INSTALLATION.idFromName(`route:${routeId}`));
+    const lines = capture();
+    await runInDurableObject(stub, async (instance, state) => {
+      const server = new WebSocketPair()[1];
+      state.acceptWebSocket(server);
+      server.serializeAttachment({ role: 'phone', channelId: 'p1', connection: 1, issuedAt: 1 });
+      instance.rebuildChannelMap();
+      for (let i = 0; i < 5; i++) await instance.webSocketMessage(server, new ArrayBuffer(1));
+    });
+    expect(lines.map((l) => [l.event, l.reason])).toEqual([['frame_dropped', 'desktop_absent']]);
+  });
+});

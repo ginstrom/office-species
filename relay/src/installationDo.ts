@@ -9,7 +9,7 @@ import {
   decodeRelayFrame,
   encodeRelayFrame
 } from '../../src/shared/phone/relayProtocol';
-import { type HandshakeWindow, type Refusal, socketRefusal, takeHandshake } from './admission';
+import { ADMISSION, type HandshakeWindow, type Refusal, socketRefusal, takeHandshake } from './admission';
 import type { RelayEnv } from './env';
 import { emitMetric } from './metrics';
 import {
@@ -25,9 +25,12 @@ import {
   sha256Hex,
   signTicket
 } from './tickets';
+import { reportSample, sampled } from './usage';
 
 export const PHONE_MAX_FRAMES_PER_SEC = 30;
 export const DESKTOP_MAX_FRAMES_PER_SEC = 120;
+/** So many incoming messages come to the requests that one sampled report stands for. */
+const MESSAGES_PER_SAMPLE = ADMISSION.sampleEvery * ADMISSION.messagesPerRequest;
 
 interface SocketAttachment {
   role: TicketRole;
@@ -77,6 +80,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
   private lastConnection = 0;
   /** Whether this route was ever registered. Asking about one that wasn't must store nothing. */
   private registered = false;
+  /** Sockets whose dropped frames were logged once already. */
+  private dropLogged = new WeakSet<WebSocket>();
   private rateWindows = new Map<WebSocket, { sec: number; count: number }>();
 
   constructor(ctx: DurableObjectState, env: RelayEnv) {
@@ -164,6 +169,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
   }
 
   async fetch(request: Request): Promise<Response> {
+    if (sampled(ADMISSION.sampleEvery)) reportSample(this.env, this.ctx, 'object');
     const url = new URL(request.url);
     if (request.method === 'POST' && url.pathname === '/internal/init') {
       return this.handleInit(request);
@@ -584,6 +590,10 @@ export class InstallationDO extends DurableObject<RelayEnv> {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (sampled(MESSAGES_PER_SAMPLE)) {
+      reportSample(this.env, this.ctx, 'object');
+      emitMetric('frames_sampled', { frames: MESSAGES_PER_SAMPLE });
+    }
     const att = readAttachment(ws);
     if (!att) {
       this.closeSocketSafely(ws, 1008, 'missing attachment');
@@ -619,7 +629,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
 
       const desktopWs = this.socketsByChannel.get(DESKTOP_CHANNEL_ID);
       if (!desktopWs) {
-        emitMetric('frame_dropped', { role: att.role, reason: 'desktop_absent', bytes: bytes.byteLength });
+        this.logDrop(ws, att.role, 'desktop_absent');
         return;
       }
       const outer = encodeRelayFrame({
@@ -628,9 +638,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
         kind: 'data',
         payload: bytes
       });
-      if (this.safeSend(desktopWs, DESKTOP_CHANNEL_ID, 'desktop', outer)) {
-        emitMetric('frame_forwarded', { role: att.role, frames: 1, bytes: bytes.byteLength });
-      }
+      this.safeSend(desktopWs, DESKTOP_CHANNEL_ID, 'desktop', outer);
       return;
     }
 
@@ -644,21 +652,14 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     const targetWs = this.socketsByChannel.get(frame.channelId);
     const targetAtt = targetWs ? readAttachment(targetWs) : null;
     if (!targetWs || !targetAtt || targetAtt.connection !== frame.connection) {
-      emitMetric('frame_dropped', {
-        role: 'desktop',
-        reason: targetAtt ? 'connection_replaced' : 'channel_absent',
-        bytes: frame.payload?.byteLength ?? 0
-      });
+      this.logDrop(ws, 'desktop', targetAtt ? 'connection_replaced' : 'channel_absent');
       return;
     }
 
     const targetRole = targetAtt.role;
 
     if (frame.kind === 'data') {
-      const payload = frame.payload ?? new Uint8Array(0);
-      if (this.safeSend(targetWs, frame.channelId, targetRole, payload)) {
-        emitMetric('frame_forwarded', { role: 'desktop', frames: 1, bytes: payload.byteLength });
-      }
+      this.safeSend(targetWs, frame.channelId, targetRole, frame.payload ?? new Uint8Array(0));
       return;
     }
     if (frame.kind === 'close') {
@@ -705,6 +706,12 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       return false;
     }
     return true;
+  }
+
+  private logDrop(ws: WebSocket, role: TicketRole, reason: string): void {
+    if (this.dropLogged.has(ws)) return;
+    this.dropLogged.add(ws);
+    emitMetric('frame_dropped', { role, reason });
   }
 
   private notifyDesktopLifecycle(ws: WebSocket, kind: 'open' | 'close'): void {
