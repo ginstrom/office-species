@@ -1,7 +1,10 @@
 # Phone Relay: Implementation Plan
 
-Replaces NetBird and the desktop-hosted phone website with a hosted HTTPS PWA (`phone.<domain>`) and an encrypted Cloudflare Worker + SQLite Durable Object WebSocket relay (`relay.<domain>`). Desktop and phone both connect outbound; the desktop remains the authority for every action.
+Replaces NetBird and the desktop-hosted phone website with a hosted HTTPS PWA (`phone.officespecies.com`) and an encrypted Cloudflare Worker + SQLite Durable Object WebSocket relay (`relay.officespecies.com`). Desktop and phone both connect outbound; the desktop remains the authority for every action.
 
+- **Confirmed domains (`officespecies.com`):**
+  - **Staging:** `relay-staging.officespecies.com` (Worker) · `phone-staging.officespecies.com` (Pages)
+  - **Production:** `relay.officespecies.com` (Worker) · `phone.officespecies.com` (Pages)
 - **Source design:** [phone-relay.md](../../designs/phone-relay.md) (31 December 2026)
 - **Prior phone reference:** [docs/phone.md](../../phone.md)
 - **Plan folder:** `docs/implementation-plans/phone-relay/`
@@ -95,7 +98,7 @@ Task files that produce or consume a contract MUST copy the relevant contract bl
 |---|---|---|---|---|---|
 | relay-01 | [01-crypto-and-wire-contract.md](01-crypto-and-wire-contract.md) | 1a | Noise library & handshake selected/reviewed; shared outer envelope, QR fragment format & protocol versioning defined | none | done (`1fe717d`) |
 | relay-02 | [02-cloudflare-relay-package.md](02-cloudflare-relay-package.md) | 1b | Standalone `relay/` Cloudflare Worker + SQLite `InstallationDO` with hibernation, admission tickets, rate limits & local tests | relay-01 | done (`e5518f5`) |
-| relay-03 | [03-stage1-feasibility-harness.md](03-stage1-feasibility-harness.md) | 1c | Staging hosted test PWA + real iPhone/Android cellular, hibernation wake, access-log & 24h idle cost exit gate | relay-01, relay-02 | in progress (`5b1ad4c`) |
+| relay-03 | [03-stage1-feasibility-harness.md](03-stage1-feasibility-harness.md) | 1c | Staging hosted test PWA + real iPhone/Android cellular, hibernation wake, access-log & 24h idle cost exit gate | relay-01, relay-02 | in progress (`080bafe`) |
 | relay-04 | [04-desktop-devices-and-pairing.md](04-desktop-devices-and-pairing.md) | 2a | Versioned desktop sealed store for relay credentials, QR invitations, verification codes, `replaceId` confirm & full reset | relay-01 | pending |
 | relay-05 | [05-desktop-relay-client-and-sessions.md](05-desktop-relay-client-and-sessions.md) | 2b | Desktop outbound multiplexed Noise relay client feeding `sessions.ts`, hibernation-safe liveness & malicious-relay tests | relay-01, relay-02, relay-04 | pending |
 | relay-06 | [06-pwa-read-only-and-pairing.md](06-pwa-read-only-and-pairing.md) | 2c | Hosted PWA pairing (tap Connect, fragment strip), versioned IndexedDB, read-only live/stale view, static-only SW & Pages deploy | relay-01, relay-03 | pending |
@@ -107,19 +110,28 @@ Task files that produce or consume a contract MUST copy the relevant contract bl
 
 ## Execution Order & Checkpoints
 
-1. **Stage 1 (Feasibility):** `relay-01` → `relay-02` → `relay-03`.
-   - **Checkpoint 1 (Stage 1 Gate):** After `relay-03`. Real iPhone & Android over cellular pass hibernate/wake, network handoff, Worker deploy reconnect, `Sec-WebSocket-Protocol` access-log exclusion, and 24-hour idle cost measurement. Do not proceed to Stage 2 until passed.
+### Approved 4-Phase Testing Progression
+
+1. **Phase 1 — Local stand-in & automated integration tests:** Build and verify the local Node stand-in relay (`relay/local/standin.mjs`) + automated integration tests (`relay/test/standin.test.mjs`) alongside the local Miniflare Worker tests (`relay/test/relay.test.ts` and `relay/test/feasibility.test.mjs`).
+2. **Phase 2 — Local stand-in + emulators (`office-species-ios` & `office-species-android`):** Verify the feasibility PWA and local stand-in end-to-end on the iOS Simulator (`office-species-ios`) and Android Emulator (`office-species-android`) via `cd relay && npm run dev:local`.
+3. **Phase 3 — Build & verify Stages 2–5 (`relay-04`..`relay-10`) locally:** Implement desktop store, relay client, hosted PWA, desktop settings UI, Web Push alerts, instructions, and approvals against the local stand-in relay and emulators (`dev-local.mjs --pwa-dir dist/phone`) so Stage 2–5 engineering is not blocked on Cloudflare staging hardware.
+4. **Phase 4 — Staging deploy & physical-device gates before Stage 6 cutover:** Deploy to `relay-staging.officespecies.com` and `phone-staging.officespecies.com`, complete physical iPhone & Android checks (Stage 1 cellular/hibernation/access-log/24h idle cost, Stage 2 novice pilot, Stage 3 locked-screen Web Push) and Stage 5 hosted-code deployment security sign-off before Stage 6 production cutover (`relay-11` on `relay.officespecies.com` / `phone.officespecies.com`).
+
+### Step Dependency & Checkpoint Order
+
+1. **Stage 1 (Feasibility):** `relay-01` → `relay-02` → `relay-03` (Phases 1 & 2 locally; Phase 4 staging/hardware gate before production rollout).
+   - **Checkpoint 1 (Stage 1 Gate):** After `relay-03` Phase 4 staging run. Real iPhone & Android over cellular pass hibernate/wake, network handoff, Worker deploy reconnect, `Sec-WebSocket-Protocol` access-log exclusion, and 24-hour idle cost measurement. (Local development of Stages 2–5 proceeds in Phase 3 against `relay/local/standin.mjs` + emulators.)
 2. **Stage 2 (Read-only pilot):**
-   - Parallel group A: `relay-04` (desktop store) and `relay-06` (PWA) can run in parallel once `relay-03` passes (`relay-04` can even start right after `relay-01`).
-   - Then `relay-05` (desktop relay client & sessions), then `relay-07` (desktop wiring & Settings UI).
-   - **Checkpoint 2 (Stage 2 Gate):** After `relay-07`. 5 novice testers attempt setup over cellular without help; ≥4 see live status within 60 seconds; expired QR, wrong code, and revoked phone fail safely.
+   - Parallel group A: `relay-04` (desktop store) and `relay-06` (PWA) can run in parallel (`relay-04` depends on `relay-01`; `relay-06` builds on `relay-03` local/emulator harness).
+   - Then `relay-05` (desktop relay client & sessions, including fault-injection tests against `standin.mjs`), then `relay-07` (desktop wiring & Settings UI).
+   - **Checkpoint 2 (Stage 2 Gate):** After `relay-07` (emulator verification in Phase 3; 5-tester novice pilot over cellular on staging in Phase 4: ≥4 see live status within 60 seconds; expired QR, wrong code, and revoked phone fail safely).
 3. **Stages 3 & 4 (Alerts & Instructions):**
    - Parallel group B: `relay-08` (Web Push alerts) and `relay-09` (instructions & command safety) can run in parallel after `relay-07`.
-   - **Checkpoint 3 (Stage 3 & 4 Gates):** Locked-screen alerts verified on physical iPhone & Android (`relay-08`); disconnect-after-dispatch produces zero duplicate jobs across reconnect and desktop restart (`relay-09`).
+   - **Checkpoint 3 (Stage 3 & 4 Gates):** Locked-screen alerts verified on physical iPhone & Android (`relay-08`, Phase 4); disconnect-after-dispatch produces zero duplicate jobs across reconnect and desktop restart (`relay-09`).
 4. **Stage 5 (Approvals):** `relay-10` after both `relay-08` and `relay-09`.
-   - **Checkpoint 4 (Stage 5 Gate):** All replay/change/expiry/race/revocation tests pass AND hosted-code deployment security sign-off is recorded.
-5. **Stage 6 (Cutover):** `relay-11` last.
-   - **Checkpoint 5 (Release Gate):** Legacy ports 47820/47821 closed, legacy code & `@peculiar/*` removed, quotas/reconnect storm tested, desktop works during relay outage, macOS + Linux full test suites pass.
+   - **Checkpoint 4 (Stage 5 Gate):** All replay/change/expiry/race/revocation tests pass AND hosted-code deployment security sign-off is recorded (Phase 4 before cutover).
+5. **Stage 6 (Cutover):** `relay-11` last (after all Phase 4 staging/device gates & Stage 5 sign-off pass).
+   - **Checkpoint 5 (Release Gate):** Legacy ports 47820/47821 closed, legacy code & `@peculiar/*` removed, quotas/reconnect storm tested, desktop works during relay outage, macOS + Linux full test suites pass, production deployed on `relay.officespecies.com` / `phone.officespecies.com`.
 
 ## Requirement Mapping
 

@@ -2,8 +2,8 @@
 
 - **Step ID:** `relay-03` (Stage 1c — **Stage 1 Gate**)
 - **Plan:** [index.md](index.md) · **Source design:** [phone-relay.md](../../designs/phone-relay.md)
-- **Plan goal:** Replace NetBird and the desktop-hosted phone website with a hosted HTTPS PWA (`phone.<domain>`) and an encrypted Cloudflare Worker + SQLite Durable Object WebSocket relay (`relay.<domain>`) where desktop and phone connect outbound and the desktop remains the authority for every action.
-- **Intended result:** A minimal hosted feasibility test PWA deployed to Cloudflare Pages staging (`phone-staging.<domain>`) talking to the staging Worker (`relay-staging.<domain>`) with synthetic desktop traffic, plus recorded real-device evidence on physical iPhone & Android over cellular, hibernation wake, Worker-deploy reconnect, `Sec-WebSocket-Protocol` access-log audit, and 24-hour idle cost.
+- **Plan goal:** Replace NetBird and the desktop-hosted phone website with a hosted HTTPS PWA (`phone.officespecies.com`) and an encrypted Cloudflare Worker + SQLite Durable Object WebSocket relay (`relay.officespecies.com`) where desktop and phone connect outbound and the desktop remains the authority for every action.
+- **Intended result:** A minimal hosted feasibility test PWA deployed to Cloudflare Pages staging (`phone-staging.officespecies.com`) talking to the staging Worker (`relay-staging.officespecies.com`) with synthetic desktop traffic, plus a local Node stand-in relay (`relay/local/standin.mjs`) + one-command emulator dev launcher (`relay/local/dev-local.mjs`) for automated & simulator/emulator testing (Phases 1–2), followed by recorded real-device evidence on physical iPhone & Android over cellular, hibernation wake, Worker-deploy reconnect, `Sec-WebSocket-Protocol` access-log audit, and 24-hour idle cost (Phase 4).
 
 ## Requirements & Context
 
@@ -19,13 +19,16 @@ Covers `R2` (hibernation & reconnect), `R3` (separate origins, `Sec-WebSocket-Pr
 ## Dependencies & Prerequisites
 
 - **Depends on:** `relay-01` (Noise wrapper & wire envelope), `relay-02` (`relay/` Worker & DO).
-- **Prerequisites:** Cloudflare account with staging subdomains (`phone-staging.<domain>` on Pages, `relay-staging.<domain>` on Workers), physical iPhone (iOS Safari) and Android (Chrome) on cellular networks.
+- **Prerequisites:** Local stand-in & emulator tooling (`office-species-ios` Xcode Simulator, `office-species-android` Android Emulator) for Phases 1–2; Cloudflare account with staging subdomains (`phone-staging.officespecies.com` on Pages, `relay-staging.officespecies.com` on Workers) and physical iPhone (iOS Safari) + Android (Chrome) on cellular networks for Phase 4.
 
 ## Scope & Implementation Guidance
 
 ### Affected Paths
-- **Create:** `relay/feasibility/desktop-sim.mjs` — Node script acting as a synthetic desktop client: registers with staging relay via beta invite, mints pairing/phone tickets, prints QR URL, completes Noise handshake, and exchanges periodic synthetic encrypted frames on demand.
-- **Create:** `relay/feasibility/pwa/` — minimal static test page + `_headers` (strict CSP, `Referrer-Policy: no-referrer`, no third-party scripts) deployed to Cloudflare Pages staging. Strips URL fragment on load, connects via `Sec-WebSocket-Protocol`, completes Noise handshake, sends edge `ping` and verifies `pong`, displays latency/reconnect status.
+- **Create:** `relay/feasibility/desktop-sim.mjs` — Node script acting as a synthetic desktop client: registers with staging/local relay via beta invite, mints pairing/phone tickets, prints QR URL, completes Noise handshake, and exchanges periodic synthetic encrypted frames on demand.
+- **Create:** `relay/feasibility/pwa/` — minimal static test page + `_headers` (strict CSP, `Referrer-Policy: no-referrer`, no third-party scripts) deployed to Cloudflare Pages staging (`phone-staging.officespecies.com`) or served locally via `dev-local.mjs`. Strips URL fragment on load, connects via `Sec-WebSocket-Protocol`, completes Noise handshake, sends edge `ping` and verifies `pong`, displays latency/reconnect status.
+- **Create:** `relay/local/standin.mjs` — lightweight Node HTTP + WebSocket local stand-in relay implementing `X2` & `X3` with deterministic fault injection (`none`, `drop-next`, `duplicate-next`, `tamper-next`, `reorder-pair`) and `forceClose` for automated tests and emulator/Stage 2–5 local verification.
+- **Create:** `relay/local/dev-local.mjs` — one-command local emulator dev launcher (`cd relay && npm run dev:local`) building/serving the PWA with `_headers` CSP, starting `standin.mjs` + `desktop-sim.mjs`, and printing ready-to-run `xcrun simctl openurl` (`office-species-ios`) and `adb reverse` / `adb shell am start` (`office-species-android`) commands (also supporting `--pwa-dir` for Stage 2+).
+- **Create:** `relay/test/standin.test.mjs` — automated integration tests covering full `X3` lifecycle, Noise `IKpsk1`/`KK` over `standin.mjs`, fault injection, and `dev-local.mjs` static serving.
 - **Create:** `docs/implementation-plans/phone-relay/stage1-feasibility-report.md` — structured log template capturing all Stage 1 exit-test measurements.
 
 ### Exclusions
@@ -49,7 +52,7 @@ Covers `R2` (hibernation & reconnect), `R3` (separate origins, `Sec-WebSocket-Pr
 ## Verification
 
 Execute and record every Stage 1 exit check in `stage1-feasibility-report.md`:
-1. **Cellular E2E:** Connect real iPhone and Android over cellular (Wi-Fi off) to `phone-staging.<domain>`; complete Noise handshake and synthetic frame round-trip.
+1. **Cellular E2E:** Connect real iPhone and Android over cellular (Wi-Fi off) to `phone-staging.officespecies.com`; complete Noise handshake and synthetic frame round-trip.
 2. **Hibernate & wake:** Leave idle past Cloudflare hibernation threshold while sending `ping` → `pong` via `setWebSocketAutoResponse`; confirm DO stays hibernated (zero DO wake duration/requests for pings) and wakes cleanly on the next encrypted data frame.
 3. **Network handoff:** Switch Wi-Fi ↔ cellular mid-session on both phones; verify clean reconnect and Noise re-authentication.
 4. **Worker deploy reconnect:** Deploy a new revision of `relay-staging` while connected; verify both desktop simulator and phones reconnect automatically with jittered backoff.
@@ -58,7 +61,7 @@ Execute and record every Stage 1 exit check in `stage1-feasibility-report.md`:
 
 ## Completion Criteria
 
-- [ ] Staging Pages (`phone-staging.<domain>`) and staging Worker (`relay-staging.<domain>`) deployed with strict CSP and separate secrets.
+- [ ] Staging Pages (`phone-staging.officespecies.com`) and staging Worker (`relay-staging.officespecies.com`) deployed with strict CSP and separate secrets.
 - [ ] All 6 verification items above passed on real iPhone & Android and documented in `stage1-feasibility-report.md`.
 - [ ] 24-hour idle cost fits comfortably within Workers Free projections (≤500 frames/day/install budget).
 - [ ] Explicit go-ahead recorded before starting Stage 2 steps.
@@ -93,4 +96,18 @@ Execute and record every Stage 1 exit check in `stage1-feasibility-report.md`:
 - **Verification commands & exit codes after `5b1ad4c` edits:**
   - `cd relay && npm run typecheck && npm run build:feasibility && npm test` — exited `0` (`vitest run`: `9/9` passed; `node --test test/feasibility.test.mjs`: `7/7` passed).
   - `npm run typecheck && npm run check:locales` — exited `0`.
+
+### Local Stand-In Relay, `officespecies.com` Domain Cutover & Emulator Dev Launcher (`080bafe`)
+
+- **Delivered:**
+  - **Domain switch (`officespecies.app` → `officespecies.com`):** Updated `relay/wrangler.toml`, `relay/feasibility/desktop-sim.mjs`, `relay/feasibility/pwa/client.ts`, `relay/test/feasibility.test.mjs`, `docs/implementation-plans/phone-relay/index.md`, `03-stage1-feasibility-harness.md`, and `stage1-feasibility-report.md` to use `relay-staging.officespecies.com`, `phone-staging.officespecies.com`, `relay.officespecies.com`, and `phone.officespecies.com` (verified zero code/config `officespecies.app` references remain via `git grep`).
+  - **4-phase testing progression:** Documented confirmed `officespecies.com` domains and the 4-phase progression (local stand-in + tests → local stand-in + iOS/Android emulators → Stages 2–5 local/emulator verification → Cloudflare staging & physical device gates before Stage 6 production cutover) in `index.md`.
+  - **`relay/local/standin.mjs`:** Local Node HTTP + WebSocket stand-in relay implementing `X2` & `X3` (`/v1/health`, `/v1/register` with optional single-use `X-Invite-Code`, `/v1/tickets` CORS + desktop/renewal auth + 5-phone cap + kill switch, `/v1/channels/:channelId/revoke`, `/v1/reset` rotating `desktopToken` and invalidating prior unexpired tickets via epoch, `/v1/ws/desktop`, `/v1/ws/phone` with exact `Origin` + `Sec-WebSocket-Protocol` echo, edge `'ping'` → `'pong'`, outer framing & size/rate caps, zero secret logging) plus `injectFault('none' | 'drop-next' | 'duplicate-next' | 'tamper-next' | 'reorder-pair')`, `forceClose(role, channelId?)`, and `stats()`.
+  - **`relay/local/dev-local.mjs` + `relay/package.json` (`dev:local`):** One-command local emulator dev launcher starting `standin.mjs`, static PWA server with `_headers` CSP (`--pwa-dir` supported for Stage 2+), and `DesktopSim` (`--allow-insecure-localhost`), printing the `http://127.0.0.1:8788/#...` invitation URL and ready-to-run `xcrun simctl openurl` (`office-species-ios`) and `adb reverse ... && adb shell am start` (`office-species-android`) commands.
+  - **Localhost support & test fixes:** Enabled `--allow-insecure-localhost` / `allowInsecureLocalhost` in `desktop-sim.mjs` and `app.ts` (when page itself is `http://127.0.0.1`/`localhost`), embedded `RELAY_ORIGIN` into built feasibility PWA (`build.mjs` + `client.ts`), fixed `client.ts` handshake timer leak on `disconnect()` during `connectPaired()`, and fixed `relay.test.ts` rate-bound test to send `62` frames across potential 1-second boundaries.
+  - **`relay/test/standin.test.mjs`:** Wired into `relay/package.json` `npm test` covering `X3` HTTP/WS, channel isolation, revocation, reset ticket invalidation, Noise `IKpsk1`/`KK` over `standin.mjs`, all 5 fault-injection / `forceClose` modes, and `dev-local.mjs` static/CSP/pairing verification.
+- **Verification commands & exit codes:**
+  - `cd relay && npm run typecheck && npm run build:feasibility && npm test` — exited `0` (`vitest run`: `9/9` passed; `node --test test/feasibility.test.mjs test/standin.test.mjs`: `12/12` passed in `11.16s`).
+  - `cd relay && CI=true npx wrangler deploy --dry-run --env staging --outdir /tmp/relay-staging-dryrun && CI=true npx wrangler deploy --dry-run --env production --outdir /tmp/relay-prod-dryrun` — exited `0` (confirmed `https://phone-staging.officespecies.com` and `https://phone.officespecies.com`, `49.33 KiB / gzip: 10.05 KiB`).
+  - `npm run typecheck && npm run check:locales && node --test test/phone-relay-crypto.test.cjs` — exited `0` (`typecheck:node`, `typecheck:web`, `check:locales` EN/JA complete, `9/9` crypto/wire contract tests passed).
 

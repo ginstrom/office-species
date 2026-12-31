@@ -13,8 +13,8 @@
 | Date | _YYYY-MM-DD_ |
 | Operator / Tester | _Name_ |
 | Git commit SHA | _SHA_ |
-| Relay staging URL | `https://relay-staging.<domain>` |
-| PWA staging URL | `https://phone-staging.<domain>` |
+| Relay staging URL | `https://relay-staging.officespecies.com` |
+| PWA staging URL | `https://phone-staging.officespecies.com` |
 | iPhone device / iOS Safari version | _e.g. iPhone 15 / iOS 18.x Safari_ |
 | Android device / Chrome version | _e.g. Pixel 8 / Android 15 Chrome 13x_ |
 | Relay Worker version ID | _From `wrangler deploy --env staging`_ |
@@ -26,12 +26,12 @@
 
 > **Important:** Keep `PAIRING_KILL_SWITCH = "false"` only during controlled testing and use dedicated staging subdomains/secrets separate from production (`C-ORIGINS`). Do not enable paid Workers billing during Stage 1 (`C-GATES`).
 
-### Step A — Configure and Deploy Staging Worker (`relay-staging.<domain>`)
+### Step A — Configure and Deploy Staging Worker (`relay-staging.officespecies.com`)
 
 1. Verify `relay/wrangler.toml` `[env.staging]` routes and `ALLOWED_PWA_ORIGIN`:
    ```toml
    [env.staging.vars]
-   ALLOWED_PWA_ORIGIN = "https://phone-staging.<domain>"
+   ALLOWED_PWA_ORIGIN = "https://phone-staging.officespecies.com"
    PAIRING_KILL_SWITCH = "false"
    ```
 2. Provision staging secrets (never reuse production keys):
@@ -46,15 +46,15 @@
    npm run typecheck
    npm test
    npm run deploy:staging
-   curl -fsS https://relay-staging.<domain>/v1/health
+   curl -fsS https://relay-staging.officespecies.com/v1/health
    ```
 
-### Step B — Build and Deploy Staging Feasibility PWA (`phone-staging.<domain>`)
+### Step B — Build and Deploy Staging Feasibility PWA (`phone-staging.officespecies.com`)
 
 1. Build the self-contained static PWA with `connect-src` pinned to the staging relay origin:
    ```bash
    cd relay
-   RELAY_ORIGIN=https://relay-staging.<domain> npm run build:feasibility
+   RELAY_ORIGIN=https://relay-staging.officespecies.com npm run build:feasibility
    ```
 2. Deploy `relay/feasibility/pwa/dist` to Cloudflare Pages staging:
    ```bash
@@ -62,10 +62,10 @@
    ```
 3. Verify strict CSP and `Referrer-Policy: no-referrer` headers on the live Pages origin:
    ```bash
-   curl -sI https://phone-staging.<domain>/
+   curl -sI https://phone-staging.officespecies.com/
    ```
    Confirm:
-   - `Content-Security-Policy` includes `default-src 'none'`, `script-src 'self' 'wasm-unsafe-eval'`, `connect-src 'self' https://relay-staging.<domain> wss://relay-staging.<domain>`, and NO `'unsafe-inline'` or `'unsafe-eval'`.
+   - `Content-Security-Policy` includes `default-src 'none'`, `script-src 'self' 'wasm-unsafe-eval'`, `connect-src 'self' https://relay-staging.officespecies.com wss://relay-staging.officespecies.com`, and NO `'unsafe-inline'` or `'unsafe-eval'`.
    - `Referrer-Policy: no-referrer` is present.
 
 ### Step C — Start Synthetic Desktop Client (`desktop-sim.mjs`) and Log Tail
@@ -78,8 +78,8 @@
 2. In terminal 2, start `desktop-sim.mjs` (persisting state with `0600` permissions outside the repo so reconnects survive restarts):
    ```bash
    node relay/feasibility/desktop-sim.mjs \
-     --relay https://relay-staging.<domain> \
-     --pwa https://phone-staging.<domain> \
+     --relay https://relay-staging.officespecies.com \
+     --pwa https://phone-staging.officespecies.com \
      --invite stage1-invite-ios \
      --state /tmp/desktop-sim-stage1.json
    ```
@@ -94,7 +94,7 @@
 
 **Procedure:**
 1. Turn **Wi-Fi OFF** on both physical iPhone and Android devices (cellular data only).
-2. Scan the QR code from `desktop-sim.mjs` using the device camera; open in iOS Safari / Android Chrome.
+2. Scan the QR code from `desktop-sim.mjs` using the device camera; open in iOS Safari / Android Chrome (`https://phone-staging.officespecies.com`).
 3. Confirm the URL `#...` fragment disappears immediately from the address bar before tapping **Connect**.
 4. Tap **Connect**; compare the 6-digit verification code on phone vs `desktop-sim.mjs`.
 5. Wait for `Noise KK` session status `connected`, then click **Send Edge Ping** and **Send Encrypted Echo**, and type `send hello-from-desktop` in `desktop-sim.mjs`.
