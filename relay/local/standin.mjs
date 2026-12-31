@@ -24,6 +24,19 @@ const {
   RELAY_FRAME_HEADER_BYTES
 } = loadTs('src/shared/phone/relayProtocol.ts');
 
+const {
+  ADMISSION,
+  PAIRING_DISABLED,
+  addressBucket,
+  decideRegistration,
+  readLimits,
+  socketRefusal,
+  takeHandshake,
+  usedPercent,
+  utcDay,
+  warningsDue
+} = loadTs('relay/src/admission.ts');
+
 const ROUTE_ID_RE = /^[A-Za-z0-9_-]{8,128}$/;
 const CHANNEL_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const TICKET_RE = /^[A-Za-z0-9_.-]{8,512}$/;
@@ -130,7 +143,11 @@ function sendJson(res, status, body, extraHeaders = {}) {
   res.end(json);
 }
 
-function rejectUpgrade(socket, status, errorCode) {
+function sendRefusal(res, refusal, extraHeaders = {}) {
+  sendJson(res, refusal.status, { error: refusal.error }, { ...extraHeaders, 'Retry-After': refusal.retryAfterSec });
+}
+
+function rejectUpgrade(socket, status, errorCode, retryAfterSec) {
   const statusText =
     status === 400
       ? 'Bad Request'
@@ -144,12 +161,15 @@ function rejectUpgrade(socket, status, errorCode) {
               ? 'Conflict'
               : status === 426
                 ? 'Upgrade Required'
-                : status === 503
-                  ? 'Service Unavailable'
-                  : 'Error';
+                : status === 429
+                  ? 'Too Many Requests'
+                  : status === 503
+                    ? 'Service Unavailable'
+                    : 'Error';
   const body = JSON.stringify({ error: errorCode });
+  const retryAfter = retryAfterSec === undefined ? '' : `Retry-After: ${retryAfterSec}\r\n`;
   socket.write(
-    `HTTP/1.1 ${status} ${statusText}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`
+    `HTTP/1.1 ${status} ${statusText}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(body)}\r\n${retryAfter}Connection: close\r\n\r\n${body}`
   );
   socket.destroy();
 }
@@ -172,6 +192,11 @@ async function readJsonBody(req) {
 /**
  * Start the local Node stand-in relay implementing the exact `X2` & `X3` contract,
  * plus fault injection for automated tests and local emulator verification.
+ *
+ * It admits by the Worker's own policy (../src/admission.ts), but counts every request instead of
+ * sampling, and believes a CF-Connecting-IP header, so that one machine can stand for many addresses.
+ * `inviteCodes` is the pilot's gate, which the Worker no longer has: only for tests of a desktop that
+ * still sends a code.
  */
 export async function startStandinRelay(options = {}) {
   const host = options.host ?? '127.0.0.1';
@@ -181,6 +206,9 @@ export async function startStandinRelay(options = {}) {
   const configuredInviteHashes = buildInviteHashSet(options.inviteCodes);
   const usedInviteHashes = new Set();
   const onLog = options.onLog ?? null;
+  const limits = { ...readLimits({}), ...options.limits };
+  const emptyDay = (day) => ({ day, registrations: 0, byAddress: new Map(), worker: 0, object: 0, warned: 0 });
+  let dayCounts = emptyDay(utcDay(Date.now()));
   let pairingKillSwitch = Boolean(options.pairingKillSwitch);
 
   const installations = new Map(); // routeId -> InstallationState
@@ -203,10 +231,58 @@ export async function startStandinRelay(options = {}) {
   function emitMetric(event, fields = {}) {
     if (!onLog) return;
     const entry = { ts: Date.now(), event };
-    for (const key of ['role', 'outcome', 'reason', 'status', 'code', 'frames', 'bytes', 'closedCount', 'fault']) {
+    for (const key of ['role', 'outcome', 'reason', 'status', 'code', 'frames', 'bytes', 'closedCount', 'fault', 'percent', 'workerRequests', 'objectRequests']) {
       if (fields[key] !== undefined) entry[key] = fields[key];
     }
     onLog(JSON.stringify(entry));
+  }
+
+  function today() {
+    const day = utcDay(Date.now());
+    if (dayCounts.day !== day) dayCounts = emptyDay(day);
+    return dayCounts;
+  }
+
+  function noteUse(worker, object) {
+    const day = today();
+    day.worker += worker;
+    day.object += object;
+    for (const percent of warningsDue(usedPercent(day, limits), day.warned)) {
+      day.warned = percent;
+      emitMetric('budget_warning', {
+        percent,
+        workerRequests: day.worker,
+        objectRequests: Math.round(day.object)
+      });
+    }
+  }
+
+  function admitRegistration(address) {
+    const now = Date.now();
+    const day = today();
+    const bucket = addressBucket(address);
+    const fromAddress = day.byAddress.get(bucket) ?? [];
+    const refusal = decideRegistration({ now, fromAddress, registrationsToday: day.registrations, usage: day, limits });
+    if (refusal) return refusal;
+    day.byAddress.set(bucket, [...fromAddress, now]);
+    day.registrations += 1;
+    return null;
+  }
+
+  /** The refusal for one socket too many on this route, or null with the handshake counted. */
+  function refuseConnection(inst, role) {
+    const tooMany = socketRefusal(inst.sockets.size);
+    if (tooMany) return tooMany;
+    const kind = role === 'desktop' ? 'desktop' : 'phone';
+    const taken = takeHandshake(inst.handshakes[kind] ?? null, role, Date.now());
+    if (!taken.ok) return taken.refusal;
+    inst.handshakes[kind] = taken.window;
+    return null;
+  }
+
+  function rejectConnection(socket, role, refusal) {
+    emitMetric('ws_connect_rejected', { role, outcome: 'rejected', reason: refusal.error, status: refusal.status });
+    rejectUpgrade(socket, refusal.status, refusal.error, refusal.retryAfterSec);
   }
 
   function signTicket({ routeId, role, channelId, epoch, ttlMs = DEFAULT_TICKET_TTL_MS }) {
@@ -431,6 +507,12 @@ export async function startStandinRelay(options = {}) {
       return;
     }
 
+    if (pairingKillSwitch) {
+      emitMetric('kill_switch_blocked', { outcome: 'rejected', reason: 'kill_switch', status: PAIRING_DISABLED.status });
+      sendRefusal(res, PAIRING_DISABLED);
+      return;
+    }
+
     if (configuredInviteHashes) {
       const inviteHeader = req.headers['x-invite-code'];
       const provided = typeof inviteHeader === 'string' ? inviteHeader.trim() : '';
@@ -459,6 +541,13 @@ export async function startStandinRelay(options = {}) {
       usedInviteHashes.add(providedHash);
     }
 
+    const refusal = admitRegistration(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress);
+    if (refusal) {
+      emitMetric('register', { outcome: 'rejected', reason: refusal.error, status: refusal.status });
+      sendRefusal(res, refusal);
+      return;
+    }
+
     const routeId = randomBase64Url(24);
     const desktopToken = randomBase64Url(32);
     const desktopTokenHash = sha256Hex(desktopToken);
@@ -470,7 +559,9 @@ export async function startStandinRelay(options = {}) {
       expiresAt,
       epoch: 1,
       channels: new Map(),
-      socketsByChannel: new Map()
+      socketsByChannel: new Map(),
+      sockets: new Set(), // closing ones too
+      handshakes: {}
     });
     counters.registrations += 1;
     emitMetric('register', { outcome: 'ok', status: 201 });
@@ -799,6 +890,7 @@ export async function startStandinRelay(options = {}) {
       rateCount: 0
     });
 
+    inst.sockets.add(ws);
     const previous = inst.socketsByChannel.get(channelId);
     if (previous && previous !== ws) {
       inst.socketsByChannel.delete(channelId);
@@ -831,6 +923,7 @@ export async function startStandinRelay(options = {}) {
         dropSocket(inst, ws, channelId, role, 1003, 'binary frames required');
         return;
       }
+      noteUse(0, 1 / ADMISSION.messagesPerRequest);
 
       const bytes = toUint8Array(raw);
       if (bytes.byteLength === 0 || bytes.byteLength > PHONE_LIMITS.relayFrameBytes) {
@@ -903,12 +996,16 @@ export async function startStandinRelay(options = {}) {
       }
     };
 
-    ws.on('close', (code) => handleTeardown(code));
+    ws.on('close', (code) => {
+      inst.sockets.delete(ws);
+      handleTeardown(code);
+    });
     ws.on('error', () => handleTeardown(1011));
   }
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    noteUse(1, req.method === 'POST' ? 1 : 0);
 
     if (req.method === 'GET' && url.pathname === '/v1/health') {
       sendJson(res, 200, { ok: true });
@@ -940,6 +1037,7 @@ export async function startStandinRelay(options = {}) {
 
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    noteUse(1, 1);
 
     if (url.pathname === '/v1/ws/desktop') {
       emitMetric('ws_connect_attempt', { role: 'desktop' });
@@ -986,6 +1084,11 @@ export async function startStandinRelay(options = {}) {
       const inst = installations.get(routeId);
       if (!inst) {
         rejectUpgrade(socket, 404, 'unknown_route');
+        return;
+      }
+      const refusal = refuseConnection(inst, 'desktop');
+      if (refusal) {
+        rejectConnection(socket, 'desktop', refusal);
         return;
       }
       wss.handleUpgrade(req, socket, head, (ws) => {
@@ -1064,6 +1167,11 @@ export async function startStandinRelay(options = {}) {
             return;
           }
         }
+      }
+      const refusal = refuseConnection(inst, role);
+      if (refusal) {
+        rejectConnection(socket, role, refusal);
+        return;
       }
       wss.handleUpgrade(req, socket, head, (ws) => {
         emitMetric('ws_connect_accepted', { role, outcome: 'ok', status: 101 });

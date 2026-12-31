@@ -9,6 +9,7 @@ import {
   decodeRelayFrame,
   encodeRelayFrame
 } from '../../src/shared/phone/relayProtocol';
+import { type HandshakeWindow, type Refusal, socketRefusal, takeHandshake } from './admission';
 import type { RelayEnv } from './env';
 import { emitMetric } from './metrics';
 import {
@@ -85,6 +86,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     );
     this.ctx.blockConcurrencyWhile(async () => {
       this.registered = this.hasSchema();
+      // Tables added since the route was registered.
+      if (this.registered) this.initSchema();
       this.rebuildChannelMap();
     });
   }
@@ -111,6 +114,11 @@ export class InstallationDO extends DurableObject<RelayEnv> {
         revoked INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
         revoked_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS handshakes (
+        kind TEXT PRIMARY KEY,
+        started_at INTEGER NOT NULL,
+        count INTEGER NOT NULL
       );
     `);
   }
@@ -502,6 +510,18 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       }
     }
 
+    const refusal = this.refuseConnection(role);
+    if (refusal) {
+      emitMetric('ws_connect_rejected', { role, outcome: 'rejected', reason: refusal.error, status: refusal.status });
+      return new Response(JSON.stringify({ error: refusal.error }), {
+        status: refusal.status,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Retry-After': String(refusal.retryAfterSec)
+        }
+      });
+    }
+
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
@@ -542,6 +562,25 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       headers.set('Sec-WebSocket-Protocol', RELAY_SUBPROTOCOL);
     }
     return new Response(null, { status: 101, webSocket: client, headers });
+  }
+
+  /** Holds the route to its sockets and handshakes. Stored, so that sleeping between them doesn't reset the count. */
+  private refuseConnection(role: TicketRole): Refusal | null {
+    const tooMany = socketRefusal(this.ctx.getWebSockets().length);
+    if (tooMany) return tooMany;
+    const kind = role === 'desktop' ? 'desktop' : 'phone';
+    const rows = this.ctx.storage.sql
+      .exec('SELECT started_at AS startedAt, count FROM handshakes WHERE kind = ?', kind)
+      .toArray() as unknown as HandshakeWindow[];
+    const taken = takeHandshake(rows[0] ?? null, role, Date.now());
+    if (!taken.ok) return taken.refusal;
+    this.ctx.storage.sql.exec(
+      'INSERT OR REPLACE INTO handshakes (kind, started_at, count) VALUES (?, ?, ?)',
+      kind,
+      taken.window.startedAt,
+      taken.window.count
+    );
+    return null;
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {

@@ -1,5 +1,6 @@
-import { SELF, env, reset, runInDurableObject } from 'cloudflare:test';
+import { SELF, env, evictDurableObject, reset, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RELAY_SUBPROTOCOL } from '../../src/shared/phone/relayProtocol';
 import { ADMISSION, addressBucket, decideRegistration, readLimits, takeHandshake, usedPercent, warningsDue } from '../src/admission';
 import type { RelayEnv } from '../src/env';
 import worker from '../src/worker';
@@ -161,5 +162,61 @@ it('stores nothing when asked about a route nobody registered', async () => {
   await runInDurableObject(stub, (_instance, state) => {
     const tables = state.storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\'").toArray();
     expect(tables).toEqual([]);
+  });
+});
+
+describe('per-route caps', () => {
+  async function setUp() {
+    const { routeId, desktopToken } = (await (await register()).json()) as { routeId: string; desktopToken: string };
+    const mint = async (role: string, channelId?: string) => {
+      const res = await SELF.fetch('https://relay.example.test/v1/tickets', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${desktopToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ routeId, role, channelId })
+      });
+      return ((await res.json()) as { ticket: string }).ticket;
+    };
+    const connect = async (role: 'desktop' | 'phone', ticket: string) => {
+      const res = await SELF.fetch(`https://relay.example.test/v1/ws/${role}?route=${routeId}`, {
+        headers: {
+          Upgrade: 'websocket',
+          ...(role === 'desktop'
+            ? { Authorization: `Bearer ${ticket}` }
+            : { Origin: 'https://phone.example.test', 'Sec-WebSocket-Protocol': `${RELAY_SUBPROTOCOL}, ticket.${ticket}` })
+        }
+      });
+      // Not closing back leaves the replaced socket closing on the relay's side.
+      res.webSocket?.accept();
+      return res;
+    };
+    const stub = env.INSTALLATION.get(env.INSTALLATION.idFromName(`route:${routeId}`));
+    return { mint, connect, stub };
+  }
+
+  it('refuses the 21st desktop handshake in a minute, also after the object was evicted, but not a phone', async () => {
+    at(Date.now());
+    const { mint, connect, stub } = await setUp();
+    const desktop = await mint('desktop');
+    const phone = await mint('phone', 'p1');
+    for (let i = 0; i < 20; i++) {
+      const res = await connect('desktop', desktop);
+      expect(res.status).toBe(101);
+      res.webSocket!.close(1000);
+    }
+    await evictDurableObject(stub);
+    const wait = await expectRefusal(await connect('desktop', desktop), 429, 'route_handshake_limit');
+    expect(wait).toBeLessThanOrEqual(60);
+    expect((await connect('phone', phone)).status).toBe(101);
+    at(Date.now() + 60_000);
+    expect((await connect('desktop', desktop)).status).toBe(101);
+  });
+
+  it('refuses a socket when 21 are open or closing', async () => {
+    const { mint, connect, stub } = await setUp();
+    const phone = await mint('phone', 'p1');
+    await runInDurableObject(stub, (_instance, state) => {
+      for (let i = 0; i < ADMISSION.routeSockets; i++) state.acceptWebSocket(new WebSocketPair()[1]);
+    });
+    await expectRefusal(await connect('phone', phone), 429, 'route_socket_limit');
   });
 });

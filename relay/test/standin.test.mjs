@@ -659,3 +659,65 @@ test('dev-local.mjs default mode builds feasibility PWA pinned to standin relay 
     await dev.close();
   }
 });
+
+test('standin.mjs registers by the same limits as the Worker', async () => {
+  const lines = [];
+  const relay = await startStandinRelay({
+    allowedPwaOrigin: ALLOWED_PWA_ORIGIN,
+    limits: { registrationsPerDay: 7, requestsPerDay: 100 },
+    onLog: (line) => lines.push(JSON.parse(line))
+  });
+  const register = async (address) => {
+    const res = await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST', headers: { 'CF-Connecting-IP': address } });
+    return { status: res.status, error: (await res.json()).error, wait: Number(res.headers.get('retry-after')) };
+  };
+  try {
+    for (let i = 0; i < 5; i++) assert.equal((await register('203.0.113.7')).status, 201);
+    const sixth = await register('203.0.113.7');
+    assert.deepEqual([sixth.status, sixth.error], [429, 'registration_rate_limited']);
+    assert.ok(sixth.wait > 3500 && sixth.wait <= 3600);
+
+    assert.equal((await register('203.0.113.8')).status, 201);
+    assert.equal((await register('203.0.113.9')).status, 201);
+    assert.equal((await register('203.0.113.10')).error, 'registration_daily_limit');
+
+    relay.setPairingKillSwitch(true);
+    const off = await register('203.0.113.11');
+    assert.deepEqual([off.status, off.error, off.wait > 0], [503, 'pairing_disabled', true]);
+
+    for (let i = 0; i < 100; i++) await fetch(`${relay.relayOrigin}/v1/health`);
+    assert.deepEqual(lines.filter((l) => l.event === 'budget_warning').map((l) => l.percent), [50, 75, 90]);
+  } finally {
+    await relay.close();
+  }
+});
+
+test('standin.mjs caps handshakes and sockets per route', async () => {
+  const relay = await startStandinRelay({ allowedPwaOrigin: ALLOWED_PWA_ORIGIN });
+  const reg = await (await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' })).json();
+  const { ticket } = await (await fetch(`${relay.relayOrigin}/v1/tickets`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${reg.desktopToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ routeId: reg.routeId, role: 'desktop' })
+  })).json();
+  const upgrade = () => new Promise((resolve, reject) => {
+    const ws = new WebSocket(`${relay.relayOrigin.replace('http', 'ws')}/v1/ws/desktop?route=${reg.routeId}`, {
+      headers: { Authorization: `Bearer ${ticket}` }
+    });
+    ws.on('open', () => resolve({ status: 101 }));
+    ws.on('unexpected-response', (_req, res) => {
+      let body = '';
+      res.on('data', (d) => { body += d; });
+      res.on('end', () => resolve({ status: res.statusCode, wait: Number(res.headers['retry-after']), ...JSON.parse(body) }));
+    });
+    ws.on('error', reject);
+  });
+  try {
+    for (let i = 0; i < 20; i++) assert.equal((await upgrade()).status, 101);
+    const refused = await upgrade();
+    assert.deepEqual([refused.status, refused.error], [429, 'route_handshake_limit']);
+    assert.ok(refused.wait > 0 && refused.wait <= 60);
+  } finally {
+    await relay.close();
+  }
+});
