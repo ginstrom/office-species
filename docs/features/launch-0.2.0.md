@@ -47,7 +47,8 @@ Someone who finds the home page can download the app, pick the accounts they alr
 | Decision | By | Reason |
 |---|---|---|
 | A real iPhone is tested before the launch | user | |
-| No guided phone setup, and NetBird support is being removed. The phone button and test alert are kept | user | It replaces the guided setup with NetBird |
+| NetBird support is being removed, and the guided phone setup with it | user | Phone access is moving to a hosted relay |
+| The phone button and the test alert are kept from that setup | orchestrator | Neither depends on NetBird |
 | Upgrade in place for the `.dmg` and the AppImage. The Homebrew cask says the app updates itself (`auto_updates`). The `.deb` shows the command | user | A `.deb` needs a password |
 | The phone button is built straight after #54 | orchestrator | It's the headline |
 | An iPhone and someone new are available for testing | user | |
