@@ -91,3 +91,10 @@ Covers `R9` (separate desktop-only Approvals switch requiring Instructions + war
 | Round | Findings | Result | Checks |
 | --- | --- | --- | --- |
 | 1 | 1. Approvals weren't off before the sign-off. 2. `test:focused` unmet, but the step was `done`. 3. Nine draft languages lacked the desktop-user warning. 4. No test for a resent ID with another `until`. 5. #2158 was reported incompletely. | 1. `REMOTE_APPROVALS`, off by default, enforced in the device store, the command gate and `phone:permit`; Settings hides the switch. 2. The step is `in progress` until the coordinator's full run. 3. The warning was added to the nine drafts. The key wasn't dropped, because a missing key shows its name, never English (`docs/languages.md`). Nobody fluent has read them. 4. Added; #2194 shows it fail with `until` out of `payloadHash`. 5. Corrected above. | New tests before the change: #2192, failing. Ten phone test files: #2193, 517 pass and one failure, a wrong cipher in the new test itself; fixed, and `phone-commands` passes in #2198. Typecheck #2195, `check:locales` #2196, build #2197: exit 0, before that test-only fix. `test:focused` was not run. |
+
+### Closing run
+
+- Review of `d64cb70`/`abf145f` found two blockers (no approvals gate, no passing full suite); `fd27342` fixed them and the re-review was clean.
+- A full run at `fd27342` (#2199) failed one relay reconnect test: a race from step 05, fixed in `2e5293a` and reviewed clean.
+- `npm run test:focused` at `f92d6c6` (macOS): #2243, 2920 pass, 0 fail.
+- Still open: Linux CI, the staging rollback drill, deploy protections and the human sign-off.
