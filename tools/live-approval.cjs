@@ -5,7 +5,7 @@
 // allowed once, the same one asked again and denied, asked again and left to time out, and one more that a
 // person ends by coming back to the desk. Only that last one needs anybody: it says so, aloud.
 //
-//   npm run build && node tools/live-approval.cjs              costs money (stops at $1)
+//   npm run build && npm run build:phone && node tools/live-approval.cjs              costs money (stops at $1)
 //   node tools/live-approval.cjs --start-only                  starts both real engines up to their input boxes and
 //                                                              closes: no waiting, no request, stops at $0.05
 //   node tools/live-approval.cjs --timeouts-only               only the timeout and coming-back cases
@@ -1103,7 +1103,7 @@ async function end(why, code) {
 }
 
 async function main() {
-  assert.ok(fs.existsSync(path.join(ROOT, 'out/main/index.js')) && fs.existsSync(path.join(ROOT, 'out/phone/index.html')), 'build the app first: npm run build');
+  assert.ok(fs.existsSync(path.join(ROOT, 'out/main/index.js')) && fs.existsSync(path.join(ROOT, 'out/phone/index.html')), 'build the app first: npm run build && npm run build:phone');
   assert.ok(CAP > 0, '--cap needs a number above 0');
   fs.mkdirSync(OUT, { recursive: true });
   for (const name of NAMES) result.versions[name] = DRY ? 'stand-in' : version(ENGINES[name].command);

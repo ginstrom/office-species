@@ -46,6 +46,7 @@ jobs:
       - run: npm run check:locales
       - run: npm run check:voices
       - run: npm run build
+      - run: npm run build:phone # not in the package; the fixture test and demo-phone.cjs open it
       - run: npm run test:focused
       - name: Launch it and look for the office
         run: xvfb-run -a node tools/smoke.cjs

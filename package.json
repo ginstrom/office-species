@@ -12,7 +12,7 @@
   },
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build && npm run build:phone && npm run copy:main-assets",
+    "build": "electron-vite build && npm run copy:main-assets",
     "build:phone": "vite build --config vite.phone.config.ts",
     "copy:main-assets": "node tools/copy-main-assets.cjs",
     "preview": "electron-vite preview",
