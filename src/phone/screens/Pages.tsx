@@ -8,10 +8,10 @@ import { engineName, Said, useTime } from '../text';
 import { AgentControls, AnswerControls, AnswerLines, GoOnControls, ReplyControls, useMayCommand, useSentFrom } from './Commands';
 import { BehindLine, HeldLine, heldTag } from './Held';
 
-/** The page's thing is over or was never here. */
-export function Gone() {
+/** The page's thing is over or was never here. A job may also be one of those `left` out of what the phone was sent. */
+export function Gone({ left = 0 }: { left?: number }) {
   const { t } = useTranslation();
-  return <p>{t('phone.gone')}</p>;
+  return <p>{t(left > 0 ? 'phone.left.job' : 'phone.gone')}</p>;
 }
 
 /** A link opens only if it's https. A file is on the computer. */

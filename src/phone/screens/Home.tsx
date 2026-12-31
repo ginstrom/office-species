@@ -92,6 +92,7 @@ export function Home({ snapshot, alertsOffer }: { snapshot: PhoneSnapshot; alert
           )}
         </section>
       )}
+      {!!snapshot.office.left && <p className="quiet">{t('phone.left.count', { count: snapshot.office.left })}</p>}
     </>
   );
 }

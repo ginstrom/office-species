@@ -100,14 +100,15 @@ export function badgeFor({ ready, device, link, snapshot }: PhoneView): number |
 
 /**
  * Where a tapped alert leads: what still needs you, or else the job, which says
- * how it went. A thing with neither leads to the page that says it's gone.
+ * how it went, or that the office was too large to show it. A thing with neither
+ * leads to the page that says it's gone.
  * Nothing named (several things at once) leads home.
  */
-export function openTarget({ need, job }: Opened, { needs, jobs }: Pick<PhoneSnapshot, 'needs' | 'jobs'>): string {
+export function openTarget({ need, job }: Opened, { needs, jobs, office }: Pick<PhoneSnapshot, 'needs' | 'jobs' | 'office'>): string {
   const waiting = needs.find((n) => n.id === need);
   if (waiting?.approval) return hrefOf('approval', waiting.approval);
   if (waiting?.reply && waiting.job) return hrefOf('job', waiting.job);
   if (waiting) return waiting.kind === 'question' ? hrefOf('question', waiting.id) : waiting.agent ? hrefOf('agent', waiting.agent) : '#/';
-  if (job && (jobs.some((j) => j.id === job) || !need)) return hrefOf('job', job);
+  if (job && (jobs.some((j) => j.id === job) || !need || office.left)) return hrefOf('job', job);
   return need ? hrefOf('question', need) : '#/';
 }

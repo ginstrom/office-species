@@ -792,6 +792,45 @@ test('every finished job\'s history is shortened before one is left out, and no 
   assert.ok(open.every((j) => j.events.length === 5));
 });
 
+test('the office says how many jobs were left out, and nothing when none was', () => {
+  const o = holding(saved(1, 60, 'delivered'));
+  for (const job of o.jobs) job.events.splice(4);
+  fillTo(o, VIEW_BYTES);
+  assert.deepEqual(welcome(o).snapshot.office, { name: 'Dog Tech', lang: 'ja' });
+  o.jobs[1].result += 'x';
+  assert.deepEqual(welcome(o).snapshot.office, { name: 'Dog Tech', lang: 'ja', left: 1 });
+
+  // Histories shortened, and every job there.
+  const shortened = holding(saved(1, 60, 'delivered'));
+  fillTo(shortened, VIEW_BYTES);
+  shortened.jobs[1].result += 'x';
+  assert.deepEqual(welcome(shortened).snapshot.office, { name: 'Dog Tech', lang: 'ja' });
+
+  const many = holding([...saved(1, 100, 'delivered'), ...saved(101, 400, 'open')]);
+  const { snapshot } = welcome(many);
+  assert.equal(snapshot.office.left, 500 - snapshot.jobs.length, 'finished and open ones together');
+  assert.ok(bytesOf(snapshot) <= VIEW_BYTES);
+});
+
+test('the number left out counts towards the size: a view with it is never over the limit', () => {
+  const o = holding(saved(1, 60, 'delivered'));
+  for (const job of o.jobs) job.events.splice(4);
+  // Whatever the sizes, the second job's text decides how close to the limit the rest comes.
+  fillTo(o, VIEW_BYTES);
+  const one = bytesOf(welcomeRaw(o).jobs[1]);
+  const first = bytesOf(welcomeRaw(o).jobs[0]);
+  // Without the first job (and its comma) there is room for exactly this much more in the second.
+  o.jobs[1].result += 'x'.repeat(first + 1);
+  let snapshot = welcomeRaw(o);
+  assert.ok(bytesOf(snapshot) <= VIEW_BYTES);
+  assert.equal(snapshot.office.left, 2, 'the count itself takes the room that was left');
+  o.jobs[1].result = o.jobs[1].result.slice(0, -',"left":1'.length);
+  snapshot = welcomeRaw(o);
+  assert.equal(snapshot.office.left, 1);
+  assert.equal(bytesOf(snapshot), VIEW_BYTES);
+  assert.ok(bytesOf(snapshot.jobs[0]) > one);
+});
+
 test('a finished job the person is still asked about keeps its whole history', () => {
   const o = holding(saved(1, 200, 'delivered'));
   o.attention.set({ agents: {}, needs: [{ id: 'need-1', kind: 'terminal', job: 'job-1', why: 'not-taken', since: 1 }], people: 1 });
@@ -910,7 +949,8 @@ test('after a shortened snapshot, a job left out stays out of the updates, and c
   settle(o);
   assert.ok(p.sent.some((c) => c.job?.id === 'job-401'));
   assert.ok(p.sent.some((c) => c.dropJob === start[0]), 'the oldest makes room for it');
-  assert.ok(p.sent.every((c) => c.dropJob || c.job), 'and never as finished');
+  assert.ok(p.sent.some((c) => c.office?.left === 401 - p.has.jobs.length), 'and is counted');
+  assert.ok(p.sent.every((c) => c.dropJob || c.job || c.office), 'and never as finished');
   assert.ok(p.sent.every((c) => !c.job || c.job.state === 'open'));
   same('one more');
 
@@ -924,6 +964,7 @@ test('after a shortened snapshot, a job left out stays out of the updates, and c
   settle(o);
   assert.equal(p.has.jobs.length, 100);
   assert.ok(p.has.jobs.every((j) => j.title === o.jobs.find((x) => x.id === j.id).title), 'and its texts are whole again');
+  assert.deepEqual(p.has.office, { name: 'Dog Tech', lang: 'ja' }, 'and nothing is said to be left out');
   same('room again');
 });
 

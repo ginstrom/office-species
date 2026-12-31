@@ -669,6 +669,7 @@ test('the address of an alert', () => {
 
 test('an alert opens what it was about, or the page that says it is over', () => {
   const snapshot = {
+    office: { name: 'Mac', lang: 'en' },
     needs: [
       { id: 'need-q', kind: 'question' }, { id: 'need-t', kind: 'terminal', agent: 'pig' }, { id: 'need-h', kind: 'held', agent: 'a b' }
     ],
@@ -683,6 +684,10 @@ test('an alert opens what it was about, or the page that says it is over', () =>
   assert.equal(to({ need: 'need-gone', job: 'job-1' }), '#/job/job-1');
   assert.equal(to({ need: 'need-gone' }), '#/question/need-gone');
   assert.equal(to({ job: 'job-gone' }), '#/job/job-gone');
+  // The office was too large to show every job: the job's page says so.
+  const shortened = { ...snapshot, office: { name: 'Mac', lang: 'en', left: 3 } };
+  assert.equal(openTarget({ alert: 'x', need: 'need-gone', job: 'job-gone' }, shortened), '#/job/job-gone');
+  assert.equal(openTarget({ alert: 'x', need: 'need-gone', job: 'job-gone' }, snapshot), '#/question/need-gone');
   assert.equal(to({}), '#/');
 });
 

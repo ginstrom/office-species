@@ -67,7 +67,8 @@ export type RefusedWhy = 'expired' | 'answered' | 'gone' | 'changed' | 'not-perm
 export interface OutcomeDetail { handed?: boolean; by?: 'desktop' | 'phone'; at?: string; problems?: GoOnProblem[] }
 
 export interface PhoneSnapshot {
-  office: { name: string; lang: string };
+  /** `left`: how many jobs were left out because the view was too large to send. Not there when none was. */
+  office: { name: string; lang: string; left?: number };
   people: number;
   needs: Need[]; questions: PhoneQuestion[]; approvals: PhoneApproval[];
   jobs: PhoneJob[]; agents: PhoneAgent[]; controls: PhoneControl[];
@@ -300,7 +301,7 @@ const engineAnswers = nullable(object<Record<EngineFeature, FeatureAnswer>>(
 ));
 const features = object<PhoneSnapshot['features']>({ claude: engineAnswers, codex: engineAnswers });
 
-const office = object<PhoneSnapshot['office']>({ name: str, lang: str });
+const office = object<PhoneSnapshot['office']>({ name: str, lang: str, left: optional(whole()) });
 const needs = list(need);
 const questions = list(phoneQuestion);
 const approvals = list(approval);

@@ -159,8 +159,8 @@ interface Shown { snapshot: PhoneSnapshot; next: Map<string, Change>; text: Map<
 /**
  * The view as it's sent. One that's too large for the relay loses, until it fits, the middle of its finished
  * jobs' histories, then its oldest finished jobs, then the ends of long texts, then the oldest open jobs that
- * nobody waits for. A job left out is only absent: the phone hears `dropJob`, never an ending. Each job is
- * written once, and once more if it's shortened.
+ * nobody waits for. A job left out is only absent: the phone hears `dropJob`, never an ending, and `office.left`
+ * counts them. Each job is written once, and once more if it's shortened.
  */
 function toFit(whole: PhoneSnapshot): Shown {
   const next = parts(whole);
@@ -171,6 +171,13 @@ function toFit(whole: PhoneSnapshot): Shown {
   const waits = waitsFor(whole);
   const oldestFirst = (at: (j: PhoneJob) => string, jobs: PhoneJob[]): PhoneJob[] => jobs.sort((a, b) => at(a).localeCompare(at(b)));
   const spare = whole.jobs.filter((j) => !waits(j));
+  const replace = (key: string, change: Change): void => {
+    const shorter = JSON.stringify(change);
+    size += Buffer.byteLength(shorter) - Buffer.byteLength(text.get(key)!);
+    next.set(key, change);
+    text.set(key, shorter);
+  };
+  let { office } = whole;
   const leaveOut = (jobs: PhoneJob[]): void => {
     for (const job of jobs) {
       if (size <= VIEW_BYTES) return;
@@ -179,13 +186,10 @@ function toFit(whole: PhoneSnapshot): Shown {
       size -= Buffer.byteLength(text.get(key)!) - '{"job":}'.length + 1;
       next.delete(key);
       text.delete(key);
+      // Each time, since the number takes room too.
+      office = { ...office, left: (office.left ?? 0) + 1 };
+      replace('office', { office });
     }
-  };
-  const replace = (key: string, change: Change): void => {
-    const shorter = JSON.stringify(change);
-    size += Buffer.byteLength(shorter) - Buffer.byteLength(text.get(key)!);
-    next.set(key, change);
-    text.set(key, shorter);
   };
 
   const finished = oldestFirst((j) => j.closedAt ?? j.openedAt, spare.filter((j) => j.state !== 'open'));
@@ -209,7 +213,7 @@ function toFit(whole: PhoneSnapshot): Shown {
     const change = next.get(jobKey(j));
     return change && 'job' in change ? [change.job] : [];
   });
-  return { snapshot: { ...whole, questions, jobs }, next, text, tooLarge: size > VIEW_BYTES };
+  return { snapshot: { ...whole, office, questions, jobs }, next, text, tooLarge: size > VIEW_BYTES };
 }
 
 /** Whichever of these fields are there, the text ones without secrets. */
