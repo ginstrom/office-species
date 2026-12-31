@@ -781,9 +781,10 @@ test('standin.mjs caps handshakes, sockets and changes like the Worker', async (
   });
   try {
     const phone = (await mint('phone', 'p1')).ticket;
-    for (let i = 0; i < 6; i++) assert.equal((await upgrade('phone', phone)).status, 101);
+    // Closing ones don't count as open: only the handshakes hold it.
+    for (let i = 0; i < 20; i++) assert.equal((await upgrade('phone', phone)).status, 101);
     const full = await upgrade('phone', phone);
-    assert.deepEqual([full.status, full.error], [429, 'route_socket_limit']);
+    assert.deepEqual([full.status, full.error], [429, 'route_handshake_limit']);
     assert.equal((await upgrade('phone', (await mint('pair')).ticket)).status, 101);
 
     const { ticket } = await mint('desktop');

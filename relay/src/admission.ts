@@ -12,8 +12,9 @@ export const ADMISSION = {
   /** All phone channels of a route together: 5 phones' worth, however often channels are made anew. */
   phoneHandshakesPerDay: 2500,
   /**
-   * Sockets of the pair slot or of one phone, those still closing included: a client that never closes back
-   * keeps its old ones. The desktop has no such cap, only its handshakes, so that it can always replace its own.
+   * Sockets of the pair slot or of one phone that the relay has not closed. A new one replaces the last, so this
+   * is a backstop. A client that never closes back keeps its closed ones: counting those would let it keep others
+   * out, so only the handshakes above bound them. The desktop has no such cap, so it can always replace its own.
    */
   channelSockets: 6,
   /** Per route: new phone channels and new renewal hashes together. A revoke is never refused. */
@@ -312,9 +313,9 @@ export function channelFrameRefusal(
   return { status: 429, error: 'route_frame_limit', retryAfterSec: secondsToNextDay(now) };
 }
 
-/** `openOrClosing` counts the sockets of the one channel. */
-export function socketRefusal(role: 'desktop' | 'pair' | 'phone', openOrClosing: number): Refusal | null {
-  if (role === 'desktop' || openOrClosing < ADMISSION.channelSockets) return null;
+/** `open` counts the sockets of the one channel, without those the relay has closed. */
+export function socketRefusal(role: 'desktop' | 'pair' | 'phone', open: number): Refusal | null {
+  if (role === 'desktop' || open < ADMISSION.channelSockets) return null;
   return { status: 429, error: 'route_socket_limit', retryAfterSec: 10 };
 }
 

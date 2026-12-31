@@ -206,7 +206,7 @@ export async function startStandinRelay(options = {}) {
   let pairingKillSwitch = Boolean(options.pairingKillSwitch);
 
   const installations = new Map(); // routeId -> InstallationState
-  const socketMeta = new WeakMap(); // ws -> { routeId, role, channelId, connection, rateSec, rateCount }
+  const socketMeta = new WeakMap(); // ws -> { routeId, role, channelId, connection, rateSec, rateCount, ended? }
 
   let lastConnection = 0;
 
@@ -271,11 +271,14 @@ export async function startStandinRelay(options = {}) {
 
   /** The refusal for one socket too many on this channel, or null with the handshake counted. */
   function refuseConnection(inst, role, channelId) {
-    const ownSockets = [...inst.sockets].filter((ws) => socketMeta.get(ws).channelId === channelId).length;
+    const open = [...inst.sockets].filter((ws) => {
+      const meta = socketMeta.get(ws);
+      return meta.channelId === channelId && !meta.ended;
+    }).length;
     const refusal =
       frameRefusal(inst.counts, limits, Date.now()) ??
       channelFrameRefusal(inst.counts, limits, role, channelId, Date.now()) ??
-      socketRefusal(role, ownSockets);
+      socketRefusal(role, open);
     if (refusal) return refusal;
     const taken = takeHandshake(inst.counts, role, channelId, Date.now());
     if (!taken.ok) return taken.refusal;
@@ -415,6 +418,8 @@ export async function startStandinRelay(options = {}) {
   }
 
   function closeSocketSafely(ws, code, reason) {
+    const meta = socketMeta.get(ws);
+    if (meta) meta.ended = true;
     try {
       if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
         ws.close(code, reason);

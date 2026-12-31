@@ -451,17 +451,47 @@ describe('per-route caps', () => {
     expect((await connect('desktop', desktop)).status).toBe(101);
   });
 
-  it.each(['phone', 'pair'] as const)('a %s that never closes back fills only its own sockets', async (role) => {
+  it.each(['phone', 'pair'] as const)('a %s that never closes back keeps nobody out, and is held to its handshakes', async (role) => {
     at(NOON);
     const { mint, connect } = await setUp();
     const own = await mint(role, role === 'phone' ? 'p1' : undefined);
     const other = await mint(role === 'phone' ? 'pair' : 'phone', role === 'phone' ? undefined : 'p1');
     const desktop = await mint('desktop');
-    for (let i = 0; i < ADMISSION.channelSockets; i++) expect((await connect(role, own)).status).toBe(101);
-    await expectRefusal(await connect(role, own), 429, 'route_socket_limit');
+    // More than may be open at once: all but the newest are closing.
+    for (let i = 0; i < ADMISSION.handshakes[role].perMinute; i++) expect((await connect(role, own)).status).toBe(101);
+    await expectRefusal(await connect(role, own), 429, 'route_handshake_limit');
     expect((await connect(role === 'phone' ? 'pair' : 'phone', other)).status).toBe(101);
-    // More than a phone may have: the desktop can always replace its own, closing or not.
     for (let i = 0; i <= ADMISSION.channelSockets; i++) expect((await connect('desktop', desktop)).status).toBe(101);
+  });
+
+  it('counts the sockets of a channel that the relay has not closed', async () => {
+    at(NOON);
+    const { mint, connect, stub } = await setUp();
+    const pair = await mint('pair');
+    for (let i = 0; i < ADMISSION.channelSockets; i++) expect((await connect('pair', pair)).status).toBe(101);
+    await runInDurableObject(stub, (_instance, state) => {
+      for (const ws of state.getWebSockets('ch:pair')) ws.serializeAttachment({ ...ws.deserializeAttachment(), ended: undefined });
+    });
+    await expectRefusal(await connect('pair', pair), 429, 'route_socket_limit');
+  });
+
+  it('holds sockets that never close back to the handshakes of a day, whatever is revoked', async () => {
+    at(NOON);
+    const { mint, connect, revoke, resetRoute, stub } = await setUp();
+    const { perMinute, perDay } = ADMISSION.handshakes.pair;
+    // All of the day's but the last minute's: so many real sockets slow down every test after this one.
+    await runInDurableObject(stub, (_instance, state) => {
+      const counts = { ...NO_COUNTS, day: '2027-01-05', channels: [{ role: 'pair', channelId: 'pair', startedAt: NOON - HOUR, minute: 0, today: perDay - perMinute }] };
+      state.storage.sql.exec('INSERT INTO counts (id, json) VALUES (1, ?)', JSON.stringify(counts));
+    });
+    const ticket = await mint('pair');
+    for (let i = 0; i < perMinute; i++) expect((await connect('pair', ticket)).status).toBe(101);
+    at(NOON + HOUR);
+    expect(await expectRefusal(await connect('pair', await mint('pair')), 429, 'route_handshake_limit')).toBe(11 * 3600);
+    expect((await revoke('pair')).status).toBe(200);
+    expect(await expectRefusal(await connect('pair', await mint('pair')), 429, 'route_handshake_limit')).toBe(11 * 3600);
+    expect(await runInDurableObject(stub, (_instance, state) => state.getWebSockets('ch:pair').length)).toBe(perMinute);
+    expect((await resetRoute()).status).toBe(200);
   });
 
   it('writes one row for a handshake and none for a refused one', async () => {

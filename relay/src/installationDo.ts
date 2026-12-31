@@ -711,10 +711,11 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     const counts = this.readCounts();
     const now = Date.now();
     const limits = readLimits(this.env);
+    const open = this.ctx.getWebSockets(`ch:${channelId}`).filter((ws) => !readAttachment(ws)?.ended).length;
     const refusal =
       frameRefusal(counts, limits, now) ??
       channelFrameRefusal(counts, limits, role, channelId, now) ??
-      socketRefusal(role, this.ctx.getWebSockets(`ch:${channelId}`).length);
+      socketRefusal(role, open);
     if (refusal) return refusal;
     const taken = takeHandshake(counts, role, channelId, now);
     if (!taken.ok) return taken.refusal;
