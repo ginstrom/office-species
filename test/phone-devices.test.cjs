@@ -772,6 +772,59 @@ test('rotateRelay clears invitations, revokes all devices, and clears relay cred
   assert.deepEqual(env.open().keys(), { push });
 });
 
+test('the channels of removed and replaced phones are owed to the relay across a restart, until sent or reset', (t) => {
+  const env = office(t);
+  env.store.setKeys({ relay: relayConfig() });
+  const same = { publicKey: newPhoneKey() };
+  const [a, b] = [pair(env.store, 'A', same), pair(env.store, 'B')];
+  const again = pair(env.store, 'A again', same);
+  env.store.remove(b.id);
+  const owed = (store) => store.keys().relay.pendingRevokes;
+  let store = env.open();
+  assert.deepEqual(owed(store), [a.channelId, b.channelId]);
+
+  const { routeId } = store.keys().relay;
+  store.revokeSent('another-route', a.channelId);
+  assert.equal(owed(store).length, 2);
+  store.revokeSent(routeId, a.channelId);
+  store = env.open();
+  assert.deepEqual(owed(store), [b.channelId]);
+
+  // Removed before the file could be opened.
+  const keychain = env.cipher;
+  env.cipher = none;
+  const locked = env.open();
+  locked.removeAll();
+  env.cipher = keychain;
+  assert.deepEqual(owed(locked), [b.channelId, again.channelId]);
+
+  locked.rotateRelay();
+  locked.setKeys({ relay: relayConfig() });
+  assert.equal(owed(env.open()), undefined);
+});
+
+test('the route a full reset leaves is owed to the relay across a restart, until sent', (t) => {
+  const env = office(t);
+  const relay = relayConfig();
+  const { relayOrigin, routeId, desktopToken } = relay;
+  env.store.setKeys({ relay });
+  env.store.rotateRelay();
+  env.store.setKeys({});
+  assert.deepEqual(env.open().pendingResets(), [{ relayOrigin, routeId, desktopToken }]);
+
+  // A second one, before the file could be opened.
+  env.open().setKeys({ relay: { ...relay, routeId: 'route-2' } });
+  const keychain = env.cipher;
+  env.cipher = none;
+  const locked = env.open();
+  locked.rotateRelay();
+  env.cipher = keychain;
+  assert.deepEqual(locked.pendingResets().map((r) => r.routeId), [routeId, 'route-2']);
+
+  locked.resetSent(routeId);
+  assert.deepEqual(env.open().pendingResets().map((r) => r.routeId), ['route-2']);
+});
+
 test('relay logs never leak invitation URLs, secrets, tokens, verification codes, device IDs, or channelIds', (t) => {
   const env = office(t);
   const relay = relayConfig();

@@ -46,12 +46,21 @@ export interface PhoneRelayConfig {
   desktopToken: string;
   relayOrigin: string;
   pwaOrigin: string;
+  /** Channels of phones that are gone here, which the relay still counts because it hasn't been told. */
+  pendingRevokes?: string[];
 }
+/** A route given up here by a full reset, which the relay still serves because it hasn't been told. */
+export type OwedReset = Pick<PhoneRelayConfig, 'relayOrigin' | 'routeId' | 'desktopToken'>;
 export interface PhoneKeys {
   push?: { publicKey: string; privateKey: string };
   relay?: PhoneRelayConfig;
 }
-export type DeviceChange = { id: string; what: 'added' | 'permissions' | 'removed' | 'alerts' | 'name' };
+export type DeviceChange = {
+  id: string;
+  what: 'added' | 'permissions' | 'removed' | 'alerts' | 'name';
+  /** With `added`: the names of the phones that went for it, if any did. */
+  replaced?: string[];
+};
 
 export interface DeviceStore {
   /** `unreadable`: the system encrypts, but won't let the app open its files (wrong mode or owner). */
@@ -73,12 +82,26 @@ export interface DeviceStore {
   remove(id: string): boolean;
   /** False when it is not saved yet. */
   removeAll(): boolean;
-  /** Clears pending invitations, revokes all devices, and clears relay config on full reset. */
+  /** A removed phone, a permission taken away or a reset holds here, and the file doesn't have it yet. */
+  owesSave(): boolean;
+  /** Tries that save again. False while it is still owed. */
+  saveOwed(): boolean;
+  /** Clears pending invitations, revokes all devices, and clears relay config on full reset. The relay is owed the reset. */
   rotateRelay(): void;
+  /** Empty while the file can't be opened. */
+  pendingResets(): OwedReset[];
+  /** The relay has reset the route, or doesn't know it. */
+  resetSent(routeId: string): void;
   /** Only for a full reset the person asked for: renames files the system won't open. A locked keyring leaves them. */
   setUnreadableAside(): void;
+  /** A registration at other addresses than `only` was on file and was dropped with its phones, and there is none since. */
+  dropped(): boolean;
   keys(): PhoneKeys;
   setKeys(k: PhoneKeys): void;
+  /** For a channel the relay knows and this office doesn't. Removing a phone already does this. */
+  oweRevoke(channelId: string): void;
+  /** The relay on this route has dropped the channel. */
+  revokeSent(routeId: string, channelId: string): void;
   onChange(cb: (e: DeviceChange) => void): () => void;
   /** The folder is about to go: drops what is in memory, and never reads or writes it again. */
   close(): void;
@@ -93,6 +116,8 @@ export interface DeviceStoreDeps {
   backend?: () => string | undefined;
   /** False: 'approve' can't be given, and one on file isn't shown to anything that asks. */
   remoteApprovals?: boolean;
+  /** Nothing on file about another relay or phone app is taken: not its registration, its phones or a reset it is owed. */
+  only?: { relayOrigin: string; pwaOrigin: string };
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -104,6 +129,8 @@ const PROBE = 'phone-store-probe';
 const NAME_MAX = 40;
 const SEEN_SAVE_MS = 60_000;
 const FAILURE_LOG_MS = 60_000;
+/** Unknown channels are named by the relay, so it can't grow the file without end. Removed phones are always kept. */
+const UNKNOWN_REVOKES_MAX = 20;
 
 /** A name as it is shown: no control or direction changing characters. */
 const cleanName = (name: string): string => name.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim().slice(0, NAME_MAX).trim();
@@ -138,7 +165,11 @@ const isRelayConfig = (v: unknown): v is PhoneRelayConfig =>
   && isNonEmptyString(v.desktopSecretKey)
   && isNonEmptyString(v.desktopToken)
   && isNonEmptyString(v.relayOrigin)
-  && isNonEmptyString(v.pwaOrigin);
+  && isNonEmptyString(v.pwaOrigin)
+  && (v.pendingRevokes === undefined || (Array.isArray(v.pendingRevokes) && v.pendingRevokes.every(isNonEmptyString)));
+
+const isOwedReset = (v: unknown): v is OwedReset =>
+  isRecord(v) && isNonEmptyString(v.relayOrigin) && isNonEmptyString(v.routeId) && isNonEmptyString(v.desktopToken);
 
 /**
  * On Linux (where there is a `backend`), `decryptString` picks its key by the
@@ -170,11 +201,16 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
 
   let devices: PhoneDevice[] = [];
   let keys: PhoneKeys = {};
+  /** Beside the keys, so that no new keys drop them. */
+  let resets: OwedReset[] = [];
   let loaded = false;
   let closed = false;
   let damaged = false;
+  let elsewhere = false;
   /** Something was taken away that the file still holds. */
   let unsaved = false;
+  /** Of `unsaved`: a phone, a permission or the route, and not just alerts or what the relay has been told. */
+  let owed = false;
   /** Every phone was removed before the file could be opened. */
   let wipe = false;
   let wipeRelay = false;
@@ -232,9 +268,9 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   }
 
   /** What the file holds, or null when there is a file and it is not wholly ours. */
-  function read(): { devices: PhoneDevice[]; keys: PhoneKeys } | null {
+  function read(): { devices: PhoneDevice[]; keys: PhoneKeys; resets: OwedReset[] } | null {
     try {
-      if (!lstatSync(file, { throwIfNoEntry: false })) return { devices: [], keys: {} };
+      if (!lstatSync(file, { throwIfNoEntry: false })) return { devices: [], keys: {}, resets: [] };
       // Both are written together, with one stamp: anything else has been changed.
       const phones: unknown = JSON.parse(sealed.get(DEVICES, USE) ?? '');
       const office: unknown = JSON.parse(sealed.get(KEYS, USE) ?? '');
@@ -242,6 +278,11 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       const { devices: list } = phones;
       if (!Array.isArray(list) || list.length > PHONE_LIMITS.phones || !list.every(isDevice) || !isRecord(office.keys)) return null;
       if (office.keys.relay !== undefined && !isRelayConfig(office.keys.relay)) return null;
+      const { resets: onFile = [] } = office;
+      if (!Array.isArray(onFile) || !onFile.every(isOwedReset)) return null;
+      const { only } = deps;
+      const owed = only ? onFile.filter((r) => r.relayOrigin === only.relayOrigin) : onFile;
+      if (owed.length < onFile.length) unsaved = true;
       const { push, relay, chain } = office.keys as PhoneKeys & { chain?: unknown };
       // 0.1.x served phones itself: it kept its certificate keys here (`chain`), and its phones have no channel.
       const phonesHere = list.filter((d) => d.channelId);
@@ -249,9 +290,15 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       if (old) unsaved = true;
       if (old && !relay) {
         log('[phone] the phones and keys of an older version were removed');
-        return { devices: [], keys: {} };
+        return { devices: [], keys: {}, resets: owed };
       }
-      return { devices: phonesHere, keys: { ...(push ? { push } : {}), ...(relay ? { relay } : {}) } };
+      if (only && relay && (relay.relayOrigin !== only.relayOrigin || relay.pwaOrigin !== only.pwaOrigin)) {
+        elsewhere = true;
+        unsaved = true;
+        log('[phone] a registration at other addresses was removed with its phones');
+        return { devices: [], keys: {}, resets: owed };
+      }
+      return { devices: phonesHere, keys: { ...(push ? { push } : {}), ...(relay ? { relay } : {}) }, resets: owed };
     } catch {
       return null;
     }
@@ -268,13 +315,14 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
         const stamp = randomBytes(12).toString('base64url');
         ok = sealed.setMany([
           { ref: DEVICES, use: USE, plaintext: JSON.stringify({ stamp, devices: nextDevices }) },
-          { ref: KEYS, use: USE, plaintext: JSON.stringify({ stamp, keys: nextKeys }) }
+          { ref: KEYS, use: USE, plaintext: JSON.stringify({ stamp, keys: nextKeys, ...(resets.length ? { resets } : {}) }) }
         ], []).ok;
       } catch { /* reported below */ }
     }
     if (ok) {
       damaged = false;
       unsaved = false;
+      owed = false;
       failureLoggedAt = -Infinity;
     } else if (now() - failureLoggedAt >= FAILURE_LOG_MS) {
       failureLoggedAt = now();
@@ -295,26 +343,39 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       // The keyring can lock between the first look and the read.
       if (!got && !sealing()) return false;
       loaded = true;
-      if (got) ({ devices, keys } = got);
+      if (got) ({ devices, keys, resets } = got);
       else {
         damaged = true;
         setAside();
       }
       if (wipe && devices.length > 0) {
+        keys = owing(devices.map((d) => d.channelId));
         devices = [];
         unsaved = true;
+        owed = true;
       }
-      if (wipeRelay && keys.relay !== undefined) {
-        const nextKeys = { ...keys };
-        delete nextKeys.relay;
-        keys = nextKeys;
-        unsaved = true;
-      }
+      if (wipeRelay) dropRelay();
       wipe = false;
       wipeRelay = false;
     }
     if (unsaved) write(devices, keys);
     return true;
+  }
+
+  /** Gives up the route, and keeps what tells the relay so. Not saved yet. */
+  function dropRelay(): void {
+    if (!keys.relay) return;
+    const { relay, ...rest } = keys;
+    keys = rest;
+    resets = [...resets, { relayOrigin: relay.relayOrigin, routeId: relay.routeId, desktopToken: relay.desktopToken }];
+    unsaved = true;
+    owed = true;
+  }
+
+  /** The keys, with these channels to be revoked at the relay. */
+  function owing(channels: string[]): PhoneKeys {
+    if (!keys.relay || channels.length === 0) return keys;
+    return { ...keys, relay: { ...keys.relay, pendingRevokes: [...new Set([...(keys.relay.pendingRevokes ?? []), ...channels])] } };
   }
 
   /** For what takes away: it holds now, and is saved now or at the next chance. */
@@ -324,9 +385,9 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     return write(devices, keys);
   }
 
-  function emit(what: DeviceChange['what'], id: string): void {
+  function emit(what: DeviceChange['what'], id: string, replaced: string[] = []): void {
     for (const cb of [...listeners]) {
-      try { cb({ id, what }); } catch { log('[phone] a listener for phone changes failed'); }
+      try { cb({ id, what, ...(replaced.length ? { replaced } : {}) }); } catch { log('[phone] a listener for phone changes failed'); }
     }
   }
 
@@ -353,7 +414,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   }
 
   return {
-    state: () => (!ready() ? (sealing() && refused().length > 0 ? 'unreadable' : 'no-sealing') : damaged ? 'damaged' : 'ready'),
+    state: () => (!ready() ? (refused().length > 0 && sealing() ? 'unreadable' : 'no-sealing') : damaged ? 'damaged' : 'ready'),
     list: () => {
       ready();
       return devices.map(shown);
@@ -422,8 +483,10 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
         channelId: randomBytes(12).toString('base64url')
       };
       const next = [...others, device];
-      if (!write(next, keys)) return null;
+      const nextKeys = owing(old.map((d) => d.channelId));
+      if (!write(next, nextKeys)) return null;
       devices = next;
+      keys = nextKeys;
       pending = null;
       invitation = null;
       for (const { id } of old) {
@@ -431,7 +494,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
         emit('removed', id);
       }
       log('[phone] paired');
-      emit('added', device.id);
+      emit('added', device.id, old.map((d) => d.name));
       return structuredClone(device);
     },
 
@@ -452,6 +515,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       const changed = want.join() !== device.can.join();
       const narrows = want.every((p) => device.can.includes(p));
       const next = replaced({ ...device, can: want });
+      if (narrows && changed) owed = true;
       const ok = narrows ? takeAway(next) : write(next, keys);
       if (ok) devices = next;
       if (changed && (ok || narrows)) {
@@ -488,7 +552,10 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     },
 
     remove(id) {
-      if (!find(id)) return false;
+      const device = find(id);
+      if (!device) return false;
+      keys = owing([device.channelId]);
+      owed = true;
       const ok = takeAway(devices.filter((d) => d.id !== id));
       log('[phone] removed');
       emit('removed', id);
@@ -502,12 +569,21 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
         return false;
       }
       const gone = devices;
+      owed = true;
+      keys = owing(gone.map((d) => d.channelId));
       const ok = takeAway([]);
       for (const { id } of gone) {
         log('[phone] removed');
         emit('removed', id);
       }
       return ok;
+    },
+
+    owesSave: () => !closed && (owed || wipe || wipeRelay),
+
+    saveOwed() {
+      ready();
+      return !(owed || wipe || wipeRelay);
     },
 
     rotateRelay() {
@@ -518,12 +594,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
         return;
       }
       const gone = devices;
-      if (keys.relay !== undefined) {
-        const nextKeys = { ...keys };
-        delete nextKeys.relay;
-        keys = nextKeys;
-        unsaved = true;
-      }
+      dropRelay();
       if (gone.length > 0 || unsaved) {
         takeAway([]);
       }
@@ -531,6 +602,19 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       for (const { id } of gone) {
         emit('removed', id);
       }
+    },
+
+    pendingResets() {
+      ready();
+      return structuredClone(resets);
+    },
+
+    resetSent(routeId) {
+      ready();
+      const left = resets.filter((r) => r.routeId !== routeId);
+      if (left.length === resets.length) return;
+      resets = left;
+      takeAway(devices);
     },
 
     setUnreadableAside() {
@@ -552,6 +636,11 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       }
     },
 
+    dropped() {
+      ready();
+      return elsewhere && !keys.relay;
+    },
+
     keys: () => {
       ready();
       return structuredClone(keys);
@@ -561,6 +650,23 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       ready();
       const copy = structuredClone(next);
       if (write(devices, copy)) keys = copy;
+    },
+
+    oweRevoke(channelId) {
+      ready();
+      const owed = keys.relay?.pendingRevokes ?? [];
+      if (!keys.relay || owed.includes(channelId) || owed.length >= UNKNOWN_REVOKES_MAX) return;
+      keys = owing([channelId]);
+      takeAway(devices);
+    },
+
+    revokeSent(routeId, channelId) {
+      ready();
+      if (keys.relay?.routeId !== routeId || !keys.relay.pendingRevokes?.includes(channelId)) return;
+      const { pendingRevokes, ...relay } = keys.relay;
+      const left = pendingRevokes.filter((c) => c !== channelId);
+      keys = { ...keys, relay: { ...relay, ...(left.length ? { pendingRevokes: left } : {}) } };
+      takeAway(devices);
     },
 
     onChange(cb) {
@@ -573,6 +679,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       endCode();
       devices = [];
       keys = {};
+      resets = [];
       listeners.clear();
     }
   };

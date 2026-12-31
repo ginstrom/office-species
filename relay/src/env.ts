@@ -14,6 +14,7 @@ export interface RelayEnv {
   ROUTE_DAILY_FRAME_LIMIT?: string;
   PHONE_DAILY_FRAME_LIMIT?: string;
   PAIRING_DAILY_FRAME_LIMIT?: string;
+  ROUTE_DAILY_RESET_LIMIT?: string;
   DAILY_REQUEST_ALLOWANCE?: string;
   DAILY_ROWS_WRITTEN_ALLOWANCE?: string;
 }

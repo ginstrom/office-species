@@ -12,11 +12,12 @@ export const ADMISSION = {
   /** All phone channels of a route together: 5 phones' worth, however often channels are made anew. */
   phoneHandshakesPerDay: 2500,
   /**
-   * Sockets of the pair slot or of one phone, those still closing included: a client that never closes back
-   * keeps its old ones. The desktop has no such cap, only its handshakes, so that it can always replace its own.
+   * Sockets of the pair slot or of one phone that the relay has not closed. A new one replaces the last, so this
+   * is a backstop. A client that never closes back keeps its closed ones: counting those would let it keep others
+   * out, so only the handshakes above bound them. The desktop has no such cap, so it can always replace its own.
    */
   channelSockets: 6,
-  /** Per route: new phone channels, new renewal hashes and resets together. A revoke is never refused. */
+  /** Per route: new phone channels and new renewal hashes together. A revoke is never refused. */
   routeChangesPerDay: 50,
   revokedChannelsKept: 20,
   /** Defaults of the wrangler vars, see readLimits. */
@@ -28,6 +29,8 @@ export const ADMISSION = {
   /** Frames both ways. Five phones and pairing together stay under the route's, so none locks out the others. */
   framesPerPhonePerDay: 3_500,
   framesPerPairingPerDay: 500,
+  /** Per route, apart from its changes: using those up must not keep anyone from a reset. */
+  resetsPerRoutePerDay: 50,
   requestsPerDay: 100_000,
   rowsPerDay: 100_000,
   warnAtPercent: [50, 75, 90],
@@ -59,6 +62,7 @@ export type RefusalError =
   | 'route_handshake_limit'
   | 'route_socket_limit'
   | 'route_change_limit'
+  | 'route_reset_limit'
   | 'route_frame_limit'
   | 'pairing_disabled';
 
@@ -78,6 +82,7 @@ export interface AdmissionLimits {
   framesPerRoutePerDay: number;
   framesPerPhonePerDay: number;
   framesPerPairingPerDay: number;
+  resetsPerRoutePerDay: number;
   requestsPerDay: number;
   rowsPerDay: number;
 }
@@ -104,11 +109,12 @@ interface ChannelCounts {
 export interface RouteCounts {
   day: string;
   changes: number;
+  resets: number;
   frames: number;
   channels: readonly ChannelCounts[];
 }
 
-export const NO_COUNTS: RouteCounts = { day: '', changes: 0, frames: 0, channels: [] };
+export const NO_COUNTS: RouteCounts = { day: '', changes: 0, resets: 0, frames: 0, channels: [] };
 
 export const UNAVAILABLE: Refusal = { status: 503, error: 'registration_unavailable', retryAfterSec: 60 };
 export const PAIRING_DISABLED: Refusal = { status: 503, error: 'pairing_disabled', retryAfterSec: 3600 };
@@ -140,6 +146,7 @@ export function readLimits(vars: {
   ROUTE_DAILY_FRAME_LIMIT?: string;
   PHONE_DAILY_FRAME_LIMIT?: string;
   PAIRING_DAILY_FRAME_LIMIT?: string;
+  ROUTE_DAILY_RESET_LIMIT?: string;
   DAILY_REQUEST_ALLOWANCE?: string;
   DAILY_ROWS_WRITTEN_ALLOWANCE?: string;
 }): AdmissionLimits {
@@ -155,6 +162,7 @@ export function readLimits(vars: {
     framesPerRoutePerDay: wholeNumber(vars.ROUTE_DAILY_FRAME_LIMIT, 1, ADMISSION.framesPerRoutePerDay),
     framesPerPhonePerDay: wholeNumber(vars.PHONE_DAILY_FRAME_LIMIT, 1, ADMISSION.framesPerPhonePerDay),
     framesPerPairingPerDay: wholeNumber(vars.PAIRING_DAILY_FRAME_LIMIT, 1, ADMISSION.framesPerPairingPerDay),
+    resetsPerRoutePerDay: wholeNumber(vars.ROUTE_DAILY_RESET_LIMIT, 1, ADMISSION.resetsPerRoutePerDay),
     requestsPerDay: wholeNumber(vars.DAILY_REQUEST_ALLOWANCE, 1, ADMISSION.requestsPerDay),
     rowsPerDay: wholeNumber(vars.DAILY_ROWS_WRITTEN_ALLOWANCE, 1, ADMISSION.rowsPerDay)
   };
@@ -216,7 +224,7 @@ function countsAt(counts: RouteCounts, now: number): RouteCounts {
   const day = utcDay(now);
   if (counts.day === day) return counts;
   const running = counts.channels.filter((c) => now >= c.startedAt && now < c.startedAt + MINUTE_MS);
-  return { day, changes: 0, frames: 0, channels: running.map((c) => ({ ...c, today: 0, frames: 0 })) };
+  return { day, changes: 0, resets: 0, frames: 0, channels: running.map((c) => ({ ...c, today: 0, frames: 0 })) };
 }
 
 /** Counts a handshake of a channel, or refuses it and counts nothing. */
@@ -255,6 +263,15 @@ export function takeChange(before: RouteCounts, now: number): Counted {
     return { ok: false, refusal: { status: 429, error: 'route_change_limit', retryAfterSec: secondsToNextDay(now) } };
   }
   return { ok: true, counts: { ...counts, changes: counts.changes + 1 } };
+}
+
+/** Counts a reset, or refuses it and counts nothing. */
+export function takeReset(before: RouteCounts, limits: AdmissionLimits, now: number): Counted {
+  const counts = countsAt(before, now);
+  if (counts.resets >= limits.resetsPerRoutePerDay) {
+    return { ok: false, refusal: { status: 429, error: 'route_reset_limit', retryAfterSec: secondsToNextDay(now) } };
+  }
+  return { ok: true, counts: { ...counts, resets: counts.resets + 1 } };
 }
 
 export function takeFrames(before: RouteCounts, frames: number, now: number): RouteCounts {
@@ -296,9 +313,9 @@ export function channelFrameRefusal(
   return { status: 429, error: 'route_frame_limit', retryAfterSec: secondsToNextDay(now) };
 }
 
-/** `openOrClosing` counts the sockets of the one channel. */
-export function socketRefusal(role: 'desktop' | 'pair' | 'phone', openOrClosing: number): Refusal | null {
-  if (role === 'desktop' || openOrClosing < ADMISSION.channelSockets) return null;
+/** `open` counts the sockets of the one channel, without those the relay has closed. */
+export function socketRefusal(role: 'desktop' | 'pair' | 'phone', open: number): Refusal | null {
+  if (role === 'desktop' || open < ADMISSION.channelSockets) return null;
   return { status: 429, error: 'route_socket_limit', retryAfterSec: 10 };
 }
 

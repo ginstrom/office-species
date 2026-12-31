@@ -139,7 +139,9 @@ export interface HookUsageEvent {
   agentId: string; event: string; transcriptPath: string; sessionId: string; model: string;
 }
 
-export interface Landed { agentId: string; what: 'steer' | 'stop'; text?: string; note?: number }
+/** `unsure`: the connection failed in a way that doesn't say whether the reply arrived. Only for a steer: a stop that
+ *  may not have arrived goes out with the next hook too. */
+export interface Landed { agentId: string; what: 'steer' | 'stop'; text?: string; note?: number; unsure?: true }
 
 export class HookServer {
   private server: Server | null = null;
@@ -466,7 +468,7 @@ export class HookServer {
       if (steered && conn.destroyed) { this.control?.returnSteer(steered.agentId, steered.text, steered.note); return; }
       // A stop for an engine that hung up reached nobody.
       if (conn.destroyed) this.stopsOut.delete(payload);
-      conn.end(JSON.stringify(res ?? {}), () => this.replyWritten(payload));
+      conn.end(JSON.stringify(res ?? {}), (err?: Error | null) => this.replyWritten(payload, err));
     });
     conn.on('error', () => { /* shim hung up — ignore */ });
   }
@@ -625,7 +627,8 @@ export class HookServer {
       const steered = this.steersOut.get(payload);
       if (steered && (res.destroyed || req.socket.destroyed)) { this.control?.returnSteer(steered.agentId, steered.text, steered.note); return; }
       if (res.destroyed || req.socket.destroyed) this.stopsOut.delete(payload);
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out ?? {}), () => this.replyWritten(payload));
+      // The callback here is given no error. The socket keeps it.
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out ?? {}), () => this.replyWritten(payload, req.socket.errored));
     });
     req.on('error', () => { /* client hung up, ignore */ });
   }
@@ -719,7 +722,7 @@ export class HookServer {
     // 7C.3 — a graceful operator HALT overrides everything (incl. the inbox
     // drain below): stop the agent CLEANLY at this hook boundary rather than
     // killing the PTY. session_id is in the payload for a later --resume.
-    if (agentId && this.control?.shouldHalt(agentId)) {
+    if (agentId && this.control?.shouldHalt(agentId, () => this.honorsStop(agentId, event))) {
       if (this.honorsStop(agentId, event)) this.stopsOut.set(p, agentId);
       this.emit(agentId, event, p);
       const reply = this.stopReply(agentId, event);
@@ -1065,9 +1068,23 @@ export class HookServer {
     if (words?.over && !this.heardStop.has(words.agentId)) this.heardStop.set(words.agentId, words.session);
   }
 
-  private replyWritten(p: HookPayload): void {
+  /** Called once the reply is out, or failed. A failed write means the engine didn't get all of it, so what it
+   *  carried counts as not said. After any other error nobody knows, and a note isn't risked twice. */
+  private replyWritten(p: HookPayload, err?: NodeJS.ErrnoException | null): void {
     const steered = this.steersOut.get(p);
-    if (steered) {
+    this.steersOut.delete(p);
+    if (err?.syscall === 'write') {
+      this.stopWordsLost(p);
+      this.stopsOut.delete(p);
+      if (steered) this.control?.returnSteer(steered.agentId, steered.text, steered.note);
+      return;
+    }
+    if (err) {
+      // Hearing twice that a stop is over does no harm. Never hearing it does.
+      if (this.stopWords.get(p)?.over) this.stopWordsLost(p);
+      this.stopsOut.delete(p);
+      if (steered) this.landed({ agentId: steered.agentId, what: 'steer', text: steered.text, note: steered.note, unsure: true });
+    } else if (steered) {
       this.steerLanded(steered);
       this.landed({ agentId: steered.agentId, what: 'steer', text: steered.text, note: steered.note });
     }

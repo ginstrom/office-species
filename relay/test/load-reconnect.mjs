@@ -222,7 +222,7 @@ async function openUntilRefused(relay, route, role, ticket, { stall = false, whi
   for (let i = 0; i <= 100; i++) {
     const ws = await relay.open(route, role, ticket);
     if (!ws) break;
-    // A socket that stops reading never answers the close, so the relay keeps counting it.
+    // A socket that stops reading never answers the close, so it stays closing on the relay's side.
     if (stall) ws.pause();
     opened.push(ws);
   }
@@ -270,11 +270,11 @@ async function caps(relay, clients) {
   });
   const stalled = await routeFor(2);
   await capHeld(relay, stalled, {
-    what: 'sockets of the pair slot, closing ones included', role: 'pair', channelId: PAIR_CHANNEL_ID,
-    limit: ADMISSION.channelSockets, error: 'route_socket_limit', stall: true,
+    what: 'pairing handshakes per minute, with sockets that never close back', role: 'pair', channelId: PAIR_CHANNEL_ID,
+    limit: ADMISSION.handshakes.pair.perMinute, error: 'route_handshake_limit', stall: true,
     whileFull: async () => {
       const ws = await connect(relay, { route: stalled, role: 'desktop', as: stalled });
-      check(Boolean(ws), 'a desktop connects while the pair slot is full');
+      check(Boolean(ws), 'a desktop connects while pairing is held to its limit');
       ws?.terminate();
     }
   });
@@ -375,4 +375,5 @@ try {
 }
 
 console.log(`\n${failures.length ? `${failures.length} check(s) failed` : 'All checks passed'} in ${((performance.now() - started) / 1000).toFixed(1)} s`);
-process.exitCode = failures.length ? 1 : 0;
+// Not exitCode: against a deployed relay the process stayed alive for minutes after its last check.
+process.exit(failures.length ? 1 : 0);

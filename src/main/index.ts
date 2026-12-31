@@ -66,6 +66,7 @@ import { startApprovals } from './approvalDesk';
 import { hooksApprovals } from '../core/permissionHook';
 import { createSafePushSend } from './phone/alerts';
 import { createPhone } from './phone';
+import { phoneOrigins } from './phone/origins';
 import * as webpush from 'web-push';
 import { canHide, closeChoice, type CloseIntent, type CloseRequest } from '../shared/closeChoice';
 import { initialWindowVisibility, nextWindowVisibility, windowHidden, type WindowVisibility, type WindowVisibilityEvent } from './windowVisibility';
@@ -1791,8 +1792,7 @@ const phone = createPhone({
   windows: () => allLiveWebContents(),
   visible: (window) => BrowserWindow.fromWebContents(window as Electron.WebContents)?.isVisible() ?? false,
   floor: isFloorProcess(),
-  relayOrigin: process.env.OFFICE_SPECIES_RELAY_ORIGIN || (app.isPackaged ? 'https://relay.officespecies.com' : 'https://relay-staging.officespecies.com'),
-  pwaOrigin: process.env.OFFICE_SPECIES_PWA_ORIGIN || (app.isPackaged ? 'https://phone.officespecies.com' : 'https://phone-staging.officespecies.com')
+  ...phoneOrigins(app.isPackaged, process.env)
 });
 /** The models and efforts the installed Claude Code and Codex list, kept for an hour (main/engineCatalog.ts). */
 const engineCatalog = createEngineCatalog({

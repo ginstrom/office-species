@@ -57,6 +57,8 @@ export interface PhoneState {
   sealing: 'ready' | 'no-sealing' | 'unreadable' | 'damaged';
   relayStatus: RelayStatus;
   error?: PhoneError;
+  /** After a full reset. `untold`: it holds here, and the relay hasn't been told yet. */
+  reset?: 'done' | 'untold';
   /** Phones also answer Codex and helpers while somebody is at the computer. Their terminals show nothing meanwhile. */
   always: boolean;
   /** This computer can't tell when nobody is there. */
@@ -65,6 +67,8 @@ export interface PhoneState {
   remoteApprovals?: true;
   phones: PhoneRow[];
   waiting: { request: string; check: string; kind: PhoneKind; suggestedName: string } | null;
+  /** The last phone that was let in never got its credentials, and is gone again. `replaced`: the phones that went for it. */
+  pairingFailed?: { replaced: string[] };
   /** Only for the window that has pairing open: 2-minute QR invitation (`qr` is an SVG). */
   pairing: { url: string; qr: string; until: number } | null;
   /** The last test alert. `opened`: the phone says it was tapped. */

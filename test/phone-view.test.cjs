@@ -5,7 +5,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
 
-const { createOfficeView } = loadTs('src/main/phone/view.ts');
+const { createOfficeView, VIEW_BYTES } = loadTs('src/main/phone/view.ts');
+const { encodeRelayFrame } = loadTs('src/shared/phone/relayProtocol.ts');
 const { JobBook } = loadTs('src/shared/jobs.ts');
 const { readFromOffice } = loadTs('src/shared/phone/protocol.ts');
 
@@ -575,7 +576,7 @@ test('the job the bear\'s turn is about is marked, and no other', () => {
   assert.deepEqual(marked(), [first.id]);
 });
 
-test('the size of a snapshot with 100 full jobs', (t) => {
+test('100 full jobs are more than a phone can be sent, and the newest of them arrive whole', (t) => {
   const o = office();
   const words = (n) => 'ホーム画面を作り直して、電卓の結果を確かめてから納品してください。'.repeat(8).slice(0, n);
   const hands = ['pig', 'shark', 'frog'];
@@ -592,11 +593,15 @@ test('the size of a snapshot with 100 full jobs', (t) => {
     job.names = { god: 'Michael', pig: 'Pig', shark: 'Shark', frog: 'Frog' };
   }
   const { snapshot } = welcome(o);
-  assert.equal(snapshot.jobs.length, 100);
-  assert.equal(snapshot.jobs[99].pieces.length, 8);
+  const last = snapshot.jobs.at(-1);
+  assert.equal(last.id, o.book.data.jobs[99].id);
+  assert.equal(last.pieces.length, 8);
+  assert.equal(last.title, o.book.data.jobs[99].title);
   const bytes = Buffer.byteLength(JSON.stringify(snapshot));
-  t.diagnostic(`100 jobs of 8 pieces: ${bytes} bytes, ${snapshot.jobs[0].events.length} events a job`);
-  assert.ok(bytes < 1024 * 1024, `${bytes} bytes`);
+  t.diagnostic(`${snapshot.jobs.length} of 100 jobs of 8 pieces: ${bytes} bytes, ${last.events.length} events a job`);
+  assert.ok(bytes <= VIEW_BYTES, `${bytes} bytes`);
+  // Without the shorter histories it was 33.
+  assert.ok(snapshot.jobs.length > 33, `${snapshot.jobs.length} jobs`);
 });
 
 test('a listener that fails does not keep the others from hearing', () => {
@@ -720,4 +725,318 @@ test('a job that waits for a reply carries what the bear said, and its need', ()
   assert.equal(snapshot.jobs[0].stage, 'reply');
   assert.deepEqual(snapshot.jobs[0].asks, { at: job.asks.at, text: 'Cancel, or run it again?' });
   assert.equal(snapshot.needs[0].reply, true);
+});
+
+// ── A view too large for one relay frame ─────────────────────────────────────
+
+const FRAME = 262_144;
+const JA = 'ホーム画面を作り直して、電卓の結果を確かめてから納品してください。急ぎではありませんが、金曜日までに仕上げてください。'.repeat(3);
+const bytesOf = (v) => Buffer.byteLength(JSON.stringify(v));
+const minute = (i) => new Date(START + i * 60_000).toISOString();
+
+/** Jobs as saved, `job-<from>` on, each a minute after the one before. */
+const saved = (from, count, state, extra = {}) => Array.from({ length: count }, (_, i) => {
+  const id = `job-${from + i}`;
+  return {
+    id, title: `${id} ${JA.slice(0, 100)}`, state, openedAt: minute(from + i), replies: [],
+    ...(state === 'open' ? {} : { closedAt: minute(from + i + 1), result: JA.slice(0, 110) }),
+    pieces: [{ id: `${id}-p`, title: JA.slice(0, 110), owner: 'pig', state: state === 'open' ? 'assigned' : 'finished', attempt: 1 }],
+    events: Array.from({ length: 5 }, (_, seq) => ({ seq, at: minute(from + i), job: id, kind: 'assigned', piece: `${id}-p`, agent: 'pig', from: 'god' })),
+    ...extra
+  };
+});
+
+/** An office with exactly these jobs. Its own tidying doesn't run, so that only the view leaves any out. */
+function holding(jobs, extra = {}) {
+  const lines = [];
+  // The view reads the jobs only when a phone asks, and by then they're there.
+  const o = office({ extra: { jobs: () => o.jobs, log: (line) => lines.push(line), ...extra } });
+  return Object.assign(o, { jobs, lines });
+}
+
+const ids = (snapshot) => snapshot.jobs.map((j) => j.id);
+const byId = (snapshot) => ({ ...snapshot, jobs: [...snapshot.jobs].sort((a, b) => a.id.localeCompare(b.id)) });
+
+const welcomeRaw = (o) => o.view.snapshotFor('phone-raw-1', []).snapshot;
+
+/** Makes the first job's result longer until the whole view has this many bytes. */
+function fillTo(o, bytes) {
+  o.jobs[0].result = '';
+  const short = bytesOf(welcomeRaw(o));
+  // `,"result":""` is there only once it says something.
+  o.jobs[0].result = 'x'.repeat(bytes - short - ',"result":""'.length);
+}
+
+test('a view at the limit is whole, and one byte more shortens the history of the oldest finished job and nothing else', () => {
+  const o = holding(saved(1, 60, 'delivered'));
+  fillTo(o, VIEW_BYTES);
+  const whole = welcomeRaw(o);
+  assert.equal(bytesOf(whole), VIEW_BYTES);
+  assert.deepEqual(whole.jobs.map((j) => j.events.length), Array(60).fill(5));
+
+  // The next oldest has the extra byte: the oldest is shortened all the same.
+  o.jobs[1].result += 'x';
+  const { snapshot } = welcome(o);
+  assert.deepEqual(snapshot.jobs[0], { ...whole.jobs[0], events: [0, 2, 3, 4].map((i) => whole.jobs[0].events[i]) }, 'its first event and its last few');
+  assert.deepEqual(snapshot.jobs.slice(2), whole.jobs.slice(2));
+  assert.equal(snapshot.jobs[1].events.length, 5);
+});
+
+test('every finished job\'s history is shortened before one is left out, and no open job\'s is', () => {
+  const o = holding([...saved(1, 100, 'delivered'), ...saved(101, 100, 'open')]);
+  const { snapshot } = welcome(o);
+  const [finished, open] = [snapshot.jobs.filter((j) => j.state !== 'open'), snapshot.jobs.filter((j) => j.state === 'open')];
+  assert.ok(finished.length > 0 && finished.length < 100, `${finished.length} left`);
+  assert.ok(finished.every((j) => j.events.length === 4));
+  assert.equal(open.length, 100);
+  assert.ok(open.every((j) => j.events.length === 5));
+});
+
+test('the office says how many jobs were left out, and nothing when none was', () => {
+  const o = holding(saved(1, 60, 'delivered'));
+  for (const job of o.jobs) job.events.splice(4);
+  fillTo(o, VIEW_BYTES);
+  assert.deepEqual(welcome(o).snapshot.office, { name: 'Dog Tech', lang: 'ja' });
+  o.jobs[1].result += 'x';
+  assert.deepEqual(welcome(o).snapshot.office, { name: 'Dog Tech', lang: 'ja', left: 1 });
+
+  // Histories shortened, and every job there.
+  const shortened = holding(saved(1, 60, 'delivered'));
+  fillTo(shortened, VIEW_BYTES);
+  shortened.jobs[1].result += 'x';
+  assert.deepEqual(welcome(shortened).snapshot.office, { name: 'Dog Tech', lang: 'ja' });
+
+  const many = holding([...saved(1, 100, 'delivered'), ...saved(101, 400, 'open')]);
+  const { snapshot } = welcome(many);
+  assert.equal(snapshot.office.left, 500 - snapshot.jobs.length, 'finished and open ones together');
+  assert.ok(bytesOf(snapshot) <= VIEW_BYTES);
+});
+
+test('the number left out counts towards the size: a view with it is never over the limit', () => {
+  const o = holding(saved(1, 60, 'delivered'));
+  for (const job of o.jobs) job.events.splice(4);
+  // Whatever the sizes, the second job's text decides how close to the limit the rest comes.
+  fillTo(o, VIEW_BYTES);
+  const one = bytesOf(welcomeRaw(o).jobs[1]);
+  const first = bytesOf(welcomeRaw(o).jobs[0]);
+  // Without the first job (and its comma) there is room for exactly this much more in the second.
+  o.jobs[1].result += 'x'.repeat(first + 1);
+  let snapshot = welcomeRaw(o);
+  assert.ok(bytesOf(snapshot) <= VIEW_BYTES);
+  assert.equal(snapshot.office.left, 2, 'the count itself takes the room that was left');
+  o.jobs[1].result = o.jobs[1].result.slice(0, -',"left":1'.length);
+  snapshot = welcomeRaw(o);
+  assert.equal(snapshot.office.left, 1);
+  assert.equal(bytesOf(snapshot), VIEW_BYTES);
+  assert.ok(bytesOf(snapshot.jobs[0]) > one);
+});
+
+test('a finished job the person is still asked about keeps its whole history', () => {
+  const o = holding(saved(1, 200, 'delivered'));
+  o.attention.set({ agents: {}, needs: [{ id: 'need-1', kind: 'terminal', job: 'job-1', why: 'not-taken', since: 1 }], people: 1 });
+  const { snapshot } = welcome(o);
+  assert.equal(snapshot.jobs[0].id, 'job-1');
+  assert.equal(snapshot.jobs[0].events.length, 5);
+  assert.equal(snapshot.jobs[1].events.length, 4);
+});
+
+test('with nothing to shorten, one byte more leaves out the oldest finished job and nothing else', () => {
+  const o = holding(saved(1, 60, 'delivered'));
+  for (const job of o.jobs) job.events.splice(4);
+  fillTo(o, VIEW_BYTES);
+  assert.equal(bytesOf(welcomeRaw(o)), VIEW_BYTES);
+  assert.equal(welcomeRaw(o).jobs.length, 60);
+
+  // The next oldest has the extra byte: the oldest goes all the same.
+  o.jobs[1].result += 'x';
+  const { snapshot } = welcome(o);
+  assert.deepEqual(ids(snapshot), o.jobs.slice(1).map((j) => j.id));
+  assert.ok(snapshot.jobs.every((j) => j.title.length > 100 && !j.title.endsWith('…')), 'no text was cut');
+});
+
+test('the largest welcome and update fit one relay frame, whatever the phone and the connection', () => {
+  const o = holding(saved(1, 60, 'delivered'));
+  fillTo(o, VIEW_BYTES);
+  const n = Number.MAX_SAFE_INTEGER;
+  const snapshot = welcomeRaw(o);
+  const messages = [
+    { t: 'welcome', v: n, time: n, can: ['command', 'approve'], n, snapshot, alerts: { key: 'k'.repeat(87), kinds: ['decision', 'failure', 'delivery'], stopped: false } },
+    { t: 'update', n, change: { agents: 'x'.repeat(VIEW_BYTES - 2) } }
+  ];
+  for (const message of messages) {
+    // Noise adds a tag of 16 bytes.
+    const payload = new Uint8Array(bytesOf(message) + 16);
+    const frame = encodeRelayFrame({ channelId: 'c'.repeat(64), connection: 2 ** 48 - 1, kind: 'data', payload });
+    assert.ok(frame.byteLength <= FRAME, `${message.t}: ${frame.byteLength}`);
+  }
+});
+
+test('finished jobs go first, by when they closed, and open ones stay whole', (t) => {
+  const finished = saved(1, 100, 'delivered');
+  // The first in the list closed last.
+  finished[0].closedAt = minute(5000);
+  const o = holding([...finished, ...saved(101, 100, 'open')]);
+  const { snapshot } = welcome(o);
+  assert.ok(bytesOf(snapshot) <= VIEW_BYTES);
+  const left = snapshot.jobs.filter((j) => j.state !== 'open');
+  t.diagnostic(`${left.length} of 100 finished jobs beside 100 open ones`);
+  assert.ok(left.length > 1 && left.length < 100, `${left.length} left`);
+  assert.deepEqual(ids({ jobs: left }), ['job-1', ...finished.slice(101 - left.length).map((j) => j.id)]);
+  assert.deepEqual(snapshot.jobs.filter((j) => j.state === 'open').map((j) => j.title), o.jobs.slice(100).map((j) => j.title));
+});
+
+test('with no finished job left, long texts are cut, the oldest first, before any open job goes', () => {
+  const o = holding([...saved(1, 20, 'delivered'), ...saved(21, 210, 'open')]);
+  // No history has anything to take out, or that would go first.
+  for (const job of o.jobs) job.events.splice(4);
+  assert.ok(bytesOf(o.jobs.slice(20)) > VIEW_BYTES);
+  const { snapshot } = welcome(o);
+  assert.ok(bytesOf(snapshot) <= VIEW_BYTES);
+  assert.deepEqual(ids(snapshot), o.jobs.slice(20).map((j) => j.id), 'every open job, and no finished one');
+  const [first, last] = [snapshot.jobs[0], snapshot.jobs.at(-1)];
+  assert.ok(first.title.startsWith('job-21 ') && first.title.endsWith('…') && first.pieces[0].title.endsWith('…'));
+  assert.equal(last.title, o.jobs.at(-1).title);
+});
+
+test('400 open jobs: the oldest that nobody waits for go, and nothing that waits for the person', () => {
+  const jobs = saved(1, 400, 'open');
+  const said = `…${JA}`;
+  jobs[0].asks = { at: minute(1), by: 'god', text: said };
+  jobs[1].stopped = ['pig'];
+  jobs[2].pieces[0] = { ...jobs[2].pieces[0], state: 'blocked', question: true };
+  jobs[4].pieces[0] = { ...jobs[4].pieces[0], owner: 'shark', state: 'working' };
+  const input = { command: 'x'.repeat(5000) };
+  const held = { id: 'approval-1', digest: 'd', agent: 'shark', engine: 'claude', cwd: '/x', tool: 'Bash', input, at: 1, until: 2 };
+  const o = holding(jobs, { approvals: { list: () => [held], onChange: () => () => {} }, turn: () => 'job-6' });
+  const ref = { q: JA.repeat(3) };
+  o.cards = [{ id: 'C-1', title: 't', assignee: 'pig', humanQA: [{ q: 'a'.repeat(900), a: JA.repeat(3) }, { q: ref.q }] }];
+  const needs = [
+    { id: 'need-1', kind: 'terminal', job: 'job-4', why: 'not-taken', since: 1 },
+    { id: 'need-2', kind: 'approval', agent: 'shark', approval: 'approval-1', since: 1 }
+  ];
+  o.attention.set({ agents: {}, needs, people: 2 });
+
+  const { snapshot } = welcome(o, ['command', 'approve']);
+  assert.ok(bytesOf(snapshot) <= VIEW_BYTES);
+  assert.deepEqual(ids(snapshot).slice(0, 6), ['job-1', 'job-2', 'job-3', 'job-4', 'job-5', 'job-6']);
+  const rest = ids(snapshot).slice(6);
+  assert.ok(rest.length > 100 && rest.length < 394, `${rest.length} more`);
+  assert.deepEqual(rest, jobs.slice(400 - rest.length).map((j) => j.id), 'the newest of the others');
+  assert.equal(snapshot.jobs[0].asks.text, said);
+  assert.deepEqual(snapshot.needs, needs);
+  assert.equal(snapshot.people, 2);
+  assert.deepEqual(snapshot.approvals[0].action.input, input);
+  assert.equal(snapshot.questions[0].q, ref.q);
+  assert.equal(snapshot.questions[0].ref.q, ref.q);
+  assert.ok(snapshot.questions[0].earlier[0].a.endsWith('…'), 'an earlier answer is only for reading');
+  assert.deepEqual(o.lines, []);
+});
+
+/** A job's history: `count` events, a stop at each of these places. */
+const history = (id, count, ...stops) => Array.from({ length: count }, (_, seq) => (
+  { seq, at: minute(seq), job: id, piece: `${id}-p`, agent: 'pig', ...(stops.includes(seq) ? { kind: 'stopped' } : { kind: 'assigned', from: 'god' }) }));
+const seqs = (job) => job.events.map((e) => e.seq);
+
+test('25 stopped jobs with 100 events each reach the phone, with all it takes to go on with them', () => {
+  const o = holding(saved(1, 25, 'open', { stopped: ['pig'] }));
+  for (const job of o.jobs) job.events = history(job.id, 100, 10, 50);
+  const { snapshot } = welcome(o);
+  assert.ok(bytesOf(snapshot) <= VIEW_BYTES, `${bytesOf(snapshot)} bytes`);
+  assert.deepEqual(o.lines, []);
+  assert.deepEqual(ids(snapshot), o.jobs.map((j) => j.id));
+  assert.deepEqual(seqs(snapshot.jobs[0]), [0, 50, 97, 98, 99], 'the first, the last three and the last stop');
+  assert.equal(snapshot.jobs.at(-1).events.length, 100, 'no more are shortened than it takes');
+  for (const [i, job] of snapshot.jobs.entries()) {
+    assert.deepEqual(job.stopped, { agents: ['pig'], seq: 50 });
+    assert.equal(job.title, o.jobs[i].title, 'no text was cut');
+  }
+});
+
+test('histories go in this order: finished jobs, open ones, then those that wait for the person', () => {
+  const o = holding([...saved(1, 3, 'open', { stopped: ['pig'] }), ...saved(4, 3, 'open'), ...saved(7, 3, 'delivered')]);
+  const lengths = (count) => {
+    for (const job of o.jobs) job.events = history(job.id, count, count - 1);
+    return welcome(o).snapshot.jobs.map((j) => (j.events.length === count ? 'whole' : j.events.length));
+  };
+  // Room for less than 8 of the 9 histories, then for less than 5 and for less than 2 of the open jobs' 6.
+  const each = bytesOf(welcomeRaw(o).jobs[0].events) / 5;
+  const per = (jobs) => Math.ceil(VIEW_BYTES / each / jobs);
+  assert.deepEqual(lengths(per(8)), [...Array(6).fill('whole'), 4, 4, 'whole']);
+  assert.deepEqual(lengths(per(5)), ['whole', 'whole', 'whole', 4, 4, 'whole']);
+  assert.deepEqual(lengths(per(2)), [4, 4, 'whole', 4, 4, 4]);
+});
+
+test('an open job that is shortened and still too long has its texts cut too, and is written no more than twice', () => {
+  const o = holding(saved(1, 400, 'open'));
+  for (const job of o.jobs) job.events = history(job.id, 30, 12);
+  const written = new Map();
+  const real = JSON.stringify;
+  JSON.stringify = (v, ...rest) => { if (v?.job?.id) written.set(v.job.id, (written.get(v.job.id) ?? 0) + 1); return real(v, ...rest); };
+  let snapshot;
+  try { snapshot = welcomeRaw(o); } finally { JSON.stringify = real; }
+  assert.ok(Math.max(...written.values()) <= 2);
+  assert.ok(bytesOf(snapshot) <= VIEW_BYTES);
+  assert.ok(snapshot.jobs.every((j) => j.title.endsWith('…')));
+  assert.deepEqual(seqs(snapshot.jobs[0]), [0, 12, 27, 28, 29]);
+  // The size was counted right: one more job would not have fitted.
+  assert.ok(bytesOf(snapshot) + bytesOf(snapshot.jobs[0]) + 1 > VIEW_BYTES);
+});
+
+test('after a shortened snapshot, a job left out stays out of the updates, and comes back when there is room', () => {
+  const o = holding(saved(1, 400, 'open'));
+  const p = phone(o);
+  const start = ids(p.has);
+  assert.ok(!start.includes('job-1') && !start.includes('job-2'));
+  const same = (why) => {
+    assert.ok(!p.missed, why);
+    assert.ok(bytesOf(p.has) <= VIEW_BYTES, why);
+    assert.deepEqual(byId(p.has), byId(fresh(o)), why);
+  };
+
+  o.jobs[0].title = 'job-1 renamed';
+  settle(o);
+  assert.deepEqual(p.sent, [], 'one left out changed, and the phone hears nothing');
+
+  o.jobs.push(...saved(401, 1, 'open'));
+  settle(o);
+  assert.ok(p.sent.some((c) => c.job?.id === 'job-401'));
+  assert.ok(p.sent.some((c) => c.dropJob === start[0]), 'the oldest makes room for it');
+  assert.ok(p.sent.some((c) => c.office?.left === 401 - p.has.jobs.length), 'and is counted');
+  assert.ok(p.sent.every((c) => c.dropJob || c.job || c.office), 'and never as finished');
+  assert.ok(p.sent.every((c) => !c.job || c.job.state === 'open'));
+  same('one more');
+
+  // It now waits for the person, so it comes back, whatever its age.
+  o.jobs[0].asks = { at: minute(1), by: 'god', text: 'これでいいですか？' };
+  settle(o);
+  assert.ok(ids(p.has).includes('job-1'));
+  same('one that asks');
+
+  o.jobs.splice(100);
+  settle(o);
+  assert.equal(p.has.jobs.length, 100);
+  assert.ok(p.has.jobs.every((j) => j.title === o.jobs.find((x) => x.id === j.id).title), 'and its texts are whole again');
+  assert.deepEqual(p.has.office, { name: 'Dog Tech', lang: 'ja' }, 'and nothing is said to be left out');
+  same('room again');
+});
+
+test('a view that is too large with only what waits for the person is sent whole, and said once', () => {
+  const o = holding(saved(1, 100, 'open', { asks: { at: minute(1), by: 'god', text: JA.repeat(9) } }));
+  const p = phone(o);
+  assert.equal(p.has.jobs.length, 100);
+  settle(o);
+  o.jobs[0].asks.text += '。';
+  settle(o);
+  assert.equal(o.lines.length, 1);
+  assert.match(o.lines[0], /too large/);
+  assert.ok(!o.lines[0].includes('job-'));
+});
+
+test('each job is written once for the size, and at most once more when its texts are cut', () => {
+  const o = holding(saved(1, 400, 'open'));
+  let written = 0;
+  const real = JSON.stringify;
+  JSON.stringify = (v, ...rest) => { if (v?.job?.id) written++; return real(v, ...rest); };
+  try { o.view.snapshotFor(PHONE, []); } finally { JSON.stringify = real; }
+  assert.ok(written >= 400 && written <= 800, `${written} written`);
 });

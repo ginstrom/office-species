@@ -24,7 +24,8 @@ import {
   takeChange,
   takeChannelFrames,
   takeFrames,
-  takeHandshake
+  takeHandshake,
+  takeReset
 } from './admission';
 import type { RelayEnv } from './env';
 import { emitMetric } from './metrics';
@@ -575,8 +576,9 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     if (!inst) {
       return jsonResponse({ error: 'unauthorized' }, 401);
     }
-    const refusal = this.refuseChange();
-    if (refusal) return refusalResponse(refusal);
+    const taken = takeReset(this.readCounts(), readLimits(this.env), Date.now());
+    if (!taken.ok) return refusalResponse(taken.refusal);
+    this.writeCounts(taken.counts);
 
     let closedCount = 0;
     for (const ws of this.ctx.getWebSockets()) {
@@ -709,10 +711,11 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     const counts = this.readCounts();
     const now = Date.now();
     const limits = readLimits(this.env);
+    const open = this.ctx.getWebSockets(`ch:${channelId}`).filter((ws) => !readAttachment(ws)?.ended).length;
     const refusal =
       frameRefusal(counts, limits, now) ??
       channelFrameRefusal(counts, limits, role, channelId, now) ??
-      socketRefusal(role, this.ctx.getWebSockets(`ch:${channelId}`).length);
+      socketRefusal(role, open);
     if (refusal) return refusal;
     const taken = takeHandshake(counts, role, channelId, now);
     if (!taken.ok) return taken.refusal;

@@ -33,6 +33,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 function switches(over = {}) {
   let view = { link: 'idle', alerts: null };
   const listeners = new Set();
+  const replaced = new Set();
   const timers = new Map();
   let next = 0;
   const env = {
@@ -46,6 +47,8 @@ function switches(over = {}) {
       view = { ...view, ...changes };
       for (const cb of [...listeners]) cb();
     },
+    /** Paired with another computer in place of this one. */
+    replaced() { env.set({ link: 'connecting', alerts: null }); for (const cb of [...replaced]) cb(); },
     /** The office's `welcome`. */
     welcome(kinds = [], stopped = false) { env.set({ link: 'connected', alerts: { key: 'office-key', kinds, stopped } }); },
     timePasses() { for (const [id, cb] of [...timers]) if (timers.delete(id)) cb(); }
@@ -54,6 +57,7 @@ function switches(over = {}) {
     connection: {
       view: () => view,
       subscribe: (cb) => { listeners.add(cb); return () => listeners.delete(cb); },
+      onReplaced: (cb) => { replaced.add(cb); return () => replaced.delete(cb); },
       setAlerts: (kinds, subscription) => env.sent.push([kinds, subscription])
     },
     platform: env.platform,
@@ -260,6 +264,47 @@ test('forgetting the office drops the subscription, and a phone that can\'t stil
   await env.alerts.forget();
 });
 
+test('another computer in place of this one drops the subscription before alerts can be turned on for it', async () => {
+  for (const end of ['resolve', 'reject', 'throws', 'never']) {
+    const env = switches();
+    env.welcome(['decision']);
+    let finish;
+    env.unsubscribe = () => {
+      env.dropped++;
+      if (end === 'throws') throw new Error('x');
+      return new Promise((resolve, reject) => { finish = { resolve, reject }[end]; });
+    };
+    env.replaced();
+    assert.equal(env.dropped, 1, end);
+    env.welcome();
+    if (end !== 'throws') {
+      // One made now would be dropped with the old one.
+      env.alerts.set('delivery', true);
+      assert.deepEqual(env.asked, [], end);
+      if (finish) finish(new Error('x'));
+      else env.timePasses();
+    }
+    await tick();
+    await tick();
+    assert.equal(env.state().busy, false, end);
+    env.alerts.set('delivery', true);
+    await tick();
+    assert.deepEqual(env.sent, [[['delivery'], SUB]], end);
+  }
+});
+
+test('an answer to turning alerts on for the last computer isn\'t sent to the next', async () => {
+  let answer;
+  const env = switches({ askForAlerts: () => new Promise((resolve) => { answer = resolve; }) });
+  env.welcome();
+  env.alerts.set('decision', true);
+  env.replaced();
+  env.welcome();
+  answer({ ok: true, subscription: SUB });
+  await tick();
+  assert.deepEqual(env.sent, []);
+});
+
 test('alerts offer dismissal persists and resets on forget, and set() ignores offline clicks', async () => {
   let stored;
   const env = switches({
@@ -269,6 +314,7 @@ test('alerts offer dismissal persists and resets on forget, and set() ignores of
     connection: {
       view: () => ({ link: 'offline', alerts: { key: 'k', kinds: [], stopped: false } }),
       subscribe: () => () => {},
+      onReplaced: () => () => {},
       setAlerts: () => { env.sent.push('unexpected'); }
     },
     platform: env.platform,
@@ -402,7 +448,7 @@ function memoryStorage() {
   };
 }
 
-function relayPhoneHarness(t, relayOrigin, { pushService, kind = 'android', platformOver = {} } = {}) {
+function relayPhoneHarness(t, relayOrigin, { pushService, kind = 'android', platformOver = {}, unsubscribe } = {}) {
   const sockets = [];
   const storage = memoryStorage();
   const sentFrames = [];
@@ -457,6 +503,7 @@ function relayPhoneHarness(t, relayOrigin, { pushService, kind = 'android', plat
     isOnline: () => true,
     reload: { once: () => false, done() {} }
   });
+  let dropped = 0;
   let sub = pushService.subscription(kind === 'ios' ? 'web.push.apple.com' : 'fcm.googleapis.com');
   const alerts = new PhoneAlerts({
     connection,
@@ -468,7 +515,7 @@ function relayPhoneHarness(t, relayOrigin, { pushService, kind = 'android', plat
     clock: { setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; }, clearTimeout },
     visible: () => true,
     clear: () => cleared.push(Date.now()),
-    unsubscribe: async () => { sub = null; }
+    unsubscribe: () => { dropped++; return (unsubscribe ?? (async () => { sub = null; }))(); }
   });
   t.after(() => {
     connection.stop();
@@ -481,6 +528,7 @@ function relayPhoneHarness(t, relayOrigin, { pushService, kind = 'android', plat
     sentFrames,
     cleared,
     sub: () => sub,
+    dropped: () => dropped,
     async pairFromUrl(url) {
       const cap = captureAndStripInvitation(url, () => {});
       assert.equal(cap.error, null);
@@ -490,6 +538,51 @@ function relayPhoneHarness(t, relayOrigin, { pushService, kind = 'android', plat
     }
   };
 }
+
+test('pairing with another computer unsubscribes from the first one\'s alerts, and goes on if that fails', async (t) => {
+  const service = await createPushService();
+  t.after(() => service.close());
+  const { startStandinRelay } = await import('../relay/local/standin.mjs');
+  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN });
+  t.after(() => relay.close());
+
+  const desktop = async (name) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-app-replace-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+    const key = createKeyCipher(randomBytes(32));
+    const store = createDeviceStore({ dir, cipher: () => key, now: Date.now, log: () => {} });
+    store.setKeys({ push: makePushKeys() });
+    const sessions = createSessions({
+      store, office: () => name, run: 'run-1', origin: () => PWA_ORIGIN, lang: () => 'en',
+      snapshotFor: () => ({ n: 1, snapshot: { office: { name, lang: 'en' }, people: 0, needs: [], questions: [], approvals: [], jobs: [], agents: [], controls: [], features: { claude: null, codex: null } } }),
+      now: Date.now, log: () => {}
+    });
+    t.after(sessions.attach());
+    const client = createRelayClient({ store, sessions, pingIntervalMs: 0, now: Date.now, log: () => {} });
+    t.after(() => client.stop('quit'));
+    assert.equal((await client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN })).ok, true);
+    await client.start();
+    await until('desktop connected', () => client.status() === 'connected');
+    return {
+      async pair(phone) {
+        const { url } = await client.createInvitation('en');
+        await phone.pairFromUrl(url);
+        store.confirm((await until('waiting', () => store.waiting())).request, 'Phone');
+        await until(`connected to ${name}`, () => phone.connection.view().link === 'connected' && phone.connection.view().snapshot?.office.name === name);
+      }
+    };
+  };
+  const a = await desktop('office-a');
+  const b = await desktop('office-b');
+  for (const unsubscribe of [undefined, async () => { throw new Error('x'); }, () => { throw new Error('x'); }]) {
+    const phone = relayPhoneHarness(t, relay.relayOrigin, { pushService: service, unsubscribe });
+    await a.pair(phone);
+    assert.equal(phone.dropped(), 0, 'a first pairing replaces nothing');
+    await b.pair(phone);
+    assert.equal(phone.dropped(), 1);
+    if (!unsubscribe) assert.equal(phone.sub(), null);
+  }
+});
 
 test('relay Web Push flow: encrypted subscription exchange, fixed PWA origin, stale alert, removal stop, and iOS replace flow', async (t) => {
   const service = await createPushService();
@@ -669,6 +762,7 @@ test('the address of an alert', () => {
 
 test('an alert opens what it was about, or the page that says it is over', () => {
   const snapshot = {
+    office: { name: 'Mac', lang: 'en' },
     needs: [
       { id: 'need-q', kind: 'question' }, { id: 'need-t', kind: 'terminal', agent: 'pig' }, { id: 'need-h', kind: 'held', agent: 'a b' }
     ],
@@ -683,6 +777,10 @@ test('an alert opens what it was about, or the page that says it is over', () =>
   assert.equal(to({ need: 'need-gone', job: 'job-1' }), '#/job/job-1');
   assert.equal(to({ need: 'need-gone' }), '#/question/need-gone');
   assert.equal(to({ job: 'job-gone' }), '#/job/job-gone');
+  // The office was too large to show every job: the job's page says so.
+  const shortened = { ...snapshot, office: { name: 'Mac', lang: 'en', left: 3 } };
+  assert.equal(openTarget({ alert: 'x', need: 'need-gone', job: 'job-gone' }, shortened), '#/job/job-gone');
+  assert.equal(openTarget({ alert: 'x', need: 'need-gone', job: 'job-gone' }, snapshot), '#/question/need-gone');
   assert.equal(to({}), '#/');
 });
 

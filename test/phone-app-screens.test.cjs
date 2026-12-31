@@ -132,27 +132,28 @@ test('QR invitation prompts to tap Connect when unpaired, and prompts to replace
   assert.match(checkHtml, /phone\.pair\.compare/);
 });
 
-test('relay and offline error states render in both EN and JA, and stale views keep actions disabled', () => {
-  const lookup = (obj, dotted) => dotted.split('.').reduce((acc, part) => (acc && typeof acc === 'object' ? acc[part] : undefined), obj);
-  const renderLang = (lang, view) => {
-    const dict = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/locales', lang, 'app.json'), 'utf8'));
-    const t = (key, vars = {}) => {
-      const raw = lookup(dict, key) ?? key;
-      return String(raw).replace(/\{\{(\w+)\}\}/g, (_, k) => String(vars[k] ?? ''));
-    };
-    globalThis.location = { hash: '' };
-    const { App } = loadTs('src/phone/App.tsx', {
-      'react-i18next': { useTranslation: () => ({ t, i18n: { language: lang } }) },
-      './faces': { Face: () => null },
-      '../faces': { Face: () => null },
-      './i18n': { speak: async () => {}, setBear() {}, flavorNow: () => ({}) },
-      '../i18n': { flavorNow: () => ({}) },
-      './platform': { platform: { kind: 'android', install: () => ({ state: 'ready', steps: [] }) } }
-    });
-    const state = { ready: true, device: 'd1', name: 'Phone', storage: 'ok', link: 'connected', closed: null, lastContact: Date.UTC(2026, 0, 1, 12, 0), snapshot, can: [], lang, offset: 0, pairing: null, ...view };
-    return renderToStaticMarkup(React.createElement(App, { connection: { view: () => state, subscribe: () => () => {} } }));
+const lookup = (obj, dotted) => dotted.split('.').reduce((acc, part) => (acc && typeof acc === 'object' ? acc[part] : undefined), obj);
+/** The app with a language's real words. */
+const renderLang = (lang, view, hash = '') => {
+  const dict = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/locales', lang, 'app.json'), 'utf8'));
+  const t = (key, vars = {}) => {
+    const raw = lookup(dict, key) ?? key;
+    return String(raw).replace(/\{\{(\w+)\}\}/g, (_, k) => String(vars[k] ?? ''));
   };
+  globalThis.location = { hash };
+  const { App } = loadTs('src/phone/App.tsx', {
+    'react-i18next': { useTranslation: () => ({ t, i18n: { language: lang } }) },
+    './faces': { Face: () => null },
+    '../faces': { Face: () => null },
+    './i18n': { speak: async () => {}, setBear() {}, flavorNow: () => ({}) },
+    '../i18n': { flavorNow: () => ({}) },
+    './platform': { platform: { kind: 'android', install: () => ({ state: 'ready', steps: [] }) } }
+  });
+  const state = { ready: true, device: 'd1', name: 'Phone', storage: 'ok', link: 'connected', closed: null, lastContact: Date.UTC(2026, 0, 1, 12, 0), snapshot, can: [], lang, offset: 0, pairing: null, ...view };
+  return renderToStaticMarkup(React.createElement(App, { connection: { view: () => state, subscribe: () => () => {} } }));
+};
 
+test('relay and offline error states render in both EN and JA, and stale views keep actions disabled', () => {
   for (const [lang, expectedDesktop, expectedRelay, expectedRemoved] of [
     ['en', /Can&#x27;t reach your computer\. Check that it&#x27;s awake and Office Species is open\./, /relay service is temporarily unavailable/i, /This phone has been removed/],
     ['ja', /パソコンに接続できません。スリープしておらず、Office Species が開いているか確認してください。/, /中継サービスに一時的に接続できません/, /このスマホは登録を解除されました/]
@@ -166,9 +167,37 @@ test('relay and offline error states render in both EN and JA, and stale views k
     assert.match(quotaHtml, lang === 'en' ? /busy right now/i : /混み合っています/, lang);
     const removedHtml = renderLang(lang, { device: null, snapshot: null, link: 'removed' });
     assert.match(removedHtml, expectedRemoved, lang);
+    // Refused by the relay: it may have been removed, and forgetting the office is at hand.
+    const refusedHtml = renderLang(lang, { link: 'refused' });
+    assert.match(refusedHtml, lang === 'en' ? /Can&#x27;t reach this computer\. If this phone was removed on the computer, pair it again\./ : /このパソコンに接続できません。パソコンでこのスマホを削除した場合は、もう一度ペアリングしてください。/, lang);
+    assert.match(refusedHtml, /class="old"/, lang);
+    const forget = lang === 'en' ? /<button[^>]*>Forget this office<\/button>/ : /<button[^>]*>このオフィスを忘れる<\/button>/;
+    assert.match(refusedHtml, forget, lang);
+    assert.doesNotMatch(relayHtml, forget, lang);
     const offlineHtml = renderLang(lang, { link: 'offline' });
     assert.match(offlineHtml, lang === 'en' ? /Last contact/ : /最終接続/, lang);
     assert.match(offlineHtml, /class="old"/, lang);
+  }
+});
+
+test('a job the phone was not sent may still be on the computer, and the jobs list says once how many there are', () => {
+  const shortened = { ...snapshot, office: { ...snapshot.office, left: 48 } };
+  for (const [lang, over, tooLarge, count] of [
+    ['en', /It finished or was removed/, /too large to show everything on the phone\. This job may still be on the computer/, /Jobs not shown on this phone: 48/g],
+    ['ja', /終わったか、削除されました/, /スマホにはすべてを表示できません。この案件は、まだパソコンにあるかもしれません/, /スマホに表示していない案件：48件/g]
+  ]) {
+    const missing = renderLang(lang, { snapshot: shortened }, '#/job/job-1');
+    assert.match(missing, tooLarge, lang);
+    assert.doesNotMatch(missing, over, lang);
+    for (const office of [snapshot.office, { ...snapshot.office, left: 0 }]) {
+      const gone = renderLang(lang, { snapshot: { ...snapshot, office } }, '#/job/job-1');
+      assert.match(gone, over, lang);
+      assert.doesNotMatch(gone, tooLarge, lang);
+      assert.doesNotMatch(renderLang(lang, { snapshot: { ...snapshot, office } }), /not shown on this phone|表示していない案件/, lang);
+    }
+    // Only jobs are left out: an agent or a question that isn't there is over.
+    for (const hash of ['#/agent/nobody', '#/question/none']) assert.match(renderLang(lang, { snapshot: shortened }, hash), over, `${lang} ${hash}`);
+    assert.equal(renderLang(lang, { snapshot: shortened }).match(count)?.length, 1, lang);
   }
 });
 
@@ -194,7 +223,7 @@ function page(hash, view = {}, sent = []) {
   const html = render({ state: 'optional', steps: [] }, { snapshot: office, can: ['command'], ...view }, {
     hash,
     commands: (state) => (commands = new PhoneCommands({
-      connection: { view: () => state, subscribe: () => () => {}, onOutcome: () => () => {}, send: () => true, kept: () => sent, keepOpen: async () => {} },
+      connection: { view: () => state, pairing: () => (state.device === null ? null : { deviceId: state.device, devicePublicKey: 'key-1' }), subscribe: () => () => {}, onOutcome: () => () => {}, send: () => true, kept: () => sent, keepOpen: async () => {} },
       now: () => 0, newId: () => 'made-up-id'
     }))
   });

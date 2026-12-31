@@ -12,7 +12,7 @@ import {
   negotiatePhoneVersion, readFromPhone, signedText,
   type FromOffice, type FromPhone, type Permission, type PhoneSnapshot
 } from '../../shared/phone/protocol';
-import { samePublicKey, type DeviceChange, type DeviceStore } from './devices';
+import { samePublicKey, type DeviceChange, type DeviceStore, type PhoneDevice } from './devices';
 
 export interface PhoneSession {
   device: string;
@@ -90,6 +90,30 @@ interface Conn {
   publicKey?: string;
   session?: PhoneSession;
   front: boolean;
+  /** It said more than it may. Only its stops are still heard, until the next tick closes it. */
+  over: boolean;
+}
+
+/** What a phone may still say, as of `at`. */
+interface Allowance { left: number; at: number }
+
+function refilled(a: Allowance, now: number): Allowance {
+  const back = (Math.max(0, now - a.at) / 1000) * PHONE_LIMITS.messagesPerSecond;
+  return { left: Math.min(PHONE_LIMITS.messageBurst, a.left + back), at: now };
+}
+
+/** Would storing these leave the phone's alerts as they are? An address that is refused is never the stored one. */
+function sameAlerts(stored: PhoneDevice['alerts'], m: Extract<FromPhone, { t: 'alerts' }>): boolean {
+  const kinds = new Set(m.kinds);
+  const a = stored.subscription;
+  const b = m.subscription;
+  const samePlace = a && b
+    ? a.endpoint === b.endpoint && (a.expirationTime ?? null) === (b.expirationTime ?? null)
+      && a.keys?.p256dh === b.keys?.p256dh && a.keys?.auth === b.keys?.auth
+    : !a && !b;
+  // Stopped lasts only while there is no address: see `takeAlertMessage`.
+  const sameStopped = !stored.stopped || (!b && kinds.size > 0);
+  return samePlace && sameStopped && kinds.size === stored.kinds.length && stored.kinds.every((k) => kinds.has(k));
 }
 
 export function createSessions(deps: SessionsDeps): Sessions {
@@ -99,6 +123,8 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const conns = new Set<Conn>();
   const connects = new Map<string, number[]>();
   const failures = new Map<string, { count: number; until: number; at: number }>();
+  /** By device, not by connection: connecting again gives nothing back. */
+  const allowances = { messages: new Map<string, Allowance>(), stops: new Map<string, Allowance>() };
   const messageListeners = new Set<(s: PhoneSession, m: PhoneRequest) => void>();
   const sessionListeners = new Set<() => void>();
 
@@ -236,6 +262,22 @@ export function createSessions(deps: SessionsDeps): Sessions {
     return negotiatePhoneVersion({ v: obj.v, minV: typeof obj.minV === 'number' ? obj.minV : undefined }, SUPPORTED_PHONE_PROTOCOL) === null;
   }
 
+  /** May the phone say this now? Counts it if so. */
+  function allowed(c: Conn, device: string, m: FromPhone): boolean {
+    const stop = m.t === 'command' && m.do.a === 'stop';
+    if (c.over && !stop) return false;
+    const kind = stop ? allowances.stops : allowances.messages;
+    const a = refilled(kind.get(device) ?? { left: PHONE_LIMITS.messageBurst, at: now() }, now());
+    const ok = a.left >= 1;
+    if (ok) a.left--;
+    kind.set(device, a);
+    if (!ok && !c.over) {
+      c.over = true;
+      log('[phone] a phone said too much at once, and is closed');
+    }
+    return ok;
+  }
+
   function receive(c: Conn, text: string): void {
     if (c.state === 'done') return;
     let parsed: unknown;
@@ -255,6 +297,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     }
     if (!m || m.t === 'auth') return end(c);
     const { session } = c;
+    if (session && !allowed(c, session.device, m)) return;
     // Visibility is updated only when the phone sends `front` on transitions.
     if (m.t === 'front') {
       if (c.front === m.visible) return;
@@ -263,6 +306,10 @@ export function createSessions(deps: SessionsDeps): Sessions {
       return;
     }
     if (!session) return end(c);
+    if (m.t === 'alerts') {
+      const device = store.get(session.device);
+      if (device && sameAlerts(device.alerts, m)) return;
+    }
     tell(messageListeners, session, m);
   }
 
@@ -303,7 +350,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       const office = deps.office();
       const c: Conn = {
         address, link, state: 'hello', nonce: randomBytes(32).toString('base64url'), office,
-        openedAt: now(), version: PHONE_PROTOCOL, authContext, front: false
+        openedAt: now(), version: PHONE_PROTOCOL, authContext, front: false, over: false
       };
       conns.add(c);
       send(c, { t: 'hello', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, office, run: deps.run, nonce: c.nonce, lang: deps.lang() });
@@ -319,6 +366,11 @@ export function createSessions(deps: SessionsDeps): Sessions {
       for (const c of [...conns]) {
         if (c.state === 'hello' && now() - c.openedAt >= PHONE_LIMITS.nonceMs) end(c);
         else if (c.state === 'session' && c.office !== currentOffice) end(c, { t: 'bye', why: 'off' });
+        // The phone comes back by itself after `quit`, waiting longer each time it can't connect.
+        else if (c.state === 'session' && c.over) end(c, { t: 'bye', why: 'quit' });
+      }
+      for (const kind of Object.values(allowances)) {
+        for (const [device, a] of kind) if (refilled(a, now()).left >= PHONE_LIMITS.messageBurst) kind.delete(device);
       }
       for (const [address, times] of connects) if (times.every((at) => now() - at >= MINUTE)) connects.delete(address);
       for (const [address, f] of failures) if (now() - f.at >= MINUTE && f.until <= now()) failures.delete(address);

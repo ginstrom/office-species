@@ -12,7 +12,9 @@ import type { Need } from '../../shared/attention';
 import { ENGINE_FEATURES, type EngineFeatureReport } from '../../shared/engineFeatures';
 import { jobLink, jobTitle, type Job, type JobEvent } from '../../shared/jobs';
 import { stageOf } from '../../shared/jobShow';
-import type { Change, Permission, PhoneAgent, PhoneApproval, PhoneControl, PhoneJob, PhoneSnapshot } from '../../shared/phone/protocol';
+import type { Change, Permission, PhoneAgent, PhoneApproval, PhoneControl, PhoneJob, PhoneQuestion, PhoneSnapshot } from '../../shared/phone/protocol';
+import { PHONE_LIMITS } from '../../shared/phone/limits';
+import { RELAY_FRAME_HEADER_BYTES } from '../../shared/phone/relayProtocol';
 import { redactSecrets as clean } from '../../shared/redactSecrets';
 import type { Registry, RegistryAgent } from '../hive';
 import type { ControlRegistry } from '../control';
@@ -75,6 +77,18 @@ const BURST_MS = 100;
 /** The least time between two looks at what the engines can do. */
 const PROBE_EVERY_MS = 10 * 60_000;
 
+/** What a frame has besides the message: its header, the longest channel ID and the tag Noise adds. */
+const FRAME_BYTES = RELAY_FRAME_HEADER_BYTES + 64 + 16;
+/** Room for a `welcome` or an `update` around the view: the longest, with a push key in it, is under 400. */
+const MESSAGE_BYTES = 512;
+/** The largest snapshot a phone is sent, as JSON. The relay client drops a frame over the relay's limit. */
+export const VIEW_BYTES = PHONE_LIMITS.relayFrameBytes - FRAME_BYTES - MESSAGE_BYTES;
+/** How much of a long text is kept in a view that's too large. */
+const CUT_CHARS = 40;
+/** How much of a job's history is kept in one: how it began, and how it went lately. */
+const FIRST_EVENTS = 1;
+const LAST_EVENTS = 3;
+
 /** Which run of an agent's terminal a command was meant for. */
 export const startOf = (terminalId: string, startedAt: number): string =>
   createHash('sha256').update(`${terminalId}\n${startedAt}`).digest('base64url').slice(0, 16);
@@ -89,13 +103,142 @@ function parts(s: PhoneSnapshot): Map<string, Change> {
     ['agents', { agents: s.agents }],
     ['controls', { controls: s.controls }],
     ['features', { features: s.features }],
-    ...s.jobs.map((job): [string, Change] => [`job:${job.id}`, { job }])
+    ...s.jobs.map((job): [string, Change] => [jobKey(job), { job }])
   ]);
 }
 
 /** Compared as it would be sent. */
 const written = (changes: Map<string, Change>): Map<string, string> =>
   new Map([...changes].map(([key, change]) => [key, JSON.stringify(change)]));
+
+const jobKey = (job: PhoneJob): string => `job:${job.id}`;
+
+/** A snapshot's size as JSON, from its parts: a job loses its `{"job":}`, the others their braces. */
+function sizeOf(text: Map<string, string>): number {
+  let bytes = '{"jobs":[]}'.length;
+  let jobs = 0;
+  for (const [key, part] of text) {
+    const job = key.startsWith('job:');
+    // Each of the others has a comma, and each job but the first.
+    bytes += Buffer.byteLength(part) - (job ? '{"job":}'.length : 2) + (job && !jobs ? 0 : 1);
+    if (job) jobs++;
+  }
+  return bytes;
+}
+
+function cut(text: string): string {
+  const letters = [...text];
+  return letters.length > CUT_CHARS ? `${letters.slice(0, CUT_CHARS - 1).join('')}…` : text;
+}
+
+/** The last stop stays too: it's what a stopped job waits for the person about. */
+function shortHistory(job: PhoneJob): PhoneJob {
+  const stop = job.events.map((e) => e.kind).lastIndexOf('stopped');
+  return { ...job, events: job.events.filter((_, i, all) => i < FIRST_EVENTS || i === stop || i >= all.length - LAST_EVENTS) };
+}
+
+/** What it asks the person stays whole. */
+const cutJob = (job: PhoneJob): PhoneJob => ({
+  ...job, title: cut(job.title), ...(job.result ? { result: cut(job.result) } : {}),
+  pieces: job.pieces.map((p) => ({ ...p, title: cut(p.title) }))
+});
+
+/** An open question stays whole, or it couldn't be answered. The ones before it are only for reading. */
+const cutEarlier = (q: PhoneQuestion): PhoneQuestion => ({ ...q, earlier: q.earlier.map((e) => ({ ...e, q: cut(e.q), a: cut(e.a) })) });
+
+/** Does this job wait for the person, or does somebody at work on it? The bear's current one counts too. */
+function waitsFor({ needs }: PhoneSnapshot): (job: PhoneJob) => boolean {
+  const named = new Set(needs.flatMap((n) => (n.job ? [n.job] : [])));
+  const waiting = new Set(needs.flatMap((n) => (n.agent ? [n.agent] : [])));
+  const held = (agent?: string): boolean => agent !== undefined && waiting.has(agent);
+  return (job) => named.has(job.id) || (job.state === 'open' && (
+    !!job.turn || !!job.asks || !!job.stopped || job.stage === 'question' || held(job.by)
+    || job.pieces.some((p) => p.question || ((p.state === 'working' || p.state === 'blocked') && held(p.owner)))));
+}
+
+interface Shown { snapshot: PhoneSnapshot; next: Map<string, Change>; text: Map<string, string>; tooLarge: boolean }
+
+/**
+ * The view as it's sent. One that's too large for the relay loses, until it fits, the middle of its finished
+ * jobs' histories, then its oldest finished jobs, then the middle of the open jobs' histories and last of those
+ * that wait for the person, then the ends of long texts, then the oldest open jobs that nobody waits for. A job
+ * left out is only absent: the phone hears `dropJob`, never an ending, and `office.left` counts them. Each job is
+ * written once, and once more if it's shortened.
+ */
+function toFit(whole: PhoneSnapshot): Shown {
+  const next = parts(whole);
+  const text = written(next);
+  let size = sizeOf(text);
+  if (size <= VIEW_BYTES) return { snapshot: whole, next, text, tooLarge: false };
+
+  const waits = waitsFor(whole);
+  const oldestFirst = (at: (j: PhoneJob) => string, jobs: PhoneJob[]): PhoneJob[] => jobs.sort((a, b) => at(a).localeCompare(at(b)));
+  const spare = whole.jobs.filter((j) => !waits(j));
+  /** The sizes of jobs with a shorter history, which are written again only once nothing more is taken from them. */
+  const unwritten = new Map<string, number>();
+  const bytesOf = (key: string): number => unwritten.get(key) ?? Buffer.byteLength(text.get(key)!);
+  const replace = (key: string, change: Change): void => {
+    const shorter = JSON.stringify(change);
+    size += Buffer.byteLength(shorter) - bytesOf(key);
+    next.set(key, change);
+    text.set(key, shorter);
+    unwritten.delete(key);
+  };
+  const shorten = (jobs: PhoneJob[]): void => {
+    for (const job of jobs) {
+      if (size <= VIEW_BYTES) return;
+      const short = shortHistory(job);
+      const kept = new Set(short.events);
+      // Each with its comma: the last event always stays.
+      const gone = job.events.reduce((sum, e) => sum + (kept.has(e) ? 0 : Buffer.byteLength(JSON.stringify(e)) + 1), 0);
+      if (!gone) continue;
+      const key = jobKey(job);
+      unwritten.set(key, bytesOf(key) - gone);
+      size -= gone;
+      next.set(key, { job: short });
+    }
+  };
+  let { office } = whole;
+  const leaveOut = (jobs: PhoneJob[]): void => {
+    for (const job of jobs) {
+      if (size <= VIEW_BYTES) return;
+      const key = jobKey(job);
+      // With its comma. The very last job has none, which leaves the size a byte too low: MESSAGE_BYTES has room.
+      size -= bytesOf(key) - '{"job":}'.length + 1;
+      next.delete(key);
+      text.delete(key);
+      unwritten.delete(key);
+      // Each time, since the number takes room too.
+      office = { ...office, left: (office.left ?? 0) + 1 };
+      replace('office', { office });
+    }
+  };
+
+  const finished = oldestFirst((j) => j.closedAt ?? j.openedAt, spare.filter((j) => j.state !== 'open'));
+  const open = oldestFirst((j) => j.openedAt, spare.filter((j) => j.state === 'open'));
+  shorten(finished);
+  leaveOut(finished);
+  shorten(open);
+  shorten(oldestFirst((j) => j.openedAt, whole.jobs.filter(waits)));
+  let { questions } = whole;
+  if (size > VIEW_BYTES && questions.some((q) => q.earlier.length)) {
+    questions = questions.map(cutEarlier);
+    replace('questions', { questions });
+  }
+  const left = (): PhoneJob[] => whole.jobs.flatMap((j) => {
+    const change = next.get(jobKey(j));
+    return change && 'job' in change ? [change.job] : [];
+  });
+  for (const job of oldestFirst((j) => j.openedAt, left())) {
+    if (size <= VIEW_BYTES) break;
+    replace(jobKey(job), { job: cutJob(job) });
+  }
+  leaveOut(open);
+  for (const key of unwritten.keys()) text.set(key, JSON.stringify(next.get(key)));
+
+  const jobs = left();
+  return { snapshot: { ...whole, office, questions, jobs }, next, text, tooLarge: size > VIEW_BYTES };
+}
 
 /** Whichever of these fields are there, the text ones without secrets. */
 const said = <K extends string>(from: Partial<Record<K, string>>, ...keys: K[]): Partial<Record<K, string>> =>
@@ -178,6 +321,8 @@ export function createOfficeView(deps: OfficeViewDeps): OfficeView {
   let probedAt: number | undefined;
   /** What each connected phone has, and the number of the last update it was sent. */
   const phones = new Map<string, { n: number; has: Map<string, string> }>();
+  /** Phones whose view is too large even when shortened. Said once, not with every change. */
+  const tooLarge = new Set<string>();
   const listeners = new Set<(changesFor: ChangesFor) => void>();
   let pending = false;
   let closed = false;
@@ -242,11 +387,21 @@ export function createOfficeView(deps: OfficeViewDeps): OfficeView {
     };
   }
 
+  /** The office as this phone is sent it. */
+  function shownTo(seen: ReturnType<typeof office>, device: string, can: readonly Permission[]): Shown {
+    const shown = toFit(fitted(seen, device, can));
+    if (!shown.tooLarge) tooLarge.delete(device);
+    else if (!tooLarge.has(device)) {
+      tooLarge.add(device);
+      log('[phone] what waits for the person is too large to send to a phone');
+    }
+    return shown;
+  }
+
   function updates(seen: ReturnType<typeof office>, device: string, can: readonly Permission[]): PhoneUpdate[] {
     const phone = phones.get(device);
     if (!phone) return [];
-    const next = parts(fitted(seen, device, can));
-    const text = written(next);
+    const { next, text } = shownTo(seen, device, can);
     const changes: Change[] = [...phone.has.keys()].filter((key) => !text.has(key)).map((key) => ({ dropJob: key.slice('job:'.length) }));
     for (const [key, change] of next) if (phone.has.get(key) !== text.get(key)) changes.push(change);
     phone.has = text;
@@ -296,8 +451,8 @@ export function createOfficeView(deps: OfficeViewDeps): OfficeView {
   return {
     snapshotFor(device, can) {
       void probe();
-      const snapshot = fitted(office(), device, can);
-      phones.set(device, { n: 0, has: written(parts(snapshot)) });
+      const { snapshot, text } = shownTo(office(), device, can);
+      phones.set(device, { n: 0, has: text });
       return { n: 0, snapshot };
     },
     onChange(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
@@ -308,6 +463,7 @@ export function createOfficeView(deps: OfficeViewDeps): OfficeView {
       for (const stop of stops) stop();
       listeners.clear();
       phones.clear();
+      tooLarge.clear();
     }
   };
 }

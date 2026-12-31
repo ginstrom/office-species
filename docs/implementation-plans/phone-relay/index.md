@@ -22,9 +22,9 @@ Ryan decided that native iOS and Android apps replace the hosted phone web page,
 - **The relay stays:** the Worker and the desktop's side of it.
 - **Stopped, because the hosted page is being replaced:** its deployment on Cloudflare Pages, the service worker rollback drill, the hosted docs and guides, and the sign-off of the hosted code. That sign-off was never given.
 - **Waits for the native apps:** the user guides, the README and the changelog; the checks on real phones and the novice pilot; the old-version check; converting `tools/live-approval.cjs`; and approvals from a phone, which stay off (`REMOTE_APPROVALS` is `false`).
-- **Still open for the relay itself:** a first deploy to staging with its load test, access-log and idle-cost checks, and the Linux runs.
+- **Still open for the relay itself:** the access-log and idle-cost checks on staging, a production deploy, and the Linux runs.
 - 0.2.0 waits for the native apps. Their design isn't part of this plan.
-- Nothing in this plan was ever deployed.
+- The relay runs on staging since 31 December 2026, deployed from the native apps' branch with this branch's Worker as of `4209590`. Production was never deployed. Later Worker changes read what staging has stored.
 
 ## Scope
 

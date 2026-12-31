@@ -79,6 +79,21 @@ function Alerts({ alerts, connected, kind, install }: {
   );
 }
 
+/** Forgetting the office, asked twice. */
+export function Forget({ forget }: { forget: () => void }) {
+  const { t } = useTranslation();
+  const [sure, setSure] = useState(false);
+  return sure ? (
+    <div className="notice">
+      <p>{t('phone.settings.forgetSure')}</p>
+      <button type="button" onClick={forget}>{t('phone.settings.forgetYes')}</button>
+      <button type="button" onClick={() => setSure(false)}>{t('common.cancel')}</button>
+    </div>
+  ) : (
+    <button type="button" onClick={() => setSure(true)}>{t('phone.settings.forget')}</button>
+  );
+}
+
 export function Settings({ view, kind, install, forget, alerts }: {
   view: PhoneView;
   kind: PhonePlatform['kind'];
@@ -87,7 +102,6 @@ export function Settings({ view, kind, install, forget, alerts }: {
   alerts?: AlertSwitches;
 }) {
   const { t } = useTranslation();
-  const [sure, setSure] = useState(false);
   const steps = kind === 'other' ? null : STEPS[kind];
   return (
     <article>
@@ -110,15 +124,7 @@ export function Settings({ view, kind, install, forget, alerts }: {
           <details><summary>{t('phone.settings.remove')}</summary><Steps ids={steps.remove} /></details>
         </>
       )}
-      {sure ? (
-        <div className="notice">
-          <p>{t('phone.settings.forgetSure')}</p>
-          <button type="button" onClick={forget}>{t('phone.settings.forgetYes')}</button>
-          <button type="button" onClick={() => setSure(false)}>{t('common.cancel')}</button>
-        </div>
-      ) : (
-        <button type="button" onClick={() => setSure(true)}>{t('phone.settings.forget')}</button>
-      )}
+      <Forget forget={forget} />
     </article>
   );
 }

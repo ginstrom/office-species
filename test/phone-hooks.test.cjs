@@ -3,7 +3,12 @@
 // carries it was written to an engine that honors it.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { EventEmitter } = require('node:events');
+const { EventEmitter, once } = require('node:events');
+const fs = require('node:fs');
+const http = require('node:http');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
 const loadTs = require('./load-ts.cjs');
 
 const { HookServer } = loadTs('src/core/hookServer.ts');
@@ -26,20 +31,20 @@ function office() {
 }
 
 /** One shim connection, as `serve` sees it. */
-function socketHook(server, payload, { closed = false } = {}) {
+function socketHook(server, payload, { closed = false, error } = {}) {
   const conn = new EventEmitter();
   let reply;
   conn.destroyed = closed;
-  conn.end = (data, cb) => { reply = JSON.parse(data); cb?.(); };
+  conn.end = (data, cb) => { reply = JSON.parse(data); cb?.(error); };
   server.serve(conn);
   conn.emit('data', Buffer.from(`${JSON.stringify(payload)}\n`));
   return reply;
 }
 
 /** One HTTP hook, as `onHttp` sees it. */
-function httpHook(server, agentId, payload, { closed = false } = {}) {
+function httpHook(server, agentId, payload, { closed = false, error = null } = {}) {
   const req = Object.assign(new EventEmitter(), {
-    method: 'POST', url: `/hook/${agentId}`, headers: {}, socket: { destroyed: closed }
+    method: 'POST', url: `/hook/${agentId}`, headers: {}, socket: { destroyed: closed, errored: error }
   });
   const res = { destroyed: closed, writeHead() { return this; }, end(_data, cb) { cb?.(); } };
   server.httpTokenOk = () => true;
@@ -73,6 +78,99 @@ test('nothing lands on a closed socket, and the steer is kept', () => {
     hook(server);
     assert.deepEqual(landed, []);
     assert.equal(control.snapshot('jim').pendingSteers, 1);
+  }
+});
+
+const failed = (syscall, code) => Object.assign(new Error(`${syscall} ${code}`), { syscall, code });
+const CUT = failed('write', 'EPIPE');
+const UNSURE = [failed('read', 'ECONNRESET'), failed('shutdown', 'ENOTCONN'), new Error('no idea')];
+const HOW = [
+  (s, payload, how) => socketHook(s, { agent_id: 'jim', ...payload }, how),
+  (s, payload, how) => httpHook(s, 'jim', payload, how)
+];
+
+test('a reply that could not be written keeps its steer, first in line, and says nothing of it', () => {
+  for (const hook of HOW) {
+    const { server, control, landed, sent } = office();
+    control.steer('jim', 'go left');
+    control.steer('jim', 'then right');
+    hook(server, { hook_event_name: 'PostToolUse' }, { error: CUT });
+    assert.deepEqual(landed, []);
+    assert.ok(!sent.some(([channel]) => channel === 'hive:steerLanded'));
+    for (let i = 0; i < 3; i++) hook(server, { hook_event_name: 'PostToolUse' });
+    assert.deepEqual(landed.map((e) => e.text), ['go left', 'then right'], 'each once');
+  }
+});
+
+test('a steer whose reply may have arrived is not sent again, and is said to be unsure', () => {
+  for (const hook of HOW) for (const error of UNSURE) {
+    const { server, control, landed, sent } = office();
+    control.steer('jim', 'go left');
+    hook(server, { hook_event_name: 'PostToolUse' }, { error });
+    assert.deepEqual(landed, [{ agentId: 'jim', what: 'steer', text: 'go left', note: 1, unsure: true }]);
+    assert.ok(!sent.some(([channel]) => channel === 'hive:steerLanded'), 'the window is not told it arrived');
+    assert.equal(control.snapshot('jim').pendingSteers, 0);
+  }
+});
+
+test('a stop lands only with a reply that was written', () => {
+  for (const hook of HOW) for (const error of [CUT, ...UNSURE]) {
+    const { server, control, landed } = office();
+    control.halt('jim');
+    hook(server, { hook_event_name: 'PostToolUse' }, { error });
+    assert.deepEqual(landed, []);
+    hook(server, { hook_event_name: 'PostToolUse' });
+    assert.deepEqual(landed, [{ agentId: 'jim', what: 'stop' }]);
+  }
+});
+
+test('word that a stop is over is said again when the reply failed, and only to one that may have heard the stop', () => {
+  const OVER = /stop from the floor is over/;
+  const say = (server, hook_event_name, how) => JSON.stringify(socketHook(server, { agent_id: 'jim', session_id: 's1', hook_event_name }, how));
+  for (const error of [CUT, ...UNSURE]) {
+    const { server, control } = office();
+    control.halt('jim');
+    say(server, 'PreToolUse', { error });
+    control.resume('jim');
+    const heard = OVER.test(say(server, 'UserPromptSubmit'));
+    assert.equal(heard, error !== CUT, error.message);
+
+    control.halt('jim');
+    say(server, 'PreToolUse');
+    control.resume('jim');
+    assert.match(say(server, 'UserPromptSubmit', { error }), OVER);
+    assert.match(say(server, 'UserPromptSubmit'), OVER, error.message);
+    assert.doesNotMatch(say(server, 'UserPromptSubmit'), OVER);
+  }
+});
+
+test('an engine that really hung up before the reply leaves the steer in the queue', { skip: process.platform === 'win32' }, async (t) => {
+  const body = JSON.stringify({ agent_id: 'jim', hook_event_name: 'PostToolUse' });
+  for (const [what, ask, serve] of [
+    ['socket', `${body}\n`, (s, conn) => s.serve(conn)],
+    ['http', `POST /hook/jim HTTP/1.1\r\nhost: a\r\ncontent-length: ${body.length}\r\n\r\n${body}`,
+      (s, conn) => { s.httpTokenOk = () => true; http.createServer((req, res) => s.onHttp(req, res)).emit('connection', conn); }]
+  ]) {
+    const { server, control, landed } = office();
+    control.steer('jim', 'go left');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hung-up-'));
+    const at = path.join(dir, 's');
+    // Paused, so the request is read only after the engine is gone.
+    const listener = net.createServer({ pauseOnConnect: true });
+    t.after(() => { listener.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+    listener.listen(at);
+    await once(listener, 'listening');
+    const engine = net.connect(at);
+    const [conn] = await once(listener, 'connection');
+    await new Promise((resolve) => engine.write(ask, resolve));
+    engine.destroy();
+    await once(engine, 'close');
+    const closed = new Promise((resolve) => conn.once('close', resolve));
+    serve(server, conn);
+    conn.resume();
+    await closed;
+    assert.deepEqual(landed, [], what);
+    assert.equal(control.snapshot('jim').pendingSteers, 1, what);
   }
 });
 
