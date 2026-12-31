@@ -22,7 +22,7 @@
  * Electron free: the folder, the cipher and the clock are handed in.
  */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, renameSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SecretCipher } from '../../core/secrets';
 import type { SecretUse } from '../../core/sealedSecrets';
@@ -174,8 +174,9 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   const log = deps.log ?? ((line: string) => console.log(line));
   const remoteApprovals = deps.remoteApprovals ?? REMOTE_APPROVALS;
   const file = join(deps.dir, 'secrets.json');
+  const keyFile = join(deps.dir, 'secret-store.key');
   const cipher = (): SecretCipher => (deps.backend?.() === undefined ? deps.cipher() : ownSealOnly(deps.cipher()));
-  const sealed = createSealedStore({ secretsFile: file, keyFile: join(deps.dir, 'secret-store.key'), cipher, now });
+  const sealed = createSealedStore({ secretsFile: file, keyFile, cipher, now });
 
   let devices: PhoneDevice[] = [];
   let keys: PhoneKeys = {};
@@ -216,6 +217,18 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     }
   }
 
+  /** False when the system won't let the files be read now. That says nothing about what is in them. */
+  function readable(): boolean {
+    for (const name of [file, keyFile]) {
+      try {
+        closeSync(openSync(name, 'r'));
+      } catch (e) {
+        if (['EACCES', 'EPERM', 'EIO', 'EBUSY', 'EMFILE', 'ENFILE'].includes((e as NodeJS.ErrnoException).code ?? '')) return false;
+      }
+    }
+    return true;
+  }
+
   /** What the file holds, or null when there is a file and it is not wholly ours. */
   function read(): { devices: PhoneDevice[]; keys: PhoneKeys } | null {
     try {
@@ -227,11 +240,16 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       const { devices: list } = phones;
       if (!Array.isArray(list) || list.length > PHONE_LIMITS.phones || !list.every(isDevice) || !isRecord(office.keys)) return null;
       if (office.keys.relay !== undefined && !isRelayConfig(office.keys.relay)) return null;
-      const normalized = list.map((d) => ({ ...d, channelId: typeof d.channelId === 'string' ? d.channelId : '' }));
-      const { push, relay } = office.keys as PhoneKeys;
-      // A version that served phones itself kept its certificate keys here too. They're of no use now, so they go.
-      if (Object.keys(office.keys).some((name) => name !== 'push' && name !== 'relay')) unsaved = true;
-      return { devices: normalized, keys: { ...(push ? { push } : {}), ...(relay ? { relay } : {}) } };
+      const { push, relay, chain } = office.keys as PhoneKeys & { chain?: unknown };
+      // 0.1.x served phones itself: it kept its certificate keys here (`chain`), and its phones have no channel.
+      const phonesHere = list.filter((d) => d.channelId);
+      const old = chain !== undefined || phonesHere.length < list.length;
+      if (old) unsaved = true;
+      if (old && !relay) {
+        log('[phone] the phones and keys of an older version were removed');
+        return { devices: [], keys: {} };
+      }
+      return { devices: phonesHere, keys: { ...(push ? { push } : {}), ...(relay ? { relay } : {}) } };
     } catch {
       return null;
     }
@@ -269,8 +287,11 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   function ready(): boolean {
     if (!sealing()) return false;
     if (!loaded) {
-      loaded = true;
+      if (!readable()) return false;
       const got = read();
+      // The keyring can lock between the first look and the read.
+      if (!got && !sealing()) return false;
+      loaded = true;
       if (got) ({ devices, keys } = got);
       else {
         damaged = true;

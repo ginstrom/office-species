@@ -875,3 +875,92 @@ test('relay logs never leak invitation URLs, secrets, tokens, verification codes
     assert.equal(all.includes(sensitive), false, `log leaked ${sensitive}`);
   }
 });
+
+// ── A file of the version that served phones itself (0.1.x) ─────────────────
+
+/** Writes the sealed file as another run or version would, without the store. */
+function sealFile(env, devices, keys) {
+  const { createSealedStore } = loadTs('src/main/sealedStore.ts');
+  fs.mkdirSync(env.dir, { recursive: true });
+  const s = createSealedStore({ secretsFile: env.file, keyFile: path.join(env.dir, 'secret-store.key'), cipher: () => env.cipher });
+  const use = { kind: 'phone' };
+  assert.ok(s.setMany([
+    { ref: 'phone:devices', use, plaintext: JSON.stringify({ stamp: 's', devices }) },
+    { ref: 'phone:keys', use, plaintext: JSON.stringify({ stamp: 's', keys }) }
+  ], []).ok);
+  return () => ['phone:devices', 'phone:keys'].map((ref) => JSON.parse(s.get(ref, use)));
+}
+const oldPhone = (n) => ({ id: `old-phone-${n}`, name: `Old ${n}`, kind: 'ios', publicKey: publicKey(), can: ['command'], pairedAt: 1, alerts: { kinds: [], subscription: null, stopped: false } });
+const oldPhones = () => Array.from({ length: PHONE_LIMITS.phones }, (_, n) => oldPhone(n));
+const PUSH = { publicKey: 'PUSHPUBLIC', privateKey: 'PUSHPRIVATE' };
+const CHAIN = { address: '192.168.1.20', root: 'r', intermediate: 'i', intermediateKey: 'ik', server: 's', serverKey: 'sk' };
+
+for (const [what, devices, keys] of [
+  ['its own certificate keys', oldPhones, { push: PUSH, chain: CHAIN }],
+  ['a certificate of the person\'s', oldPhones, { push: PUSH }],
+  ['no phones', () => [], { push: PUSH, chain: CHAIN }]
+]) {
+  test(`an old-format file with ${what} starts afresh: no phones, no keys, five free places`, (t) => {
+    const env = office(t);
+    const onFile = sealFile(env, devices(), keys);
+    const store = env.open();
+    assert.equal(store.state(), 'ready');
+    assert.deepEqual([store.list(), store.keys()], [[], {}]);
+    assert.deepEqual(onFile().map((v) => v.devices ?? v.keys), [[], {}], 'gone from the file too');
+    assert.deepEqual(setAside(env), [], 'no copy of the old keys is left');
+    for (let i = 0; i < PHONE_LIMITS.phones; i++) assert.ok(pair(store));
+    assert.equal(env.open().list().length, PHONE_LIMITS.phones);
+  });
+}
+
+test('a current-format file is left byte for byte, registered or not, with phones or not', (t) => {
+  const phones = oldPhones().map((d, n) => ({ ...d, channelId: `channel-${n}` }));
+  for (const [devices, keys] of [[phones, { push: PUSH, relay: relayConfig() }], [phones, { push: PUSH }], [[], { push: PUSH }], [[], {}]]) {
+    const env = office(t);
+    sealFile(env, devices, keys);
+    const before = fs.readFileSync(env.file, 'utf8');
+    const store = env.open();
+    assert.deepEqual([store.state(), store.list(), store.keys()], ['ready', devices, keys]);
+    assert.equal(fs.readFileSync(env.file, 'utf8'), before);
+  }
+});
+
+test('a phone without a channel is dropped from a registered file, and the rest stays', (t) => {
+  const env = office(t);
+  const good = { ...oldPhone(1), channelId: 'channel-1' };
+  const relay = relayConfig();
+  sealFile(env, [oldPhone(0), good], { push: PUSH, relay, chain: CHAIN });
+  assert.deepEqual([env.open().list(), env.open().keys()], [[good], { push: PUSH, relay }]);
+});
+
+test('a file that cannot be opened right now is left alone, and read once it can be', (t) => {
+  const phones = [{ ...oldPhone(1), channelId: 'channel-1' }];
+  const keys = { push: PUSH, relay: relayConfig() };
+  const cannot = {
+    'the keyring is locked': (env) => { const c = env.cipher; env.cipher = none; return () => { env.cipher = c; }; },
+    'the keyring locks after it answered once': (env) => {
+      const c = env.cipher;
+      let answers = 1;
+      env.cipher = { available: () => true, encrypt: (x) => c.encrypt(x), decrypt: (b) => { if (answers-- > 0) return c.decrypt(b); throw new Error('locked'); } };
+      return () => { env.cipher = c; };
+    }
+  };
+  // Root and Windows read a file whatever its mode.
+  if (process.platform !== 'win32' && process.getuid() !== 0) {
+    for (const name of ['secrets.json', 'secret-store.key']) {
+      cannot[`${name} cannot be read`] = (env) => { fs.chmodSync(path.join(env.dir, name), 0); return () => fs.chmodSync(path.join(env.dir, name), 0o600); };
+    }
+  }
+  for (const [why, lock] of Object.entries(cannot)) {
+    const env = office(t);
+    sealFile(env, phones, keys);
+    const before = fs.readFileSync(env.file, 'utf8');
+    const unlock = lock(env);
+    const store = env.open();
+    assert.equal(store.state(), 'no-sealing', why);
+    assert.deepEqual(store.list(), [], why);
+    unlock();
+    assert.equal(fs.readFileSync(env.file, 'utf8'), before, why);
+    assert.deepEqual([store.state(), store.list(), store.keys()], ['ready', phones, keys], why);
+  }
+});

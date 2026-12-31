@@ -476,7 +476,7 @@ test('a damaged office.json is set aside and access stays off', async (t) => {
   assert.ok(fs.readdirSync(env.dir).some((f) => f.startsWith('office.json.unreadable-')));
 });
 
-test('the files of a version that served phones itself leave access off, and its certificate keys go', async (t) => {
+test('the files of a version that served phones itself leave access off, and its phones and keys go', async (t) => {
   const relay = await startRelay(t);
   const env = setup(t, { relayOrigin: relay.relayOrigin });
   const old = env.store();
@@ -497,7 +497,9 @@ test('the files of a version that served phones itself leave access off, and its
   assert.deepEqual(JSON.parse(fs.readFileSync(officeFile, 'utf8')), { on: false, officeId: 'old-office' });
   // What is in the sealed file itself, not only what the store says of it.
   const sealed = createSealedStore({ secretsFile: path.join(env.dir, 'secrets.json'), keyFile: path.join(env.dir, 'secret-store.key'), cipher: env.host.cipher });
-  assert.deepEqual(JSON.parse(sealed.get('phone:keys', { kind: 'phone' })).keys, { push });
+  assert.deepEqual(JSON.parse(sealed.get('phone:keys', { kind: 'phone' })).keys, {});
+  assert.deepEqual(JSON.parse(sealed.get('phone:devices', { kind: 'phone' })).devices, []);
+  assert.deepEqual(state.phones, []);
 
   const again = await env.call('phone:enable');
   assert.equal(again.error, undefined);

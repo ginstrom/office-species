@@ -128,7 +128,7 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 - The steps the phone still shows are in `src/phone/steps.ts`.
 - `check-package.cjs` checks that the app opens no port others can reach, with phone access off and with an old settings file that says on. It no longer looks at the phone app's files.
 - An old-format phone file leaves access off (`not-registered`). `devices.ts` drops every key but `push` and `relay` the first time it opens the sealed file, and `office.json` loses `address`, `port` and `own`. With access off in the old file, the sealed file isn't opened at start, so its old keys stay until something opens it.
-- An old paired phone stays in the list and takes one of the 5 places until it's removed.
+- An old paired phone no longer stays in the list: see the old-format file below.
 - Tests moved: the session and pairing rules are now `phone-sessions.test.cjs`. The limit on connections was proved over the local socket, and is now also proved over the relay in `phone-relay-client.test.cjs` (it fails without the check, #2362).
 - Tests dropped, with what they tested: certificates, TLS, addresses, ports, the setup page, serving the app's files, HTTP Host and Origin, raw sockets and pings, the iPhone profile, and the S1 and S2 trial tools. The relay tests already cover a removed phone, the 64 KB limit and the goodbye on stop.
 - Checks: typecheck #2367, check:locales #2360, check:licenses #2369, affected tests #2361 (311 pass) and #2368 (490 pass), build #2370.
@@ -137,3 +137,17 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 - `phone-sessions.test.cjs` signs in without an `authContext` (the old way); the relay always gives one, so the refused-signature and nonce tests need that way too.
 - `newCode`/`tryCode` are still used by the `pair` message in `sessions.ts` and `protocol.ts`, and by many tests (36 lines in `phone-devices.test.cjs` alone). The IPC call `phone:newCode` isn't one of them: it makes a relay invitation, and stays.
 - `ci.yml` runs `demo-phone.cjs`, which needs `out/phone`: put the `build:phone` step before it when `build` stops making it.
+
+**Done since: an old-format phone file starts afresh.** It has a `chain` key or a phone without a `channelId`, and no relay registration. Its phones and keys (push too) are removed the first time the sealed file is opened, and no copy is kept.
+- With a relay registration, only phones without a channel and `chain` go. A current-format file isn't rewritten.
+- With access off in the old settings, the sealed file isn't opened at start, so its contents stay until phone settings are opened.
+- A file the system won't let be read now, or a keyring that locks between the check and the read, is `no-sealing`: nothing is set aside, and it's read once it can be. Before, both were set aside as damaged.
+- An old file with only a push key and no phones looks the same as a current one, so it's left as it is.
+- Fixed: `removeOfficeFile`, deleted by mistake in `fd0355b`, is back. Without it typecheck failed and "Full reset" answered `failed`.
+- Checks: red #2377, typecheck #2383, affected tests #2389, check:locales #2391, check:licenses #2392, build #2393.
+
+**Still left from this piece:** the `pair` message with `newCode`/`tryCode` (not started), and the rest of the search for leftovers:
+- `sessions.ts` still accepts a P-256 signature when it gets no `authContext`. The relay always gives one: make it required, and have the tests sign with `computeHandshakeProof`.
+- With `pair`, these go too: `codeDigits`, `codeTries`, `onPairing` in `sessions.ts`, `pairing`/`paired` in `FromOffice`, and their cases in `src/phone/connection.ts`. `codeMs` stays: invitations use it.
+- Locale keys that look unused in `settings.phone`: `pair.show`, `pair.digits`, `pair.renews`, `pair.newCode`, `confirm.waiting`, `removeAll`, `removeAllAsk` (names certificates), `error.not-confirmed`; and in `phone.pair`: `code`, `go`. `noCamera` says to type a code, which is no longer possible.
+- `PhoneHost.files` and its line in `src/main/index.ts` are unused. The NetBird link test in `phone-guide.test.cjs` checks nothing.
