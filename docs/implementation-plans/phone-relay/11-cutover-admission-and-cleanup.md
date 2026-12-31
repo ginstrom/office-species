@@ -83,7 +83,7 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 
 ## Completion Criteria
 
-- [ ] Public admission controls, circuit breaker, and 50/75/90% budget warnings active and load-tested. *Open: built, and load-tested against the local stand-in only. Nothing is deployed, so nothing is active.*
+- [ ] Public admission controls, circuit breaker, and 50/75/90% budget warnings active and load-tested. *Open: built and load-tested, also on staging (Worker as of `4209590`, run from the native apps' branch). Not in production.*
 - [x] Versioned upgrade migration verified; legacy modules, ports 47820/47821, `out/phone` Electron bundling, and `@peculiar/*` deps removed. *Agreed deviation: there is no migration, because 0.2.0 starts afresh. The removals are done.*
 - [ ] README, phone guides (EN/JA), and old-certificate removal instructions updated. *Waits for the native apps.*
 - [ ] All macOS, Linux, and `relay/` checks pass. *Open: Linux was not run, nor the whole `test:focused` on this step's code.*
@@ -95,7 +95,7 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 
 31 December 2026. Done for the relay and the desktop. This is newer than the lists of what is left further down.
 
-**Ryan's decision:** native iOS and Android apps replace the hosted phone web page, so that a compromise of our hosting can't compromise a computer. The relay stays. 0.2.0 waits for the native apps. Nothing was ever deployed.
+**Ryan's decision:** native iOS and Android apps replace the hosted phone web page, so that a compromise of our hosting can't compromise a computer. The relay stays. 0.2.0 waits for the native apps. The Worker as of `4209590` runs on staging; nothing is in production.
 
 **Done:**
 - The Worker's admission controls: see [Worker half](#worker-half).
@@ -117,9 +117,35 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 - The checks on real phones, and the check of an app one version old.
 
 **Still open for the relay and the desktop:**
-- A deploy to staging, and `load:reconnect` against it.
+- The newer Worker on staging. Until then, 50 pairings and channel changes in a day can block a reset there.
 - Linux: the tests, and `check-package.cjs` on the packages.
 - The desktop with the real relay blocked.
+
+### Final reviews and their fixes
+
+A CRISP check and four security reviews of the whole branch at `4209590` found seven blocking problems. All are fixed:
+
+| Problem | Fix |
+| --- | --- |
+| The phone gave up 15 s after showing the pairing code | `75cdc94`: about 2 minutes |
+| An office update erased the name typed, and the phone to replace | `3408e2b` |
+| A phone removed while access was off kept its place at the relay | `856e4ed`: owed revokes are kept and sent |
+| A packaged app took its relay and page addresses from the environment | `e6078bd`, `e0f6ac2` |
+| Full reset did nothing without the relay | `cd0957e`, `fd67071`, `eee0d31`: local first, the relay told later |
+| A note from a phone was delivered after its permission was revoked | `d9b98fe` |
+| The relay refused a reset after 50 other changes in a day | `b5da88e` |
+
+Rechecks found two more: a big office with many unfinished jobs didn't load (`8b73253`), and an owed reset was forgotten when the app quit (`fd67071`).
+
+Also fixed: views over one relay frame are shortened, and say so (`f765da1`, `2ba4e19`, `63f9a97`); only the desktop's encrypted `bye` deletes a phone's pairing (`fbb4d17`); a command goes only to the computer it was made for (`292c89f`); a pairing that fails late leaves no phone behind (`4a093a5`, `31e9ec1`); relay calls end after 15 s (`a982a29`); Turn off and Remove hold at once (`8ae69dc`); limits on a phone's messages and refused rows (`5811d7f`, `35e50ea`); notes and stops lost or uncertain on a hang-up (`8183885`, `950903c`, `7cd0109`).
+
+**Accepted, not fixed:**
+- What waits for the person can be over one frame by itself, for example about 16 approvals of 16 KB. Such a view doesn't load. Splitting messages comes with the native apps.
+- A cancelled pairing code still opens the pairing socket for up to 2 minutes. Nobody can pair with it.
+- After Turn off during Turn on, turning it on again can wait up to 15 s.
+- A note can be lost but recorded as applied if the engine closes normally just before an HTTP hook's reply, or if the app fails after taking the note. Both are older than this plan.
+- The phone's own ticket request has no deadline, and its storage checks only the device ID. Both are for the native client.
+- An older phone against a newer desktop fails to decrypt, with no message to update.
 
 ### Worker half
 
@@ -142,6 +168,7 @@ Commits `fd95294` to `3f35410`. [relay/README.md](../../../relay/README.md) has 
 | `ROUTE_DAILY_FRAME_LIMIT` | 20,000 for a desktop and its phones |
 | `PHONE_DAILY_FRAME_LIMIT` | 3,500 for each phone |
 | `PAIRING_DAILY_FRAME_LIMIT` | 500 |
+| `ROUTE_DAILY_RESET_LIMIT` | 50 |
 | `DAILY_REQUEST_ALLOWANCE` | 100,000, for the warnings only |
 | `DAILY_ROWS_WRITTEN_ALLOWANCE` | 100,000, for the warnings only |
 
