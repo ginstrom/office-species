@@ -25,3 +25,30 @@ Relay frames between the Worker and the desktop name a channel, not a connection
 `npm run typecheck`, `node --test test/phone-relay-client.test.cjs test/phone-relay-crypto.test.cjs test/phone-app.test.cjs`, `cd relay && npm run typecheck && npm test`, then `npm run test:focused` and `npm run build`.
 
 ## Execution record
+
+Implemented in one commit; every check below ran on it.
+
+| Check | Run | Result |
+|---|---|---|
+| `npm run typecheck` | #2267 | pass |
+| `node --test` on phone-relay-client, phone-relay-crypto, phone-app | #2265 | pass |
+| `node --test` on phone-app-screens, phone-app-alerts, phone-wiring, phone-commands (fake storages changed) | #2266 | pass |
+| `cd relay && npm run typecheck` | #2269 | pass |
+| `cd relay && npm test` | #2270 | pass |
+| `npm run build` | #2268 | pass |
+| `npm run test:focused` | open | left to the coordinator |
+
+**Seen failing.** The root tests failed before the change (#2253, 8 failures), except the old-`Link` and re-arm tests. Those two and the Worker tests were checked by mutation: closing by channel instead of connection (#2260), deleting `retriedAtOnce = false` (#2261), accepting a superseded socket's frames (#2262), accepting any number (#2263), and keeping the oldest socket on wake (#2264) each fail.
+
+**What was built**
+- Envelope version `0x02`: a 6-byte `connection` after `channelId`, required on every frame.
+- The relay numbers a socket `max(Date.now(), last + 1)` when it accepts it, in the existing socket attachment. There is no storage write and no timer. On wake, `last` comes back from the attachments and the newest socket of each channel wins.
+- The relay ignores a socket that is no longer its channel's current one. Before, a superseded socket's frames were forwarded and its faults announced a `close` for the new connection.
+- On the desktop, a phone channel and the pairing slot keep their number. A pending pairing keeps its own across the ticket mint, so its credentials can't reach a later pairing connection.
+- `storage.spendTicket(deviceId)` clears the admission ticket in one transaction before it is used. The copy in memory is cleared too, for when storage refuses.
+
+**Deviations.** `relay/feasibility/desktop-sim.mjs`, the test peers and the malicious proxy speak `0x02` as well. A frame the stand-in relay holds for `reorder-pair` now keeps the number it was sent with.
+
+**For `relay-11`**
+- Deploy the Worker and the desktop together. An old and a new one reject each other's frames, and the desktop then reconnects about every second while a phone is attached. The phone's wire format is unchanged.
+- The Worker logs `frame_dropped` with reason `connection_replaced` for a frame dropped by its number.

@@ -107,7 +107,7 @@ Task files that produce or consume a contract MUST copy the relevant contract bl
 | relay-08 | [08-alerts-web-push.md](08-alerts-web-push.md) | 3 | Web Push targeting fixed hosted PWA origin, redirect rejection, iOS Home Screen + Replace flow & locked-screen verification | relay-07 | done (`5e0e883`; real-phone locked-screen check deferred to Phase 4) |
 | relay-09 | [09-instructions-and-command-safety.md](09-instructions-and-command-safety.md) | 4 | Desktop-only instructions switch, `payloadHash` on `CommandRow`, execution-time rechecks & disconnect/restart recovery | relay-07 | done (`06726d8`; macOS verified, Linux CI pending) |
 | relay-10 | [10-approvals-and-security-signoff.md](10-approvals-and-security-signoff.md) | 5 | Separate approvals switch, strict replay/expiry/race rejection & explicit hosted-code deployment security sign-off | relay-08, relay-09 | done (`d64cb70`, `fd27342`; approvals off until sign-off; Linux CI pending) |
-| relay-10b | [10b-channel-connection-numbers.md](10b-channel-connection-numbers.md) | 5 | Connection number on relay channel frames, so a late frame can't close a new connection; re-arm test and one-shot ticket fix | relay-10 | pending |
+| relay-10b | [10b-channel-connection-numbers.md](10b-channel-connection-numbers.md) | 5 | Connection number on relay channel frames, so a late frame can't close a new connection; re-arm test and one-shot ticket fix | relay-10 | done (`fdd18de`) |
 | relay-11 | [11-cutover-admission-and-cleanup.md](11-cutover-admission-and-cleanup.md) | 6 | Public admission controls, upgrade migration, legacy NetBird/LAN/cert deletion, Pages build cutover & updated docs | relay-10b | pending |
 
 ## Execution Order & Checkpoints
