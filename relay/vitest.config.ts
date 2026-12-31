@@ -3,7 +3,8 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    include: ['test/*.test.ts']
+    include: ['test/*.test.ts'],
+    testTimeout: 30_000 // some tests make over 50 requests: slow on a busy machine
   },
   plugins: [
     cloudflareTest({
