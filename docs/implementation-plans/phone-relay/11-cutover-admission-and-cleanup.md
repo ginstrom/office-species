@@ -100,7 +100,6 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 **Deviation, decided by the user:** no upgrade migration. 0.2.0 starts afresh, and since #86 the app doesn't read 0.1.x's files. An old-format phone file in the current data folder only has to leave phone access off, without a crash or a leak.
 
 **Left, desktop half:**
-- The LAN `pair` message, and `newCode`/`tryCode` with it.
 - `out/phone` out of `electron-builder.yml` and `package-contents.test.cjs`, `build:phone` out of `build` and into CI as its own step.
 - `demo-phone.cjs` and `live-approval.cjs` through the relay stand-in.
 - **Run `check-package.cjs` on a packaged app** (macOS and Linux). It was changed but only parsed, not run.
@@ -134,8 +133,6 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 - Checks: typecheck #2367, check:locales #2360, check:licenses #2369, affected tests #2361 (311 pass) and #2368 (490 pass), build #2370.
 
 **Notes for the rest:**
-- `phone-sessions.test.cjs` signs in without an `authContext` (the old way); the relay always gives one, so the refused-signature and nonce tests need that way too.
-- `newCode`/`tryCode` are still used by the `pair` message in `sessions.ts` and `protocol.ts`, and by many tests (36 lines in `phone-devices.test.cjs` alone). The IPC call `phone:newCode` isn't one of them: it makes a relay invitation, and stays.
 - `ci.yml` runs `demo-phone.cjs`, which needs `out/phone`: put the `build:phone` step before it when `build` stops making it.
 
 **Done since: an old-format phone file starts afresh.** It has a `chain` key or a phone without a `channelId`, and no relay registration. Its phones and keys (push too) are removed the first time the sealed file is opened, and no copy is kept.
@@ -146,8 +143,12 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 - Fixed: `removeOfficeFile`, deleted by mistake in `fd0355b`, is back. Without it typecheck failed and "Full reset" answered `failed`.
 - Checks: red #2377, typecheck #2383, affected tests #2389, check:locales #2391, check:licenses #2392, build #2393.
 
-**Still left from this piece:** the `pair` message with `newCode`/`tryCode` (not started), and the rest of the search for leftovers:
-- `sessions.ts` still accepts a P-256 signature when it gets no `authContext`. The relay always gives one: make it required, and have the tests sign with `computeHandshakeProof`.
-- With `pair`, these go too: `codeDigits`, `codeTries`, `onPairing` in `sessions.ts`, `pairing`/`paired` in `FromOffice`, and their cases in `src/phone/connection.ts`. `codeMs` stays: invitations use it.
-- Locale keys that look unused in `settings.phone`: `pair.show`, `pair.digits`, `pair.renews`, `pair.newCode`, `confirm.waiting`, `removeAll`, `removeAllAsk` (names certificates), `error.not-confirmed`; and in `phone.pair`: `code`, `go`. `noCamera` says to type a code, which is no longer possible.
-- `PhoneHost.files` and its line in `src/main/index.ts` are unused. The NetBird link test in `phone-guide.test.cjs` checks nothing.
+**Done since: the pairing code is gone.** That is `pair`, `pairing`, `paired` and `no: code` in the protocol, `newCode`/`tryCode`, `codeDigits`, `codeTries`, `onPairing` in `sessions.ts` (the relay client keeps its own), ten unused locale keys, `PhoneHost.files` and the NetBird test.
+- `connect()` in `sessions.ts` requires an `authContext`. The P-256 signature is gone, and a sign-in without a version always gets `bye: version`.
+- Tests get a paired phone from `test/phone-pairing.cjs` (invitation, candidate, confirm). The session tests sign with `computeHandshakeProof`.
+- Tests dropped with what they tested: a code's digits, expiry, tries and replacement; the four digits made from the key and nonce; the wrong-code answer; the P-256 check of the key; `no: full` before the code is spent; and `front` while pairing. Invitations have their own tests for expiry, replacement and use.
+- Tests kept in another form: a phone that goes away while it waits takes its request with it (now over the relay, in `phone-relay-client.test.cjs`); a sixth phone isn't let in; a key written another base64url way is now refused, not matched.
+- `noCamera` says to allow the camera in EN and JA. The nine draft languages keep only their first sentence.
+- Checks: typecheck #2414, sessions #2419, devices #2410, commands, app alerts and relay client in #2417 (its one failure was a syntax error in the sessions test, fixed in #2419), check:locales after the locale edits passed. The step's final runs on the committed head are in the worker's report.
+
+**Left from the search:** `phone.pair.installTitle` and `phone.pair.install` look unused too (they weren't on the list). `tools/live-approval.cjs` still sends `pair`; it's in the list of tools to convert above.
