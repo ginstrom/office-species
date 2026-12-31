@@ -11,22 +11,19 @@ const { vectors } = require('./fixtures/noise-vectors/cacophony.json');
 const bytes = (hex) => new Uint8Array(Buffer.from(hex, 'hex'));
 const hex = (b) => Buffer.from(b).toString('hex');
 
-// A vector fixes the ephemeral keys, which noise.ts takes from libsodium's random bytes. This copy of noise.ts
-// gets a libsodium whose random bytes come from this list, and everything else in it is the real one. The app
-// has no such switch: the stand-in exists only in the test loader.
+// A vector fixes the ephemeral keys, which noise.ts takes from @noble's random bytes. This copy of noise.ts gets
+// its random bytes from this list, and everything else in it is the real one. The app has no such switch: the
+// stand-in exists only in the test loader.
 const nextRandom = [];
-const fixedRandom = Object.create(sodium, {
-  randombytes_buf: {
-    value: (length) => {
-      const next = nextRandom.shift();
-      assert.equal(next?.length, length, 'noise.ts asked for random bytes the vector does not have');
-      return next;
-    }
-  }
-});
-const noise = loadTs('src/shared/phone/noise.ts', { 'libsodium-wrappers': { __esModule: true, default: fixedRandom } });
+const randomBytes = (length) => {
+  const next = nextRandom.shift();
+  assert.equal(next?.length, length, 'noise.ts asked for random bytes the vector does not have');
+  return next;
+};
+const noise = loadTs('src/shared/phone/noise.ts', { '@noble/hashes/utils.js': { randomBytes } });
 
-test.before(() => noise.readyNoise());
+// libsodium makes the vectors' public keys, so that they don't come from the code under test.
+test.before(() => sodium.ready);
 
 const keyPair = (secret) => ({ secretKey: bytes(secret), publicKey: sodium.crypto_scalarmult_base(bytes(secret)) });
 
