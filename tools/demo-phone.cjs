@@ -1,26 +1,24 @@
 'use strict';
-// The phone app against the fixture, in an Electron window the width of a phone. It pairs by showing the scanner a
-// QR code, looks at every page in both languages, at three widths and at twice the text size, and then goes through
-// what can happen to the connection. Alerts are turned on, with the permission and the subscription stood in for and
-// every push going to a stand-in service on this computer, and the app is opened from an alert's address for a
-// question that is open and for one that is over. It fails if anything is wider than the page, something to press is under 44 px,
-// a sentence isn't translated, or the page reports an error. No agent, model or money.
+// The phone app over the stand-in relay, in an Electron window the width of a phone. On the fixture it pairs by showing
+// the scanner a QR code, looks at every page in both languages, at three widths and at twice the text size, and then
+// goes through what can happen to the connection. Alerts are turned on, with the permission and the subscription stood
+// in for and every push going to a stand-in service on this computer, and the app is opened from an alert's address for
+// a question that is open and for one that is over. It fails if anything is wider than the page, something to press is
+// under 44 px, a sentence isn't translated, or the page reports an error. No agent, model or money.
 //
-// Then the real app, on 127.0.0.1 with stand-in agents: phone access is turned on in its Settings, the phone-sized
-// window pairs with it, both show the same job, and the phone, once it may give instructions, sends each command:
-// a job for the bear, pause and resume, a note, a stop that asks first, an answer, and, after the app is killed and
-// started again, "go on". Settings lists them. The phone goes on following with the app's window closed, and is
+// The fixture lets phones answer approvals, which the app's own build doesn't. There "Allow once" waits for the end of
+// the action and a second, at 320 px, at twice the text size and for a screen reader, and every way a request can
+// change or end under the finger.
+//
+// Then the real app, with stand-in agents and the fixture's relay and phone app: phone access is turned on in its
+// Settings, the phone-sized window opens the link in its QR code, both show the same digits and then the same job, and
+// the phone, once it may give instructions, sends each command: a job for the bear, pause and resume, a note, a stop
+// that asks first, an answer, and, after the app is killed and started again, "go on". A permission request stays in
+// the terminal, and neither screen offers an answer. The phone goes on following with the app's window closed, and is
 // removed and access turned off.
 //
-// Approvals, on the fixture: "Allow once" waits for the end of the action and a second, at 320 px, at twice the text
-// size and for a screen reader, and every way a request can change or end under the finger. Then on the real app,
-// with the engine's own hook script as the app registered it and an idle time the demo sets: allowed, denied, asked
-// again, withdrawn, back at the desk, answered in the terminal first, given to the terminal from the desktop's card,
-// timed out, at the desk with the terminal asking too, a helper's there by choice, and with phone access off. What the
-// script printed is checked each time.
-//
-//   npm run build && node tools/demo-phone.cjs          all of it
-//   node tools/demo-phone.cjs --app                     only the real app
+//   npm run build && npm run build:phone && node tools/demo-phone.cjs     all of it
+//   node tools/demo-phone.cjs --app                                       only the real app
 //
 // The pictures go in out/phone-demo. Every wait has a limit, and so has the whole run.
 
@@ -95,7 +93,7 @@ function video(text, file) {
 }
 
 async function outside() {
-  assert.ok(fs.existsSync(path.join(ROOT, 'out/phone/index.html')), 'build the app first: npm run build');
+  assert.ok(fs.existsSync(path.join(ROOT, 'out/phone/index.html')), 'build the app first: npm run build, and npm run build:phone');
   // It turns a signal into an exit, so that what was started is stopped.
   require('./app-driver.cjs');
   limit = runLimit('demo-phone', LIMIT);
@@ -352,13 +350,13 @@ async function realApp({ appOrigin, relayOrigin }) {
   }
   /** The pig asks, through the script, as Claude Code would run it. `printed` is all it said when it ended. With
    *  `helper`, one of its sub agents asks. */
-  function ask(command, helper = null, agent = 'pig') {
+  function ask(command, helper = null) {
     const input = { command, description: '月次の資料を送る' };
-    const child = spawn('/bin/sh', ['-c', hookLine(agent)], { env: { PATH: process.env.PATH, HOME: ui.at(), AGENT_ID: agent, HIVE_SOCK: ui.sock }, stdio: ['pipe', 'pipe', 'inherit'] });
+    const child = spawn('/bin/sh', ['-c', hookLine('pig')], { env: { PATH: process.env.PATH, HOME: ui.at(), AGENT_ID: 'pig', HIVE_SOCK: ui.sock }, stdio: ['pipe', 'pipe', 'inherit'] });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     const ended = new Promise((resolve, reject) => child.on('close', (code, signal) => (code === 0 ? resolve(out) : reject(new Error(`the hook ended with ${code ?? signal}`)))));
-    child.stdin.end(JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: `demo-${agent}`, cwd: ui.at('office'), tool_name: 'Bash', tool_input: input, ...(helper ? { agent_id: helper } : {}) }));
+    child.stdin.end(JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'demo-pig', cwd: ui.at('office'), tool_name: 'Bash', tool_input: input, ...(helper ? { agent_id: helper } : {}) }));
     return { printed: () => within(`the hook to end for “${command}”`, ended, 30_000) };
   }
   const cards = () => ui.run(`document.querySelectorAll('[data-approval-card]').length`);
@@ -385,14 +383,16 @@ async function realApp({ appOrigin, relayOrigin }) {
   try {
     assert.ok(!fs.existsSync(ui.at('user', 'data', 'phone')), 'phone access made its folder while off');
     await settings();
+    await here('[data-phone-connect-box], [data-phone-unsealed]');
+    await ui.shot('phone-off');
+    if (await ui.run(`!!document.querySelector('[data-phone-connect-box]')`)) await click('[data-phone-connect-box] button');
+    await here('[data-phone-qr], [data-phone-error], [data-phone-unsealed]');
     // A Linux without a keyring has nothing to seal with, and setup stops here.
     if (await ui.run(`!!document.querySelector('[data-phone-unsealed]')`)) {
       console.log('the real app: skipped, this computer cannot encrypt, so phone access cannot be turned on');
       return false;
     }
-    await ui.shot('phone-off');
-    await click('[data-phone-connect-box] button');
-    await ui.until('the QR code', () => ui.run(`(() => { const e = document.querySelector('[data-phone-error]'); return e ? 'error: ' + e.textContent : !!document.querySelector('[data-phone-qr]'); })()`)).then((got) => assert.equal(got, true));
+    assert.equal(await ui.run(`document.querySelector('[data-phone-error]')?.textContent ?? ''`), '', 'phone access was not turned on');
     await ui.until('the relay', () => ui.run(`document.querySelector('[data-phone-relay-status]')?.dataset.phoneRelayStatus === 'connected'`));
     await ui.shot('phone-code');
     const link = await readQr();
@@ -481,7 +481,7 @@ async function inside() {
   const { app, BrowserWindow } = require('electron');
   const { lang, control, camera, data, app: beside, url, pushes, subscription } = JSON.parse(process.env.PHONE_DEMO);
   const words = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/locales', lang, 'app.json'), 'utf8'));
-  const out = path.join(OUT, lang);
+  const out = path.join(OUT, beside ? 'app-phone' : lang);
   fs.mkdirSync(out, { recursive: true });
   app.setPath('userData', path.join(data, 'electron'));
   app.commandLine.appendSwitch('use-mock-keychain');
@@ -897,7 +897,9 @@ async function inside() {
     await phone.look('alerts-on');
     // Closed: an app in front gets no alert.
     await phone.close();
-    await sleep(500);
+    for (const end = Date.now() + 20_000; (await run('state')).phones.some((p) => p.front); await sleep(100)) {
+      assert.ok(Date.now() < end, 'the closed phone still counts as in front');
+    }
 
     const asked = await run('alert', { kind: 'decision' });
     const body = words.native.phone.alerts.decision;
@@ -938,11 +940,14 @@ async function inside() {
     await run('answer-at-desk');
     await phone.until('the answer', `document.querySelectorAll('a[href^="#/question/"]').length === 1`);
 
-    // Nothing arrives, and nothing closes either. Opened again meanwhile, the phone says so when nobody answers it.
-    await run('silence', { ms: 25_000 });
+    // Nothing arrives, and nothing closes either. An open phone goes on saying that it's connected: it has no way to
+    // tell yet. Opened again, it says that nobody answers.
+    await run('silence', { ms: 90_000 });
     await phone.reload();
-    await phone.says(link['desktop-unavailable'], 30_000);
+    await phone.says(link['desktop-unavailable'], 40_000);
     await phone.look('unreachable');
+    // This ends the silence.
+    await run('silence', { ms: 1 });
     await phone.connects();
 
     await run('sleep');
