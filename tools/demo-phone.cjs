@@ -526,6 +526,8 @@ async function inside() {
           pushManager: { subscribe: async () => sub, getSubscription: async () => sub }, getNotifications: async () => []
         }) });` });
     }
+    // Until it has paired, the app goes by the phone's own language.
+    await send('Emulation.setUserAgentOverride', { userAgent: page.getUserAgent(), acceptLanguage: lang });
     await send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: true });
     await within(`${at} to load`, window.loadURL(at));
 
@@ -726,6 +728,8 @@ async function inside() {
     const places = `JSON.stringify([...document.querySelectorAll('.actions button')].map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); }))`;
     for (const font of [16, 24, 32]) {
       const size = font === 16 ? '' : font === 32 ? '-large' : `-${font}`;
+      // A new run has none of the requests that the last text size left at the desk.
+      await run('restart');
       const second = await open({ width: 320, font });
       await second.connects();
 
