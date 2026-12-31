@@ -16,7 +16,7 @@ const loadTs = require('./load-ts.cjs');
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
 const { createSessions } = loadTs('src/main/phone/sessions.ts');
-const { createRelayClient, computeJitteredBackoffMs } = loadTs('src/main/phone/relayClient.ts');
+const { createRelayClient, computeJitteredBackoffMs, postReset } = loadTs('src/main/phone/relayClient.ts');
 const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
 const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL } = loadTs('src/shared/phone/protocol.ts');
@@ -485,9 +485,13 @@ test('register, outbound WS auth without Origin/Cookie, status transitions, and 
   phone.connection.send({ t: 'command', id: 'cmd_secret_123', expires: Date.now() + 10_000, do: { a: 'tell-bear', text: 'super secret bear instruction' } });
   await until('command arrived', () => env.messages.length === 1);
 
-  // Reset clears relay route and rotates local store
-  const reset = await env.client.reset();
-  assert.deepEqual(reset, { ok: true });
+  // Reset clears relay route and rotates local store, then tells the relay
+  await env.client.stop('removed');
+  env.store.rotateRelay();
+  const [owed] = env.store.pendingResets();
+  assert.equal(owed.routeId, ok.config.routeId);
+  assert.deepEqual(await postReset(fetch, owed), { done: true });
+  assert.deepEqual(await postReset(fetch, owed), { done: true }, 'its token is void now');
   assert.equal(env.client.status(), 'off');
   assert.equal(env.store.list().length, 0);
   assert.equal(env.store.keys().relay, undefined);

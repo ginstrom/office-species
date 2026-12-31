@@ -37,7 +37,7 @@ import {
   RELAY_PROTOCOL_VERSION,
   type RelayFrame
 } from '../../shared/phone/relayProtocol';
-import { samePublicKey, type DeviceChange, type DeviceStore, type PhoneRelayConfig } from './devices';
+import { samePublicKey, type DeviceChange, type DeviceStore, type OwedReset, PhoneRelayConfig } from './devices';
 import type { ByeWhy, Connection, Link, Sessions } from './sessions';
 
 export type RelayStatus =
@@ -105,7 +105,6 @@ export interface RelayClient {
   createInvitation(lang: string): Promise<{ ok: true; url: string; until: number } | { ok: false; error: RelayClientError }>;
   cancelInvitation(): void;
   revokeChannel(channelId: string): Promise<boolean>;
-  reset(): Promise<{ ok: true } | { ok: false; error: RelayClientError }>;
   status(): RelayStatus;
   onStatus(cb: (status: RelayStatus) => void): () => void;
   onPairing(cb: () => void): () => void;
@@ -127,6 +126,24 @@ const RETRY_AFTER_MAX_MS = 3_600_000;
 /** The wait a `Retry-After` in seconds asks for, which is what our relay sends. */
 const retryAfterMs = (header: string | null | undefined): number =>
   (header && /^\d+$/.test(header) ? Math.min(RETRY_AFTER_MAX_MS, Number(header) * 1000) : 0);
+
+/** No answer by then is no answer: the person may be waiting for it. */
+const RESET_TIMEOUT_MS = 10_000;
+
+/** Tells the relay to end a route that is given up here. Done, too, when the relay has no such route for this token. */
+export async function postReset(fetchFn: typeof fetch, owed: OwedReset): Promise<{ done: true } | { done: false; waitMs: number }> {
+  try {
+    const res = await fetchFn(`${owed.relayOrigin}/v1/reset?route=${encodeURIComponent(owed.routeId)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${owed.desktopToken}` },
+      signal: AbortSignal.timeout(RESET_TIMEOUT_MS)
+    });
+    if (res.ok || res.status === 401 || res.status === 404) return { done: true };
+    return { done: false, waitMs: retryAfterMs(res.headers.get('Retry-After')) };
+  } catch {
+    return { done: false, waitMs: 0 };
+  }
+}
 
 /**
  * Compute jittered exponential backoff strictly bounded within [1s, 60s] (`R2`). The first waits spread up to
@@ -1250,30 +1267,6 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     },
 
     revokeChannel,
-
-    async reset() {
-      const config = store.state() === 'ready' ? store.keys().relay : undefined;
-      if (config) {
-        let res: Response;
-        try {
-          res = await fetchFn(`${config.relayOrigin}/v1/reset?route=${encodeURIComponent(config.routeId)}`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${config.desktopToken}` }
-          });
-        } catch {
-          return { ok: false, error: 'unavailable' };
-        }
-        if (res.status === 429) return { ok: false, error: 'quota-exceeded' };
-        if (!res.ok && res.status !== 401 && res.status !== 404) {
-          return { ok: false, error: 'unavailable' };
-        }
-      }
-      revokeRetryAt = null;
-      await this.stop('off');
-      store.rotateRelay();
-      deviceChannelMap.clear();
-      return { ok: true };
-    },
 
     status: () => currentStatus,
 

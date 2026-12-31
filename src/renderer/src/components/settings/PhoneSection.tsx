@@ -163,6 +163,10 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
         </p>
       )}
 
+      {!state.floor && state.reset && (
+        <p role="status" data-phone-reset={state.reset} style={body}>{t(`settings.phone.resetResult.${state.reset}`)}</p>
+      )}
+
       {!state.floor && on && (
         <p style={small} data-phone-relay-status={state.relayStatus}>
           {t(`settings.phone.relayStatus.${state.relayStatus}`)}

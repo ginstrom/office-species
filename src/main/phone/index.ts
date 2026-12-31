@@ -6,7 +6,7 @@
  * Electron free: windows, IPC, cipher, clock, and the office's sources are handed in.
  */
 import { randomBytes } from 'node:crypto';
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import QRCode from 'qrcode';
 import type { SecretCipher } from '../../core/secrets';
@@ -15,9 +15,9 @@ import type { ConfirmChoice, PhoneAnswer, PhoneError, PhoneGlance, PhoneState, R
 import { hasProblem } from '../../shared/phoneDesk';
 import { createAlertOutbox, makePushKeys, newAlertId, takeAlertMessage, type AlertOutbox, type SendPush } from './alerts';
 import { createCommandGate, type CommandGate, type GateDeps, type GateOffice } from './commands';
-import { createDeviceStore, type DeviceStore } from './devices';
+import { createDeviceStore, type DeviceStore, type OwedReset } from './devices';
 import { readOfficeFile, removeOfficeFile, writeOfficeFile, type OfficeFile } from './officeFile';
-import { createRelayClient, type RelayClient, type RelayClientDeps, type RelayClientError } from './relayClient';
+import { createRelayClient, postReset, type RelayClient, type RelayClientDeps, type RelayClientError } from './relayClient';
 import { REMOTE_APPROVALS } from './remoteApprovals';
 import { createSessions, type Sessions } from './sessions';
 import { createOfficeView, type OfficeView, type OfficeViewDeps } from './view';
@@ -109,6 +109,10 @@ const TICK_MS = 1000;
 const REFRESH_TICKS = 2;
 const DEFAULT_RELAY_ORIGIN = 'https://relay-staging.officespecies.com';
 const DEFAULT_PWA_ORIGIN = 'https://phone-staging.officespecies.com';
+/** How long after a failure the relay is told of a full reset again. */
+const RESET_RETRY_MS = 60_000;
+/** An empty file: the sealed store holds a reset to send, so the next start opens it though phone access is off. */
+const RESET_OWED = 'reset-owed';
 /** Time to lock the phone before the test alert comes. */
 const TEST_AFTER_MS = 10_000;
 
@@ -170,6 +174,10 @@ export function createPhone(host: PhoneHost): Phone {
   let unsavedOff = false;
   /** Phones no longer have Codex's and helpers' requests at the desk, and the file still says they do. */
   let unsavedAlways = false;
+  /** The last full reset of this run: done, or not saved. */
+  let lastReset: 'done' | 'not-saved' | null = null;
+  let resetTimer: NodeJS.Timeout | null = null;
+  let telling = false;
   /** Stops listening to the window that has pairing open. */
   let unwatch: (() => void) | null = null;
 
@@ -254,6 +262,7 @@ export function createPhone(host: PhoneHost): Phone {
       : error === 'no-sealing' || error === 'unreadable' || error === 'damaged'
         ? 'error'
         : relay?.status() ?? 'off';
+    const untold = sealed === 'ready' && lastReset !== 'not-saved' && devices().pendingResets().length > 0;
     const problem: PhoneError | undefined = error
       ?? (relayStatus === 'error' ? 'failed' : relayStatus === 'quota-exceeded' ? 'quota-exceeded' : undefined);
     return {
@@ -265,6 +274,7 @@ export function createPhone(host: PhoneHost): Phone {
       ...(problem ? { error: problem } : {}),
       ...(host.tellsAway?.() === false ? { approvalsAtDesk: true as const } : {}),
       ...(remoteApprovals ? { remoteApprovals: true as const } : {}),
+      ...(untold ? { reset: 'untold' as const } : lastReset === 'done' ? { reset: 'done' as const } : {}),
       always: file.always === true,
       phones: list.map((d) => ({
         id: d.id, name: d.name, kind: d.kind, can: d.can, pairedAt: d.pairedAt,
@@ -523,6 +533,7 @@ export function createPhone(host: PhoneHost): Phone {
       if (!reg.ok) return mapRelayError(reg.error);
     }
 
+    lastReset = null;
     const wasOn = file.on;
     error = undefined;
     file = {
@@ -541,14 +552,45 @@ export function createPhone(host: PhoneHost): Phone {
     return undefined;
   }
 
-  /** `asked`: the person pressed "Full reset", which also gets past files the system won't open. */
+  /** Sends the relay the resets it is owed, and tries those that fail again later. */
+  async function tellResets(): Promise<void> {
+    if (telling || closed) return;
+    telling = true;
+    if (resetTimer) clearTimeout(resetTimer);
+    resetTimer = null;
+    const phones = devices();
+    const waits: number[] = [];
+    try {
+      await Promise.all(phones.pendingResets().map(async (owed) => {
+        const told = await postReset(host.fetch ?? fetch, owed);
+        if (told.done) phones.resetSent(owed.routeId);
+        else waits.push(told.waitMs);
+      }));
+      // Forgotten meanwhile: nothing of it may be written again.
+      if (store !== phones || closed) return;
+      const marker = join(host.dir, RESET_OWED);
+      if (phones.pendingResets().length > 0) writeFileSync(marker, '', { mode: 0o600 });
+      else if (phones.state() === 'ready') rmSync(marker, { force: true });
+    } catch {
+      log('[phone] a reset still owed to the relay could not be noted');
+    } finally {
+      telling = false;
+      // Also one that was added while this ran.
+      if (store === phones && !closed && phones.pendingResets().length > 0) {
+        resetTimer = setTimeout(() => void tellResets().then(push), Math.max(RESET_RETRY_MS, ...waits));
+        resetTimer.unref();
+      }
+    }
+  }
+
+  /** Holds here at once, whatever the relay says: it is told afterwards (`tellResets`).
+   *  `asked`: the person pressed "Full reset", which also gets past files the system won't open. */
   async function resetAll(asked = false): Promise<PhoneError | undefined> {
     const phones = devices();
-    if (phones.state() === 'ready' && phones.keys().relay) {
-      const { relay: madeRelay } = ensureRelay();
-      const res = await madeRelay.reset();
-      if (!res.ok) return mapRelayError(res.error);
-    }
+    lastReset = 'not-saved';
+    closePairing();
+    // Said before the phones are gone: a session of a phone nobody knows can't be told anything.
+    await relay?.stop('removed');
     if (asked) phones.setUnreadableAside();
     const removed = phones.removeAll();
     phones.rotateRelay();
@@ -567,6 +609,7 @@ export function createPhone(host: PhoneHost): Phone {
     unsavedOff = false;
     unsavedAlways = false;
     error = undefined;
+    lastReset = 'done';
     if (existsSync(host.dir)) {
       for (const name of readdirSync(host.dir)) {
         if (name.includes('.unreadable-')) rmSync(join(host.dir, name), { recursive: true, force: true });
@@ -591,6 +634,15 @@ export function createPhone(host: PhoneHost): Phone {
     }
     if (timer) clearInterval(timer);
     timer = null;
+    if (resetTimer) clearTimeout(resetTimer);
+    resetTimer = null;
+    lastReset = null;
+    let owed: OwedReset[] = [];
+    try {
+      owed = store?.pendingResets() ?? [];
+    } catch {
+      log('[phone] the relay could not be told of the reset');
+    }
     // A push or a command can still be on its way, and must not write the folder again. What is used next is made anew.
     outbox?.close();
     outbox = null;
@@ -608,6 +660,8 @@ export function createPhone(host: PhoneHost): Phone {
     } catch {
       log('[phone] the phone folder could not be deleted');
     }
+    // One try: what would be needed for another is gone.
+    await Promise.all(owed.map((reset) => postReset(host.fetch ?? fetch, reset)));
   }
 
   /** Phone access is on: opens the store and starts the relay, or says why not. */
@@ -633,10 +687,15 @@ export function createPhone(host: PhoneHost): Phone {
   async function start(): Promise<void> {
     try {
       file = readOfficeFile(host.dir, now(), log);
-      if (!file.on || host.floor) return;
+      if (host.floor) return;
+      if (!file.on) {
+        if (existsSync(join(host.dir, RESET_OWED))) void tellResets().then(push);
+        return;
+      }
       await open();
       // Telling the windows would ask the keychain once more.
       if (error) return;
+      if (devices().pendingResets().length > 0) void tellResets().then(push);
     } catch {
       log('[phone] phone access could not be started');
       error = 'failed';
@@ -739,6 +798,8 @@ export function createPhone(host: PhoneHost): Phone {
   handle('phone:state', (window) => {
     const answer = state(window);
     if (blocked() && (answer.sealing === 'ready' || answer.sealing === 'damaged')) retry();
+    // Owed, and nothing under way: the store couldn't be opened before.
+    if (answer.reset === 'untold' && !resetTimer && !telling) setImmediate(() => void tellResets().then(push));
     return answer;
   });
   handle('phone:glance', () => glance());
@@ -748,7 +809,14 @@ export function createPhone(host: PhoneHost): Phone {
     await off();
     return error;
   });
-  action('phone:reset', () => (host.floor ? 'floor' : resetAll(true)));
+  action('phone:reset', async () => {
+    if (host.floor) return 'floor';
+    try {
+      return await resetAll(true);
+    } finally {
+      await tellResets();
+    }
+  });
   action('phone:newCode', async (_arg, window) => {
     if (host.floor) return 'floor';
     if (!file.on || !relay) return 'failed';
@@ -857,6 +925,7 @@ export function createPhone(host: PhoneHost): Phone {
     async stop(why) {
       if (closed) return;
       closed = true;
+      if (resetTimer) clearTimeout(resetTimer);
       accessChanged();
       try {
         await halt(why);

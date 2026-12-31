@@ -57,6 +57,8 @@ export interface PhoneState {
   sealing: 'ready' | 'no-sealing' | 'unreadable' | 'damaged';
   relayStatus: RelayStatus;
   error?: PhoneError;
+  /** After a full reset. `untold`: it holds here, and the relay hasn't been told yet. */
+  reset?: 'done' | 'untold';
   /** Phones also answer Codex and helpers while somebody is at the computer. Their terminals show nothing meanwhile. */
   always: boolean;
   /** This computer can't tell when nobody is there. */

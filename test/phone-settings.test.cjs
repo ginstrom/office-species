@@ -150,6 +150,14 @@ test('relay-10: PhoneSection exposes separate Approvals switch requiring Instruc
     assert.match(locked, /data-phone-unsealed/, lang);
     assert.ok(!locked.includes(`<button>${dict.settings.phone.reset}</button>`), lang);
 
+    // After a full reset: that it is done, and whether the relay still has to be told
+    for (const reset of ['done', 'untold']) {
+      const html = renderWith([], { ...off, reset });
+      assert.ok(dict.settings.phone.resetResult[reset], lang);
+      assert.ok(html.replaceAll('&#x27;', "'").includes(dict.settings.phone.resetResult[reset]), `${lang} ${reset}`);
+    }
+    assert.doesNotMatch(renderWith([], off), /data-phone-reset/, lang);
+
     // View-only phone: command OFF, approve OFF and disabled
     const viewOnlyHtml = renderWith([]);
     assert.match(viewOnlyHtml, /data-phone-command-switch/, lang);

@@ -627,6 +627,104 @@ test('phone:reset rotates relay, deletes phones/keys/files, and turns access off
   await until('phone closed on reset', () => phone.view().link !== 'connected');
 });
 
+/** Phone access on with a phone paired, and `net.answer` for what the relay says to a reset. */
+async function resettable(t) {
+  const net = { answer: null, resets: [] };
+  const { env, relay } = await enabledEnv(t, {
+    fetch: (url, init) => {
+      if (!String(url).includes('/v1/reset')) return fetch(url, init);
+      net.resets.push([String(url), init.headers.Authorization]);
+      return net.answer ? net.answer() : fetch(url, init);
+    }
+  });
+  const phone = await connectedPhone(t, env, relay, 'Old');
+  assert.equal((await env.call('phone:permit', { id: phone.id, can: ['command'] })).error, undefined);
+  const { routeId, desktopToken } = env.phone.store().keys().relay;
+  return { env, relay, net, phone, old: { routeId, desktopToken } };
+}
+const status = (code, headers) => async () => new Response('{}', { status: code, headers });
+
+for (const [what, answer] of [
+  ['offline', async () => { throw new Error('offline'); }], ['429', status(429)], ['500', status(500)]
+]) {
+  test(`a full reset holds at once with the relay ${what}, and the relay is told after a restart`, async (t) => {
+    const { env, net, phone, old } = await resettable(t);
+    net.answer = answer;
+    const { state, error } = await env.call('phone:reset');
+    assert.equal(error, undefined);
+    assert.deepEqual([state.on, state.registered, state.phones, state.reset], [false, false, [], 'untold']);
+    await until('the phone is removed', () => phone.view().link === 'removed');
+    const raw = fs.readdirSync(env.dir).map((f) => fs.readFileSync(path.join(env.dir, f), 'utf8')).join();
+    assert.ok(!raw.includes(old.routeId) && !raw.includes(old.desktopToken), 'sealed');
+
+    await env.phone.stop('quit');
+    net.answer = null;
+    const before = net.resets.length;
+    await env.make().start();
+    await until('the relay was told', () => env.store().pendingResets().length === 0);
+    assert.equal(net.resets.length, before + 1);
+    assert.deepEqual([net.resets.at(-1)[0].includes(old.routeId), net.resets.at(-1)[1]], [true, `Bearer ${old.desktopToken}`]);
+    assert.deepEqual(fs.readdirSync(env.dir).sort(), ['secret-store.key', 'secrets.json']);
+    assert.equal((await env.state()).reset, undefined);
+  });
+}
+
+test('after an untold reset phone access can be turned on again, and the old route is still told', async (t) => {
+  const { env, relay, net, old } = await resettable(t);
+  net.answer = status(500);
+  assert.equal((await env.call('phone:reset')).state.reset, 'untold');
+  const on = await env.call('phone:enable');
+  assert.deepEqual([on.error, on.state.on, on.state.reset], [undefined, true, 'untold']);
+  assert.notEqual(env.phone.store().keys().relay.routeId, old.routeId);
+  await connectedPhone(t, env, relay, 'New');
+  // A route the relay doesn't know has nothing left to reset.
+  net.answer = status(404);
+  await env.phone.stop('quit');
+  await env.make().start();
+  await until('no longer owed', () => env.store().pendingResets().length === 0);
+  assert.deepEqual(env.store().list().map((p) => p.name), ['New']);
+});
+
+test('a full reset the relay has had says that it is done, until phone access is on again', async (t) => {
+  const { env } = await resettable(t);
+  assert.equal((await env.call('phone:reset')).state.reset, 'done');
+  assert.equal((await env.call('phone:enable')).state.reset, undefined);
+});
+
+test('a full reset while an older one is being told again is still told', async (t) => {
+  const { env, net } = await resettable(t);
+  net.answer = status(500);
+  await env.call('phone:reset');
+  assert.equal((await env.call('phone:enable')).error, undefined);
+  await env.phone.stop('quit');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let release;
+  net.answer = () => new Promise((resolve) => { release = () => resolve(new Response('{}')); });
+  void env.make().start();
+  for (let i = 0; !release && i < 500; i++) await new Promise((resolve) => setImmediate(resolve));
+  net.answer = null;
+  const { state } = await env.call('phone:reset');
+  assert.equal(state.reset, 'untold');
+  release();
+  for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(60_000);
+  t.mock.timers.reset();
+  await until('both were told', () => env.store().pendingResets().length === 0);
+  assert.equal((await env.state()).reset, 'done');
+});
+
+test('forget tells the relay once, and leaves nothing to try again', async (t) => {
+  const { env, net } = await resettable(t);
+  let there;
+  net.answer = async () => { there = fs.existsSync(env.dir); throw new Error('offline'); };
+  await env.phone.forget();
+  assert.deepEqual([net.resets.length, there, fs.existsSync(env.dir)], [1, false, false]);
+  await env.make().start();
+  await env.state();
+  await wait(50);
+  assert.deepEqual([net.resets.length, fs.existsSync(env.dir)], [1, false]);
+});
+
 test('a secrets file the system won\'t open has its own error, and only a full reset gets past it', { skip: process.platform === 'win32' || process.getuid() === 0 }, async (t) => {
   const { env } = await enabledEnv(t);
   await env.phone.stop('quit');
