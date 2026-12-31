@@ -613,6 +613,155 @@ for (const where of ['the ticket', 'the socket']) {
   });
 }
 
+const HTTP_DEADLINE_MS = 15_000;
+
+/** A fetch that can leave the calls to one path unanswered, or answered without the end of the body. */
+function stallingFetch() {
+  const box = { path: null, body: false, signals: [], finish: [] };
+  box.fetch = async (url, init) => {
+    if (!box.path || !new URL(url).pathname.endsWith(box.path)) return fetch(url, init);
+    box.signals.push(init.signal);
+    const res = await fetch(url, { ...init, signal: undefined });
+    const text = await res.text();
+    const late = new Promise((resolve) => { box.finish.push(resolve); });
+    if (!box.body) await late;
+    return new Response(new ReadableStream({
+      async start(c) {
+        await late;
+        c.enqueue(textEncoder.encode(text));
+        c.close();
+      }
+    }), { status: res.status });
+  };
+  return box;
+}
+
+for (const body of [false, true]) {
+  const how = body ? 'whose answer never ends' : 'that never answers';
+
+  test(`registering at a relay ${how} gives up after 15 s, and a late answer changes nothing`, async (t) => {
+    const relay = await startRelay(t);
+    const stall = Object.assign(stallingFetch(), { path: '/v1/register', body });
+    const env = createDesktopEnv(t, relay, { fetch: stall.fetch });
+    let result = null;
+    void env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN }).then((r) => { result = r; });
+    await until('under way', () => stall.finish.length === 1);
+    env.clock.advance(HTTP_DEADLINE_MS - 1);
+    await wait(30);
+    assert.equal(result, null);
+    env.clock.advance(1);
+    await until('given up', () => result);
+    assert.deepEqual(result, { ok: false, error: 'unavailable' });
+    assert.equal(stall.signals[0].aborted, true);
+    stall.finish[0]();
+    await wait(30);
+    assert.equal(env.store.keys().relay, undefined);
+    assert.deepEqual(env.clock.waits(), []);
+  });
+
+  test(`a ticket from a relay ${how} is given up after 15 s, and asked for again`, async (t) => {
+    const relay = await startRelay(t);
+    const box = holdableSocket();
+    const stall = Object.assign(stallingFetch(), { body });
+    const env = createDesktopEnv(t, relay, { fetch: stall.fetch, clientDeps: { connectSocket: box.connectSocket } });
+    await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+    stall.path = '/v1/tickets';
+    void env.client.start();
+    await until('under way', () => stall.finish.length === 1);
+    env.clock.advance(HTTP_DEADLINE_MS);
+    await until('given up', () => env.client.status() === 'unavailable');
+    assert.equal(stall.signals[0].aborted, true);
+    assert.deepEqual(env.clock.waits(), [3000]);
+    stall.finish[0]();
+    await wait(30);
+    assert.equal(box.sockets, 0);
+
+    stall.path = null;
+    env.clock.advance(3000);
+    await until('connected', () => env.client.status() === 'connected');
+    assert.equal(box.sockets, 1);
+    assert.deepEqual(env.clock.waits(), [], 'an answer in time leaves no timer');
+  });
+}
+
+test('a revoke the relay never answers is given up after 15 s, and stays owed', async (t) => {
+  const relay = await startRelay(t);
+  const stall = stallingFetch();
+  const env = createDesktopEnv(t, relay, { fetch: stall.fetch });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  const { device } = await pairPhoneEndToEnd(t, relay, env, 'Lost Phone');
+  stall.path = '/revoke';
+  env.store.remove(device.id);
+  await until('under way', () => stall.finish.length === 1);
+  env.clock.advance(HTTP_DEADLINE_MS);
+  await until('given up', () => stall.signals[0].aborted);
+  stall.finish[0]();
+  await wait(30);
+  assert.deepEqual(env.store.keys().relay.pendingRevokes, [device.channelId]);
+
+  stall.path = null;
+  env.clock.advance(60_000);
+  env.client.tick();
+  await until('the relay has it', () => env.store.keys().relay.pendingRevokes === undefined);
+});
+
+test('a new phone whose ticket never comes is gone again after 15 s', async (t) => {
+  const relay = await startRelay(t);
+  const stall = stallingFetch();
+  const env = createDesktopEnv(t, relay, { fetch: stall.fetch });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  const { phone, waiting } = await phoneAsking(t, relay, env);
+  stall.path = '/v1/tickets';
+  env.store.confirm(waiting.request, 'New Phone');
+  await until('under way', () => stall.finish.length === 1);
+  env.clock.advance(HTTP_DEADLINE_MS);
+  await until('the person is told', () => env.failed.length === 1);
+  assert.deepEqual(env.store.list(), []);
+  await until('the phone is told', () => phone.view().pairing?.step === 'failed');
+  stall.finish[0]();
+  await wait(30);
+  assert.equal(await phone.storage.load(), null);
+  assert.equal(env.failed.length, 1);
+});
+
+test('a connection the relay never takes up is given up after 15 s, and tried again', async (t) => {
+  const relay = await startRelay(t);
+  const net = require('node:net');
+  const sockets = new Set();
+  const silent = net.createServer((s) => { sockets.add(s); s.resume(); s.on('error', () => {}); s.on('close', () => sockets.delete(s)); });
+  await new Promise((done) => silent.listen(0, '127.0.0.1', done));
+  t.after(() => { for (const s of sockets) s.destroy(); silent.close(); });
+  let hang = true;
+  let tries = 0;
+  const env = createDesktopEnv(t, relay, { clientDeps: { connectSocket: (url, headers) => {
+    tries++;
+    const ws = new WebSocket(hang ? `ws://127.0.0.1:${silent.address().port}` : url, { headers, autoPong: false });
+    ws.binaryType = 'arraybuffer';
+    return ws;
+  } } });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('the relay is asked', () => sockets.size === 1);
+  assert.deepEqual(env.clock.waits(), [HTTP_DEADLINE_MS]);
+  env.clock.advance(HTTP_DEADLINE_MS);
+  await until('given up', () => env.client.status() === 'unavailable');
+  assert.deepEqual(env.clock.waits(), [3000]);
+
+  env.clock.advance(3000);
+  await until('asked again', () => tries === 2 && sockets.size === 1);
+  await env.client.stop('sleep');
+  assert.deepEqual(env.clock.waits(), [], 'stop() leaves no timer');
+
+  hang = false;
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  assert.deepEqual(env.clock.waits(), [], 'nor does a connection');
+});
+
 /** The one timer of a connected phone: when to ask whether a quiet desktop is still there. */
 const QUIET_MS = 60_000;
 
