@@ -1787,22 +1787,9 @@ const phone = createPhone({
   allowed: (call) => fromOwnWindow(call as Electron.IpcMainInvokeEvent),
   windows: () => allLiveWebContents(),
   visible: (window) => BrowserWindow.fromWebContents(window as Electron.WebContents)?.isVisible() ?? false,
-  saveFile: async (window, name, body) => {
-    const win = BrowserWindow.fromWebContents(window as Electron.WebContents);
-    if (!win) return false;
-    const got = await dialog.showSaveDialog(win, { defaultPath: join(app.getPath('downloads'), name) });
-    if (got.canceled || !got.filePath) return false;
-    writeFileSync(got.filePath, body);
-    return true;
-  },
-  pickFile: async (window) => {
-    const win = BrowserWindow.fromWebContents(window as Electron.WebContents);
-    if (!win) return null;
-    const got = await dialog.showOpenDialog(win, { properties: ['openFile'] });
-    return got.canceled ? null : got.filePaths[0] ?? null;
-  },
   floor: isFloorProcess(),
-  loopback: !app.isPackaged && process.env.MD_PHONE_LOOPBACK === '1'
+  relayOrigin: process.env.OFFICE_SPECIES_RELAY_ORIGIN || (app.isPackaged ? 'https://relay.officespecies.com' : 'https://relay-staging.officespecies.com'),
+  pwaOrigin: process.env.OFFICE_SPECIES_PWA_ORIGIN || (app.isPackaged ? 'https://phone.officespecies.com' : 'https://phone-staging.officespecies.com')
 });
 /** The models and efforts the installed Claude Code and Codex list, kept for an hour (main/engineCatalog.ts). */
 const engineCatalog = createEngineCatalog({

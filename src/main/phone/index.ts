@@ -1,32 +1,23 @@
 /**
- * PHONE ACCESS IN THE APP (contract P13): builds the phone parts from what the
- * host hands in, and answers the settings page. Off means no port, no folder and
- * nothing asked of the keychain.
+ * PHONE ACCESS IN THE APP (contract X7): wires the desktop's sealed DeviceStore,
+ * Sessions, and outbound Noise RelayClient, and answers Settings → Phone.
+ * Off by default: no folder, no keychain access, and no network activity until enabled.
  *
- * It listens only on the address the person chose. Codes and QR pictures go only
- * to the window that has setup open. A part that fails is shown in the settings
- * and logged in one line; nothing here throws into the app.
- *
- * Electron free: windows, IPC, dialogs, the cipher and the office's sources are
- * handed in.
+ * Electron free: windows, IPC, cipher, clock, and the office's sources are handed in.
  */
 import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { networkInterfaces } from 'node:os';
 import QRCode from 'qrcode';
 import type { SecretCipher } from '../../core/secrets';
-import { androidTrust } from '../../shared/phone/trust-android';
-import { iosTrust } from '../../shared/phone/trust-ios';
-import type { Permission } from '../../shared/phone/protocol';
-import type { OwnCertificateChoice, PhoneAddress, PhoneAnswer, PhoneError, PhoneState } from '../../shared/phoneDesk';
+import type { Permission, PhoneKind } from '../../shared/phone/protocol';
+import type { ConfirmChoice, PhoneAnswer, PhoneError, PhoneState, RecordRow, RelayStatus } from '../../shared/phoneDesk';
 import { createAlertOutbox, makePushKeys, takeAlertMessage, type AlertOutbox, type SendPush } from './alerts';
-import { canServeOn, isLoopback, isVpnAddress, listAddresses, type Interfaces } from './addresses';
-import { fingerprint, readOwnCertificate } from './cert';
 import { createCommandGate, type CommandGate, type GateDeps, type GateOffice } from './commands';
 import { createDeviceStore, type DeviceStore } from './devices';
-import { isOwnChoice, readOfficeFile, removeOfficeFile, writeOfficeFile, type OfficeFile } from './officeFile';
-import { createPhoneServer, type PhoneServer } from './server';
+import { readOfficeFile, removeOfficeFile, writeOfficeFile, type OfficeFile } from './officeFile';
+import { createRelayClient, type RelayClient, type RelayClientDeps, type RelayClientError } from './relayClient';
+import { createSessions, type Sessions } from './sessions';
 import { createOfficeView, type OfficeView, type OfficeViewDeps } from './view';
 
 /** A window of the app, as this sees one. */
@@ -42,12 +33,11 @@ export interface PhoneCall { sender: PhoneWindow }
 export interface PhoneHost {
   /** `<userData>/phone`. */
   dir: string;
-  /** The built phone app, `out/phone`. */
-  files: string;
+  /** Optional legacy field; unused by the relay client. */
+  files?: string;
   cipher: () => SecretCipher;
   /** `safeStorage.getSelectedStorageBackend()`, on Linux only. */
   backend?: () => string | undefined;
-  interfaces?: () => Interfaces;
   lang: () => string;
   /** `native.phone.<key>`. */
   text: (key: string) => string;
@@ -70,29 +60,28 @@ export interface PhoneHost {
   windows: () => PhoneWindow[];
   /** False for a window the person can't see. */
   visible?: (window: PhoneWindow) => boolean;
-  /** Asks where to put the file, and writes it. False when nothing was saved. */
-  saveFile: (window: PhoneWindow, name: string, body: Uint8Array) => Promise<boolean>;
-  /** The path of a file the person picks, or null. */
-  pickFile: (window: PhoneWindow) => Promise<string | null>;
-  /** An extra floor never starts a server. */
+  /** An extra floor never connects to the relay or pairs phones. */
   floor: boolean;
-  /** Development only: 127.0.0.1 is offered as an address. */
-  loopback: boolean;
+  relayOrigin?: string;
+  pwaOrigin?: string;
+  fetch?: typeof fetch;
+  connectSocket?: RelayClientDeps['connectSocket'];
+  pingIntervalMs?: number;
+  pongTimeoutMs?: number;
+  handshakeTimeoutMs?: number;
   now?: () => number;
   log?: (line: string) => void;
-  firstPort?: number;
-  setupPort?: number;
 }
 
 export interface Phone {
-  /** At the app's start: listens again if it was on. */
+  /** At the app's start: reconnects if phone access was enabled. */
   start(): Promise<void>;
   suspend(): void;
   resume(): Promise<void>;
   stop(why: 'quit'): Promise<void>;
   /** The whole app is starting over: what "Remove everything" removes. Doesn't reject. */
   forget(): Promise<void>;
-  /** What happens by itself, once a second while on. */
+  /** What happens by itself, once a second while enabled. */
   tick(): Promise<void>;
   store(): DeviceStore;
   /** What the approvals ask before they hold a request (core/approvals.ts). */
@@ -112,19 +101,54 @@ export interface Phone {
 const TICK_MS = 1000;
 /** Every so many ticks, a connected phone's view is looked at again. */
 const REFRESH_TICKS = 2;
-/** A code is replaced this long before it ends. */
-const RENEW_MS = 20_000;
-const LOOPBACK = '127.0.0.1';
+const DEFAULT_RELAY_ORIGIN = 'https://relay-staging.officespecies.com';
+const DEFAULT_PWA_ORIGIN = 'https://phone-staging.officespecies.com';
 
 const isString = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200;
 const field = (arg: unknown, key: string): unknown => (typeof arg === 'object' && arg !== null ? (arg as Record<string, unknown>)[key] : undefined);
 const svg = (text: string): Promise<string> => QRCode.toString(text, { type: 'svg', margin: 2 });
 
+const resolveRelayOrigin = (host: PhoneHost): string =>
+  host.relayOrigin ?? (process.env.OFFICE_SPECIES_RELAY_ORIGIN || DEFAULT_RELAY_ORIGIN);
+
+const resolvePwaOrigin = (host: PhoneHost): string =>
+  host.pwaOrigin ?? (process.env.OFFICE_SPECIES_PWA_ORIGIN || DEFAULT_PWA_ORIGIN);
+
+function mapRelayError(err: RelayClientError): PhoneError {
+  switch (err) {
+    case 'no-sealing':
+    case 'not-saved':
+    case 'not-registered':
+    case 'invalid-invite':
+    case 'invite-used':
+    case 'quota-exceeded':
+    case 'unavailable':
+    case 'pairing-disabled':
+      return err;
+    case 'error':
+      return 'failed';
+  }
+}
+
+function suggestPhoneName(kind: PhoneKind, existing: readonly { name: string }[]): string {
+  const base = kind === 'ios' ? 'iPhone' : kind === 'android' ? 'Android' : 'Phone';
+  const taken = new Set(existing.map((d) => d.name.toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let n = 2; n < 100; n++) {
+    const candidate = `${base} ${n}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+  return base;
+}
+
 export function createPhone(host: PhoneHost): Phone {
   const now = host.now ?? Date.now;
   const log = host.log ?? ((line: string) => console.log(line));
+  const runId = randomBytes(16).toString('base64url');
   let store: DeviceStore | null = null;
-  let server: PhoneServer | null = null;
+  let sessions: Sessions | null = null;
+  let relay: RelayClient | null = null;
+  let detachSessions: (() => void) | null = null;
   let view: OfficeView | null = null;
   let outbox: AlertOutbox | null = null;
   let gate: CommandGate | null = null;
@@ -138,14 +162,12 @@ export function createPhone(host: PhoneHost): Phone {
   let unsavedOff = false;
   /** Phones no longer have Codex's and helpers' requests at the desk, and the file still says they do. */
   let unsavedAlways = false;
-  /** Stops listening to the window that has setup open. */
+  /** Stops listening to the window that has pairing open. */
   let unwatch: (() => void) | null = null;
 
-  /** The window that has setup open, and what it is shown. */
+  /** The window that has pairing open, and what it is shown. */
   let owner: PhoneWindow | null = null;
-  let setupPage: PhoneState['setup'] = null;
-  let code: PhoneState['code'] = null;
-  let codeWanted = false;
+  let pairing: PhoneState['pairing'] = null;
   /** What each window was last sent. */
   const sent = new Map<number, string>();
 
@@ -153,7 +175,7 @@ export function createPhone(host: PhoneHost): Phone {
     if (store) return store;
     store = createDeviceStore({ dir: host.dir, cipher: host.cipher, backend: host.backend, now, log });
     store.onChange((e) => {
-      // Paired: there is nothing left to set up.
+      // Paired: clear QR panel for the owning window.
       if (e.what === 'added') endPanels();
       if (e.what === 'removed') {
         outbox?.dropDevice(e.id);
@@ -172,27 +194,6 @@ export function createPhone(host: PhoneHost): Phone {
   /** Phones that may answer a permission request. */
   const approvers = (): string[] => devices().list().filter((d) => d.can.includes('approve')).map((d) => d.id);
 
-  function interfaces(): Interfaces {
-    try {
-      return (host.interfaces ?? networkInterfaces)();
-    } catch {
-      log('[phone] the network interfaces could not be read');
-      return {};
-    }
-  }
-
-  function addresses(): PhoneAddress[] {
-    if (host.floor) return [];
-    const offered = listAddresses(interfaces());
-    if (host.loopback) offered.push({ address: LOOPBACK, name: 'loopback', vpn: false });
-    return offered.map((a) => ({ ...a, current: a.address === file.address }));
-  }
-
-  /** An address the app may listen on at all. A file that names another one is not obeyed. */
-  const usable = (address: string): boolean => canServeOn(address) && (host.loopback || !isLoopback(address));
-
-  // ── What the windows are told ──────────────────────────────────────────────
-
   function sealing(): PhoneState['sealing'] {
     try {
       return devices().state();
@@ -203,23 +204,27 @@ export function createPhone(host: PhoneHost): Phone {
 
   function state(window?: PhoneWindow): PhoneState {
     const mine = window !== undefined && window.id === owner?.id;
-    const status = server?.status();
     const sealed = sealing();
     const list = sealed === 'no-sealing' ? [] : devices().list();
-    const connected = new Set(server?.sessions().map((s) => s.device) ?? []);
-    const root = sealed === 'no-sealing' || file.own ? undefined : devices().keys().chain?.root;
-    const problem = error ?? (status?.state === 'error' ? status.error : undefined);
+    const registered = sealed === 'ready' && Boolean(devices().keys().relay);
+    const waitingRaw = sealed === 'no-sealing' ? null : devices().waiting();
+    const waiting = waitingRaw ? { ...waitingRaw, suggestedName: suggestPhoneName(waitingRaw.kind, list) } : null;
+    const connected = new Set(sessions?.list().map((s) => s.device) ?? []);
+    const on = file.on && !host.floor;
+    const relayStatus: RelayStatus = !on
+      ? 'off'
+      : error === 'no-sealing' || error === 'damaged'
+        ? 'error'
+        : relay?.status() ?? 'off';
+    const problem: PhoneError | undefined = error
+      ?? (relayStatus === 'error' ? 'failed' : relayStatus === 'quota-exceeded' ? 'quota-exceeded' : undefined);
     return {
       floor: host.floor,
-      on: file.on && !host.floor,
-      ...(file.address ? { address: file.address } : {}),
-      ...(file.own ? { own: { name: file.own.name } } : {}),
-      vpn: file.address ? isVpnAddress(file.address, interfaces()) : false,
+      on,
+      registered,
       sealing: sealed,
-      status: !file.on || host.floor ? 'off' : problem ? 'error' : status?.state ?? 'off',
-      ...(status?.url ? { url: status.url } : {}),
+      relayStatus,
       ...(problem ? { error: problem } : {}),
-      ...(root ? { fingerprint: fingerprint(Buffer.from(root, 'base64')) } : {}),
       ...(host.tellsAway?.() === false ? { approvalsAtDesk: true as const } : {}),
       always: file.always === true,
       phones: list.map((d) => ({
@@ -228,13 +233,12 @@ export function createPhone(host: PhoneHost): Phone {
         connected: connected.has(d.id),
         alerts: { kinds: d.alerts.kinds, stopped: d.alerts.stopped }
       })),
-      waiting: sealed === 'no-sealing' ? null : devices().waiting(),
-      setup: mine ? setupPage : null,
-      code: mine ? code : null
+      waiting,
+      pairing: mine ? pairing : null
     };
   }
 
-  /** Tells each window what changed for it. Nothing, until something has been on. */
+  /** Tells each window what changed for it. Nothing, until something has been enabled or inspected. */
   function push(): void {
     if (closed || !store) return;
     try {
@@ -251,37 +255,27 @@ export function createPhone(host: PhoneHost): Phone {
     }
   }
 
-  // ── Setup: the page and the code ───────────────────────────────────────────
-
-  function endCode(): void {
-    codeWanted = false;
-    code = null;
-    store?.endCode();
-  }
+  // ── Pairing QR lifecycle ──────────────────────────────────────────────────
 
   function endPanels(): void {
     unwatch?.();
     unwatch = null;
-    codeWanted = false;
-    code = null;
-    setupPage = null;
+    pairing = null;
     owner = null;
   }
 
-  /** Closing setup: no code works, and the setup page closes. */
-  function closeSetup(): void {
+  function closePairing(): void {
     endPanels();
-    endCode();
-    void server?.setup(false);
+    relay?.cancelInvitation();
   }
 
   function take(window: PhoneWindow): void {
     if (owner?.id === window.id) return;
-    closeSetup();
+    closePairing();
     owner = window;
     const gone = (): void => {
       if (owner !== window) return;
-      closeSetup();
+      closePairing();
       push();
     };
     window.once('destroyed', gone);
@@ -293,27 +287,7 @@ export function createPhone(host: PhoneHost): Phone {
     };
   }
 
-  /** A code of its own for step 3, replaced before it ends and after one is used. Never while a phone waits. */
-  async function renewCode(force = false): Promise<void> {
-    const url = server?.status();
-    if (!codeWanted || !url?.url || url.state !== 'on') {
-      code = null;
-      return;
-    }
-    if (devices().waiting()) {
-      code = null;
-      return;
-    }
-    if (!force && code && now() < code.until - RENEW_MS) return;
-    const next = devices().newCode();
-    const at = `${url.url}/#/pair/${next.code}`;
-    const qr = await svg(at);
-    // Closed while the picture was drawn: the code must not stay.
-    if (!codeWanted) return devices().endCode();
-    code = { ...next, url: at, qr };
-  }
-
-  // ── Alerts ─────────────────────────────────────────────────────────────────
+  // ── Alerts & Commands ─────────────────────────────────────────────────────
 
   function alerts(): AlertOutbox {
     outbox ??= createAlertOutbox({
@@ -322,20 +296,17 @@ export function createPhone(host: PhoneHost): Phone {
       people: () => host.view.attention.now().people,
       jobs: host.view.jobs,
       approvals: () => host.view.approvals?.list() ?? [],
-      front: (device) => server?.sessions().some((s) => s.device === device && s.front()) ?? false,
-      origin: () => server?.status().url
+      front: (device) => sessions?.list().some((s) => s.device === device && s.front()) ?? false,
+      origin: () => devices().keys().relay?.pwaOrigin ?? resolvePwaOrigin(host)
     });
     return outbox;
   }
 
-  // ── Commands ───────────────────────────────────────────────────────────────
-
-  /** One for as long as the app runs: phone access off and on again doesn't stop what is on its way. */
   function commands(): CommandGate {
     gate ??= createCommandGate({
       file: join(host.dir, 'commands.jsonl'), now, log, at: host.at,
       phone: (id) => devices().get(id),
-      send: (device, m) => server?.sessions().find((s) => s.device === device)?.send(m),
+      send: (device, m) => sessions?.list().find((s) => s.device === device)?.send(m),
       office: {
         ...host.act,
         registry: host.view.registry,
@@ -348,63 +319,77 @@ export function createPhone(host: PhoneHost): Phone {
     return gate;
   }
 
-  // ── Running ────────────────────────────────────────────────────────────────
+  // ── Relay & Sessions lifecycle ────────────────────────────────────────────
 
-  function run(): PhoneServer {
-    if (server) return server;
-    const taken = commands();
-    view ??= createOfficeView({ ...host.view, sentBy: (mail) => taken.sentBy(mail), now, log });
-    server = createPhoneServer({
-      store: devices(), office: () => file.officeId ?? '', files: host.files, lang: host.lang, text: host.text,
+  function ensureRelay(): { sessions: Sessions; relay: RelayClient } {
+    if (relay && sessions) return { sessions, relay };
+    const phones = devices();
+    const madeSessions = createSessions({
+      store: phones,
+      office: () => file.officeId ?? '',
+      run: runId,
+      origin: () => phones.keys().relay?.pwaOrigin ?? resolvePwaOrigin(host),
+      lang: host.lang,
       snapshotFor: (s) => view!.snapshotFor(s.device, s.can()),
-      interfaces: host.interfaces, now, log, firstPort: host.firstPort, setupPort: host.setupPort
+      now,
+      log
     });
-    const made = server;
-    view.onChange((changesFor) => {
-      for (const s of made.sessions()) {
-        for (const { n, change } of changesFor(s.device, s.can())) s.send({ t: 'update', n, change });
-      }
+    const madeRelay = createRelayClient({
+      store: phones,
+      sessions: madeSessions,
+      fetch: host.fetch,
+      connectSocket: host.connectSocket,
+      pingIntervalMs: host.pingIntervalMs,
+      pongTimeoutMs: host.pongTimeoutMs,
+      handshakeTimeoutMs: host.handshakeTimeoutMs,
+      now,
+      log
     });
-    made.onPairing(() => {
-      // A phone waits: its code is used up.
-      if (devices().waiting()) code = null;
+    madeSessions.onSessions(push);
+    madeSessions.onPairing(() => {
+      if (devices().waiting()) pairing = null;
       push();
     });
-    made.onSessions(push);
-    made.onMessage((s, m) => {
+    madeSessions.onMessage((s, m) => {
       if (m.t === 'alerts' || m.t === 'opened') takeAlertMessage({ store: devices(), outbox: alerts(), log }, s, m);
-      // Cards don't announce themselves, so what a command changed is looked for at once.
       else if (m.t === 'command') void commands().take(s, m).then(() => view?.refresh());
       else commands().ask(s, m.ids);
     });
-    return server;
+    madeRelay.onStatus(() => push());
+    madeRelay.onPairing(() => {
+      if (devices().waiting()) pairing = null;
+      push();
+    });
+    sessions = madeSessions;
+    relay = madeRelay;
+    return { sessions: madeSessions, relay: madeRelay };
   }
 
-  /** Starts listening where `file` says. */
-  async function listen(): Promise<PhoneError | undefined> {
-    const { address, port, own } = file;
-    if (!address || !usable(address)) return 'no-address';
-    if (asleep || closed) return undefined;
+  async function startRelay(): Promise<void> {
+    if (asleep || closed) return;
     const phones = devices();
-    if (phones.state() === 'ready' && !phones.keys().push) phones.setKeys({ ...phones.keys(), push: makePushKeys() });
-    const made = run();
-    const got = await made.start({ address, port, own });
-    // Put to sleep or quit while it started.
-    if (asleep || closed) return undefined;
+    if (phones.state() === 'ready' && !phones.keys().push) {
+      phones.setKeys({ ...phones.keys(), push: makePushKeys() });
+    }
+    const taken = commands();
+    if (!view) {
+      view = createOfficeView({ ...host.view, sentBy: (mail) => taken.sentBy(mail), now, log });
+      view.onChange((changesFor) => {
+        if (!sessions) return;
+        for (const s of sessions.list()) {
+          for (const { n, change } of changesFor(s.device, s.can())) s.send({ t: 'update', n, change });
+        }
+      });
+    }
+    const { sessions: madeSessions, relay: madeRelay } = ensureRelay();
     if (timer) clearInterval(timer);
     timer = setInterval(() => void tick(), TICK_MS);
     timer.unref();
-    if ('port' in got) {
-      keepPort(got.port);
-      return undefined;
+    await madeRelay.start();
+    if (!detachSessions) detachSessions = madeSessions.attach();
+    if (asleep || closed) {
+      await madeRelay.stop(closed ? 'quit' : 'sleep');
     }
-    return made.status().state === 'waiting-for-address' ? undefined : got.error;
-  }
-
-  function keepPort(port: number): void {
-    if (file.port === port) return;
-    file = { ...file, port };
-    if (!writeOfficeFile(host.dir, file)) log('[phone] the phone settings could not be saved');
   }
 
   async function halt(why: 'quit' | 'sleep' | 'off'): Promise<void> {
@@ -412,11 +397,15 @@ export function createPhone(host: PhoneHost): Phone {
       if (timer) clearInterval(timer);
       timer = null;
     }
-    closeSetup();
-    await server?.stop(why);
+    closePairing();
+    await relay?.stop(why);
+    if (why !== 'sleep') {
+      detachSessions?.();
+      detachSessions = null;
+    }
   }
 
-  /** Writes an off that didn't stick, so that the next launch doesn't open the port again. */
+  /** Writes an off that didn't stick, so that the next launch doesn't connect again. */
   function saveOff(): void {
     if (!unsavedOff || file.on) return;
     if (!writeOfficeFile(host.dir, file)) return;
@@ -425,7 +414,6 @@ export function createPhone(host: PhoneHost): Phone {
   }
 
   async function off(): Promise<void> {
-    // Off in the file first: a quit while the port closes must not bring it back.
     if (file.on) {
       file = { ...file, on: false };
       unsavedOff = true;
@@ -436,7 +424,8 @@ export function createPhone(host: PhoneHost): Phone {
     await halt('off');
     view?.close();
     view = null;
-    server = null;
+    relay = null;
+    sessions = null;
     if (!unsavedOff) return;
     error = 'not-saved';
     timer = setInterval(() => void tick(), TICK_MS);
@@ -450,18 +439,17 @@ export function createPhone(host: PhoneHost): Phone {
       if (!unsavedOff) push();
     }
     if (unsavedAlways && writeOfficeFile(host.dir, file)) unsavedAlways = false;
-    if (asleep || !server || !file.on) return;
+    if (asleep || !relay || !file.on) return;
     try {
-      if (owner && (owner.isDestroyed() || host.visible?.(owner) === false)) closeSetup();
-      const url = server.status();
-      // A port found only when the address appeared.
-      if (url.state === 'on' && url.url && file.port === undefined) keepPort(Number(new URL(url.url).port || 443));
-      if (setupPage && now() >= setupPage.until) setupPage = null;
-      await renewCode();
-      // Cards, the roster and terminals don't announce themselves.
-      if (++ticks % REFRESH_TICKS === 0 && server.sessions().length > 0) view?.refresh();
+      if (owner && (owner.isDestroyed() || host.visible?.(owner) === false)) closePairing();
+      relay.tick();
+      sessions?.tick();
+      if (pairing && now() >= pairing.until) {
+        pairing = null;
+        relay.cancelInvitation();
+      }
+      if (++ticks % REFRESH_TICKS === 0 && (sessions?.list().length ?? 0) > 0) view?.refresh();
       push();
-      // A prompt that a phone can have by now becomes a request first, so that it alerts once.
       accessChanged();
       alerts().check();
       gate?.tick();
@@ -471,37 +459,34 @@ export function createPhone(host: PhoneHost): Phone {
     }
   }
 
-  async function turnOn(arg: unknown): Promise<PhoneError | undefined> {
+  async function enable(arg: unknown): Promise<PhoneError | undefined> {
     if (host.floor) return 'floor';
     if (closed) return 'failed';
-    const address = field(arg, 'address');
-    // Not said: the certificate of your own that is in use stays. Null: it is dropped.
-    const ownArg = field(arg, 'own');
-    if (!isString(address) || !usable(address) || !addresses().some((a) => a.address === address)) return 'no-address';
-    if (ownArg !== undefined && ownArg !== null && !isOwnChoice(ownArg)) return 'certificate';
-    const own: OwnCertificateChoice | undefined = ownArg === undefined ? file.own
-      : ownArg === null ? undefined : { name: ownArg.name.trim(), chainFile: ownArg.chainFile, keyFile: ownArg.keyFile };
     const phones = devices();
     if (phones.state() === 'no-sealing') return 'no-sealing';
-    // The damaged file was set aside. Saving what is here now clears it.
     if (phones.state() === 'damaged') phones.setKeys(phones.keys());
     if (phones.state() !== 'ready') return 'not-saved';
-    if (own) {
-      const read = readOwnCertificate(own, now());
-      if ('error' in read) return `own-${read.error}`;
-    }
-    // Phones reach the office by this name. Under another one, each has to trust it and pair again,
-    // and they are removed only when the person has said so.
-    const before = file.own?.name ?? file.address;
-    if (before && before !== (own?.name ?? address) && phones.list().length > 0) {
-      if (field(arg, 'removePhones') !== true) return 'not-confirmed';
-      if (!phones.removeAll()) return 'not-saved';
+
+    if (!phones.keys().relay) {
+      const rawInvite = field(arg, 'inviteCode');
+      const inviteCode = typeof rawInvite === 'string' ? rawInvite.trim() : '';
+      if (!inviteCode) return 'invalid-invite';
+      const { relay: madeRelay } = ensureRelay();
+      const reg = await madeRelay.register({
+        inviteCode,
+        relayOrigin: resolveRelayOrigin(host),
+        pwaOrigin: resolvePwaOrigin(host)
+      });
+      if (!reg.ok) return mapRelayError(reg.error);
     }
 
     const wasOn = file.on;
-    await halt('off');
     error = undefined;
-    file = { on: true, address, ...(file.port ? { port: file.port } : {}), officeId: file.officeId ?? randomBytes(16).toString('base64url'), ...(own ? { own } : {}), ...(file.always ? { always: true as const } : {}) };
+    file = {
+      on: true,
+      officeId: file.officeId ?? randomBytes(16).toString('base64url'),
+      ...(file.always ? { always: true as const } : {})
+    };
     if (!writeOfficeFile(host.dir, file)) {
       file = { ...file, on: false };
       unsavedOff ||= wasOn;
@@ -509,26 +494,23 @@ export function createPhone(host: PhoneHost): Phone {
       return 'not-saved';
     }
     unsavedOff = false;
-    let failed = await listen();
-    // With no phone to lose, another port does as well.
-    if (failed === 'port' && file.port !== undefined && phones.list().length === 0) {
-      delete file.port;
-      failed = await listen();
-    }
-    if (failed) {
-      await off();
-      if (wasOn) log('[phone] phone access was turned off, since it could not start');
-    }
-    return failed;
+    await startRelay();
+    return undefined;
   }
 
-  async function removeAll(): Promise<PhoneError | undefined> {
+  async function resetAll(): Promise<PhoneError | undefined> {
     const phones = devices();
+    if (phones.state() === 'ready' && phones.keys().relay) {
+      const { relay: madeRelay } = ensureRelay();
+      const res = await madeRelay.reset();
+      if (!res.ok) return mapRelayError(res.error);
+    }
     const removed = phones.removeAll();
+    phones.rotateRelay();
     phones.setKeys({});
-    const saved = removed && Object.keys(phones.keys()).length === 0;
+    const savedAll = removed && Object.keys(phones.keys()).length === 0;
     await off();
-    if (!saved) return 'not-saved';
+    if (!savedAll) return 'not-saved';
     removeOfficeFile(host.dir);
     rmSync(join(host.dir, 'alerts.json'), { force: true });
     rmSync(join(host.dir, 'commands.jsonl'), { force: true });
@@ -539,8 +521,11 @@ export function createPhone(host: PhoneHost): Phone {
     unsavedOff = false;
     unsavedAlways = false;
     error = undefined;
-    // What was set aside earlier holds old keys.
-    for (const name of readdirSync(host.dir)) if (name.includes('.unreadable-')) rmSync(join(host.dir, name), { recursive: true, force: true });
+    if (existsSync(host.dir)) {
+      for (const name of readdirSync(host.dir)) {
+        if (name.includes('.unreadable-')) rmSync(join(host.dir, name), { recursive: true, force: true });
+      }
+    }
     return undefined;
   }
 
@@ -549,7 +534,7 @@ export function createPhone(host: PhoneHost): Phone {
     if (!existsSync(host.dir)) return;
     let failed: PhoneError | undefined = 'failed';
     try {
-      failed = await removeAll();
+      failed = await resetAll();
     } catch {
       log('[phone] phone access could not be removed');
     }
@@ -575,7 +560,16 @@ export function createPhone(host: PhoneHost): Phone {
         error = 'damaged';
         return;
       }
-      error = sealed === 'no-sealing' ? 'no-sealing' : await listen();
+      if (sealed === 'no-sealing') {
+        error = 'no-sealing';
+        return;
+      }
+      if (!devices().keys().relay) {
+        await off();
+        error = 'not-registered';
+        return;
+      }
+      await startRelay();
     } catch {
       log('[phone] phone access could not be started');
       error = 'failed';
@@ -583,7 +577,7 @@ export function createPhone(host: PhoneHost): Phone {
     push();
   }
 
-  // ── The settings page ──────────────────────────────────────────────────────
+  // ── The settings page IPC ─────────────────────────────────────────────────
 
   /** One change at a time. */
   let queue: Promise<unknown> = Promise.resolve();
@@ -619,55 +613,50 @@ export function createPhone(host: PhoneHost): Phone {
   const saved = (ok: boolean): PhoneError | undefined => (ok ? undefined : 'not-saved');
 
   handle('phone:state', (window) => state(window));
-  handle('phone:addresses', () => addresses());
-  handle('phone:record', () => (host.floor ? [] : commands().record()));
-  handle('phone:pickFile', (window) => host.pickFile(window));
-  action('phone:turnOn', turnOn);
-  action('phone:turnOff', async () => {
+  handle('phone:record', (): RecordRow[] => (host.floor ? [] : commands().record()));
+  action('phone:enable', enable);
+  action('phone:disable', async () => {
     await off();
     return error;
   });
-  action('phone:removeAll', removeAll);
-  action('phone:setup', async (arg, window) => {
-    if (field(arg, 'open') !== true) return void (owner?.id === window.id && closeSetup());
-    if (!server || !file.on) return 'failed';
+  action('phone:reset', resetAll);
+  action('phone:newCode', async (_arg, window) => {
+    if (host.floor) return 'floor';
+    if (!file.on || !relay) return 'failed';
     take(window);
-    const page = await server.setup(true);
-    setupPage = page && owner === window ? { ...page, qr: await svg(page.url) } : null;
+    const res = await relay.createInvitation(host.lang());
+    if (!res.ok) {
+      if (owner?.id === window.id) pairing = null;
+      return mapRelayError(res.error);
+    }
+    const qr = await svg(res.url);
+    if (owner?.id !== window.id || !file.on) {
+      relay?.cancelInvitation();
+      devices().endCode();
+      return undefined;
+    }
+    pairing = { url: res.url, qr, until: res.until };
     return undefined;
   });
-  action('phone:code', async (arg, window) => {
-    // Ends the code alone: the setup page may still be in use.
-    if (field(arg, 'open') === false) return void (owner?.id === window.id && endCode());
-    if (!server || !file.on) return 'failed';
-    take(window);
-    codeWanted = true;
-    await renewCode(true);
+  action('phone:cancelCode', (_arg, window) => {
+    if (owner?.id === window.id) closePairing();
     return undefined;
   });
-  action('phone:saveRoot', async (arg, window) => {
-    const platform = field(arg, 'platform');
-    const root = file.own ? undefined : devices().keys().chain?.root;
-    if ((platform !== 'ios' && platform !== 'android') || !root) return 'certificate';
-    // The same file the setup page gives.
-    const { name, body } = (platform === 'ios' ? iosTrust : androidTrust).file;
-    await host.saveFile(window, name, body(Buffer.from(root, 'base64')));
-    return undefined;
-    // Not in the queue: turning off must not wait for a dialog.
-  }, (run) => run());
   action('phone:confirm', (arg) => {
     const request = field(arg, 'request');
     const name = field(arg, 'name');
+    const replaceId = field(arg, 'replaceId');
     if (!isString(request) || !isString(name)) return 'failed';
-    return saved(devices().confirm(request, name) !== null);
+    if (replaceId !== undefined && !isString(replaceId)) return 'failed';
+    const choice: ConfirmChoice = { request, name, ...(replaceId ? { replaceId } : {}) };
+    return saved(devices().confirm(choice.request, choice.name, choice.replaceId ? { replaceId: choice.replaceId } : undefined) !== null);
   });
-  action('phone:decline', async (arg) => {
+  action('phone:decline', (arg) => {
     const request = field(arg, 'request');
     if (!isString(request)) return 'failed';
     devices().decline(request);
-    // Its code is used up, so the next phone gets another.
-    code = null;
-    await renewCode();
+    relay?.cancelInvitation();
+    pairing = null;
     return undefined;
   });
   action('phone:permit', (arg) => {
@@ -682,7 +671,6 @@ export function createPhone(host: PhoneHost): Phone {
     const { always: _, ...rest } = file;
     const next: OfficeFile = on ? { ...rest, always: true } : rest;
     const kept = writeOfficeFile(host.dir, next);
-    // Not saved: turning it off holds all the same and is tried again, and turning it on doesn't.
     if (kept || !on) {
       file = next;
       unsavedAlways = !kept;
@@ -704,9 +692,8 @@ export function createPhone(host: PhoneHost): Phone {
     start: () => serial(start),
     forget: () => serial(forget),
     suspend() {
-      if (closed) return;
+      if (closed || asleep) return;
       asleep = true;
-      // `bye: sleep` goes out here and now; closing the port is not waited for.
       void halt('sleep').catch(() => log('[phone] phone access could not sleep'));
     },
     resume() {
@@ -715,7 +702,8 @@ export function createPhone(host: PhoneHost): Phone {
       return serial(async () => {
         if (closed || !file.on || host.floor) return;
         try {
-          error = await listen();
+          if (devices().state() !== 'ready' || !devices().keys().relay) return;
+          await startRelay();
         } catch {
           log('[phone] phone access could not start again');
           error = 'failed';
@@ -738,11 +726,11 @@ export function createPhone(host: PhoneHost): Phone {
     tick,
     store: devices,
     approvals: {
-      on: () => file.on && !host.floor && !closed && server !== null,
+      on: () => file.on && !host.floor && !closed && relay !== null,
       paired: () => approvers().length > 0,
       reach: () => {
-        const here = new Set(server?.sessions().map((s) => s.device));
-        const open = server?.status().state === 'on';
+        const here = new Set(sessions?.list().map((s) => s.device));
+        const open = relay?.status() === 'connected';
         return approvers().some((id) => here.has(id) || (open && alerts().canReach(id)));
       },
       available: (engine) => view?.features()[engine as 'claude' | 'codex']?.approvals.state === 'available',

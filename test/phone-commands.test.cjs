@@ -942,12 +942,13 @@ test('an answer that does not say which options it saw is refused', async (t) =>
 // ── Over a real connection, in the app's own parts (A11, A12) ────────────────
 
 const WebSocket = require('ws');
-const { generateKeyPairSync, randomBytes, sign } = require('node:crypto');
+const { randomBytes } = require('node:crypto');
 const { setTimeout: wait } = require('node:timers/promises');
 const { createPhone } = loadTs('src/main/phone/index.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
-const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
-const { signedText } = loadTs('src/shared/phone/protocol.ts');
+const { signedText, PHONE_PROTOCOL, MIN_PHONE_PROTOCOL } = loadTs('src/shared/phone/protocol.ts');
+const noise = loadTs('src/shared/phone/noise.ts');
+const relayProto = loadTs('src/shared/phone/relayProtocol.ts');
 
 async function until(what, check, ms = 15_000) {
   const end = Date.now() + ms;
@@ -959,14 +960,16 @@ async function until(what, check, ms = 15_000) {
   }
 }
 
-/** The app's phone parts around the office, turned on on loopback, with one paired phone on a socket. */
+/** The app's phone parts around the office, wired to the stand-in relay, with one paired phone over Noise KK. */
 async function app(t, can = ['command']) {
   const o = await office(t);
   o.gate.close();
+  const { startStandinRelay } = await import('../relay/local/standin.mjs');
+  const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
+  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['BETA-CMD'] });
+  t.after(() => relay.close());
+
   const dir = path.join(o.home, 'userData', 'phone');
-  const files = path.join(o.home, 'app');
-  fs.mkdirSync(files);
-  fs.writeFileSync(path.join(files, 'index.html'), '<!doctype html><title>phone</title>');
   const key = createKeyCipher(randomBytes(32));
   const handlers = new Map();
   const window = { id: 1, send() {}, isDestroyed: () => false, once() {}, removeListener() {} };
@@ -990,16 +993,16 @@ async function app(t, can = ['command']) {
   o.phone = createPhone({
     accessChanged: () => o.desk.tick(Date.now()),
     tellsAway: () => o.tells !== false,
-    dir, files, lang: () => 'en', text: (k) => k, floor: false, loopback: true, firstPort: 0, setupPort: 0,
+    dir, lang: () => 'en', text: (k) => k, floor: false,
+    relayOrigin: relay.relayOrigin,
+    pwaOrigin: PWA_ORIGIN,
+    pingIntervalMs: 0,
     cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }),
-    interfaces: () => ({ lo0: [{ address: '127.0.0.1' }] }),
     send: async () => {},
     log: (line) => o.lines.push(line),
     ipc: { handle: (channel, cb) => handlers.set(channel, cb) },
     allowed: () => true,
     windows: () => [window],
-    saveFile: async () => true,
-    pickFile: async () => null,
     view: {
       office: () => ({ name: 'Office', lang: 'en' }),
       jobs: () => o.book.data.jobs,
@@ -1028,38 +1031,89 @@ async function app(t, can = ['command']) {
   t.after(() => o.phone.stop('quit'));
   await o.phone.start();
   o.call = (channel, arg) => handlers.get(channel)({ sender: window }, arg);
-  const { state, error } = await o.call('phone:turnOn', { address: '127.0.0.1' });
+  const { error } = await o.call('phone:enable', { inviteCode: 'BETA-CMD' });
   assert.equal(error, undefined);
-  o.url = state.url;
+  await until('relay connected', async () => (await o.call('phone:state')).relayStatus === 'connected');
 
-  const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const publicKey = pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+  await noise.readyNoise();
+  const phoneKeys = noise.generateStaticKeyPair();
   const store = o.phone.store();
-  const got = store.tryCode(store.newCode().code, { publicKey, kind: 'ios', nonce: randomBytes(32).toString('base64url') });
-  o.device = store.confirm(got.request, 'My phone').id;
+  await o.call('phone:newCode');
+  const got = store.beginCandidate({
+    publicKey: relayProto.encodeBase64Url(phoneKeys.publicKey),
+    kind: 'ios',
+    verificationCode: '123456'
+  });
+  const paired = store.confirm(got.request, 'My phone');
+  o.device = paired.id;
+  o.channelId = paired.channelId;
   assert.equal(store.permit(o.device, can), true);
 
   o.connect = async () => {
-    const socket = new WebSocket(`${o.url.replace('https', 'wss')}/office`, { rejectUnauthorized: false, origin: o.url });
-    const heard = [];
-    socket.on('message', (data) => heard.push(JSON.parse(String(data))));
-    socket.on('error', () => {});
+    const cfg = store.keys().relay;
+    const ticketRes = await fetch(`${cfg.relayOrigin}/v1/tickets`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${cfg.desktopToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ routeId: cfg.routeId, role: 'phone', channelId: o.channelId })
+    });
+    const { ticket } = await ticketRes.json();
+    const wsUrl = `${cfg.relayOrigin.replace(/^http/, 'ws')}/v1/ws/phone?route=${encodeURIComponent(cfg.routeId)}`;
+    const socket = new WebSocket(wsUrl, [relayProto.RELAY_SUBPROTOCOL, `ticket.${ticket}`], { headers: { Origin: PWA_ORIGIN } });
+    socket.binaryType = 'arraybuffer';
     t.after(() => socket.terminate());
+
+    const hs = noise.createSessionHandshake({
+      role: 'phone',
+      protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
+      routeId: cfg.routeId,
+      channelId: o.channelId,
+      localStatic: phoneKeys,
+      remoteStaticPublicKey: relayProto.decodeBase64UrlExact(cfg.desktopPublicKey, 32)
+    });
+    let session = null;
+    const heard = [];
+    const textEncoder = new TextEncoder();
+    const textDecoder = new TextDecoder('utf-8', { fatal: true });
+
+    socket.on('open', () => {
+      const msg1 = hs.writeMessage(textEncoder.encode(JSON.stringify({
+        protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
+        minProtocolVersion: relayProto.RELAY_MIN_PROTOCOL_VERSION,
+        innerProtocol: PHONE_PROTOCOL,
+        minInnerProtocol: MIN_PHONE_PROTOCOL
+      })));
+      socket.send(msg1, { binary: true });
+    });
+    socket.on('message', (data, isBinary) => {
+      if (!isBinary) return;
+      const bytes = new Uint8Array(data);
+      if (!session) {
+        hs.readMessage(bytes);
+        session = hs.split();
+        return;
+      }
+      heard.push(JSON.parse(textDecoder.decode(session.decrypt(bytes))));
+    });
+    socket.on('error', () => {});
+
+    const sendEncrypted = (obj) => {
+      socket.send(session.encrypt(textEncoder.encode(JSON.stringify(obj))), { binary: true });
+    };
     const hello = await until('hello', () => heard.find((m) => m.t === 'hello'));
-    const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: o.device, origin: new URL(o.url).origin });
-    const sig = sign('sha256', Buffer.from(text), { key: pair.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
-    socket.send(JSON.stringify({ t: 'auth', device: o.device, sig }));
+    const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: o.device, origin: PWA_ORIGIN });
+    const sig = relayProto.encodeBase64Url(noise.computeHandshakeProof(session.handshakeHash, text));
+    sendEncrypted({ t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: o.device, sig });
     const welcome = await until('welcome', () => heard.find((m) => m.t === 'welcome'));
     let made = 0;
     return {
       socket, heard, welcome,
       send(command) {
         const id = `real-command-${++made}-${randomBytes(4).toString('hex')}`;
-        socket.send(JSON.stringify({ t: 'command', id, expires: Date.now() + 25_000, do: command }));
+        sendEncrypted({ t: 'command', id, expires: Date.now() + 25_000, do: command });
         return id;
       },
       outcome: (id, stage) => until(`${stage} for ${id}`, () => heard.find((m) => m.t === 'outcome' && m.id === id && m.stage === stage)),
-      ask: (ids) => socket.send(JSON.stringify({ t: 'ask', ids }))
+      ask: (ids) => sendEncrypted({ t: 'ask', ids })
     };
   };
   return o;
@@ -1127,7 +1181,7 @@ test('removing a phone stops its waiting command, and removing everything remove
   await o.call('phone:remove', { id: o.device });
   o.hook('pig', 'PostToolUse');
   assert.equal((await o.call('phone:record'))[0].stage, 'unknown');
-  await o.call('phone:removeAll');
+  await o.call('phone:reset');
   assert.deepEqual(await o.call('phone:record'), []);
   assert.equal(fs.existsSync(path.join(o.home, 'userData', 'phone', 'commands.jsonl')), false);
 });
@@ -1163,8 +1217,8 @@ test('a phone without the permission sees that somebody asks, not what, and noth
 
 test('turning phone access off, taking the permission away or quitting lets go of everything at once', async (t) => {
   for (const [end, on] of [
-    [(o) => o.call('phone:turnOff'), false], [(o) => o.call('phone:permit', { id: o.device, can: ['command'] }), true],
-    [(o) => o.call('phone:remove', { id: o.device }), true], [(o) => o.call('phone:removeAll'), false], [(o) => o.phone.stop('quit'), false]
+    [(o) => o.call('phone:disable'), false], [(o) => o.call('phone:permit', { id: o.device, can: ['command'] }), true],
+    [(o) => o.call('phone:remove', { id: o.device }), true], [(o) => o.call('phone:reset'), false], [(o) => o.phone.stop('quit'), false]
   ]) {
     const o = await app(t, ['command', 'approve']);
     await o.connect();

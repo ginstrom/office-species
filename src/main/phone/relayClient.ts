@@ -1154,12 +1154,12 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
     async start() {
       if (running) return;
-      running = true;
-      ensureStoreAttached();
       if (store.state() !== 'ready' || !store.keys().relay) {
         emitStatus('error');
         return;
       }
+      running = true;
+      ensureStoreAttached();
       await readyNoise();
       if (!running) return;
       await connectOutbound();

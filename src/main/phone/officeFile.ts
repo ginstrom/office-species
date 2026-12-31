@@ -5,7 +5,8 @@
  */
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
-import type { OwnCertificateChoice } from '../../shared/phoneDesk';
+
+export interface OwnCertificateChoice { name: string; chainFile: string; keyFile: string }
 
 export interface OfficeFile {
   on: boolean;

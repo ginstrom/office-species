@@ -4,7 +4,7 @@ import type { CloseRequest } from '../shared/closeChoice';
 import type { GoOnAnswer, GoOnHow, GoOnProblem } from '../shared/jobs';
 import type { AttentionNow } from '../shared/attention';
 import type { Held } from '../shared/approval';
-import type { PhoneAddress, PhoneAnswer, PhoneState, RecordRow, TurnOnChoice } from '../shared/phoneDesk';
+import type { ConfirmChoice, EnableChoice, PhoneAnswer, PhoneState, RecordRow } from '../shared/phoneDesk';
 import type { Permission } from '../shared/phone/protocol';
 import type { JobChange } from '../shared/jobs';
 import type { AttachWant } from '../shared/attachDialog';
@@ -1489,27 +1489,24 @@ const api = {
     ipcRenderer.on('approval:dropped', listener);
     return () => ipcRenderer.removeListener('approval:dropped', listener);
   },
-  /** Settings, スマホ (contract P13; main/phone/index.ts). */
+  /** Settings, スマホ (contract X7; main/phone/index.ts). */
   phoneState: (): Promise<PhoneState> => ipcRenderer.invoke('phone:state'),
   onPhoneChanged: (cb: (state: PhoneState) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, state: PhoneState) => cb(state);
     ipcRenderer.on('phone:changed', listener);
     return () => ipcRenderer.removeListener('phone:changed', listener);
   },
-  phoneAddresses: (): Promise<PhoneAddress[]> => ipcRenderer.invoke('phone:addresses'),
-  phonePickFile: (): Promise<string | null> => ipcRenderer.invoke('phone:pickFile'),
-  phoneTurnOn: (o: TurnOnChoice): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:turnOn', o),
-  phoneTurnOff: (): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:turnOff'),
-  phoneRemoveAll: (): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:removeAll'),
-  phoneSetup: (open: boolean): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:setup', { open }),
-  phoneSaveRoot: (platform: 'ios' | 'android'): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:saveRoot', { platform }),
-  phoneCode: (open: boolean): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:code', { open }),
-  phoneConfirm: (request: string, name: string): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:confirm', { request, name }),
+  phoneEnable: (o?: EnableChoice): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:enable', o),
+  phoneDisable: (): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:disable'),
+  phoneNewCode: (): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:newCode'),
+  phoneCancelCode: (): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:cancelCode'),
+  phoneConfirm: (choice: ConfirmChoice): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:confirm', choice),
   phoneDecline: (request: string): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:decline', { request }),
   phoneAlways: (on: boolean): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:always', { on }),
   phonePermit: (id: string, can: Permission[]): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:permit', { id, can }),
   phoneRename: (id: string, name: string): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:rename', { id, name }),
   phoneRemove: (id: string): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:remove', { id }),
+  phoneReset: (): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:reset'),
   phoneRecord: (): Promise<RecordRow[]> => ipcRenderer.invoke('phone:record'),
 
   /** Stop everyone and quit. False when the person went back for unsaved files. */
