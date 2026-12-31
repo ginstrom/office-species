@@ -391,7 +391,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   }
 
   return {
-    state: () => (!ready() ? (sealing() && refused().length > 0 ? 'unreadable' : 'no-sealing') : damaged ? 'damaged' : 'ready'),
+    state: () => (!ready() ? (refused().length > 0 && sealing() ? 'unreadable' : 'no-sealing') : damaged ? 'damaged' : 'ready'),
     list: () => {
       ready();
       return devices.map(shown);

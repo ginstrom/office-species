@@ -610,10 +610,18 @@ export function createPhone(host: PhoneHost): Phone {
       telling = false;
       // Also one that was added while this ran.
       if (store === phones && !closed && phones.pendingResets().length > 0) {
-        resetTimer = setTimeout(() => void tellResets().then(push), Math.max(RESET_RETRY_MS, ...waits));
+        resetTimer = setTimeout(() => void tellAgain(), Math.max(RESET_RETRY_MS, ...waits));
         resetTimer.unref();
       }
     }
+  }
+
+  /** Not asked for by the person, and each look at a store that can't be opened can make the keychain ask them. So one
+   *  look, and nothing more until they open phone settings or the app starts again. */
+  async function tellAgain(): Promise<void> {
+    if (telling || closed || devices().state() !== 'ready') return;
+    await tellResets();
+    push();
   }
 
   /** Holds here at once, whatever the relay says: it is told afterwards (`tellResets`).
@@ -725,13 +733,13 @@ export function createPhone(host: PhoneHost): Phone {
       file = readOfficeFile(host.dir, now(), log);
       if (host.floor) return;
       if (!file.on) {
-        if (existsSync(join(host.dir, RESET_OWED))) void tellResets().then(push);
+        if (existsSync(join(host.dir, RESET_OWED))) void tellAgain();
         return;
       }
       await open();
       // Telling the windows would ask the keychain once more.
       if (error) return;
-      if (devices().pendingResets().length > 0) void tellResets().then(push);
+      if (devices().pendingResets().length > 0) void tellAgain();
     } catch {
       log('[phone] phone access could not be started');
       error = 'failed';
@@ -840,7 +848,7 @@ export function createPhone(host: PhoneHost): Phone {
     const answer = state(window);
     if (blocked() && (answer.sealing === 'ready' || answer.sealing === 'damaged')) retry();
     // Owed, and nothing under way: the store couldn't be opened before.
-    if (answer.reset === 'untold' && !resetTimer && !telling) setImmediate(() => void tellResets().then(push));
+    if (answer.reset === 'untold' && !resetTimer && !telling) setImmediate(() => void tellAgain());
     return answer;
   });
   handle('phone:glance', () => glance());

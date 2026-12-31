@@ -749,6 +749,67 @@ test('quitting while the relay is told of a full reset: it is told at the next s
   await until('nothing is noted', () => !fs.existsSync(marker));
 });
 
+/** From the next `make` on, a keychain that can refuse, as a person's Deny does, and counts how often it was asked then. */
+function refusable(env) {
+  const { cipher } = env.host;
+  const keychain = { refuses: false, asked: 0 };
+  const ask = (work) => {
+    if (!keychain.refuses) return work();
+    keychain.asked++;
+    throw new Error('denied');
+  };
+  env.host.cipher = () => ({ available: () => true, encrypt: (x) => ask(() => cipher().encrypt(x)), decrypt: (b) => ask(() => cipher().decrypt(b)) });
+  return keychain;
+}
+
+for (const access of ['off', 'on']) {
+  test(`with a reset owed, phone access ${access} and the keychain refusing, a start asks it once, and again only when phone settings are opened`, async (t) => {
+    const { env, net } = await resettable(t);
+    net.answer = status(500);
+    await env.call('phone:reset');
+    if (access === 'on') assert.equal((await env.call('phone:enable')).error, undefined);
+    await env.phone.stop('quit');
+    const before = net.resets.length;
+    const keychain = refusable(env);
+    keychain.refuses = true;
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    await env.make().start();
+    for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(600_000);
+    for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.reset();
+    assert.equal(keychain.asked, 1);
+    assert.equal(net.resets.length, before);
+
+    keychain.refuses = false;
+    net.answer = null;
+    await env.state();
+    await until('the relay was told', () => env.store().pendingResets().length === 0);
+    assert.equal(net.resets.length, before + 1);
+  });
+}
+
+test('a keychain that locks while the relay is still owed a reset is asked once more, not every minute', async (t) => {
+  const { env, net } = await resettable(t);
+  net.answer = status(500);
+  await env.call('phone:reset');
+  await env.phone.stop('quit');
+  const keychain = refusable(env);
+  const before = net.resets.length;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await env.make().start();
+  for (let i = 0; net.resets.length === before && i < 500; i++) await new Promise((resolve) => setImmediate(resolve));
+  for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+  keychain.refuses = true;
+  for (let minute = 0; minute < 5; minute++) {
+    t.mock.timers.tick(60_000);
+    for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+  }
+  t.mock.timers.reset();
+  assert.equal(keychain.asked, 1);
+  assert.equal(net.resets.length, before + 1);
+});
+
 test('after an untold reset phone access can be turned on again, and the old route is still told', async (t) => {
   const { env, relay, net, old } = await resettable(t);
   net.answer = status(500);
