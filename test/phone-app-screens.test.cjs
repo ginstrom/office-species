@@ -257,6 +257,34 @@ test('how far a command got is shown, also after its question is gone', () => {
   assert.match(page(AGENT, {}, stop).html, /phone\.command\.nextTurn/);
 });
 
+test('relay-09: offline disables textareas too, disconnect shows Checking whether your answer arrived in EN/JA even when can is empty, and unknown requires human review', () => {
+  const { html: offlineHtml } = page(HOME, { link: 'offline' });
+  assert.match(offlineHtml, /<textarea[^>]*disabled/);
+
+  const ansSlot = `answer t ${JSON.stringify([ref.q, ref.askedAt, ref.nth, ref.labels])}`;
+  const checkingSent = [{ id: 'c1', a: 'answer', slot: ansSlot, page: 'need-1', at: 0, stage: 'sending', checking: true }];
+  // Even when PhoneConnection cleared `can: []` on disconnect, checking notice stays visible
+  const { html: disconnectedHtml } = page(QUESTION, { link: 'offline', can: [] }, checkingSent);
+  assert.match(disconnectedHtml, /phone\.command\.checking/);
+
+  // Unknown renders review notice + confirmation button (and EN/JA translations exist)
+  const unknownSent = [{ id: 'c1', a: 'answer', slot: ansSlot, page: 'need-1', at: 0, stage: 'unknown' }];
+  const { html: unknownHtml } = page(QUESTION, { link: 'connected', can: ['command'] }, unknownSent);
+  assert.match(unknownHtml, /phone\.command\.unknownReview/);
+  assert.match(unknownHtml, /phone\.command\.reviewConfirm/);
+  assert.equal(button(unknownHtml, 'phone.command.answer.send').off, true);
+
+  for (const lang of ['en', 'ja']) {
+    const dict = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/locales', lang, 'app.json'), 'utf8'));
+    assert.ok(dict.phone.command.checking);
+    assert.ok(dict.phone.command.unknownReview);
+    assert.ok(dict.phone.command.reviewConfirm);
+    if (lang === 'en') {
+      assert.equal(dict.phone.command.checking, 'Checking whether your answer arrived.');
+    }
+  }
+});
+
 test('a new session is asked for only by the tap that confirms it, for this cut-off only', () => {
   const React = require('react');
   const cells = [];

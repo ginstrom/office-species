@@ -641,3 +641,26 @@ test('the app feeds a turn\'s end to the jobs, and sends a phone\'s reply to the
   assert.match(main, /resting: \(agent\) => !switchClear\.background\.open\(agent\) && !workerWake\.waitsOnPerson\(agent\) && !readyMail\(agent\)\.length/);
   assert.match(main, /reply: \(job, text\) => \{[\s\S]{0,300}hive\.send\(\{ to: 'god', act: 'inform',[\s\S]{0,200}job: job\.id \}, 'human'\)/);
 });
+
+test('relay-09: extra floor rejects phone:permit and other mutating IPC calls without touching store', async (t) => {
+  let asked = 0;
+  const env = setup(t, { floor: true });
+  const cipher = env.host.cipher;
+  env.host.cipher = () => { asked++; return cipher(); };
+  await env.make().start();
+
+  for (const [channel, arg] of [
+    ['phone:permit', { id: 'p1', can: ['command'] }],
+    ['phone:confirm', { request: 'r1', name: 'Phone' }],
+    ['phone:decline', { request: 'r1' }],
+    ['phone:rename', { id: 'p1', name: 'Phone' }],
+    ['phone:remove', { id: 'p1' }],
+    ['phone:newCode', undefined],
+    ['phone:reset', undefined]
+  ]) {
+    const res = await env.call(channel, arg);
+    assert.equal(res.error, 'floor', channel);
+  }
+  assert.equal(asked, 0);
+  assert.deepEqual(await env.call('phone:record'), []);
+});

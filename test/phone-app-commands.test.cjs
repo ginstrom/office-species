@@ -254,3 +254,37 @@ test('a pick does not carry to options rewritten since', () => {
   assert.deepEqual(env.commands.draft(answer('Delete the data', 'Wait')).chosen, []);
   assert.deepEqual(env.commands.draft(answer('Keep the data', 'Wait')).chosen, [0]);
 });
+
+test('disconnect after sending marks open command checking, reconciles via ask on reconnect without resubmitting, and requires review on unknown', async () => {
+  const env = phone();
+  const ans = { a: 'answer', taskId: 't1', ref: { q: 'Which?', askedAt: 'then', labels: ['A', 'B'] }, text: 'A', chosen: [0] };
+  assert.equal(env.commands.send(ans, 'need-1'), true);
+  await settled();
+  assert.equal(env.sent.length, 1);
+  assert.equal(env.commands.latest(ans).checking, undefined);
+
+  // Connection drops (PhoneConnection clears can to [] and link to 'offline')
+  env.set({ link: 'offline', can: [] });
+  assert.equal(env.commands.latest(ans).checking, true);
+  assert.equal(env.commands.busy(ans), true);
+
+  // Reconnects: sends `ask` (never resubmits `command`), still checking until outcome arrives
+  env.set({ link: 'connected', can: ['command'] });
+  assert.deepEqual(env.sent.slice(1), [{ t: 'ask', ids: ['phone-command-1'] }]);
+  assert.equal(env.commands.latest(ans).checking, true);
+
+  // Outcome is `unknown`: checking clears, button stays blocked for human review
+  env.hear('phone-command-1', 'unknown');
+  assert.equal(env.commands.latest(ans).checking, undefined);
+  assert.equal(env.commands.latest(ans).stage, 'unknown');
+  assert.equal(env.commands.busy(ans), true);
+  assert.equal(env.commands.send(ans, 'need-1'), false);
+  // Kept across reload until reviewed
+  assert.equal(env.saved.some((c) => c.id === 'phone-command-1' && c.stage === 'unknown'), true);
+
+  // Human reviews: button unblocks and open storage clears
+  env.commands.review('phone-command-1');
+  await settled();
+  assert.equal(env.commands.busy(ans), false);
+  assert.deepEqual(env.saved, []);
+});

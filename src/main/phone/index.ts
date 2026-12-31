@@ -62,6 +62,8 @@ export interface PhoneHost {
   visible?: (window: PhoneWindow) => boolean;
   /** An extra floor never connects to the relay or pairs phones. */
   floor: boolean;
+  /** Active office ID for execution-time rechecks (`R8`). Defaults to `office.json`'s `officeId`. */
+  officeId?: () => string;
   relayOrigin?: string;
   pwaOrigin?: string;
   fetch?: typeof fetch;
@@ -181,6 +183,9 @@ export function createPhone(host: PhoneHost): Phone {
         outbox?.dropDevice(e.id);
         gate?.dropDevice(e.id);
       }
+      if (e.what === 'permissions') {
+        gate?.recheckPermissions(e.id);
+      }
       accessChanged();
       push();
     });
@@ -203,6 +208,19 @@ export function createPhone(host: PhoneHost): Phone {
   }
 
   function state(window?: PhoneWindow): PhoneState {
+    if (host.floor) {
+      return {
+        floor: true,
+        on: false,
+        registered: false,
+        sealing: 'ready',
+        relayStatus: 'off',
+        always: false,
+        phones: [],
+        waiting: null,
+        pairing: null
+      };
+    }
     const mine = window !== undefined && window.id === owner?.id;
     const sealed = sealing();
     const list = sealed === 'no-sealing' ? [] : devices().list();
@@ -302,9 +320,12 @@ export function createPhone(host: PhoneHost): Phone {
     return outbox;
   }
 
+  const activeOfficeId = (): string => host.officeId?.() ?? file.officeId ?? '';
+
   function commands(): CommandGate {
     gate ??= createCommandGate({
       file: join(host.dir, 'commands.jsonl'), now, log, at: host.at,
+      officeId: activeOfficeId,
       phone: (id) => devices().get(id),
       send: (device, m) => sessions?.list().find((s) => s.device === device)?.send(m),
       office: {
@@ -326,7 +347,7 @@ export function createPhone(host: PhoneHost): Phone {
     const phones = devices();
     const madeSessions = createSessions({
       store: phones,
-      office: () => file.officeId ?? '',
+      office: activeOfficeId,
       run: runId,
       origin: () => phones.keys().relay?.pwaOrigin ?? resolvePwaOrigin(host),
       lang: host.lang,
@@ -619,7 +640,7 @@ export function createPhone(host: PhoneHost): Phone {
     await off();
     return error;
   });
-  action('phone:reset', resetAll);
+  action('phone:reset', () => (host.floor ? 'floor' : resetAll()));
   action('phone:newCode', async (_arg, window) => {
     if (host.floor) return 'floor';
     if (!file.on || !relay) return 'failed';
@@ -639,10 +660,12 @@ export function createPhone(host: PhoneHost): Phone {
     return undefined;
   });
   action('phone:cancelCode', (_arg, window) => {
+    if (host.floor) return 'floor';
     if (owner?.id === window.id) closePairing();
     return undefined;
   });
   action('phone:confirm', (arg) => {
+    if (host.floor) return 'floor';
     const request = field(arg, 'request');
     const name = field(arg, 'name');
     const replaceId = field(arg, 'replaceId');
@@ -652,6 +675,7 @@ export function createPhone(host: PhoneHost): Phone {
     return saved(devices().confirm(choice.request, choice.name, choice.replaceId ? { replaceId: choice.replaceId } : undefined) !== null);
   });
   action('phone:decline', (arg) => {
+    if (host.floor) return 'floor';
     const request = field(arg, 'request');
     if (!isString(request)) return 'failed';
     devices().decline(request);
@@ -660,6 +684,7 @@ export function createPhone(host: PhoneHost): Phone {
     return undefined;
   });
   action('phone:permit', (arg) => {
+    if (host.floor) return 'floor';
     const id = field(arg, 'id');
     const can = field(arg, 'can');
     if (!isString(id) || !Array.isArray(can) || !can.every((p): p is Permission => p === 'command' || p === 'approve')) return 'failed';
@@ -679,11 +704,13 @@ export function createPhone(host: PhoneHost): Phone {
     return saved(kept);
   });
   action('phone:rename', (arg) => {
+    if (host.floor) return 'floor';
     const id = field(arg, 'id');
     const name = field(arg, 'name');
     return isString(id) && isString(name) ? saved(devices().rename(id, name)) : 'failed';
   });
   action('phone:remove', (arg) => {
+    if (host.floor) return 'floor';
     const id = field(arg, 'id');
     return isString(id) ? saved(devices().remove(id)) : 'failed';
   });

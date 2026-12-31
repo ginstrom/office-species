@@ -13,10 +13,13 @@ import { PixelButton } from '../PixelButton';
 import { settingsKit } from './classicChrome';
 import { classicInput } from './classicBits';
 import {
+  canGiveInstructions,
   canShowPairQr,
   defaultReplaceId,
   formatVerificationCode,
   needsInviteCode,
+  nextCommandGrant,
+  permissionSummaryKey,
   problemOf,
   replaceOptions,
   staleProblem
@@ -254,7 +257,7 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
       {state.phones.length > 0 && (
         <div style={{ ...column, alignSelf: 'stretch' }}>
           <div style={settingsKit.sectionHeadTight}>{t('settings.phone.phones')}</div>
-          {state.phones.map((phone) => <Phone key={phone.id} phone={phone} act={act} busy={busy} lang={i18n.language} />)}
+          {state.phones.map((phone) => <Phone key={phone.id} phone={phone} floor={state.floor} act={act} busy={busy} lang={i18n.language} />)}
         </div>
       )}
 
@@ -349,10 +352,11 @@ function ConfirmStep({ waiting, phones, busy, onPair, onDecline }: {
   );
 }
 
-function Phone({ phone, act, busy, lang }: { phone: PhoneRow; act: Act; busy: boolean; lang: string }) {
+function Phone({ phone, floor, act, busy, lang }: { phone: PhoneRow; floor: boolean; act: Act; busy: boolean; lang: string }) {
   const { t } = useTranslation();
-  const [asking, setAsking] = useState<'remove' | null>(null);
+  const [asking, setAsking] = useState<'remove' | 'command' | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const canCommand = canGiveInstructions(phone);
   const last = phone.connected ? t('settings.phone.row.connected')
     : phone.lastSeen ? t('settings.phone.row.lastSeen', { time: new Date(phone.lastSeen).toLocaleString(lang) }) : t('settings.phone.row.never');
 
@@ -388,9 +392,43 @@ function Phone({ phone, act, busy, lang }: { phone: PhoneRow; act: Act; busy: bo
           </span>
         </div>
       </div>
-      <p style={small} data-phone-view-only>
-        {t(`settings.phone.kind.${phone.kind}`)} · {last} · {t('settings.phone.row.viewOnly')}
+      <p style={small} {...(!canCommand ? { 'data-phone-view-only': true } : {})}>
+        {t(`settings.phone.kind.${phone.kind}`)} · {last} · {t(permissionSummaryKey(phone))}
       </p>
+      {!floor && (
+        <div style={{ ...row, justifyContent: 'space-between', alignSelf: 'stretch' }}>
+          <span style={body}>{t('settings.phone.permission.command')}</span>
+          <span data-phone-command-switch>
+            <PixelButton
+              variant={canCommand ? 'primary' : 'secondary'}
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                if (canCommand) {
+                  setAsking(null);
+                  void act(window.cth.phonePermit(phone.id, nextCommandGrant(false)));
+                } else {
+                  setAsking('command');
+                }
+              }}
+            >
+              {canCommand ? t('common.on') : t('common.off')}
+            </PixelButton>
+          </span>
+        </div>
+      )}
+      {asking === 'command' && (
+        <Confirm
+          yes={t('settings.phone.permission.allow')}
+          onNo={() => setAsking(null)}
+          onYes={() => {
+            setAsking(null);
+            void act(window.cth.phonePermit(phone.id, nextCommandGrant(true)));
+          }}
+        >
+          {t('settings.phone.permission.commandAsk', { name: phone.name })}
+        </Confirm>
+      )}
       {asking === 'remove' && (
         <Confirm yes={t('settings.phone.row.remove')} onNo={() => setAsking(null)} onYes={() => { setAsking(null); void act(window.cth.phoneRemove(phone.id)); }}>
           {t('settings.phone.row.removeAsk', { name: phone.name })}

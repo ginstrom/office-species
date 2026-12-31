@@ -236,6 +236,9 @@
         "applied": "Done",
         "unknown": "The app closed halfway, so we can't tell whether this was done"
       },
+      "checking": "Checking whether your answer arrived.",
+      "unknownReview": "Check at the computer before sending again.",
+      "reviewConfirm": "I've checked",
       "nextStep": "It takes effect at the next step",
       "nextTurn": "It arrives with their next turn",
       "answeredPhone": "Already answered from this phone ({{time}})",

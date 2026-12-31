@@ -15,7 +15,16 @@ import {
 } from '../../shared/phone/protocol';
 import { samePublicKey, type DeviceChange, type DeviceStore } from './devices';
 
-export interface PhoneSession { device: string; can(): Permission[]; front(): boolean; send(m: FromOffice): void }
+export interface PhoneSession {
+  device: string;
+  can(): Permission[];
+  front(): boolean;
+  send(m: FromOffice): void;
+  /** The office ID this session authenticated against. */
+  office?: () => string;
+  /** True only after desktop authentication AND initial fresh snapshot (`welcome`) have completed. */
+  ready?: () => boolean;
+}
 export type PhoneRequest = Extract<FromPhone, { t: 'command' | 'ask' | 'alerts' | 'opened' }>;
 export type ByeWhy = Extract<FromOffice, { t: 'bye' }>['why'];
 export interface ConnectAuthContext {
@@ -77,6 +86,7 @@ interface Conn {
   link: Link;
   state: 'hello' | 'pairing' | 'session' | 'done';
   nonce: string;
+  office: string;
   openedAt: number;
   version: number;
   authContext?: ConnectAuthContext;
@@ -177,37 +187,42 @@ export function createSessions(deps: SessionsDeps): Sessions {
     end(c, why && { t: 'no', why });
   }
 
-  function welcome(c: Conn, session: PhoneSession): void {
+  function welcome(c: Conn, session: PhoneSession): boolean {
     try {
       const device = store.get(session.device);
-      if (!device) return;
+      if (!device) return false;
       const { n, snapshot } = deps.snapshotFor(session);
       send(c, {
         t: 'welcome', v: c.version, time: now(), can: device.can, n, snapshot,
         alerts: { key: store.keys().push?.publicKey ?? '', kinds: device.alerts.kinds, stopped: device.alerts.stopped }
       });
+      return c.state === 'session';
     } catch {
       log('[phone] the office could not be shown to a phone');
       end(c);
+      return false;
     }
   }
 
   function begin(c: Conn, device: string): void {
     for (const other of [...conns]) if (other !== c && other.session?.device === device) end(other, { t: 'bye', why: 'replaced' });
+    let welcomed = false;
     const session: PhoneSession = {
       device,
-      can: () => store.get(device)?.can ?? [],
+      can: () => (welcomed ? (store.get(device)?.can ?? []) : []),
       // Visibility is updated on actual phone transitions; edge ping/pong handles socket liveness.
       front: () => c.front,
-      send: (m) => send(c, m)
+      send: (m) => send(c, m),
+      office: () => c.office,
+      ready: () => welcomed && c.state === 'session'
     };
     c.session = session;
     c.publicKey = store.get(device)?.publicKey;
     c.state = 'session';
     failures.delete(c.address);
     store.seen(device, now());
-    welcome(c, session);
-    if (c.session && conns.has(c)) tell(sessionListeners);
+    welcomed = welcome(c, session);
+    if (welcomed && c.session && conns.has(c)) tell(sessionListeners);
   }
 
   function auth(c: Conn, m: Extract<FromPhone, { t: 'auth' }>): void {
@@ -232,8 +247,8 @@ export function createSessions(deps: SessionsDeps): Sessions {
       failed(c.address);
       return end(c, { t: 'bye', why: 'removed' });
     }
-    const text = signedText({ office: deps.office(), run: deps.run, nonce: c.nonce, device: m.device, origin: deps.origin() });
-    const withinTime = now() - c.openedAt <= PHONE_LIMITS.nonceMs;
+    const text = signedText({ office: c.office, run: deps.run, nonce: c.nonce, device: m.device, origin: deps.origin() });
+    const withinTime = now() - c.openedAt <= PHONE_LIMITS.nonceMs && c.office === deps.office();
     let good = false;
     if (withinTime) {
       if (c.authContext) {
@@ -352,12 +367,13 @@ export function createSessions(deps: SessionsDeps): Sessions {
     },
 
     connect(address, link, authContext) {
+      const office = deps.office();
       const c: Conn = {
-        address, link, state: 'hello', nonce: randomBytes(32).toString('base64url'),
+        address, link, state: 'hello', nonce: randomBytes(32).toString('base64url'), office,
         openedAt: now(), version: PHONE_PROTOCOL, authContext, front: false
       };
       conns.add(c);
-      send(c, { t: 'hello', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, office: deps.office(), run: deps.run, nonce: c.nonce, lang: deps.lang() });
+      send(c, { t: 'hello', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, office, run: deps.run, nonce: c.nonce, lang: deps.lang() });
       return {
         receive: (text) => safely(c, () => receive(c, text)),
         broke: () => safely(c, () => (c.state === 'hello' ? refuse(c) : end(c))),
@@ -367,8 +383,10 @@ export function createSessions(deps: SessionsDeps): Sessions {
 
     tick() {
       dropStale();
+      const currentOffice = deps.office();
       for (const c of [...conns]) {
         if (c.state === 'hello' && now() - c.openedAt >= PHONE_LIMITS.nonceMs) end(c);
+        else if (c.state === 'session' && c.office !== currentOffice) end(c, { t: 'bye', why: 'off' });
       }
       for (const [address, times] of connects) if (times.every((at) => now() - at >= MINUTE)) connects.delete(address);
       for (const [address, f] of failures) if (now() - f.at >= MINUTE && f.until <= now()) failures.delete(address);

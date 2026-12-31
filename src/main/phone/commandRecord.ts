@@ -27,6 +27,8 @@ export interface CommandRow {
   mail?: string;
   /** Which question it answers, as a hash: the question's own words stay out. */
   asked?: string;
+  /** SHA-256 hex digest of canonical command fields (`X8`); never stores raw text. */
+  payloadHash?: string;
 }
 
 const DAY = 86_400_000;
@@ -81,7 +83,7 @@ const FIELDS: Record<keyof CommandRow, (v: unknown) => boolean> = {
   by: optional(oneOf<'desktop' | 'phone'>({ desktop: true, phone: true })),
   decision: optional(oneOf<'allow' | 'deny'>({ allow: true, deny: true })),
   handed: optional((v) => typeof v === 'boolean'),
-  tool: optional(text), digest: optional(text), on: optional(text), byAt: optional(text), mail: optional(text), asked: optional(text)
+  tool: optional(text), digest: optional(text), on: optional(text), byAt: optional(text), mail: optional(text), asked: optional(text), payloadHash: optional(text)
 };
 
 const isRow = (row: unknown): row is CommandRow =>

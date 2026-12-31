@@ -1056,3 +1056,62 @@ test('relay mode rejects inner auth missing or downgraded protocol version with 
     assert.equal(env.sessions.list().length, 0);
   }
 });
+
+test('Stage 4 Exit: malicious relay replaying an encrypted instruction frame is rejected by Noise + command gate', async (t) => {
+  const realRelay = await startRelay(t, { inviteCodes: ['beta-s4-replay'] });
+  const proxy = await startMaliciousRelayProxy(t, realRelay);
+  const env = createDesktopEnv(t, proxy);
+  const { createCommandGate } = loadTs('src/main/phone/commands.ts');
+
+  const told = [];
+  const gateDir = fs.mkdtempSync(path.join(os.tmpdir(), 's4-gate-'));
+  t.after(() => fs.rmSync(gateDir, { recursive: true, force: true }));
+  const gate = createCommandGate({
+    file: path.join(gateDir, 'commands.jsonl'),
+    now: () => env.clock.now(),
+    officeId: () => 'office-secret-1',
+    phone: (id) => env.store.get(id),
+    send: (device, m) => env.sessions.list().find((s) => s.device === device)?.send(m),
+    office: {
+      registry: () => ({ agents: { god: { id: 'god', name: 'Bear', provider: 'claude', cwd: gateDir, isGod: true } }, godId: 'god' }),
+      terminal: () => undefined,
+      cards: () => [],
+      jobs: () => [],
+      enabled: () => true,
+      tellBear: (text) => { told.push(text); return { id: `mail-${told.length}` }; },
+      reply() {},
+      answer: () => ({ ok: false, error: 'gone' }),
+      control: { steer() {}, haltWhile() {}, shouldHalt: () => false, pause() {}, resume() {}, snapshot: () => ({ paused: false, halted: false, pendingSteers: 0 }), onChange: () => () => {}, onDropped: () => () => {} },
+      onLanded: () => () => {},
+      goOn: async () => ({ ok: true, problems: [] }),
+      canStop: () => false
+    }
+  });
+  t.after(() => gate.close());
+  env.sessions.onMessage((s, m) => {
+    if (m.t === 'command') void gate.take(s, m);
+  });
+
+  await env.client.register({ inviteCode: 'beta-s4-replay', relayOrigin: proxy.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('desktop connected through malicious proxy', () => env.client.status() === 'connected');
+
+  const { phone, device } = await pairPhoneEndToEnd(t, proxy, env, 'Stage 4 Victim');
+  env.store.permit(device.id, ['command']);
+  await until('phone received command grant', () => phone.view().can.includes('command'));
+
+  // Capture encrypted instruction frame on wire and send once
+  proxy.setMode('capture-next');
+  assert.equal(phone.connection.send({
+    t: 'command',
+    id: 'replay-cmd-1',
+    expires: env.clock.now() + 25_000,
+    do: { a: 'tell-bear', text: 'Once only' }
+  }), true);
+  await until('instruction executed once', () => told.length === 1);
+
+  // Malicious relay replays the captured encrypted instruction frame
+  proxy.replayCapturedToDesktop();
+  await until('replayed frame rejected and channel dropped', () => env.sessions.list().length === 0);
+  assert.deepEqual(told, ['Once only']);
+});

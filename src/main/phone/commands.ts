@@ -51,7 +51,9 @@ export interface CommandGate {
   record(): RecordRow[];
   /** A phone was removed: nothing more is waited for on its behalf. */
   dropDevice(id: string): void;
-  /** Every second or so: a stop whose session is over is taken back. */
+  /** Recheck stored grant (`can`) for a device and immediately invalidate any pending commands no longer permitted. */
+  recheckPermissions(id: string): void;
+  /** Every second or so: a stop whose session is over, or any waiting command whose office changed, is taken back. */
   tick(): void;
   /** Nothing is run, said or written after this. */
   close(): void;
@@ -93,6 +95,8 @@ export interface GateDeps {
   phone(device: string): { name: string; can: readonly Permission[] } | undefined;
   /** To the phone's connection as it is now, if it has one. */
   send(device: string, m: FromOffice): void;
+  /** The active office ID, checked at execution time and across pending commands. */
+  officeId?: () => string;
   now?: () => number;
   log?: (line: string) => void;
   at?: (point: GatePoint, command?: Command) => Promise<void> | void;
@@ -106,7 +110,7 @@ type Run = (row: CommandRow) => Outcome | Promise<Outcome>;
  * A steer, a stop or an approval on its way. `start`: the session a stop is for. `note`: which queued note it is.
  * `early`: what became of an approval, heard before its answer was known to have arrived.
  */
-type Waiting = { row: CommandRow; agent: string } & (
+type Waiting = { row: CommandRow; agent: string; officeId: string } & (
   { what: 'stop'; start: string } | { what: 'steer'; note: number | undefined } | { what: 'approve'; id: string; early?: { how: Settled; at: number } });
 
 const refused = (reason: RefusedWhy, more: Partial<Refusal> = {}): Refusal => ({ stage: 'refused', reason, ...more });
@@ -119,6 +123,37 @@ const keyOf = (row: { device: string; id: string }): string => `${row.device}\n$
 
 const questionKey = (taskId: string, ref: HumanQARef): string =>
   createHash('sha256').update(JSON.stringify([taskId, ref.q, ref.askedAt, ref.nth])).digest('base64url').slice(0, 22);
+
+function canonicalTarget(command: Command): string | null {
+  switch (command.a) {
+    case 'tell-bear': return null;
+    case 'answer': return command.taskId;
+    case 'steer':
+    case 'pause':
+    case 'resume':
+    case 'stop':
+      return JSON.stringify([command.agent, command.start]);
+    case 'go-on': return JSON.stringify([command.job, command.stoppedSeq, command.fresh ?? null]);
+    case 'reply': return JSON.stringify([command.job, command.since]);
+    case 'approve': return command.approval;
+  }
+}
+
+/** SHA-256 hex of canonical `{ a, on, text, tool, decision, digest, asked }` without storing raw text (`X8`). */
+function hashCommand(command: Command): string {
+  const canonical = {
+    a: command.a,
+    on: canonicalTarget(command),
+    text: 'text' in command ? command.text : null,
+    tool: null,
+    decision: command.a === 'approve' ? command.decision : null,
+    digest: command.a === 'approve' ? command.digest : null,
+    asked: command.a === 'answer'
+      ? JSON.stringify([command.ref.q, command.ref.askedAt ?? null, command.ref.nth ?? null, command.ref.labels ?? null, command.chosen ?? null])
+      : null
+  };
+  return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+}
 
 type Entry = HumanAskLike & HumanQA;
 const isEntry = (e: unknown): e is Entry => !!e && typeof e === 'object' && typeof (e as Entry).q === 'string';
@@ -135,8 +170,8 @@ export function createCommandGate(deps: GateDeps): CommandGate {
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((line: string) => console.log(line));
   const record = createCommandRecord({ file: deps.file, now, log });
-  /** IDs between being seen and being settled, so that a second copy doesn't get through. */
-  const flight = new Set<string>();
+  /** IDs between being seen and being settled, mapped to `payloadHash` so a second copy doesn't get through. */
+  const flight = new Map<string, string | undefined>();
   const waiting = new Map<string, Waiting>();
   /** What a refused go-on said. Paths and errors, so it isn't written down. */
   const problems = new Map<string, GoOnProblem[]>();
@@ -171,17 +206,36 @@ export function createCommandGate(deps: GateDeps): CommandGate {
 
   // ── Stops and steers on their way ──────────────────────────────────────────
 
-  function finish(key: string, outcome: Outcome): void {
+  function activeOffice(): string {
+    return deps.officeId?.() ?? '';
+  }
+
+  function finish(key: string, outcome: Outcome, quietly = false): void {
     const w = waiting.get(key);
     if (!w) return;
     waiting.delete(key);
-    settle(w.row, outcome);
+    if (w.what === 'stop') office.control.shouldHalt(w.agent);
+    settle(w.row, outcome, quietly);
+  }
+
+  function waitingInvalidated(key: string, w: Waiting): boolean {
+    if (w.officeId !== activeOffice()) {
+      finish(key, w.row.handed ? { stage: 'unknown' } : refused('changed'));
+      return true;
+    }
+    const need: Permission = w.what === 'approve' ? 'approve' : 'command';
+    if (!deps.phone(w.row.device)?.can.includes(need)) {
+      finish(key, w.row.handed ? { stage: 'unknown' } : refused('not-permitted'));
+      return true;
+    }
+    return false;
   }
 
   const stops = [
     office.onLanded(({ agentId, what, note }) => {
       for (const [key, w] of [...waiting]) {
         if (w.agent !== agentId || w.what !== what) continue;
+        if (waitingInvalidated(key, w)) continue;
         if (w.what === 'stop') finish(key, w.start === session(agentId) ? applied : refused('changed'));
         else if (w.note === note) finish(key, applied);
       }
@@ -192,6 +246,7 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     ...(office.approvals ? [office.approvals.onSettled((id, how) => {
       for (const [key, w] of [...waiting]) {
         if (w.what !== 'approve' || w.id !== id) continue;
+        if (waitingInvalidated(key, w)) continue;
         if (w.row.handed) finish(key, approved(how, now())); else w.early = { how, at: now() };
       }
     })] : []),
@@ -204,8 +259,10 @@ export function createCommandGate(deps: GateDeps): CommandGate {
 
   // ── Steps 2 and 3 ──────────────────────────────────────────────────────────
 
-  function barred(device: string, command: Command): Refusal | undefined {
+  function barred(device: string, command: Command, s?: PhoneSession): Refusal | undefined {
+    if (s?.ready?.() === false) return refused('not-permitted');
     const need: Permission = command.a === 'approve' ? 'approve' : 'command';
+    if (s && !s.can().includes(need)) return refused('not-permitted');
     return deps.phone(device)?.can.includes(need) ? undefined : refused('not-permitted');
   }
 
@@ -242,7 +299,7 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     };
   }
 
-  function atAgent(command: Extract<Command, { agent: string }>): Run | Refusal {
+  function atAgent(command: Extract<Command, { agent: string }>, startOffice: string): Run | Refusal {
     const agent = office.registry().agents[command.agent];
     if (!agent || agent.archived) return refused('gone');
     if (session(command.agent) !== command.start) return refused('changed');
@@ -253,13 +310,14 @@ export function createCommandGate(deps: GateDeps): CommandGate {
       case 'pause': return () => (control.pause(command.agent, true), applied);
       case 'resume': return () => (control.resume(command.agent), applied);
       case 'stop': return (row) => {
-        waiting.set(keyOf(row), { row, agent: command.agent, what: 'stop', start: command.start });
-        control.haltWhile(command.agent, () => session(command.agent) === command.start);
+        const key = keyOf(row);
+        waiting.set(key, { row, agent: command.agent, officeId: startOffice, what: 'stop', start: command.start });
+        control.haltWhile(command.agent, () => waiting.has(key) && session(command.agent) === command.start && activeOffice() === startOffice);
         return { stage: 'acknowledged' };
       };
       case 'steer': return (row) => {
         const note = control.steer(command.agent, command.text);
-        waiting.set(keyOf(row), { row, agent: command.agent, what: 'steer', note });
+        waiting.set(keyOf(row), { row, agent: command.agent, officeId: startOffice, what: 'steer', note });
         return { stage: 'acknowledged' };
       };
     }
@@ -299,7 +357,7 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     return gatedTools.includes(tool) ? refused('gated') : undefined;
   }
 
-  function approve(command: Extract<Command, { a: 'approve' }>): Run | Refusal {
+  function approve(command: Extract<Command, { a: 'approve' }>, startOffice: string): Run | Refusal {
     const { approvals } = office;
     if (!approvals) return refused('not-available');
     const held = heldAs(command);
@@ -309,7 +367,7 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     if (back) return back;
     return async (row) => {
       const key = keyOf(row);
-      const w: Waiting = { row, agent: held.agent, what: 'approve', id: held.id };
+      const w: Waiting = { row, agent: held.agent, officeId: startOffice, what: 'approve', id: held.id };
       waiting.set(key, w);
       const got = await approvals.answer(held.id, command.digest, command.decision, row.device);
       if (got !== 'handed') {
@@ -324,7 +382,7 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     };
   }
 
-  function plan(command: Command): Run | Refusal {
+  function plan(command: Command, startOffice: string): Run | Refusal {
     switch (command.a) {
       case 'tell-bear':
         if (!office.enabled()) return refused('not-available');
@@ -335,8 +393,8 @@ export function createCommandGate(deps: GateDeps): CommandGate {
       case 'answer': return answer(command);
       case 'reply': return reply(command);
       case 'go-on': return goOn(command);
-      case 'approve': return approve(command);
-      default: return atAgent(command);
+      case 'approve': return approve(command, startOffice);
+      default: return atAgent(command, startOffice);
     }
   }
 
@@ -362,22 +420,27 @@ export function createCommandGate(deps: GateDeps): CommandGate {
 
   // ── The door ───────────────────────────────────────────────────────────────
 
-  async function run(device: string, m: Extract<FromPhone, { t: 'command' }>): Promise<void> {
+  async function run(device: string, m: Extract<FromPhone, { t: 'command' }>, computedHash?: string, s?: PhoneSession): Promise<void> {
     const read = readFromPhone(m);
     if (read?.t !== 'command') return tell(device, { t: 'outcome', id: String(m.id).slice(0, 64), stage: 'refused', reason: 'invalid' });
     const { id, expires, do: command } = read;
     if (record.full(device)) return tell(device, { t: 'outcome', id, stage: 'refused', reason: 'not-available' });
+    const payloadHash = computedHash ?? hashCommand(command);
 
     // Waited for only when something holds it: otherwise the checks, the effect and the
     // saving of the outcome happen in one go, with no other command in between.
     let held: Promise<void> | void;
     if ((held = deps.at?.('check', command))) await held;
-    const early = barred(device, command) ?? expired(expires);
+    const startOffice = activeOffice();
+    const officeMismatch = deps.officeId && s?.office && s.office() !== startOffice ? refused('changed') : undefined;
+    const early = officeMismatch ?? barred(device, command, s) ?? expired(expires);
     if ((held = deps.at?.('target', command))) await held;
-    const planned = early ?? plan(command);
+    const planned = early ?? plan(command, startOffice);
     const name = deps.phone(device)?.name ?? '';
     const what = on(command);
-    const row: CommandRow = { device, id, at: now(), name, a: command.a, ...(what ? { on: what } : {}), ...approval(command), stage: 'acknowledged' };
+    const row: CommandRow = {
+      device, id, at: now(), name, a: command.a, ...(what ? { on: what } : {}), ...approval(command), payloadHash, stage: 'acknowledged'
+    };
     if (typeof planned !== 'function') {
       const { problems: _, ...outcome } = planned;
       Object.assign(row, outcome);
@@ -394,8 +457,9 @@ export function createCommandGate(deps: GateDeps): CommandGate {
 
     if ((held = deps.at?.('run', command))) await held;
     if (closed) return;
-    // The phone may have been removed, or lost its permission, in between.
-    const again = barred(device, command) ?? plan(command);
+    // The phone may have been removed, lost its permission, or switched office in between.
+    const officeChanged = deps.officeId !== undefined && (activeOffice() !== startOffice || (s?.office !== undefined && s.office() !== startOffice));
+    const again = (officeChanged ? refused('changed') : undefined) ?? barred(device, command, s) ?? plan(command, startOffice);
     if (typeof again !== 'function') return settle(row, again);
     let outcome: Outcome;
     try {
@@ -425,13 +489,25 @@ export function createCommandGate(deps: GateDeps): CommandGate {
         const held = deps.at?.('known', m.do);
         if (held) await held;
         const { device } = s;
+        const read = readFromPhone(m);
+        const payloadHash = read?.t === 'command' ? hashCommand(read.do) : undefined;
         const known = record.get(device, m.id);
-        if (known) return s.send(message(known));
+        if (known) {
+          if (known.payloadHash && (!payloadHash || known.payloadHash !== payloadHash)) {
+            return s.send({ t: 'outcome', id: known.id, stage: 'refused', reason: 'invalid' });
+          }
+          return s.send(message(known));
+        }
         const key = keyOf({ device, id: m.id });
-        if (flight.has(key)) return;
-        flight.add(key);
+        if (flight.has(key)) {
+          if (flight.get(key) !== undefined && flight.get(key) !== payloadHash) {
+            s.send({ t: 'outcome', id: String(m.id).slice(0, 64), stage: 'refused', reason: 'invalid' });
+          }
+          return;
+        }
+        flight.set(key, payloadHash);
         try {
-          await run(device, m);
+          await run(device, m, payloadHash, s);
         } finally {
           flight.delete(key);
         }
@@ -477,17 +553,32 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     dropDevice(id) {
       for (const [key, w] of [...waiting]) {
         if (w.row.device !== id) continue;
-        waiting.delete(key);
         // It is queued already, so whether it arrives isn't the phone's to know any more.
-        settle(w.row, { stage: 'unknown' }, true);
+        finish(key, { stage: 'unknown' }, true);
+      }
+    },
+
+    recheckPermissions(id) {
+      for (const [key, w] of [...waiting]) {
+        if (w.row.device !== id) continue;
+        waitingInvalidated(key, w);
       }
     },
 
     tick() {
+      const currentOffice = activeOffice();
       for (const [key, w] of [...waiting]) {
+        if (w.officeId !== currentOffice) {
+          finish(key, w.row.handed ? { stage: 'unknown' } : refused('changed'));
+          continue;
+        }
+        const need: Permission = w.what === 'approve' ? 'approve' : 'command';
+        if (!deps.phone(w.row.device)?.can.includes(need)) {
+          finish(key, w.row.handed ? { stage: 'unknown' } : refused('not-permitted'));
+          continue;
+        }
         if (w.what !== 'stop' || w.start === session(w.agent)) continue;
         // Drops the halt, unless the desktop asked for one too.
-        office.control.shouldHalt(w.agent);
         finish(key, refused('changed'));
       }
     },

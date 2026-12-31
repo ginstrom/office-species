@@ -1,5 +1,6 @@
 /** What Settings → スマホ decides by itself. No React, so a test can load it. */
 import type { PhoneError, PhoneRow, PhoneState } from '@shared/phoneDesk';
+import type { Permission } from '@shared/phone/protocol';
 import { PHONE_LIMITS } from '@shared/phone/limits';
 
 /** Whether the first-time beta invite code input must be shown before enabling. */
@@ -44,3 +45,14 @@ export const staleProblem = (
   had: PhoneError | undefined,
   has: PhoneError | undefined
 ): PhoneError | null => (answered !== null && answered === had && has !== answered ? null : answered);
+
+export const canGiveInstructions = (phone: Pick<PhoneRow, 'can'>): boolean =>
+  phone.can.includes('command');
+
+export const nextCommandGrant = (enable: boolean): Permission[] =>
+  (enable ? ['command'] : []);
+
+export const permissionSummaryKey = (
+  phone: Pick<PhoneRow, 'can'>
+): 'settings.phone.permission.command' | 'settings.phone.row.viewOnly' =>
+  (canGiveInstructions(phone) ? 'settings.phone.permission.command' : 'settings.phone.row.viewOnly');

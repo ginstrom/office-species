@@ -23,6 +23,10 @@ export interface SentCommand {
   /** By this phone's clock. */
   at: number;
   stage: SentStage; reason?: RefusedWhy; detail?: OutcomeDetail;
+  /** True after disconnect / reload while waiting for `ask` reconciliation. */
+  checking?: boolean;
+  /** True once a human has reviewed an `unknown` outcome before sending again. */
+  reviewed?: boolean;
   /** For an approval: which of the two was said. */
   decision?: 'allow' | 'deny';
 }
@@ -68,6 +72,7 @@ const EMPTY: Draft = { text: '', chosen: [] };
 const AHEAD_MS = PHONE_LIMITS.commandMs - 5000;
 
 const open = (c: SentCommand): boolean => c.stage === 'sending' || c.stage === 'acknowledged';
+const needsKeep = (c: SentCommand): boolean => open(c) || (c.stage === 'unknown' && !c.reviewed);
 
 export class PhoneCommands {
   private listeners = new Set<() => void>();
@@ -102,17 +107,25 @@ export class PhoneCommands {
 
   private changed(): void {
     const { device, link } = this.deps.connection.view();
+    const connected = device !== null && link === 'connected';
     if (device !== this.device) {
       this.device = device;
       this.drafts.clear();
       this.typed.clear();
       this.connected = false;
       this.restore();
-      this.update(device === null ? [] : this.deps.connection.kept());
+      const restored = device === null ? [] : this.deps.connection.kept();
+      this.update(!connected ? restored.map((c) => (open(c) ? { ...c, checking: true } : c)) : restored);
     }
-    const connected = device !== null && link === 'connected';
-    const returned = connected && !this.connected;
-    this.connected = connected;
+    if (!connected) {
+      this.connected = false;
+      if (this.sent.some((c) => open(c) && !c.checking)) {
+        this.update(this.sent.map((c) => (open(c) && !c.checking ? { ...c, checking: true } : c)));
+      }
+      return;
+    }
+    const returned = !this.connected;
+    this.connected = true;
     if (!returned) return;
     const ids = this.sent.filter(open).map((c) => c.id).slice(-OPEN);
     if (ids.length) this.deps.connection.send({ t: 'ask', ids });
@@ -151,7 +164,7 @@ export class PhoneCommands {
   private heard(m: Extract<FromOffice, { t: 'outcome' }>): void {
     const was = this.sent.find((c) => c.id === m.id);
     if (!was) return;
-    const { reason: _, detail: __, ...kept } = was;
+    const { reason: _, detail: __, checking: ___, reviewed: ____, ...kept } = was;
     const now: SentCommand = { ...kept, stage: m.stage, ...(m.reason ? { reason: m.reason } : {}), ...(m.detail ? { detail: m.detail } : {}) };
     if (m.stage === 'acknowledged' || m.stage === 'applied') {
       if (JSON.stringify(this.drafts.get(now.slot)) === JSON.stringify(this.typed.get(m.id))) {
@@ -165,7 +178,7 @@ export class PhoneCommands {
 
   private async save(): Promise<void> {
     try {
-      await this.deps.connection.keepOpen(this.sent.filter(open).slice(-OPEN));
+      await this.deps.connection.keepOpen(this.sent.filter(needsKeep).slice(-OPEN));
     } catch {
       // The app says by itself that the browser saves nothing.
     }
@@ -176,10 +189,22 @@ export class PhoneCommands {
     return [...this.sent].reverse().find((c) => c.slot === slot);
   }
 
-  /** A button is off from the first tap until there's an answer: for an answer, an approval and a go-on, the final one. */
+  /** A button is off from the first tap until there's an answer, or until an `unknown` outcome is reviewed. */
   busy(target: Target): boolean {
     const last = this.latest(target);
-    return !!last && (last.stage === 'sending' || (last.stage === 'acknowledged' && (last.a === 'answer' || last.a === 'approve' || last.a === 'go-on' || last.a === 'reply')));
+    return !!last && (
+      last.stage === 'sending'
+      || (last.stage === 'acknowledged' && (last.a === 'answer' || last.a === 'approve' || last.a === 'go-on' || last.a === 'reply'))
+      || (last.stage === 'unknown' && !last.reviewed)
+    );
+  }
+
+  /** Acknowledge human review of an `unknown` outcome before sending again for that target. */
+  review(id: string): void {
+    const target = this.sent.find((c) => c.id === id);
+    if (!target || target.stage !== 'unknown' || target.reviewed) return;
+    this.update(this.sent.map((c) => (c.id === id ? { ...c, reviewed: true } : c)));
+    void this.save();
   }
 
   draft(target: Target): Draft { return this.drafts.get(slotOf(target)) ?? EMPTY; }
