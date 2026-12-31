@@ -13,8 +13,7 @@ const page = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/Credit
 const installed = (name) => require(path.join(ROOT, 'node_modules', name, 'package.json'));
 
 test('each package is credited under its own licence, whose text the page shows', () => {
-  assert.deepEqual(PACKAGES.map((p) => p.name).sort(),
-    ['@peculiar/asn1-schema', '@peculiar/asn1-x509', '@peculiar/x509', 'jsqr', 'qrcode', 'reflect-metadata', 'web-push']);
+  assert.deepEqual(PACKAGES.map((p) => p.name).sort(), ['jsqr', 'qrcode', 'web-push']);
   for (const { name, license, source } of PACKAGES) {
     assert.equal(license, installed(name).license, name);
     assert.match(source, /^https:\/\/github\.com\//, name);
