@@ -29,8 +29,8 @@ Someone who finds the home page can download the app, pick the accounts they alr
 ## Order
 
 1. **Before anything else.** Publish 0.1.1. Try the iPhone test page (S1 in [real-phones.md](../implementation-plans/phone/real-phones.md)), because its answer decides the last step of the phone setup.
-2. **Groundwork:** #54, #83, #80, #60.
-3. **Main work.** The phone setup and #81 side by side. Then #78, #79 and #82. The phone setup, #79 and #82 all change `App.tsx` and the locale files, so they take turns there.
+2. **#54, then the phone setup.**
+3. **The rest.** #83, #80 and #60, which are small. Then #81, #78, #79 and #82. The phone setup, #79 and #82 all change `App.tsx` and the locale files, so they take turns there.
 4. **0.2.0,** with no announcement. Someone new goes through the setup, the simple panel and a phone of each kind without the guide. The rest of #57 and [#55](https://github.com/ginstrom/office-species/issues/55) is done too.
 5. **0.2.1,** with the fixes, installed from inside 0.2.0. That is the first real test of the updater.
 6. **Launch.** The home page gets its downloads, the beta list gets its one message, and the video goes up.
@@ -49,6 +49,8 @@ Someone who finds the home page can download the app, pick the accounts they alr
 | A real iPhone is tested before the launch | user | |
 | Only NetBird has a guided setup. Any other VPN is used as it is | user | People who use another one can manage |
 | Upgrade in place for the `.dmg` and the AppImage. The Homebrew cask says the app updates itself (`auto_updates`). The `.deb` shows the command | user | A `.deb` needs a password |
+| If NetBird is connected, the phone setup uses it without asking | user | |
+| The phone setup is built straight after #54 | orchestrator | It's the headline, and there's no easy way to connect a phone until then |
 | An iPhone and someone new are available for testing | user | |
 | 0.2.0 without an announcement, then 0.2.1 as the launch | user, by accepting the plan | An update can only be tested between two released versions |
 | No migration of old data or layouts | user | Nothing before the launch needs it |

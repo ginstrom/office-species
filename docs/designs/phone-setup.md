@@ -18,7 +18,7 @@ It changes how [phone support](phone.md) is set up, and nothing about what a pho
 | R4 | The setup asks which phone, and whether it's for home only. It shows only the steps for those answers | An iPhone never sees Android's steps, nor the other way round |
 | R5 | One step on each screen, saying what to do on the computer and what on the phone | |
 | R6 | It moves on by itself when the app can tell a step is done. It never claims to know what it can't | Section 5 says what each signal proves |
-| R7 | A VPN that's already connected is used, once you say the phone is on it too | With two VPN addresses, neither is taken without asking |
+| R7 | If NetBird is connected, its address is used without a question | With NetBird and another VPN both connected, the setup takes NetBird's and goes on |
 | R8 | With no VPN, it helps set up NetBird on both devices, and goes on when the address appears | |
 | R9 | It covers the access rule for the two ports, and warns what turning off Default does | |
 | R10 | The certificate steps are in the app, with pictures for each phone, in both languages | It works without the guide or the internet |
@@ -44,7 +44,7 @@ It changes how [phone support](phone.md) is set up, and nothing about what a pho
 
 Two things follow for the design:
 
-- **A VPN address isn't enough.** A computer can be on a work VPN and NetBird at once, and the phone is on only one of them. So the setup asks.
+- **A VPN address isn't enough.** A computer can be on a work VPN and NetBird at once, and the phone is on only one of them. So the setup looks for NetBird by name, and takes its address, not the first in the list.
 - **An HTTPS request isn't proof of trust.** Someone can tap through the browser's warning, and then alerts and the installed app don't work. The setup needs a better sign (5.2).
 
 ## 4. What you see
@@ -72,7 +72,7 @@ A window over the office, with the step's name, how many are left, Back, and Clo
 | # | Step | Shown | Done when |
 |---|---|---|---|
 | 1 | **Your phone.** iPhone or Android. At home only, or away too | Always | You answer |
-| 2 | **Private network** (4.3) | Always. Skipped when phone access is already on | An address is chosen |
+| 2 | **Private network** (4.3) | Only when NetBird isn't connected and phone access is off | An address is chosen |
 | 3 | **Certificate** (4.4) | Unless you use your own certificate | The phone is seen to trust it |
 | 4 | **Pair.** The four digits and a name, as now | Always | You press Pair |
 | 5 | **What it may do.** Look only, give instructions, answer approvals | Always | You choose. Look only is already selected |
@@ -90,13 +90,13 @@ Before step 2, if this computer can't keep keys encrypted, the setup says what t
 
 The setup looks for addresses every 2 seconds while this step is open.
 
-1. **There's a VPN address.** It asks: "Is your phone on this VPN too?", with the address and the network's name. NetBird is named when it's NetBird (5.1). With several, it lists them, NetBird first and nothing selected. "None of these" goes to NetBird.
-2. **There's none, and you want it away from home.** NetBird, in this order, each part marked done when it is:
+1. **NetBird is connected (5.1).** Its address is used, with no question, and this step isn't shown. The next step says "Using NetBird" and the address, with "Change" for anyone who wants another. This is also what happens when NetBird connects while the step is open.
+2. **It isn't, and you want it away from home.** NetBird, in this order, each part marked done when it is:
    - Install it on the computer. The button opens NetBird's own page for Mac or Linux. The app doesn't download or run anything.
    - Connect and sign in. On Linux it shows `netbird up` with a copy button.
    - Install it on the phone: a QR code for the App Store or Google Play.
    - Connect on the phone, with **the same account**.
-   - "I use another VPN" waits for any VPN address in place of NetBird's.
+   - "I use another VPN" lists the other VPN addresses, for you to choose from. They are never taken by themselves.
 3. **Home only.** It still suggests NetBird, and says why: on ordinary Wi-Fi you have to move the certificate file by hand, and if the router gives the computer a new address you have to set the phone up again. "Use my Wi-Fi" goes on with the local address.
 
 Whether the phone is on the VPN can't be seen yet. The next step shows that, when the phone opens the setup page.
@@ -185,7 +185,7 @@ export function lookForNetBird(run: RunFile, platform: string): Promise<NetBird>
 - The other fields name your other devices. They are never kept, logged or shown.
 - It runs only while step 2 is open.
 
-If it fails altogether, addresses still work as they do now, without the name.
+If it fails altogether, the step is shown, and an address can be chosen by hand.
 
 ### 5.2 What the app can tell
 
@@ -293,7 +293,7 @@ Only the alerts step waits for S1. The rest can start now.
 
 | Decision | Why |
 |---|---|
-| Ask before using a VPN that's there | It may be a work VPN that the phone isn't on. The issue said to use it and skip ahead, so this adds one press |
+| Use NetBird's address without asking, and no other VPN's | The user's decision, 31 December 2026. Another VPN may be a work one that the phone isn't on |
 | Suggest NetBird for home use too | Ordinary Wi-Fi is the harder way |
 | The access rule comes last | It can break a connection you haven't seen working yet |
 | The app only opens NetBird's pages | Installing needs an administrator, and it's their installer |
