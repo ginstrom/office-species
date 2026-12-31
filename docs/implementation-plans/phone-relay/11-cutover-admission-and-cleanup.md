@@ -160,4 +160,11 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 
 **Done since: the first reconnect wait is spread** over 1-5 s on both ends (`relayFirstWaitMaxMs`), where it was always 1 s. The second is 1-5 s and the third 2-5 s; from the fourth on nothing changed. Checks: red #2467, green #2476.
 
+**Done since: `noise.ts` is tested against published vectors** for both protocols the app uses, `IKpsk1` and `KK` with `25519_ChaChaPoly_BLAKE2b`, and matches byte for byte: both handshake messages, the handshake hash, and two transport messages each way.
+- The vectors are cacophony's. Source, commit and licence: `test/fixtures/noise-vectors/README.md`. The test is `test/phone-noise-vectors.test.cjs`.
+- No production change: the test loader gives `noise.ts` a libsodium whose random bytes are the vector's ephemeral keys.
+- Also new: a handshake message with any one byte changed is refused.
+- `IK` and `IKpsk2` are in `noise.ts` but the app doesn't use them, so they have no vectors here. The same source has them.
+- Checks: new test #2508. The runs on the committed head are in the worker's report.
+
 **Left from the search:** `phone.pair.installTitle` and `phone.pair.install` look unused too (they weren't on the list). `tools/live-approval.cjs` still sends `pair`; it's in the list of tools to convert above.
