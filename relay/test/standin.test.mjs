@@ -801,6 +801,19 @@ test('standin.mjs caps handshakes, sockets and changes like the Worker', async (
     const change = await mint('phone', 'c50');
     assert.deepEqual([change.status, change.error, change.wait > 0], [429, 'route_change_limit', true]);
     assert.equal((await revoke('p1')).closedCount, 1);
+
+    // Resets have an allowance of their own.
+    let token = reg.desktopToken;
+    const reset = async () => {
+      const res = await answer(await fetch(`${relay.relayOrigin}/v1/reset?route=${reg.routeId}`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}` }
+      }));
+      token = res.desktopToken ?? token;
+      return res;
+    };
+    for (let i = 0; i < 50; i++) assert.equal((await reset()).status, 200);
+    const over = await reset();
+    assert.deepEqual([over.status, over.error, over.wait > 0], [429, 'route_reset_limit', true]);
   } finally {
     for (const ws of sockets) ws.terminate();
     await relay.close();

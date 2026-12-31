@@ -63,6 +63,7 @@ The vars are in `wrangler.toml`. Change them under `[env.<name>.vars]`, then dep
 | `ROUTE_DAILY_FRAME_LIMIT` | 20000 | Frames per UTC day of one desktop and its phones together. About 500 is an ordinary day. |
 | `PHONE_DAILY_FRAME_LIMIT` | 3500 | Frames per UTC day of one phone, to and from it. |
 | `PAIRING_DAILY_FRAME_LIMIT` | 500 | Frames per UTC day of a desktop's pairing, to and from it. |
+| `ROUTE_DAILY_RESET_LIMIT` | 50 | Resets of one desktop per UTC day. Nothing else counts toward it. |
 | `DAILY_REQUEST_ALLOWANCE` | 100000 | The day's requests the warnings are measured against. |
 | `DAILY_ROWS_WRITTEN_ALLOWANCE` | 100000 | The day's rows written the warnings are measured against. |
 | `PAIRING_KILL_SWITCH` | `false` | See [Kill switch](#kill-switch). |
@@ -86,7 +87,7 @@ The other limits are in `src/admission.ts`:
 - Anyone with a valid invitation can use up pairing's 500. Then nobody can pair until 00:00 UTC. Paired phones keep working.
 - When a desktop's socket goes, its phones' and pairing sockets close with code 4005. Phones then show that they can't reach the computer, and try again after a wait. A desktop that replaces its own socket keeps its phones.
 - Frames of at most 256 KiB, and per second 30 from a phone or pairing and 120 from the desktop. The relay closes a socket that goes over. These caps and the socket caps are what limit memory. The relay also looks at a socket's `bufferedAmount`, but don't rely on that: it only works where the runtime reports it, and in local `workerd` it does nothing today.
-- 50 changes a day per route: new phones, new renewal hashes and resets. Revoking a phone always works.
+- 50 changes a day per route: new phones and new renewal hashes. Resets have their own limit, `ROUTE_DAILY_RESET_LIMIT`, so a route that used up its changes can still reset. Revoking a phone always works.
 
 As the day's use goes up, by whichever allowance is nearest its limit:
 

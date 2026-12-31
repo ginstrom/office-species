@@ -48,6 +48,7 @@ test('every deploy has both objects, the admission numbers, and logs without req
       'REGISTRATION_DAILY_LIMIT_PER_IPV6_48',
       'ROUTE_DAILY_FRAME_LIMIT',
       'PHONE_DAILY_FRAME_LIMIT',
+      'ROUTE_DAILY_RESET_LIMIT',
       'PAIRING_DAILY_FRAME_LIMIT',
       'DAILY_REQUEST_ALLOWANCE',
       'DAILY_ROWS_WRITTEN_ALLOWANCE'

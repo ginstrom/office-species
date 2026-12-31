@@ -430,7 +430,7 @@ describe('per-route caps', () => {
     };
     const channelRows = () => runInDurableObject(stub, (_instance, state) =>
       state.storage.sql.exec('SELECT channel_id, revoked FROM channels ORDER BY channel_id').toArray());
-    return { held, requestTicket, mint, connect, revoke, resetRoute, stub, rowsWritten, channelRows };
+    return { routeId, desktopToken, held, requestTicket, mint, connect, revoke, resetRoute, stub, rowsWritten, channelRows };
   }
 
   it('refuses the 21st desktop handshake in a minute, also after the object was evicted, but not a phone', async () => {
@@ -502,7 +502,7 @@ describe('per-route caps', () => {
     expect((await requestTicket('phone', 'c02')).status).toBe(403);
   });
 
-  it('caps new channels, new renewal hashes and resets a day together, but never a revoke', async () => {
+  it('caps new channels and new renewal hashes a day together, but never a revoke or a reset', async () => {
     at(NOON);
     const { requestTicket, revoke, resetRoute, rowsWritten } = await setUp();
     const hash = (i: number) => i.toString(16).padStart(64, '0');
@@ -513,15 +513,39 @@ describe('per-route caps', () => {
     expect(await rowsWritten(async () => {
       expect(await expectRefusal(await requestTicket('phone', 'p1', hash(99)), 429, 'route_change_limit')).toBe(12 * 3600);
       await expectRefusal(await requestTicket('phone', 'p2'), 429, 'route_change_limit');
-      await expectRefusal(await resetRoute(), 429, 'route_change_limit');
       // Nothing new to store.
       expect((await requestTicket('phone', 'p1', hash(ADMISSION.routeChangesPerDay - 1))).status).toBe(200);
     })).toBe(0);
     expect((await revoke('p1')).status).toBe(200);
     expect((await requestTicket('phone', 'p1')).status).toBe(403);
-    at(NOON + 12 * HOUR);
     expect((await resetRoute()).status).toBe(200);
   }, 30_000); // over 50 requests: slow on a busy machine
+
+  it('caps resets a day by themselves, and they use up nothing of the changes', async () => {
+    at(NOON);
+    const { stub, routeId, desktopToken, requestTicket, rowsWritten } = await setUp();
+    let token = desktopToken;
+    const reset = async () => {
+      const res = await SELF.fetch(`https://relay.example.test/v1/reset?route=${routeId}`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) token = ((await res.clone().json()) as { desktopToken: string }).desktopToken;
+      return res;
+    };
+    expect((await requestTicket('phone', 'p1')).status).toBe(200);
+    // Its count, the phone and the installation.
+    expect(await rowsWritten(reset)).toBe(3);
+    for (let i = 1; i < 50; i++) expect((await reset()).status).toBe(200);
+    await evictDurableObject(stub);
+    expect(await rowsWritten(async () => {
+      expect(await expectRefusal(await reset(), 429, 'route_reset_limit')).toBe(12 * 3600);
+    })).toBe(0);
+    const counts = await runInDurableObject(stub, (_instance, state) =>
+      JSON.parse(state.storage.sql.exec<{ json: string }>('SELECT json FROM counts').one().json) as RouteCounts);
+    expect(counts).toMatchObject({ changes: 1, resets: 50 });
+    at(NOON + 12 * HOUR);
+    expect((await reset()).status).toBe(200);
+  }, 30_000);
 });
 
 describe('daily frame cap', () => {

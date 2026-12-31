@@ -42,6 +42,7 @@ const {
   takeChannelFrames,
   takeFrames,
   takeHandshake,
+  takeReset,
   usedPercent,
   utcDay,
   warningsDue
@@ -915,11 +916,13 @@ export async function startStandinRelay(options = {}) {
   async function handleReset(req, res, url) {
     const inst = await resolveRouteAndVerifyDesktop(req, res, url);
     if (!inst) return;
-    const refusal = refuseChange(inst);
-    if (refusal) {
-      sendRefusal(res, refusal);
+    const taken = takeReset(inst.counts, limits, Date.now());
+    if (!taken.ok) {
+      sendRefusal(res, taken.refusal);
       return;
     }
+    inst.counts = taken.counts;
+    noteUse(0, 0, ROWS.change);
 
     let closedCount = 0;
     for (const ws of inst.socketsByChannel.values()) {
