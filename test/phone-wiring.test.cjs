@@ -653,6 +653,85 @@ test('a secrets file the system won\'t open has its own error, and only a full r
   assert.equal((await env.call('phone:enable')).error, undefined);
 });
 
+const connectRelaySocket = (url, headers) => Object.assign(new WebSocket(url, { headers }), { binaryType: 'arraybuffer' });
+const held = { skip: process.platform === 'win32' || process.getuid() === 0 };
+for (const [why, options, block] of [
+  ['unreadable', held, (env) => {
+    fs.chmodSync(path.join(env.dir, 'secrets.json'), 0);
+    return () => fs.chmodSync(path.join(env.dir, 'secrets.json'), 0o600);
+  }],
+  ['no-sealing', {}, (env) => {
+    env.sealing = false;
+    return () => { env.sealing = true; };
+  }]
+]) {
+  /** Phone access is on, and at this start the store can't be opened. */
+  const blocked = async (t, over) => {
+    const { env } = await enabledEnv(t, over);
+    await env.phone.stop('quit');
+    const open = block(env);
+    await env.make().start();
+    assert.equal((await env.state()).error, why);
+    return { env, open };
+  };
+
+  test(`${why}: opening phone settings starts the relay once the store can be opened`, options, async (t) => {
+    let sockets = 0;
+    const { env, open } = await blocked(t, {
+      connectSocket: (...args) => { sockets++; return connectRelaySocket(...args); }
+    });
+    const before = sockets;
+    await env.state();
+    await wait(50);
+    assert.equal(sockets, before, 'not while it still cannot be opened');
+
+    open();
+    await env.phone.tick();
+    await env.call('phone:glance');
+    await wait(50);
+    assert.equal(sockets, before, 'nothing starts by itself');
+
+    env.window.sent.length = 0;
+    const [first] = await Promise.all([env.state(), env.state(), env.state()]);
+    assert.equal(first.error, why, 'the answer does not wait for the relay');
+    await until('the windows are told', () => env.window.last()?.relayStatus === 'connected');
+    assert.equal(env.window.last().error, undefined);
+    assert.equal(sockets, before + 1);
+  });
+
+  test(`${why}: turning phone access off and on starts the relay once the store can be opened`, options, async (t) => {
+    const { env, open } = await blocked(t);
+    open();
+    const off = await env.call('phone:disable');
+    assert.deepEqual([off.error, off.state.error, off.state.on], [undefined, undefined, false]);
+    await env.state();
+    await wait(50);
+    assert.deepEqual([(await env.state()).on, (await env.state()).relayStatus], [false, 'off'], 'no retry while off');
+    const on = await env.call('phone:enable');
+    assert.deepEqual([on.error, on.state.error], [undefined, undefined]);
+    await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  });
+
+  test(`${why}: waking the computer clears the error, or has it when the store can't be opened then`, options, async (t) => {
+    const { env, open } = await blocked(t);
+    env.phone.suspend();
+    open();
+    await env.phone.resume();
+    await until('connected', async () => (await env.state()).relayStatus === 'connected');
+    assert.equal((await env.state()).error, undefined);
+    if (why === 'unreadable') return; // Once read, the file isn't read again.
+
+    env.phone.suspend();
+    const again = block(env);
+    await env.phone.resume();
+    assert.equal((await env.state()).error, why);
+    again();
+    await env.state();
+    await until('connected again', async () => (await env.state()).relayStatus === 'connected');
+    assert.equal((await env.state()).error, undefined);
+  });
+}
+
 test('phone.forget removes everything locally even if sealing is unavailable', async (t) => {
   const { env } = await enabledEnv(t);
   await env.phone.stop('quit');
