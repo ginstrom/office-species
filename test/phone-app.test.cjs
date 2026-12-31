@@ -17,6 +17,7 @@ const {
   computeJitteredBackoffMs,
   deriveRelayOrigin
 } = loadTs('src/phone/connection.ts');
+const { PhoneCommands } = loadTs('src/phone/commands.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
 const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL, readFromPhone } = loadTs('src/shared/phone/protocol.ts');
 const noise = loadTs('src/shared/phone/noise.ts');
@@ -150,6 +151,9 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
     snapshot: sampleSnapshot(lang, { office: { name, lang } }),
     autoConfirm,
     declineNext: false,
+    can: [],
+    /** Given to the phone as its device ID, instead of a new one. */
+    deviceId: null,
     rejectVersion: false,
     helloVersion: PHONE_PROTOCOL,
     dropBeforeWelcome: false,
@@ -237,7 +241,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
       peer.pendingConfirm = null;
       const minted = await peer.mintTicket('phone');
       assert.equal(minted.status, 200);
-      const deviceId = `dev-${minted.body.channelId}`;
+      const deviceId = peer.deviceId ?? `dev-${minted.body.channelId}`;
       peer.devices.set(minted.body.channelId, { deviceId, publicKey: new Uint8Array(phonePub), name: deviceName });
       const payload = textEncoder.encode(JSON.stringify({
         type: 'paired',
@@ -386,7 +390,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
             t: 'welcome',
             v: peer.helloVersion,
             time: Date.now(),
-            can: [],
+            can: peer.can,
             n: peer.n,
             snapshot: peer.snapshot,
             alerts: { key: 'push-key', kinds: [], stopped: false }
@@ -579,6 +583,42 @@ test('already-paired phone scanning a new QR prompts before replacing stored des
   await until('connected to Office B', () => p.view().link === 'connected' && p.view().snapshot?.office.name === 'Office B');
   assert.notEqual(p.view().device, deviceA);
   assert.equal(p.view().lang, 'ja');
+});
+
+test('a command still being saved when another computer is paired goes to neither, also if that one reuses the device ID', async (t) => {
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peerA = await startDesktopPeer(t, relay, { name: 'Office A' });
+  const peerB = await startDesktopPeer(t, relay, { name: 'Office B' });
+  peerA.can = peerB.can = ['command'];
+  const p = createPhoneHarness(t, relay);
+  assert.equal(p.connection.pairing(), null);
+  await p.connection.start({ invitation: (await peerA.createInvitation()).parsed });
+  p.connection.confirmConnect();
+  await linked(p, 'connected');
+  const first = p.connection.pairing();
+  assert.deepEqual(first, { deviceId: p.view().device, devicePublicKey: p.storage.peek().pairing.devicePublicKey });
+  peerB.deviceId = first.deviceId;
+
+  const commands = new PhoneCommands({ connection: p.connection, now: p.clock.now, newId: () => 'phone-command-1' });
+  const keepOpen = p.storage.keepOpen.bind(p.storage);
+  let save;
+  const stalled = new Promise((resolve) => { save = resolve; });
+  let writes = 0;
+  p.storage.keepOpen = async (...args) => { if (++writes === 1) await stalled; await keepOpen(...args); };
+  assert.equal(commands.send({ a: 'tell-bear', text: 'For office A' }), true);
+
+  p.connection.stageInvitation((await peerB.createInvitation()).parsed);
+  p.connection.confirmConnect();
+  await until('connected to Office B', () => p.view().link === 'connected' && p.view().snapshot?.office.name === 'Office B');
+  assert.equal(p.connection.pairing().deviceId, first.deviceId);
+  assert.notEqual(p.connection.pairing().devicePublicKey, first.devicePublicKey);
+  save();
+  await until('nothing kept for Office B', () => writes > 1 && p.storage.peek().open?.length === 0);
+  // Whatever was sent before this has arrived by the time this has.
+  p.connection.openAlert('after-it');
+  await until('Office B heard the phone', () => peerB.receivedFromPhone.some((m) => m.t === 'opened' && m.alert === 'after-it'));
+  for (const peer of [peerA, peerB]) assert.deepEqual(peer.receivedFromPhone.filter((m) => m.t === 'command' || m.t === 'ask'), []);
+  assert.deepEqual(commands.list(), []);
 });
 
 test('pairing failure cases: invalid QR, expired/used ticket, storage refused, declined, and full', async (t) => {
@@ -1095,20 +1135,101 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   await until('quota-exceeded', () => pMock.view().link === 'quota-exceeded');
   pMock.stop();
   globalThis.fetch = origFetch;
+});
 
-  // Revoked on relay -> clears storage, shows removed, stops retrying.
-  const pRev = createPhoneHarness(t, relay, { storage });
-  await pRev.connection.start();
-  await linked(pRev, 'connected');
-  const revRes = await fetch(`${relay.relayOrigin}/v1/channels/${encodeURIComponent(chId)}/revoke?route=${encodeURIComponent(peer.routeId)}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${peer.desktopToken}` }
+/** The relay's word alone: the pairing and the saved view stay, nothing can be asked for, and it's tried again in a minute. */
+async function keptThoughRefused(p, saved) {
+  await linked(p, 'refused');
+  assert.deepEqual(p.storage.peek().pairing, saved.pairing);
+  assert.deepEqual(p.storage.peek().view, saved.view);
+  assert.equal(p.view().device, saved.pairing.deviceId);
+  assert.ok(p.view().snapshot);
+  assert.deepEqual(p.view().can, []);
+  assert.equal(p.connection.send({ t: 'ask', ids: ['refused-01'] }), false);
+  assert.deepEqual(p.clock.waits(), [60_000]);
+}
+
+/** A paired phone whose pairing ticket is spent, and what it has saved. */
+async function pairedPhone(t, relay, peer) {
+  const p = createPhoneHarness(t, relay);
+  await p.connection.start({ invitation: (await peer.createInvitation()).parsed });
+  p.connection.confirmConnect();
+  await linked(p, 'connected');
+  await until('the view is kept', () => p.storage.peek().view);
+  return { p, saved: p.storage.peek() };
+}
+
+for (const status of [401, 403, 404]) {
+  test(`a relay that answers ${status} deletes nothing: the phone tries again each minute, and connects once it is let in`, async (t) => {
+    const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+    const peer = await startDesktopPeer(t, relay);
+    const { p: before, saved } = await pairedPhone(t, relay, peer);
+    // What the computer said last doesn't hide what the relay says now.
+    peer.sendInner(saved.pairing.channelId, { t: 'bye', why: 'sleep' });
+    await linked(before, 'closed');
+
+    const realFetch = globalThis.fetch;
+    t.after(() => { globalThis.fetch = realFetch; });
+    let asked = 0;
+    globalThis.fetch = async () => { asked++; return new Response('{}', { status }); };
+    before.connection.front(false);
+    before.connection.front(true);
+    await keptThoughRefused(before, saved);
+    before.clock.advance(59_999);
+    assert.equal(asked, 1);
+    before.clock.advance(1);
+    await until('asked again', () => asked === 2);
+    assert.equal(before.view().link, 'refused', 'it goes on saying so while it tries');
+    await until('the next wait', () => before.clock.waits().length === 1);
+    await keptThoughRefused(before, saved);
+
+    globalThis.fetch = realFetch;
+    before.clock.advance(60_000);
+    await linked(before, 'connected');
   });
-  assert.equal(revRes.status, 200);
-  await linked(pRev, 'removed');
-  assert.equal(storage.peek().pairing, null);
-  assert.equal(pRev.view().snapshot, null);
-  assert.deepEqual(pRev.clock.waits(), []);
+}
+
+for (const code of [4003, 4004]) {
+  test(`a relay that closes with ${code} deletes nothing`, async (t) => {
+    const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+    const peer = await startDesktopPeer(t, relay);
+    const { p, saved } = await pairedPhone(t, relay, peer);
+    p.sockets.at(-1).emit('close', code, Buffer.from(''));
+    await keptThoughRefused(p, saved);
+    p.clock.advance(60_000);
+    await linked(p, 'connected');
+  });
+}
+
+test('a phone removed while it was away keeps its pairing until the person forgets the office', async (t) => {
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay);
+  const { p, saved } = await pairedPhone(t, relay, peer);
+  p.connection.offline();
+  const { status } = await fetch(`${relay.relayOrigin}/v1/channels/${encodeURIComponent(saved.pairing.channelId)}/revoke?route=${encodeURIComponent(peer.routeId)}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${peer.desktopToken}` }
+  });
+  assert.equal(status, 200);
+  p.connection.online();
+  await keptThoughRefused(p, saved);
+  await p.connection.forget();
+  assert.deepEqual([p.view().link, p.view().device, p.storage.peek().pairing, p.clock.waits()], ['idle', null, null, []]);
+});
+
+test('a saved pairing that can no longer be used stays until the person forgets it', async (t) => {
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay);
+  const { p } = await pairedPhone(t, relay, peer);
+  p.connection.stop();
+  for (const damage of [{ renewalToken: undefined }, { deviceSecretKey: 'damaged' }]) {
+    const storage = memoryStorage();
+    await storage.save({ ...p.storage.peek().pairing, ...damage });
+    const again = createPhoneHarness(t, relay, { storage });
+    await again.connection.start();
+    await linked(again, 'refused');
+    assert.ok(storage.peek().pairing);
+    assert.deepEqual(again.clock.waits(), [60_000]);
+  }
 });
 
 test('the admission ticket from pairing is used once, across restarts and when storage refuses the change', async () => {

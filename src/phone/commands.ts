@@ -12,6 +12,7 @@
 import { PHONE_LIMITS } from '../shared/phone/limits';
 import type { Command, FromOffice, FromPhone, OutcomeDetail, RefusedWhy, Stage } from '../shared/phone/protocol';
 import type { PhoneView } from './connection';
+import type { SavedPairing } from './storage';
 
 export type SentStage = 'sending' | Stage;
 export interface SentCommand {
@@ -48,6 +49,8 @@ export function slotOf(c: Target): string {
 
 export interface CommandConnection {
   view(): Pick<PhoneView, 'device' | 'link' | 'can' | 'offset'> & Partial<Pick<PhoneView, 'snapshot'>>;
+  /** Null: not paired. The device ID alone could be used again by another computer. */
+  pairing(): Pick<SavedPairing, 'deviceId' | 'devicePublicKey'> | null;
   subscribe(cb: () => void): () => void;
   /** False: not connected, and nothing is kept to be sent later. */
   send(m: Extract<FromPhone, { t: 'command' | 'ask' }>): boolean;
@@ -80,7 +83,8 @@ export class PhoneCommands {
   private drafts = new Map<string, Draft>();
   /** What was in the box when each command went. */
   private typed = new Map<string, Draft>();
-  private device: string | null = null;
+  /** The pairing that all of the above belongs to. */
+  private pairedAs: string | null = null;
   private connected = false;
 
   constructor(private deps: { connection: CommandConnection; now: () => number; newId: () => string; tab?: TabStorage }) {
@@ -105,16 +109,25 @@ export class PhoneCommands {
     for (const cb of [...this.listeners]) cb();
   }
 
+  /** The device ID and this phone's key for it, as one text. */
+  private pairingNow(): string | null {
+    const pairing = this.deps.connection.pairing();
+    return pairing && `${pairing.devicePublicKey} ${pairing.deviceId}`;
+  }
+
   private changed(): void {
-    const { device, link } = this.deps.connection.view();
-    const connected = device !== null && link === 'connected';
-    if (device !== this.device) {
-      this.device = device;
+    const { link } = this.deps.connection.view();
+    const pairedAs = this.pairingNow();
+    const connected = pairedAs !== null && link === 'connected';
+    if (pairedAs !== this.pairedAs) {
+      // A write for the last pairing that ended late may be read back as this one's.
+      const before = new Set(this.sent.map((c) => c.id));
+      this.pairedAs = pairedAs;
       this.drafts.clear();
       this.typed.clear();
       this.connected = false;
       this.restore();
-      const restored = device === null ? [] : this.deps.connection.kept();
+      const restored = pairedAs === null ? [] : this.deps.connection.kept().filter((c) => !before.has(c.id));
       this.update(!connected ? restored.map((c) => (open(c) ? { ...c, checking: true } : c)) : restored);
     }
     if (!connected) {
@@ -134,9 +147,9 @@ export class PhoneCommands {
   /** What this tab kept, if it was typed on this phone as it's paired now. Otherwise it goes. */
   private restore(): void {
     try {
-      const kept = JSON.parse(this.deps.tab?.getItem(DRAFTS) ?? 'null') as { device?: unknown; drafts?: unknown } | null;
+      const kept = JSON.parse(this.deps.tab?.getItem(DRAFTS) ?? 'null') as { pairedAs?: unknown; drafts?: unknown } | null;
       if (!kept) return;
-      if (kept.device !== this.device || !Array.isArray(kept.drafts)) return this.deps.tab?.removeItem(DRAFTS);
+      if (kept.pairedAs !== this.pairedAs || !Array.isArray(kept.drafts)) return this.deps.tab?.removeItem(DRAFTS);
       for (const [slot, { text, chosen }, sentAs] of kept.drafts.filter(isKeptDraft)) {
         const draft = { text, chosen };
         this.drafts.set(slot, draft);
@@ -154,7 +167,7 @@ export class PhoneCommands {
       .filter(([slot, d]) => !slot.startsWith('approve ') && (d.text || d.chosen.length))
       .map(([slot, d]) => [slot, d, [...this.typed].reverse().find(([, sent]) => sent === d)?.[0]]);
     try {
-      if (drafts.length) this.deps.tab?.setItem(DRAFTS, JSON.stringify({ device: this.device, drafts }));
+      if (drafts.length) this.deps.tab?.setItem(DRAFTS, JSON.stringify({ pairedAs: this.pairedAs, drafts }));
       else this.deps.tab?.removeItem(DRAFTS);
     } catch {
       // Refused or full: what was typed stays for as long as the page does.
@@ -176,12 +189,16 @@ export class PhoneCommands {
     void this.save();
   }
 
+  /** If the phone was paired again meanwhile, what was written may be under the new pairing: its own list goes over it. */
   private async save(): Promise<void> {
+    this.changed();
+    const { pairedAs } = this;
     try {
       await this.deps.connection.keepOpen(this.sent.filter(needsKeep).slice(-OPEN));
     } catch {
       // The app says by itself that the browser saves nothing.
     }
+    if (this.pairingNow() !== pairedAs) await this.save();
   }
 
   latest(target: Target): SentCommand | undefined {
@@ -230,7 +247,12 @@ export class PhoneCommands {
     const expires = now() + view.offset + AHEAD_MS;
     this.update([...this.sent, { id, a: command.a, slot, ...(page ? { page } : {}), ...(command.a === 'approve' ? { decision: command.decision } : {}), at: now(), stage: 'sending' as const }].slice(-SHOWN));
     // Saved first, so that an app closed right after still asks how it went.
-    void this.save().then(() => { connection.send({ t: 'command', id, expires, do: command }); });
+    const { pairedAs } = this;
+    void this.save().then(() => {
+      // Saving can be slow, and the phone paired with another computer by now. This was not said to that one.
+      if (this.pairingNow() === pairedAs) connection.send({ t: 'command', id, expires, do: command });
+      else this.changed();
+    });
     return true;
   }
 }

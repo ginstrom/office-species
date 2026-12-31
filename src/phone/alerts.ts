@@ -27,6 +27,8 @@ export interface AlertsDeps {
   connection: {
     view(): Pick<PhoneView, 'link' | 'alerts'> & Partial<Pick<PhoneView, 'device'>>;
     subscribe(cb: () => void): () => void;
+    /** Another computer has taken this one's place. */
+    onReplaced(cb: () => void): () => void;
     setAlerts(kinds: AlertKind[], subscription: PushSubscriptionJSON | null): void;
   };
   platform: Pick<PhonePlatform, 'askForAlerts' | 'currentSubscription'>;
@@ -65,6 +67,8 @@ export class PhoneAlerts {
     this.offerDismissed = this.deps.prefs?.get() === false;
     this.current = this.worked();
     deps.connection.subscribe(() => this.changed());
+    // The last computer knows the subscription, and its alerts would go on arriving.
+    deps.connection.onReplaced(() => { void this.forget(); });
     this.changed();
   }
 
@@ -161,7 +165,7 @@ export class PhoneAlerts {
     const { alerts, link } = this.deps.connection.view();
     if (!alerts || this.busy || link !== 'connected') return;
     const others = this.wanted().filter((k) => k !== kind);
-    this.taps++;
+    const taps = ++this.taps;
     this.problem = null;
     if (!on && others.length === 0) {
       this.lost = false;
@@ -169,16 +173,21 @@ export class PhoneAlerts {
       return this.update();
     }
     this.busy = true;
-    void (on ? this.turnOn([...others, kind]) : this.turnOff(others)).finally(() => {
-      this.busy = false;
-      this.update();
-    });
+    void (on ? this.turnOn([...others, kind], taps) : this.turnOff(others, taps)).finally(() => this.finished(taps));
     this.update();
   }
 
-  private async turnOn(kinds: AlertKind[]): Promise<void> {
+  /** Unless something that began later is still going on. */
+  private finished(taps: number): void {
+    if (taps !== this.taps) return;
+    this.busy = false;
+    this.update();
+  }
+
+  private async turnOn(kinds: AlertKind[], taps: number): Promise<void> {
     try {
       const answer = await this.limited(this.deps.platform.askForAlerts(this.deps.connection.view().alerts!.key));
+      if (taps !== this.taps) return;
       if (!answer.ok) {
         this.problem = { why: answer.why, steps: answer.steps };
         return;
@@ -188,27 +197,38 @@ export class PhoneAlerts {
       this.deps.prefs?.set(true);
       this.send(kinds, answer.subscription);
     } catch {
+      if (taps !== this.taps) return;
       this.problem = { why: 'failed', steps: [] };
     }
   }
 
   /** The kinds that stay need a subscription: none is sent only with none left. */
-  private async turnOff(kinds: AlertKind[]): Promise<void> {
+  private async turnOff(kinds: AlertKind[], taps: number): Promise<void> {
     let subscription: PushSubscriptionJSON | null = null;
     try {
       subscription = await this.limited(this.deps.platform.currentSubscription());
     } catch { /* the one heard last, then */ }
+    if (taps !== this.taps) return;
     subscription ??= this.known;
     if (subscription) this.send(kinds, subscription);
     else this.problem = { why: 'failed', steps: [] };
   }
 
-  /** "Forget this office". One that can't be dropped is found gone by the push service, or stays unused. */
+  /**
+   * "Forget this office", or another computer in its place. A subscription that can't be dropped is found gone by the
+   * push service, or stays unused. Until that's over none can be made, or it would be dropped with the old one.
+   */
   async forget(): Promise<void> {
-    this.taps++;
+    const taps = ++this.taps;
     this.known = null;
+    this.lost = false;
+    this.problem = null;
     this.offerDismissed = false;
+    this.busy = true;
     this.update();
-    await this.limited(this.deps.unsubscribe()).catch(() => {});
+    try {
+      await this.limited(this.deps.unsubscribe());
+    } catch { /* it stays, then */ }
+    this.finished(taps);
   }
 }

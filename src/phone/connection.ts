@@ -94,6 +94,8 @@ export type Link =
   | 'desktop-unavailable'
   | 'relay-unavailable'
   | 'quota-exceeded'
+  /** The relay won't let this phone in, or its pairing can't be used. Only the desktop can say that it was removed. */
+  | 'refused'
   | 'closed'
   | 'replaced'
   | 'removed'
@@ -257,6 +259,7 @@ const nothing = (): PhoneView => ({
 export class PhoneConnection {
   private state: PhoneView = { ...nothing(), ready: false };
   private listeners = new Set<() => void>();
+  private replacements = new Set<() => void>();
   private outcomes = new Set<(m: Extract<FromOffice, { t: 'outcome' }>) => void>();
   private socket: SocketLike | null = null;
   private session: NoiseSession | null = null;
@@ -588,6 +591,7 @@ export class PhoneConnection {
           } catch {
             storageState = 'refused';
           }
+          const replaced = this.saved !== null;
           this.saved = { pairing };
           this.drop();
           this.set({
@@ -604,6 +608,7 @@ export class PhoneConnection {
             opened: null,
             lang: invitation.lang
           });
+          if (replaced) for (const cb of [...this.replacements]) cb();
           await this.connect();
         }
       });
@@ -630,7 +635,7 @@ export class PhoneConnection {
 
   private async obtainPhoneTicket(pairing: SavedPairing, relayOrigin: string): Promise<
     | { ok: true; ticket: string }
-    | { ok: false; outcome: 'removed' | 'quota-exceeded' | 'relay-unavailable' | 'offline' }
+    | { ok: false; outcome: 'refused' | 'quota-exceeded' | 'relay-unavailable' | 'offline' }
   > {
     if (
       pairing.channelTicket &&
@@ -646,7 +651,7 @@ export class PhoneConnection {
     }
 
     if (!pairing.renewalToken) {
-      return { ok: false, outcome: 'removed' };
+      return { ok: false, outcome: 'refused' };
     }
 
     let res: Response;
@@ -668,7 +673,7 @@ export class PhoneConnection {
     }
 
     if (res.status === 401 || res.status === 403 || res.status === 404) {
-      return { ok: false, outcome: 'removed' };
+      return { ok: false, outcome: 'refused' };
     }
     if (res.status === 429) {
       return { ok: false, outcome: 'quota-exceeded' };
@@ -717,7 +722,7 @@ export class PhoneConnection {
     const devicePub = decodeBase64UrlExact(pairing.devicePublicKey, 32);
     const deviceSec = decodeBase64UrlExact(pairing.deviceSecretKey, 32);
     if (!desktopPub || !devicePub || !deviceSec) {
-      await this.removed();
+      this.refused();
       return;
     }
 
@@ -725,8 +730,8 @@ export class PhoneConnection {
     const ticketRes = await this.obtainPhoneTicket(pairing, relayOrigin);
     if (mine !== this.generation) return;
     if (!ticketRes.ok) {
-      if (ticketRes.outcome === 'removed') {
-        await this.removed();
+      if (ticketRes.outcome === 'refused') {
+        this.refused();
         return;
       }
       this.lost(ticketRes.outcome);
@@ -835,12 +840,12 @@ export class PhoneConnection {
       if (gotWelcome) welcomed = true;
     });
 
-    socket.onclose = (ev) => queue(async () => {
+    socket.onclose = (ev) => queue(() => {
       hs?.destroy();
       hs = null;
       const code = ev?.code;
       if (code === 4003 || code === 4004) {
-        await this.removed();
+        this.refused();
         return;
       }
       if (code === 4001) {
@@ -900,11 +905,22 @@ export class PhoneConnection {
     this.say({ t: 'opened', alert: STILL_THERE });
   }
 
-  private lost(reason: Exclude<Link, 'idle' | 'connecting' | 'connected' | 'replaced' | 'removed' | 'outdated'>): void {
+  private lost(reason: Exclude<Link, 'idle' | 'connecting' | 'connected' | 'refused' | 'replaced' | 'removed' | 'outdated'>): void {
     this.drop();
     if (!this.saved) return;
     this.set({ link: this.state.closed ? 'closed' : reason, can: [] });
     this.retryLater();
+  }
+
+  /**
+   * On the relay's word alone nothing is deleted: a hostile or misconfigured one could wipe every phone.
+   * It's tried again at the slowest pace. What the desktop said last is older news than this.
+   */
+  private refused(): void {
+    this.drop();
+    if (!this.saved) return;
+    this.set({ link: 'refused', closed: null, can: [] });
+    this.retryLater(PHONE_LIMITS.relayBackoffMaxMs);
   }
 
   /**
@@ -921,9 +937,8 @@ export class PhoneConnection {
     void this.connect();
   }
 
-  private retryLater(): void {
+  private retryLater(waitMs = computeJitteredBackoffMs(this.attempts++, this.deps.random)): void {
     if (this.retryTimer || !this.saved) return;
-    const waitMs = computeJitteredBackoffMs(this.attempts++, this.deps.random);
     this.retryTimer = this.deps.clock.setTimeout(() => {
       this.retryTimer = null;
       void this.connect();
@@ -1076,6 +1091,7 @@ export class PhoneConnection {
     this.set({ ...nothing(), link, lang: this.state.lang, storage: this.state.storage });
   }
 
+  /** Only for the desktop's own `bye`, which came encrypted. */
   private async removed(): Promise<void> {
     const deviceId = this.saved?.pairing.deviceId;
     this.drop();
@@ -1152,6 +1168,19 @@ export class PhoneConnection {
   onOutcome(cb: (m: Extract<FromOffice, { t: 'outcome' }>) => void): () => void {
     this.outcomes.add(cb);
     return () => { this.outcomes.delete(cb); };
+  }
+
+  /** After a pairing took the place of another. The callback must not throw. */
+  onReplaced(cb: () => void): () => void {
+    this.replacements.add(cb);
+    return () => { this.replacements.delete(cb); };
+  }
+
+  /** Which pairing this is now. The computer chose the device ID and could use one again; the key is this phone's, new each time. */
+  pairing(): Pick<SavedPairing, 'deviceId' | 'devicePublicKey'> | null {
+    if (!this.saved) return null;
+    const { deviceId, devicePublicKey } = this.saved.pairing;
+    return { deviceId, devicePublicKey };
   }
 
   kept(): SentCommand[] { return this.saved?.open ?? []; }

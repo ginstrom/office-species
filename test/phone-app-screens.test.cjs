@@ -166,6 +166,13 @@ test('relay and offline error states render in both EN and JA, and stale views k
     assert.match(quotaHtml, lang === 'en' ? /busy right now/i : /混み合っています/, lang);
     const removedHtml = renderLang(lang, { device: null, snapshot: null, link: 'removed' });
     assert.match(removedHtml, expectedRemoved, lang);
+    // Refused by the relay: it may have been removed, and forgetting the office is at hand.
+    const refusedHtml = renderLang(lang, { link: 'refused' });
+    assert.match(refusedHtml, lang === 'en' ? /Can&#x27;t reach this computer\. If this phone was removed on the computer, pair it again\./ : /このパソコンに接続できません。パソコンでこのスマホを削除した場合は、もう一度ペアリングしてください。/, lang);
+    assert.match(refusedHtml, /class="old"/, lang);
+    const forget = lang === 'en' ? /<button[^>]*>Forget this office<\/button>/ : /<button[^>]*>このオフィスを忘れる<\/button>/;
+    assert.match(refusedHtml, forget, lang);
+    assert.doesNotMatch(relayHtml, forget, lang);
     const offlineHtml = renderLang(lang, { link: 'offline' });
     assert.match(offlineHtml, lang === 'en' ? /Last contact/ : /最終接続/, lang);
     assert.match(offlineHtml, /class="old"/, lang);
@@ -194,7 +201,7 @@ function page(hash, view = {}, sent = []) {
   const html = render({ state: 'optional', steps: [] }, { snapshot: office, can: ['command'], ...view }, {
     hash,
     commands: (state) => (commands = new PhoneCommands({
-      connection: { view: () => state, subscribe: () => () => {}, onOutcome: () => () => {}, send: () => true, kept: () => sent, keepOpen: async () => {} },
+      connection: { view: () => state, pairing: () => (state.device === null ? null : { deviceId: state.device, devicePublicKey: 'key-1' }), subscribe: () => () => {}, onOutcome: () => () => {}, send: () => true, kept: () => sent, keepOpen: async () => {} },
       now: () => 0, newId: () => 'made-up-id'
     }))
   });

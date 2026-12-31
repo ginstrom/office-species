@@ -94,7 +94,7 @@ const snapshot = {
 function phone(view = {}) {
   const env = { state: { device: 'd1', link: 'connected', can: ['command', 'approve'], offset: 0, snapshot, ...view }, sent: [], outcomes: new Set() };
   env.commands = new PhoneCommands({
-    connection: { view: () => env.state, subscribe: () => () => {}, onOutcome: (cb) => { env.outcomes.add(cb); return () => {}; },
+    connection: { view: () => env.state, pairing: () => (env.state.device === null ? null : { deviceId: env.state.device, devicePublicKey: 'key-1' }), subscribe: () => () => {}, onOutcome: (cb) => { env.outcomes.add(cb); return () => {}; },
       send: (m) => (env.sent.push(m), true), kept: () => [], keepOpen: async () => {} },
     now: () => 0, newId: () => `phone-command-${env.sent.length + 1}`
   });
@@ -181,7 +181,7 @@ function render(hash, view = {}, sent = []) {
   });
   const state = { ready: true, device: 'd1', name: 'Phone', storage: 'ok', link: 'connected', closed: null, lastContact: 0, snapshot, can: ['command', 'approve'], lang: 'en', offset: 0, pairing: null, ...view };
   const commands = new PhoneCommands({
-    connection: { view: () => state, subscribe: () => () => {}, onOutcome: () => () => {}, send: () => true, kept: () => sent, keepOpen: async () => {} },
+    connection: { view: () => state, pairing: () => (state.device === null ? null : { deviceId: state.device, devicePublicKey: 'key-1' }), subscribe: () => () => {}, onOutcome: () => () => {}, send: () => true, kept: () => sent, keepOpen: async () => {} },
     now: () => 0, newId: () => 'made-up-id'
   });
   return renderToStaticMarkup(React.createElement(App, { connection: { view: () => state, subscribe: () => () => {} }, commands }));
