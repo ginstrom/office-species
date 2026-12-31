@@ -883,9 +883,11 @@ test('quitting while the relay is told of a full reset: it is told at the next s
 /** From the next `make` on, a keychain that can refuse, as a person's Deny does, and counts how often it was asked then. */
 function refusable(env) {
   const { cipher } = env.host;
+  /** `refuses`: true for good, or how many times. */
   const keychain = { refuses: false, asked: 0 };
   const ask = (work) => {
     if (!keychain.refuses) return work();
+    if (keychain.refuses !== true) keychain.refuses--;
     keychain.asked++;
     throw new Error('denied');
   };
@@ -1028,6 +1030,122 @@ test('a keychain that locks while the relay is still owed a reset is asked once 
   t.mock.timers.reset();
   assert.equal(keychain.asked, 1);
   assert.equal(net.resets.length, before + 1);
+});
+
+/** What takes something away: how it is asked for, and whether a store shows that it is gone. */
+const TAKEN = {
+  'a removal': { ask: (env, id) => env.call('phone:remove', { id }), gone: (store, id) => !store.get(id) && store.keys().relay !== undefined },
+  'a permission cut': { ask: (env, id) => env.call('phone:permit', { id, can: [] }), gone: (store, id) => store.get(id)?.can.length === 0 },
+  'a full reset': { ask: (env) => env.call('phone:reset'), gone: (store, id) => !store.get(id) && Object.keys(store.keys()).length === 0 }
+};
+
+/** Phone access runs with one phone that may command. */
+async function takeable(t) {
+  const { env, relay } = await enabledEnv(t);
+  await env.phone.stop('quit');
+  const keychain = refusable(env);
+  await env.make().start();
+  await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  const store = env.phone.store();
+  store.newInvitation('A'.repeat(43), 'en');
+  const { request } = store.beginCandidate({ publicKey: randomBytes(32).toString('base64url'), kind: 'ios', verificationCode: '123456' });
+  const { id } = store.confirm(request, 'Phone');
+  assert.equal((await env.call('phone:permit', { id, can: ['command'] })).error, undefined);
+  const ticks = async () => { for (let i = 0; i < 5; i++) await env.phone.tick(); };
+  return { env, relay, keychain, id, ticks };
+}
+
+for (const [what, { ask, gone }] of Object.entries(TAKEN)) {
+  test(`${what} that the keychain refused once is saved after a minute, and holds after a restart`, async (t) => {
+    const { env, keychain, id, ticks } = await takeable(t);
+    keychain.refuses = 1;
+    const answer = await ask(env, id);
+    assert.deepEqual([answer.error, answer.state.error], ['not-saved', 'not-saved']);
+    env.time += 59_999;
+    await ticks();
+    assert.equal(gone(env.store(), id), false, 'not yet');
+    assert.equal((await env.call('phone:glance')).problem, true);
+    env.time += 1;
+    await ticks();
+    assert.equal(gone(env.store(), id), true, 'saved');
+    assert.notEqual(env.window.last().error, 'not-saved');
+
+    // Nothing else is asked for because of it, and there is nothing left to save at quit.
+    keychain.refuses = true;
+    env.time += 600_000;
+    await ticks();
+    await env.phone.stop('quit');
+    assert.equal(keychain.asked, 1);
+    keychain.refuses = false;
+    await env.make().start();
+    assert.equal(gone(env.phone.store(), id), true, 'after a restart');
+    assert.equal((await env.state()).on, what !== 'a full reset');
+  });
+
+  test(`${what} that the keychain refused once is saved by quitting at once`, async (t) => {
+    const { env, keychain, id } = await takeable(t);
+    keychain.refuses = 1;
+    assert.equal((await ask(env, id)).error, 'not-saved');
+    await env.phone.stop('quit');
+    await env.make().start();
+    assert.equal(gone(env.phone.store(), id), true);
+  });
+
+  test(`${what} is tried once a minute at most with a keychain that refuses for good, and once at a wake and at quit`, async (t) => {
+    const { env, keychain, id, ticks } = await takeable(t);
+    keychain.refuses = true;
+    assert.equal((await ask(env, id)).error, 'not-saved');
+    assert.equal(keychain.asked, 1);
+    for (let minute = 1; minute <= 3; minute++) {
+      env.time += 59_999;
+      await ticks();
+      assert.equal(keychain.asked, minute);
+      env.time += 1;
+      await ticks();
+      assert.equal(keychain.asked, minute + 1);
+    }
+    assert.equal(env.window.last().error, 'not-saved');
+
+    env.phone.suspend();
+    env.time += 600_000;
+    await ticks();
+    assert.equal(keychain.asked, 4, 'asleep');
+    await env.phone.resume();
+    await ticks();
+    assert.equal(keychain.asked, 5, 'at the wake');
+    await env.phone.stop('quit');
+    assert.equal(keychain.asked, 6, 'at quit');
+  });
+}
+
+test('with phone access turned off too, a removal the keychain refused is still saved without the person', async (t) => {
+  const { env, keychain, id } = await takeable(t);
+  keychain.refuses = true;
+  await env.call('phone:remove', { id });
+  await env.call('phone:disable');
+  keychain.refuses = false;
+  env.time += 60_000;
+  await until('saved by the timer', () => !env.store().get(id));
+});
+
+test('a full reset the keychain refused is finished when phone settings are opened, and never undoes a later Enable', async (t) => {
+  for (const next of ['state', 'enable']) {
+    const { env, keychain, id, ticks } = await takeable(t);
+    keychain.refuses = 1;
+    await env.call('phone:reset');
+    if (next === 'state') {
+      const state = await env.state();
+      assert.deepEqual([state.error, state.reset !== undefined], [undefined, true]);
+      assert.deepEqual(env.store().keys(), {});
+      continue;
+    }
+    assert.equal((await env.call('phone:enable')).error, undefined);
+    env.time += 60_000;
+    await ticks();
+    const state = await env.state();
+    assert.deepEqual([state.on, state.registered, state.phones, state.error], [true, true, [], undefined]);
+    assert.equal(env.store().get(id), undefined);
+  }
 });
 
 test('after an untold reset phone access can be turned on again, and the old route is still told', async (t) => {

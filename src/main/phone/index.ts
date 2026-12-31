@@ -111,6 +111,8 @@ const TICK_MS = 1000;
 const REFRESH_TICKS = 2;
 /** How long after a failure the relay is told of a full reset again. */
 const RESET_RETRY_MS = 60_000;
+/** How long after a failure a removed phone, a permission taken away or a full reset is saved again. */
+const SAVE_RETRY_MS = 60_000;
 /** An empty file: the sealed store holds a reset to send, so the next start opens it though phone access is off. */
 const RESET_OWED = 'reset-owed';
 /** Time to lock the phone before the test alert comes. */
@@ -187,11 +189,16 @@ export function createPhone(host: PhoneHost): Phone {
   /** What each window was last sent. */
   const sent = new Map<number, string>();
   /** The keychain has refused. Each ask can put a question to the person, so it isn't asked again until the computer
-   *  wakes or the person does something here. */
+   *  wakes or the person does something here. What was taken away is tried again anyway (`saveOwed`). */
   let denied = false;
+  /** A full reset the person asked for holds here and isn't saved. */
+  let unsavedReset = false;
+  /** When what was taken away may be saved again without the person. */
+  let saveAt = -Infinity;
 
   function refuse(): void {
     denied = true;
+    saveAt = now() + SAVE_RETRY_MS;
     // So that opening phone settings starts the relay again (`retry`).
     if (file.on) error ??= 'no-sealing';
   }
@@ -227,6 +234,41 @@ export function createPhone(host: PhoneHost): Phone {
   /** The store couldn't be opened the last time it was tried. */
   const locked = (): 'no-sealing' | 'unreadable' | null => (error === 'no-sealing' || error === 'unreadable' ? error : null);
 
+  /** The file still has a phone, a permission or keys that were taken away: they would be back after a restart. */
+  const owesSave = (): boolean => unsavedReset || (store?.owesSave() ?? false);
+
+  function keepTicking(): void {
+    if (timer) return;
+    timer = setInterval(() => void tick(), TICK_MS);
+    timer.unref();
+  }
+
+  /** Has the next tries of `saveOwed` made, also with phone access off. */
+  function saveLater(): void {
+    if (closed || !owesSave()) return;
+    if (now() >= saveAt) saveAt = now() + SAVE_RETRY_MS;
+    keepTicking();
+  }
+
+  /** Asks the keychain even if it has refused, for this alone: nothing else may ask because of it. */
+  function saveOwed(): void {
+    if (!owesSave()) return;
+    const before = denied;
+    denied = false;
+    saveAt = now() + SAVE_RETRY_MS;
+    try {
+      if (!unsavedReset) devices().saveOwed();
+      else if (resetStore(true)) {
+        resetFiles();
+        if (!closed) void tellResets().then(push);
+      }
+    } catch {
+      log('[phone] what was taken away could not be saved');
+    } finally {
+      denied ||= before;
+    }
+  }
+
   function devices(): DeviceStore {
     if (store) return store;
     store = createDeviceStore({
@@ -247,6 +289,7 @@ export function createPhone(host: PhoneHost): Phone {
       if (e.what === 'permissions') {
         gate?.recheckPermissions(e.id);
       }
+      saveLater();
       // A result is about where it was sent. A waiting one has not been sent yet.
       if (test?.phone === e.id && test.state !== 'waiting' && alertedAt(e.id) !== test.to) test = null;
       accessChanged();
@@ -309,7 +352,8 @@ export function createPhone(host: PhoneHost): Phone {
         : relay?.status() ?? 'off';
     const untold = sealed === 'ready' && lastReset !== 'not-saved' && devices().pendingResets().length > 0;
     const setUpAgain = !on && sealed === 'ready' && lastReset === null && devices().dropped();
-    const problem: PhoneError | undefined = error
+    // Last: looking at the store can have saved it.
+    const problem: PhoneError | undefined = (owesSave() && sealed !== 'unreadable' ? 'not-saved' : error)
       ?? (setUpAgain ? 'not-registered' : undefined)
       ?? (relayStatus === 'error' ? 'failed' : relayStatus === 'quota-exceeded' ? 'quota-exceeded' : undefined);
     return {
@@ -549,9 +593,9 @@ export function createPhone(host: PhoneHost): Phone {
     const failed: PhoneError | undefined = unsavedOff ? 'not-saved' : undefined;
     if (failed) {
       error = failed;
-      timer = setInterval(() => void tick(), TICK_MS);
-      timer.unref();
+      keepTicking();
     }
+    saveLater();
     await halted;
     return failed;
   }
@@ -563,6 +607,10 @@ export function createPhone(host: PhoneHost): Phone {
       if (!unsavedOff) push();
     }
     if (unsavedAlways && writeOfficeFile(host.dir, file)) unsavedAlways = false;
+    if (!asleep && owesSave() && now() >= saveAt) {
+      saveOwed();
+      push();
+    }
     if (asleep || !relay || !file.on) return;
     try {
       if (owner && (owner.isDestroyed() || host.visible?.(owner) === false)) closePairing();
@@ -603,6 +651,7 @@ export function createPhone(host: PhoneHost): Phone {
     }
 
     lastReset = null;
+    unsavedReset = false;
     const wasOn = file.on;
     error = undefined;
     file = {
@@ -671,24 +720,21 @@ export function createPhone(host: PhoneHost): Phone {
     push();
   }
 
-  /** Holds here at once, whatever the relay says: it is told afterwards (`tellResets`).
-   *  `asked`: the person pressed "Full reset", which also gets past files the system won't open. */
-  async function resetAll(asked = false): Promise<PhoneError | undefined> {
+  /** The part of a full reset that needs the keychain. False when it is not saved yet; then it can be done again. */
+  function resetStore(asked: boolean): boolean {
     const phones = devices();
-    lastReset = 'not-saved';
-    closePairing();
-    // Said before the phones are gone: a session of a phone nobody knows can't be told anything.
-    await relay?.stop('removed');
-    pairingFailed = undefined;
     if (asked) phones.setUnreadableAside();
     const removed = phones.removeAll();
     phones.rotateRelay();
     // At once: the app can quit before the rest is done.
     noteOwed(phones);
     phones.setKeys({});
-    const savedAll = removed && Object.keys(phones.keys()).length === 0;
-    await off();
-    if (!savedAll) return phones.state() === 'unreadable' ? 'unreadable' : 'not-saved';
+    return removed && Object.keys(phones.keys()).length === 0;
+  }
+
+  /** The rest of a full reset, once its store is saved. */
+  function resetFiles(): void {
+    unsavedReset = false;
     removeOfficeFile(host.dir);
     rmSync(join(host.dir, 'alerts.json'), { force: true });
     rmSync(join(host.dir, 'commands.jsonl'), { force: true });
@@ -706,6 +752,22 @@ export function createPhone(host: PhoneHost): Phone {
         if (name.includes('.unreadable-')) rmSync(join(host.dir, name), { recursive: true, force: true });
       }
     }
+  }
+
+  /** Holds here at once, whatever the relay says: it is told afterwards (`tellResets`).
+   *  `asked`: the person pressed "Full reset", which also gets past files the system won't open. */
+  async function resetAll(asked = false): Promise<PhoneError | undefined> {
+    const phones = devices();
+    lastReset = 'not-saved';
+    closePairing();
+    // Said before the phones are gone: a session of a phone nobody knows can't be told anything.
+    await relay?.stop('removed');
+    pairingFailed = undefined;
+    const savedAll = resetStore(asked);
+    unsavedReset = asked && !savedAll;
+    await off();
+    if (!savedAll) return phones.state() === 'unreadable' ? 'unreadable' : 'not-saved';
+    resetFiles();
     return undefined;
   }
 
@@ -729,6 +791,7 @@ export function createPhone(host: PhoneHost): Phone {
     if (resetTimer) clearTimeout(resetTimer);
     resetTimer = null;
     lastReset = null;
+    unsavedReset = false;
     let owed: OwedReset[] = [];
     try {
       owed = store?.pendingResets() ?? [];
@@ -873,7 +936,7 @@ export function createPhone(host: PhoneHost): Phone {
     const on = file.on && !host.floor;
     const known = on && !locked() ? state() : null;
     return {
-      floor: host.floor, on, problem: known ? hasProblem(known) : error !== undefined,
+      floor: host.floor, on, problem: known ? hasProblem(known) : error !== undefined || owesSave(),
       phones: known?.phones.length ?? 0, connected: known?.phones.filter((p) => p.connected).length ?? 0
     };
   }
@@ -907,7 +970,10 @@ export function createPhone(host: PhoneHost): Phone {
   // Asked when the person opens phone settings or presses the phone button.
   handle('phone:state', (window) => {
     denied = false;
+    const owed = owesSave();
+    saveOwed();
     const next = answer(window);
+    if (owed) push();
     // Owed, and nothing under way: the store couldn't be opened before.
     if (next.reset === 'untold' && !resetTimer && !telling) setImmediate(() => void tellAgain());
     return next;
@@ -1024,7 +1090,14 @@ export function createPhone(host: PhoneHost): Phone {
       if (!asleep) return Promise.resolve();
       asleep = false;
       return serial(async () => {
-        if (closed || !file.on || host.floor) return;
+        if (closed || host.floor) return;
+        if (!file.on) {
+          if (!owesSave()) return;
+          saveOwed();
+          push();
+          return;
+        }
+        // The look at the store below also saves what was taken away.
         denied = false;
         try {
           const sealed = devices().state();
@@ -1044,7 +1117,10 @@ export function createPhone(host: PhoneHost): Phone {
       if (resetTimer) clearTimeout(resetTimer);
       accessChanged();
       try {
-        await halt(why);
+        const halted = halt(why);
+        // Before anything is waited for: the app doesn't wait long.
+        saveOwed();
+        await halted;
         view?.close();
         saveOff();
       } catch {

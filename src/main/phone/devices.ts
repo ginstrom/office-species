@@ -82,6 +82,10 @@ export interface DeviceStore {
   remove(id: string): boolean;
   /** False when it is not saved yet. */
   removeAll(): boolean;
+  /** A removed phone, a permission taken away or a reset holds here, and the file doesn't have it yet. */
+  owesSave(): boolean;
+  /** Tries that save again. False while it is still owed. */
+  saveOwed(): boolean;
   /** Clears pending invitations, revokes all devices, and clears relay config on full reset. The relay is owed the reset. */
   rotateRelay(): void;
   /** Empty while the file can't be opened. */
@@ -205,6 +209,8 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   let elsewhere = false;
   /** Something was taken away that the file still holds. */
   let unsaved = false;
+  /** Of `unsaved`: a phone, a permission or the route, and not just alerts or what the relay has been told. */
+  let owed = false;
   /** Every phone was removed before the file could be opened. */
   let wipe = false;
   let wipeRelay = false;
@@ -316,6 +322,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     if (ok) {
       damaged = false;
       unsaved = false;
+      owed = false;
       failureLoggedAt = -Infinity;
     } else if (now() - failureLoggedAt >= FAILURE_LOG_MS) {
       failureLoggedAt = now();
@@ -345,6 +352,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
         keys = owing(devices.map((d) => d.channelId));
         devices = [];
         unsaved = true;
+        owed = true;
       }
       if (wipeRelay) dropRelay();
       wipe = false;
@@ -361,6 +369,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     keys = rest;
     resets = [...resets, { relayOrigin: relay.relayOrigin, routeId: relay.routeId, desktopToken: relay.desktopToken }];
     unsaved = true;
+    owed = true;
   }
 
   /** The keys, with these channels to be revoked at the relay. */
@@ -506,6 +515,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       const changed = want.join() !== device.can.join();
       const narrows = want.every((p) => device.can.includes(p));
       const next = replaced({ ...device, can: want });
+      if (narrows && changed) owed = true;
       const ok = narrows ? takeAway(next) : write(next, keys);
       if (ok) devices = next;
       if (changed && (ok || narrows)) {
@@ -545,6 +555,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       const device = find(id);
       if (!device) return false;
       keys = owing([device.channelId]);
+      owed = true;
       const ok = takeAway(devices.filter((d) => d.id !== id));
       log('[phone] removed');
       emit('removed', id);
@@ -558,6 +569,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
         return false;
       }
       const gone = devices;
+      owed = true;
       keys = owing(gone.map((d) => d.channelId));
       const ok = takeAway([]);
       for (const { id } of gone) {
@@ -565,6 +577,13 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
         emit('removed', id);
       }
       return ok;
+    },
+
+    owesSave: () => !closed && (owed || wipe || wipeRelay),
+
+    saveOwed() {
+      ready();
+      return !(owed || wipe || wipeRelay);
     },
 
     rotateRelay() {
