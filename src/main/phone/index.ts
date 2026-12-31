@@ -581,12 +581,15 @@ export function createPhone(host: PhoneHost): Phone {
     } catch {
       log('[phone] phone access could not be removed');
     }
-    // The keys and the phones have to be gone either way.
-    if (!failed) return;
     try {
-      await off();
-      if (timer) clearInterval(timer);
-      timer = null;
+      if (failed) await off();
+    } catch {
+      log('[phone] phone access could not be turned off');
+    }
+    if (timer) clearInterval(timer);
+    timer = null;
+    // The whole folder, whatever came of that: files that a full reset set aside still hold keys and phones.
+    try {
       rmSync(host.dir, { recursive: true, force: true });
     } catch {
       log('[phone] the phone folder could not be deleted');

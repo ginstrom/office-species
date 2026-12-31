@@ -663,6 +663,31 @@ test('phone.forget removes everything locally even if sealing is unavailable', a
   assert.equal(fs.existsSync(env.dir), false);
 });
 
+test('forget leaves nothing of files the system won\'t open, before or after a full reset', { skip: process.platform === 'win32' || process.getuid() === 0 }, async (t) => {
+  for (const name of ['secrets.json', 'secret-store.key']) {
+    for (const order of ['reset, forget', 'forget, reset']) {
+      const { env } = await enabledEnv(t);
+      await env.phone.stop('quit');
+      fs.chmodSync(path.join(env.dir, name), 0);
+      const phone = env.make();
+      await phone.start();
+      const aside = () => (fs.existsSync(env.dir) ? fs.readdirSync(env.dir) : []).filter((f) => f.includes('.set-aside-'));
+      if (order === 'reset, forget') {
+        assert.equal((await env.call('phone:reset')).error, undefined);
+        assert.ok(aside().length > 0, name);
+      }
+      await phone.forget();
+      assert.equal(fs.existsSync(env.dir), false, `${name}: ${order}`);
+      if (order === 'forget, reset') {
+        assert.equal((await env.call('phone:reset')).error, undefined);
+        assert.deepEqual(aside(), [], name);
+        const store = env.store();
+        assert.deepEqual([store.list(), store.keys()], [[], {}]);
+      }
+    }
+  }
+});
+
 test('an off that could not be saved is retried on disable, tick, or quit', async (t) => {
   for (const again of ['disable', 'tick', 'quit']) {
     const { env } = await enabledEnv(t);
