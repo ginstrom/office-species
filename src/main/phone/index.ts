@@ -66,8 +66,9 @@ export interface PhoneHost {
   remoteApprovals?: boolean;
   /** Active office ID for execution-time rechecks (`R8`). Defaults to `office.json`'s `officeId`. */
   officeId?: () => string;
-  relayOrigin?: string;
-  pwaOrigin?: string;
+  /** ./origins.ts. There is no fallback here, and the environment isn't read. */
+  relayOrigin: string;
+  pwaOrigin: string;
   fetch?: typeof fetch;
   connectSocket?: RelayClientDeps['connectSocket'];
   pingIntervalMs?: number;
@@ -107,20 +108,12 @@ export interface Phone {
 const TICK_MS = 1000;
 /** Every so many ticks, a connected phone's view is looked at again. */
 const REFRESH_TICKS = 2;
-const DEFAULT_RELAY_ORIGIN = 'https://relay-staging.officespecies.com';
-const DEFAULT_PWA_ORIGIN = 'https://phone-staging.officespecies.com';
 /** Time to lock the phone before the test alert comes. */
 const TEST_AFTER_MS = 10_000;
 
 const isString = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200;
 const field = (arg: unknown, key: string): unknown => (typeof arg === 'object' && arg !== null ? (arg as Record<string, unknown>)[key] : undefined);
 const svg = (text: string): Promise<string> => QRCode.toString(text, { type: 'svg', margin: 2 });
-
-const resolveRelayOrigin = (host: PhoneHost): string =>
-  host.relayOrigin ?? (process.env.OFFICE_SPECIES_RELAY_ORIGIN || DEFAULT_RELAY_ORIGIN);
-
-const resolvePwaOrigin = (host: PhoneHost): string =>
-  host.pwaOrigin ?? (process.env.OFFICE_SPECIES_PWA_ORIGIN || DEFAULT_PWA_ORIGIN);
 
 function mapRelayError(err: RelayClientError): PhoneError {
   switch (err) {
@@ -337,7 +330,7 @@ export function createPhone(host: PhoneHost): Phone {
       jobs: host.view.jobs,
       approvals: () => host.view.approvals?.list() ?? [],
       front: (device) => sessions?.list().some((s) => s.device === device && s.front()) ?? false,
-      origin: () => devices().keys().relay?.pwaOrigin ?? resolvePwaOrigin(host)
+      origin: () => devices().keys().relay?.pwaOrigin ?? host.pwaOrigin
     });
     return outbox;
   }
@@ -371,7 +364,7 @@ export function createPhone(host: PhoneHost): Phone {
       store: phones,
       office: activeOfficeId,
       run: runId,
-      origin: () => phones.keys().relay?.pwaOrigin ?? resolvePwaOrigin(host),
+      origin: () => phones.keys().relay?.pwaOrigin ?? host.pwaOrigin,
       lang: host.lang,
       snapshotFor: (s, can) => view!.snapshotFor(s.device, can),
       now,
@@ -517,8 +510,8 @@ export function createPhone(host: PhoneHost): Phone {
     if (!phones.keys().relay) {
       const { relay: madeRelay } = ensureRelay();
       const reg = await madeRelay.register({
-        relayOrigin: resolveRelayOrigin(host),
-        pwaOrigin: resolvePwaOrigin(host)
+        relayOrigin: host.relayOrigin,
+        pwaOrigin: host.pwaOrigin
       });
       if (!reg.ok) return mapRelayError(reg.error);
     }
