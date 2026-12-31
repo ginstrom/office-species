@@ -33,7 +33,7 @@ import type { HookServer } from '../../core/hookServer';
 import type { ControlRegistry, QueuedSteer } from '../control';
 import type { Registry } from '../hive';
 import type { answerAsPerson } from '../humanAnswers';
-import { createCommandRecord, type CommandRow } from './commandRecord';
+import { createCommandRecord, recordRows, type CommandRow } from './commandRecord';
 import type { RecordRow } from '../../shared/phoneDesk';
 import { REMOTE_APPROVALS } from './remoteApprovals';
 import type { PhoneSession } from './sessions';
@@ -592,11 +592,7 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     answeredBy,
 
     record() {
-      const since = now() - PHONE_LIMITS.recordDays * 86_400_000;
-      return [...record.all()]
-        .filter((row) => row.a !== undefined && row.at > since)
-        .sort((a, b) => b.at - a.at)
-        .slice(0, PHONE_LIMITS.recordMax)
+      return recordRows(record.all(), now())
         .map(({ at, device, name, a, on: what, tool, decision, digest, stage, reason }) => ({
           at, device, name, a: a!, ...(what ? { on: what } : {}),
           ...(tool ? { tool } : {}), ...(decision ? { decision } : {}), ...(digest ? { digest } : {}), stage, ...(reason ? { reason } : {})

@@ -427,6 +427,48 @@ test('the record keeps 30 days and 1,000 rows, and IDs for a day however many th
   assert.equal(fs.readFileSync(o.file, 'utf8').trim().split('\n').length, 1000);
 });
 
+/** Rows older than a day, so only the limits keep them. The first is the newest. */
+const oldRows = (o, count, more, back = 0) => Array.from({ length: count }, (_, i) => ({
+  id: `${more.stage}-${String(i + back).padStart(5, '0')}`, device: PHONE, name: 'My phone', a: 'tell-bear', at: o.time - 2 * 86_400_000 - back - i, ...more
+}));
+const writeRows = (o, rows) => fs.writeFileSync(o.file, rows.map((r) => `${JSON.stringify(r)}\n`).join(''));
+const savedRows = (o) => fs.readFileSync(o.file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+const count = (rows, stage) => rows.filter((r) => r.stage === stage).length;
+
+test('refused commands cannot push the others out of the record, before or after a restart', async (t) => {
+  const o = await office(t);
+  // Refused today, so all of them are kept as IDs; and older than them, more that ran than is shown.
+  const today = oldRows(o, 1500, { stage: 'refused', reason: 'not-permitted' }).map((r, i) => ({ ...r, at: o.time - 1000 - i }));
+  writeRows(o, [...today, ...oldRows(o, 1005, { stage: 'applied' })]);
+  for (const _ of ['first start', 'second start']) {
+    o.open();
+    const shown = o.gate.record();
+    assert.equal(count(shown, 'applied'), 1000);
+    assert.equal(count(shown, 'refused'), 200);
+    assert.deepEqual(shown.filter((r) => r.stage === 'refused').map((r) => r.at), today.slice(0, 200).map((r) => r.at), 'the newest refused');
+    assert.deepEqual(shown.map((r) => r.at), shown.map((r) => r.at).sort((a, b) => b - a), 'newest first');
+    assert.equal(count(savedRows(o), 'refused'), 1500, 'every ID of the last day');
+    assert.equal(count(savedRows(o), 'applied'), 1000);
+  }
+});
+
+test('a restart keeps every row among the newest 1,000, refused or not', async (t) => {
+  const o = await office(t);
+  writeRows(o, [...oldRows(o, 600, { stage: 'refused', reason: 'gone' }), ...oldRows(o, 1005, { stage: 'applied' }, 600)]);
+  o.open();
+  assert.equal(count(savedRows(o), 'refused'), 600);
+  assert.equal(count(savedRows(o), 'applied'), 1000);
+  assert.equal(o.gate.record().length, 1200);
+});
+
+test('IDs that were only asked about take no place among the refused', async (t) => {
+  const o = await office(t);
+  const asked = oldRows(o, 1000, { stage: 'refused', reason: 'never-arrived' }).map(({ a: _, ...r }) => ({ ...r, id: `asked-${r.id}` }));
+  writeRows(o, [...asked, ...oldRows(o, 5, { stage: 'refused', reason: 'gone' }, 1000)]);
+  o.open();
+  assert.equal(o.gate.record().length, 5);
+});
+
 // ── Each command ─────────────────────────────────────────────────────────────
 
 const agentCommand = (o, a, agent = 'pig', more = {}) => ({ a, agent, start: o.start(agent), ...more });
