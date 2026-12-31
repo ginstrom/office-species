@@ -30,8 +30,9 @@ export interface AlertOutbox {
   /** What a tapped alert was about, to the phone it went to. Empty: it was about several things. */
   opened(device: string, alertId: string): { need?: string; job?: string } | null;
   dropDevice(id: string): void;
-  /** One alert because the person asked for it: now, whoever is where, once. Its ID, or null if it didn't go. */
-  test(device: string): Promise<string | null>;
+  /** One alert because the person asked for it: now, whoever is where, once. Its ID is the caller's, so that a tap
+   *  is known even before the send has answered. False: the send didn't succeed. */
+  test(device: string, alertId: string): Promise<boolean>;
   /** Are decision alerts on and working? */
   canReach(device: string): boolean;
 }
@@ -142,7 +143,7 @@ const isRow = (v: unknown): v is Row =>
   typeof v.id === 'string' && ALERT_ID.test(v.id) &&
   typeof v.made === 'number' && typeof v.tries === 'number' && (v.state === 'wait' || v.state === 'done');
 
-const newId = (): string => randomBytes(12).toString('base64url');
+export const newAlertId = (): string => randomBytes(12).toString('base64url');
 const ALERT_ID = /^[A-Za-z0-9_-]{16}$/;
 
 /** The kinds this phone can be sent now. */
@@ -267,7 +268,7 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
         }
         const { at, ...about } = e;
         state.rows.push({
-          ...about, device: phone.id, id: newId(), made: Number.isFinite(at) ? Math.min(at, now()) : now(), tries: 0,
+          ...about, device: phone.id, id: newAlertId(), made: Number.isFinite(at) ? Math.min(at, now()) : now(), tries: 0,
           // What was there before this kind was turned on is not news.
           state: was.includes(e.kind) ? 'wait' : 'done'
         });
@@ -371,13 +372,12 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
   }
 
   /** Not in the outbox: it is about nothing, and is never tried again. */
-  async function test(device: string): Promise<string | null> {
+  async function test(device: string, id: string): Promise<boolean> {
     const phone = deps.store.get(device);
     const keys = deps.store.keys().push;
     const origin = deps.origin();
     const subscription = phone?.alerts.subscription;
-    if (!phone || !reachable(phone).length || !subscription?.endpoint || !subscription.keys || !keys || !origin) return null;
-    const id = newId();
+    if (!phone || !reachable(phone).length || !subscription?.endpoint || !subscription.keys || !keys || !origin) return false;
     const payload = JSON.stringify({
       web_push: 8030,
       notification: { title: TITLE, body: deps.text('alerts.test'), tag: id, navigate: `${origin}/#/open/${id}`, lang: deps.lang() },
@@ -386,10 +386,10 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
     try {
       await deps.send({ endpoint: subscription.endpoint, keys: subscription.keys as { p256dh: string; auth: string } }, payload,
         { vapidDetails: { subject: SUBJECT, ...keys }, TTL: 60, urgency: 'high', topic: id, timeout: SEND_TIMEOUT_MS });
-      return id;
+      return true;
     } catch (e) {
       failed(e, phone, [], now(), undefined);
-      return null;
+      return false;
     }
   }
 

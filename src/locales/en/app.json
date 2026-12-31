@@ -1068,7 +1068,7 @@
         "waiting": "Lock your phone now. The alert goes out in 10 seconds.",
         "sent": "It was sent. Tap it on the phone to confirm that it arrived.",
         "opened": "It arrived. Alerts work.",
-        "failed": "It couldn't be sent. Check this computer's internet connection and try again."
+        "failed": "It couldn't be sent. Try again in a moment."
       },
       "removeAll": "Remove everything",
       "removeAllAsk": "This deletes every paired phone, the keys, the certificates and the record of commands from phones, and turns phone access off.",

@@ -20,7 +20,7 @@ import { androidTrust } from '../../shared/phone/trust-android';
 import { iosTrust } from '../../shared/phone/trust-ios';
 import type { Permission } from '../../shared/phone/protocol';
 import type { OwnCertificateChoice, PhoneAddress, PhoneAnswer, PhoneError, PhoneGlance, PhoneState } from '../../shared/phoneDesk';
-import { createAlertOutbox, makePushKeys, takeAlertMessage, type AlertOutbox, type SendPush } from './alerts';
+import { createAlertOutbox, makePushKeys, newAlertId, takeAlertMessage, type AlertOutbox, type SendPush } from './alerts';
 import { canServeOn, isLoopback, isVpnAddress, listAddresses, type Interfaces } from './addresses';
 import { fingerprint, readOwnCertificate } from './cert';
 import { createCommandGate, type CommandGate, type GateDeps, type GateOffice } from './commands';
@@ -150,8 +150,8 @@ export function createPhone(host: PhoneHost): Phone {
   let setupPage: PhoneState['setup'] = null;
   let code: PhoneState['code'] = null;
   let codeWanted = false;
-  /** The last test alert, and the ID it went with. */
-  let test: (NonNullable<PhoneState['test']> & { id?: string }) | null = null;
+  /** The last test alert, the ID it goes with, and where it was sent. */
+  let test: (NonNullable<PhoneState['test']> & { id: string; to?: string | null }) | null = null;
   /** What each window was last sent. */
   const sent = new Map<number, string>();
 
@@ -166,10 +166,20 @@ export function createPhone(host: PhoneHost): Phone {
         if (test?.phone === e.id) test = null;
         gate?.dropDevice(e.id);
       }
+      // A result is about where it was sent. A waiting one has not been sent yet.
+      if (test?.phone === e.id && test.state !== 'waiting' && alertedAt(e.id) !== test.to) test = null;
       accessChanged();
       push();
     });
     return store;
+  }
+
+  /** Where a phone is alerted. Null: its alerts are off. A place the push service has dropped is still the place the
+   *  phone gave, until it gives another. */
+  function alertedAt(id: string): string | null {
+    const alerts = devices().get(id)?.alerts;
+    if (!alerts || alerts.kinds.length === 0) return null;
+    return alerts.stopped ? 'stopped' : alerts.subscription?.endpoint ?? null;
   }
 
   function accessChanged(): void {
@@ -645,15 +655,19 @@ export function createPhone(host: PhoneHost): Phone {
     if (!server || !file.on) return 'failed';
     const device = devices().get(id);
     if (!device?.alerts.subscription || device.alerts.kinds.length === 0 || test?.state === 'waiting') return 'failed';
-    const mine = { phone: id, state: 'waiting' as const };
+    const mine: NonNullable<typeof test> = { phone: id, state: 'waiting', id: newAlertId() };
     test = mine;
     setTimeout(() => {
       // Turned off or the phone removed meanwhile.
       if (test !== mine || closed) return;
       void (async () => {
-        const sentAs = await alerts().test(id).catch(() => null);
+        mine.to = alertedAt(id);
+        const went = await alerts().test(id, mine.id).catch(() => false);
+        // Tapped on the phone meanwhile: it arrived, whatever the send says.
         if (test !== mine) return;
-        test = sentAs ? { phone: id, state: 'sent', id: sentAs } : { phone: id, state: 'failed' };
+        const to = alertedAt(id);
+        // Changed while it was sent. Stopped is the send's own doing, and has to be told.
+        test = to === mine.to || to === 'stopped' ? { ...mine, state: went ? 'sent' : 'failed', to } : null;
         push();
       })();
     }, host.testAfter ?? TEST_AFTER_MS).unref();

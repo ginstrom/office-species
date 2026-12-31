@@ -127,3 +127,46 @@ test('turning phone access off forgets a waiting test, and nothing is sent', asy
   assert.equal(env.sent.length, 0);
   assert.equal((await env.call('phone:state')).test, null);
 });
+
+/** A test alert that has been sent. */
+async function tested(t) {
+  const env = await paired(t);
+  env.alerts(['decision']);
+  await env.call('phone:testAlert', { id: env.id });
+  await settle();
+  env.test = async () => (await env.call('phone:state')).test;
+  env.subscribe = (kinds, endpoint) => env.phone.store().setAlerts(env.id, {
+    kinds, stopped: false, subscription: endpoint ? { endpoint, keys: { p256dh: 'a', auth: 'b' } } : null
+  });
+  return env;
+}
+
+test('a test result is kept while the phone is alerted at the same place', async (t) => {
+  const env = await tested(t);
+  env.subscribe(['decision', 'delivery'], 'https://web.push.apple.com/x');
+  assert.equal((await env.test()).state, 'sent');
+});
+
+test('a test result is dropped when the phone is to be alerted somewhere else', async (t) => {
+  const env = await tested(t);
+  env.subscribe(['decision'], 'https://web.push.apple.com/y');
+  assert.equal(await env.test(), null);
+});
+
+test('a test result is dropped when the phone turns alerts off', async (t) => {
+  const env = await tested(t);
+  env.subscribe([], null);
+  assert.equal(await env.test(), null);
+});
+
+test('a test result is not shown for a subscription that changed while it was being sent', async (t) => {
+  let release;
+  const env = await paired(t, { send: () => new Promise((r) => { release = r; }) });
+  env.alerts(['decision']);
+  await env.call('phone:testAlert', { id: env.id });
+  await settle();
+  env.phone.store().setAlerts(env.id, { kinds: ['decision'], stopped: false, subscription: { endpoint: 'https://web.push.apple.com/y', keys: { p256dh: 'a', auth: 'b' } } });
+  release();
+  await settle();
+  assert.equal((await env.call('phone:state')).test, null);
+});
