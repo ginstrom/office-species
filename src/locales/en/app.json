@@ -41,6 +41,10 @@
     "forgetFailed": "The saved data couldn't be deleted. Clear this site's data in the browser's settings, or try again.",
     "storageRefused": "This browser can't save anything. In a private window, open the page in a normal one instead.",
     "gone": "This isn't here any more. It finished or was removed.",
+    "left": {
+      "job": "This office is too large to show everything on the phone. This job may still be on the computer.",
+      "count": "Jobs not shown on this phone: {{count}}. You can see them on the computer."
+    },
     "onComputer": "This file is on the computer",
     "atComputer": "Answer this at your computer",
     "held": {

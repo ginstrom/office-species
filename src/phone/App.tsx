@@ -54,7 +54,7 @@ function Page({ route, view, forget, alerts }: { route: Route; view: PhoneView; 
   if (!snapshot) return null;
   if (route.page === 'job') {
     const job = snapshot.jobs.find((j) => j.id === route.id);
-    return job ? <JobPage key={job.id} job={job} snapshot={snapshot} /> : <Gone />;
+    return job ? <JobPage key={job.id} job={job} snapshot={snapshot} /> : <Gone left={snapshot.office.left} />;
   }
   if (route.page === 'agent') {
     const agent = snapshot.agents.find((a) => a.id === route.id);

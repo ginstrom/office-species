@@ -54,7 +54,7 @@ const answer = (state, reason) => (reason ? { state, reason } : { state });
 const engine = { resume: answer('available'), background: answer('unknown', 'no-answer'), computer: answer('unavailable', 'os'), approvals: answer('needs-setup', 'sign-in'), stop: answer('available') };
 const features = { claude: engine, codex: null };
 const snapshot = {
-  office: { name: 'Mac', lang: 'ja' }, people: 1, needs: [need], questions: [question], approvals: [approval], jobs: [job],
+  office: { name: 'Mac', lang: 'ja', left: 2 }, people: 1, needs: [need], questions: [question], approvals: [approval], jobs: [job],
   agents: [agent, { ...agent, id: 'b', start: null }], controls: [control], features
 };
 
@@ -68,6 +68,7 @@ const FROM_OFFICE = {
   job: update({ job }),
   dropJob: update({ dropJob: 'job-1' }),
   office: update({ office: { name: 'Mac', lang: 'en' } }),
+  officeLeft: update({ office: { name: 'Mac', lang: 'en', left: 48 } }),
   needs: update({ needs: [need], people: 2 }),
   questions: update({ questions: [question] }),
   approvals: update({ approvals: [approval] }),
@@ -102,7 +103,7 @@ test('every message the office sends comes out equal', () => {
 const OPTIONAL = new Set([
   'chosen', 'fresh', 'askedAt', 'nth', 'labels', 'expirationTime', 'closedAt', 'result', 'link', 'joined', 'by', 'names', 'stopped',
   'sent', 'owner', 'question', 'piece', 'agent', 'from', 'attempt', 'job', 'approval', 'why', 'options', 'detail', 'recommended', 'multi',
-  'answeredAt', 'helper', 'same', 'action', 'reason', 'work', 'handed', 'at', 'problems', 'need'
+  'answeredAt', 'helper', 'same', 'action', 'reason', 'work', 'handed', 'at', 'problems', 'need', 'left'
 ]);
 /** The same names where they are required. */
 const REQUIRED_HERE = [
@@ -169,6 +170,10 @@ test('what the phone adds is dropped, and the input is never passed on', () => {
   assert.notEqual(read.do, sent.do);
   assert.notEqual(read.do.ref, sent.do.ref);
   assert.notEqual(read.do.chosen, sent.do.chosen);
+});
+
+test('the number of jobs left out is a whole number', () => {
+  for (const left of [-1, 1.5, '2', null]) assert.equal(readFromOffice(update({ office: { name: 'Mac', lang: 'en', left } })), null, String(left));
 });
 
 test('unknown types, commands and shapes give null', () => {

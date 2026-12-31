@@ -46,6 +46,8 @@ export interface PhoneRelayConfig {
   desktopToken: string;
   relayOrigin: string;
   pwaOrigin: string;
+  /** Channels of phones that are gone here, which the relay still counts because it hasn't been told. */
+  pendingRevokes?: string[];
 }
 export interface PhoneKeys {
   push?: { publicKey: string; privateKey: string };
@@ -79,6 +81,10 @@ export interface DeviceStore {
   setUnreadableAside(): void;
   keys(): PhoneKeys;
   setKeys(k: PhoneKeys): void;
+  /** For a channel the relay knows and this office doesn't. Removing a phone already does this. */
+  oweRevoke(channelId: string): void;
+  /** The relay on this route has dropped the channel. */
+  revokeSent(routeId: string, channelId: string): void;
   onChange(cb: (e: DeviceChange) => void): () => void;
   /** The folder is about to go: drops what is in memory, and never reads or writes it again. */
   close(): void;
@@ -104,6 +110,8 @@ const PROBE = 'phone-store-probe';
 const NAME_MAX = 40;
 const SEEN_SAVE_MS = 60_000;
 const FAILURE_LOG_MS = 60_000;
+/** Unknown channels are named by the relay, so it can't grow the file without end. Removed phones are always kept. */
+const UNKNOWN_REVOKES_MAX = 20;
 
 /** A name as it is shown: no control or direction changing characters. */
 const cleanName = (name: string): string => name.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim().slice(0, NAME_MAX).trim();
@@ -138,7 +146,8 @@ const isRelayConfig = (v: unknown): v is PhoneRelayConfig =>
   && isNonEmptyString(v.desktopSecretKey)
   && isNonEmptyString(v.desktopToken)
   && isNonEmptyString(v.relayOrigin)
-  && isNonEmptyString(v.pwaOrigin);
+  && isNonEmptyString(v.pwaOrigin)
+  && (v.pendingRevokes === undefined || (Array.isArray(v.pendingRevokes) && v.pendingRevokes.every(isNonEmptyString)));
 
 /**
  * On Linux (where there is a `backend`), `decryptString` picks its key by the
@@ -301,6 +310,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
         setAside();
       }
       if (wipe && devices.length > 0) {
+        keys = owing(devices.map((d) => d.channelId));
         devices = [];
         unsaved = true;
       }
@@ -315,6 +325,12 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     }
     if (unsaved) write(devices, keys);
     return true;
+  }
+
+  /** The keys, with these channels to be revoked at the relay. */
+  function owing(channels: string[]): PhoneKeys {
+    if (!keys.relay || channels.length === 0) return keys;
+    return { ...keys, relay: { ...keys.relay, pendingRevokes: [...new Set([...(keys.relay.pendingRevokes ?? []), ...channels])] } };
   }
 
   /** For what takes away: it holds now, and is saved now or at the next chance. */
@@ -422,8 +438,10 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
         channelId: randomBytes(12).toString('base64url')
       };
       const next = [...others, device];
-      if (!write(next, keys)) return null;
+      const nextKeys = owing(old.map((d) => d.channelId));
+      if (!write(next, nextKeys)) return null;
       devices = next;
+      keys = nextKeys;
       pending = null;
       invitation = null;
       for (const { id } of old) {
@@ -488,7 +506,9 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     },
 
     remove(id) {
-      if (!find(id)) return false;
+      const device = find(id);
+      if (!device) return false;
+      keys = owing([device.channelId]);
       const ok = takeAway(devices.filter((d) => d.id !== id));
       log('[phone] removed');
       emit('removed', id);
@@ -502,6 +522,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
         return false;
       }
       const gone = devices;
+      keys = owing(gone.map((d) => d.channelId));
       const ok = takeAway([]);
       for (const { id } of gone) {
         log('[phone] removed');
@@ -561,6 +582,23 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       ready();
       const copy = structuredClone(next);
       if (write(devices, copy)) keys = copy;
+    },
+
+    oweRevoke(channelId) {
+      ready();
+      const owed = keys.relay?.pendingRevokes ?? [];
+      if (!keys.relay || owed.includes(channelId) || owed.length >= UNKNOWN_REVOKES_MAX) return;
+      keys = owing([channelId]);
+      takeAway(devices);
+    },
+
+    revokeSent(routeId, channelId) {
+      ready();
+      if (keys.relay?.routeId !== routeId || !keys.relay.pendingRevokes?.includes(channelId)) return;
+      const { pendingRevokes, ...relay } = keys.relay;
+      const left = pendingRevokes.filter((c) => c !== channelId);
+      keys = { ...keys, relay: { ...relay, ...(left.length ? { pendingRevokes: left } : {}) } };
+      takeAway(devices);
     },
 
     onChange(cb) {
