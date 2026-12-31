@@ -106,7 +106,8 @@ Task files that produce or consume a contract MUST copy the relevant contract bl
 | relay-08 | [08-alerts-web-push.md](08-alerts-web-push.md) | 3 | Web Push targeting fixed hosted PWA origin, redirect rejection, iOS Home Screen + Replace flow & locked-screen verification | relay-07 | done (`5e0e883`; real-phone locked-screen check deferred to Phase 4) |
 | relay-09 | [09-instructions-and-command-safety.md](09-instructions-and-command-safety.md) | 4 | Desktop-only instructions switch, `payloadHash` on `CommandRow`, execution-time rechecks & disconnect/restart recovery | relay-07 | done (`06726d8`; macOS verified, Linux CI pending) |
 | relay-10 | [10-approvals-and-security-signoff.md](10-approvals-and-security-signoff.md) | 5 | Separate approvals switch, strict replay/expiry/race rejection & explicit hosted-code deployment security sign-off | relay-08, relay-09 | in progress (`d64cb70` and review fixes, remote approvals off by default; full `test:focused` rerun, Linux CI, live rollback drill, deploy protections and human security sign-off pending) |
-| relay-11 | [11-cutover-admission-and-cleanup.md](11-cutover-admission-and-cleanup.md) | 6 | Public admission controls, upgrade migration, legacy NetBird/LAN/cert deletion, Pages build cutover & updated docs | relay-10 | pending |
+| relay-10b | [10b-channel-connection-numbers.md](10b-channel-connection-numbers.md) | 5 | Connection number on relay channel frames, so a late frame can't close a new connection; re-arm test and one-shot ticket fix | relay-10 | pending |
+| relay-11 | [11-cutover-admission-and-cleanup.md](11-cutover-admission-and-cleanup.md) | 6 | Public admission controls, upgrade migration, legacy NetBird/LAN/cert deletion, Pages build cutover & updated docs | relay-10b | pending |
 
 ## Execution Order & Checkpoints
 
@@ -130,7 +131,7 @@ Task files that produce or consume a contract MUST copy the relevant contract bl
    - **Checkpoint 3 (Stage 3 & 4 Gates):** Locked-screen alerts verified on physical iPhone & Android (`relay-08`, Phase 4); disconnect-after-dispatch produces zero duplicate jobs across reconnect and desktop restart (`relay-09`).
 4. **Stage 5 (Approvals):** `relay-10` after both `relay-08` and `relay-09`.
    - **Checkpoint 4 (Stage 5 Gate):** All replay/change/expiry/race/revocation tests pass AND hosted-code deployment security sign-off is recorded (Phase 4 before cutover).
-5. **Stage 6 (Cutover):** `relay-11` last (after all Phase 4 staging/device gates & Stage 5 sign-off pass).
+5. **Stage 6 (Cutover):** `relay-10b`, then `relay-11` last (after all Phase 4 staging/device gates & Stage 5 sign-off pass).
    - **Checkpoint 5 (Release Gate):** Legacy ports 47820/47821 closed, legacy code & `@peculiar/*` removed, quotas/reconnect storm tested, desktop works during relay outage, macOS + Linux full test suites pass, production deployed on `relay.officespecies.com` / `phone.officespecies.com`.
 
 ## Requirement Mapping
@@ -152,7 +153,7 @@ Task files that produce or consume a contract MUST copy the relevant contract bl
 
 ## Completion Criteria
 
-- All 11 steps (`relay-01` through `relay-11`) are marked `done` with commit hashes in this index and verification evidence in each task file's `Execution record`.
+- All steps (`relay-01` through `relay-11`, with `relay-10b`) are marked `done` with commit hashes in this index and verification evidence in each task file's `Execution record`.
 - All 6 stage exit gates in [phone-relay.md](../../designs/phone-relay.md) have recorded evidence (including physical iPhone & Android checks and Stage 5 hosted-code security sign-off).
 - Full checks (`npm run typecheck`, `npm run test:focused`, `npm run check:locales`, plus `relay/` tests and `npm run build`) pass on both macOS and Linux.
 
