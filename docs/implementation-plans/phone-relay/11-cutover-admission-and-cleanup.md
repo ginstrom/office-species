@@ -182,3 +182,11 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 - Also new: a handshake message with any one byte changed is refused.
 - `IK` and `IKpsk2` are in `noise.ts` but the app doesn't use them, so they have no vectors here. The same source has them.
 - Checks: new test #2508. The runs on the committed head are in the worker's report.
+
+**Done since: two of four review findings.**
+- `phone.forget()` always deletes the whole phone folder, so files that "Full reset" set aside go too. This replaces "no later reset deletes it" above: another "Full reset" still keeps them, the app's own reset doesn't. Checks: red #2550, green #2552.
+- "Full reset" of files the system won't open asks its own question (`resetAskUnreadable`, EN and JA). Checks: red #2553, green #2555, check:locales #2556.
+
+**Left from the same review, not started:**
+- `connection.ts`: a false "can't reach" when the phone froze after its check, or when a storage write stalls. The frozen case needs one more check when far more than 10 s passed. For storage, `receive` should stop awaiting `keep()`: write the latest view on its own, one write at a time, and drop a waiting write when the phone is forgotten or removed.
+- `index.ts`: the `unreadable` error stays after the permissions are corrected. A small retry looks possible: on `phone:state`, when access is on, the error is `unreadable` and the store is no longer so, run the part of `start()` after `readOfficeFile` through `serial`, without waiting for it, then `push()`. `startRelay` should clear the error too, since `resume` reaches it.
