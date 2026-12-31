@@ -166,3 +166,19 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 
 **Left from this round of review fixes, not started:**
 - `tools/live-approval.cjs`. It already has a free `--dry-run` with stand-in engines.
+
+**Done since: a phone notices a desktop that vanished without closing.** With the page visible and 60 s of silence, `connection.ts` sends `opened` with the alert ID `still-there`. The desktop says any unknown ID back (`open`) and records nothing. No message at all within 10 s is a lost connection.
+- `ask` wouldn't do: the desktop writes a row for an ID it doesn't know, and `front` has no answer.
+- Nothing is sent while hidden. On return the phone already made a new connection at once, and still does.
+- Cost: at most one check and one answer a minute, so 30 minutes of viewing a day is at most 30 of each, 60 relay messages per phone.
+- `demo-phone.cjs`: a phone loses a silent computer after 70 s; a shorter `silence` leaves it connected.
+- Checks: red #2464, green #2470, typecheck #2472.
+
+**Done since: the first reconnect wait is spread** over 1-5 s on both ends (`relayFirstWaitMaxMs`), where it was always 1 s. The second is 1-5 s and the third 2-5 s; from the fourth on nothing changed. Checks: red #2467, green #2476.
+
+**Done since: `noise.ts` is tested against published vectors** for both protocols the app uses, `IKpsk1` and `KK` with `25519_ChaChaPoly_BLAKE2b`, and matches byte for byte: both handshake messages, the handshake hash, and two transport messages each way.
+- The vectors are cacophony's. Source, commit and licence: `test/fixtures/noise-vectors/README.md`. The test is `test/phone-noise-vectors.test.cjs`.
+- No production change: the test loader gives `noise.ts` a libsodium whose random bytes are the vector's ephemeral keys.
+- Also new: a handshake message with any one byte changed is refused.
+- `IK` and `IKpsk2` are in `noise.ts` but the app doesn't use them, so they have no vectors here. The same source has them.
+- Checks: new test #2508. The runs on the committed head are in the worker's report.

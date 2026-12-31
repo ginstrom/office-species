@@ -4,4 +4,4 @@ export const PHONE_LIMITS = { fromPhoneBytes: 65536, phones: 5, codeMs: 120_000,
   tellChars: 4000, steerChars: 2000, answerChars: 4000, actionBytes: 16384,
   recordDays: 30, recordMax: 1000, holdMs: 540_000, awayMs: 120_000,
   /** Relay outer frame cap, jittered reconnect backoff bounds, and max pending outbound bytes before dropping slow consumers. */
-  relayFrameBytes: 262_144, relayBackoffMinMs: 1_000, relayBackoffMaxMs: 60_000, relayPendingBytes: 1_048_576 };
+  relayFrameBytes: 262_144, relayBackoffMinMs: 1_000, relayFirstWaitMaxMs: 5_000, relayBackoffMaxMs: 60_000, relayPendingBytes: 1_048_576 };
