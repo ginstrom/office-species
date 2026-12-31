@@ -34,11 +34,15 @@ import { agentLanguage } from './language';
  *  ends, the same shape as the `<goal>` block it travels beside. */
 export const RESPONSE_STYLE_TAG = 'response_style';
 
-/** The language the person reads. Only what is written to them: code, commits
- *  and mail between agents follow the project. English is named too, or an agent
- *  whose conversation began in Japanese wouldn't notice a switch. */
+/** The language the person reads, in everything the terminal shows them. The
+ *  kinds are listed because with a plain "write to the user in Japanese" agents
+ *  answered in it but wrote their command descriptions in English. A person who
+ *  asks an agent for another language still gets it. Code, commits and mail
+ *  between agents follow the project. English is named too, or an agent whose
+ *  conversation began in Japanese wouldn't notice a switch. */
 function languageLine(): string {
-  return `\nWrite to the user in ${agentLanguage()}. Keep code, commit messages, file contents and messages to other agents in the language the project already uses.`;
+  const language = agentLanguage();
+  return `\nLANGUAGE: the person reads ${language}. Write everything they see in ${language}: replies, progress notes between tool calls, questions, plans, command descriptions, and anything you address to the human. Do this even when the prompt, these instructions or the office files are in another language, because the app writes those, not the person. Only the person asking for another language changes it. Keep code, commit messages, file contents and messages to other agents in the language the project already uses.`;
 }
 
 /** The shipped brief. Written as instructions to an agent, not as marketing.
