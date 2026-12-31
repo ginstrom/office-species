@@ -74,7 +74,7 @@ const text = words('en');
     };
 
     // Nothing is kept for the pig yet: it came from roster.json.
-    const kept = () => { try { return JSON.parse(fs.readFileSync(o.at('data', 'agent-launches.json'), 'utf8')).agents; } catch { return []; } };
+    const kept = () => { try { return JSON.parse(fs.readFileSync(o.at('user', 'data', 'agent-launches.json'), 'utf8')).agents; } catch { return []; } };
     assert.deepEqual(kept(), []);
     const click = (what, find) => o.until(what, () => o.run(`(() => { const b = ${find}; b?.click(); return !!b; })()`));
     const button = (name) => `[...document.querySelectorAll('button')].find((b) => b.textContent.trim().toLowerCase() === ${JSON.stringify(name)})`;
@@ -140,7 +140,7 @@ const text = words('en');
       await o.until(`${id} to have started`, async () => o.log().includes(`[worker] spawned worker-${id} `));
       fs.writeFileSync(path.join(home, `begun-${id}`), '');
     };
-    const job = () => { try { return JSON.parse(fs.readFileSync(o.at('data', 'levels.json'), 'utf8')).chains.find((c) => c.id === 'climb'); } catch { return undefined; } };
+    const job = () => { try { return JSON.parse(fs.readFileSync(o.at('user', 'data', 'levels.json'), 'utf8')).chains.find((c) => c.id === 'climb'); } catch { return undefined; } };
     getsStuck('climb', [12]);
     getsStuck('climb-a2', [14]);
     request('climb', { level: 'routine' });
@@ -178,8 +178,8 @@ const text = words('en');
       row('seed', { chain: 'seed', attempt: 1, level: 'routine', model: 'haiku', stuck: true, ok: false, usd: 0.12, usdFrom: 'list-price' }),
       row('old', { model: 'opus', result: 'token-cap', ok: false })
     ];
-    fs.appendFileSync(o.at('data', 'worker-history.jsonl'), past.map((r) => JSON.stringify(r)).join('\n') + '\n');
-    const config = () => JSON.parse(fs.readFileSync(o.at('data', 'config.json'), 'utf8'));
+    fs.appendFileSync(o.at('user', 'data', 'worker-history.jsonl'), past.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const config = () => JSON.parse(fs.readFileSync(o.at('user', 'data', 'config.json'), 'utf8'));
     /** Asked for until it's open: a window that is still being drawn doesn't hear it. */
     const settingsSection = (what, name) => o.until(what, () => o.run(`(() => { const b = ${button(name.toLowerCase())}; if (b) b.click(); else window.dispatchEvent(new CustomEvent('cth:open-settings')); return !!b; })()`));
     const openSettings = async (words_) => {
@@ -233,7 +233,7 @@ const text = words('en');
     await picture('finished');
 
     await o.close(true);
-    const saved = o.at('data', 'config.json');
+    const saved = o.at('user', 'data', 'config.json');
     fs.writeFileSync(saved, JSON.stringify({ ...config(), language: 'ja' }));
     o = await office({ ...setup, code: 'ja', workers: [], home });
     // The drafts lack much of the app, and show a key for what they lack. They're picked in Settings.

@@ -549,7 +549,7 @@ async function realApp() {
   }
 
   try {
-    assert.ok(!fs.existsSync(ui.at('data', 'phone')), 'phone access made its folder while off');
+    assert.ok(!fs.existsSync(ui.at('user', 'data', 'phone')), 'phone access made its folder while off');
     await pressNamed(text.shell.settings);
     await pressNamed(text.settings.nav.phone);
     await here('[data-phone-section]');
@@ -624,7 +624,7 @@ async function realApp() {
     for (const a of ['tell-bear', 'pause', 'resume', 'steer', 'stop', 'answer', 'go-on']) assert.ok(listed.includes(`${a} applied`), `${a} is not listed as done: ${listed}`);
     await ui.run(`(document.querySelector('[data-phone-record]').scrollIntoView(), true)`);
     await ui.shot('record');
-    const written = fs.readFileSync(ui.at('data', 'phone', 'commands.jsonl'), 'utf8');
+    const written = fs.readFileSync(ui.at('user', 'data', 'phone', 'commands.jsonl'), 'utf8');
     for (const words of [...Object.values(SAID), 'git push origin reports', 'npm publish']) assert.ok(!written.includes(words), 'the record holds what was said, or asked to run');
     assert.ok(listed.includes('approve applied'), `no approval is listed as done: ${listed}`);
 
@@ -648,7 +648,7 @@ async function realApp() {
     const after = ask('ls');
     assert.equal(await after.printed(), '');
     assert.equal(await cards(), 0);
-    assert.equal(JSON.parse(fs.readFileSync(ui.at('data', 'phone', 'office.json'), 'utf8')).on, false);
+    assert.equal(JSON.parse(fs.readFileSync(ui.at('user', 'data', 'phone', 'office.json'), 'utf8')).on, false);
     assert.deepEqual(ui.errors, [], 'the app reported errors');
     console.log('the real app: done');
     return true;

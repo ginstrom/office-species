@@ -9,7 +9,7 @@
  * MemoryManager surface (`active()` / `env()` / `status()`) so it slots into the
  * existing spawn-injection flow.
  */
-import { officePaths } from '../core/paths';
+import { officePaths, officeData } from '../core/paths';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { readConfig } from './config';
@@ -59,7 +59,7 @@ export class KnowledgeManager {
   root(): string {
     const override = readConfig().knowledgeGraph?.rootPath;
     if (override && override.trim()) return override;
-    return join(officePaths().userData(), 'knowledge');
+    return join(officeData(), 'knowledge');
   }
 
   /** Absolute path to the agent CLI (dev: repo resources/; packaged: resourcesPath). */

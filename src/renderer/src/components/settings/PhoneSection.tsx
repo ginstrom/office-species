@@ -16,6 +16,7 @@ import {
   canAnswerApprovals,
   canGiveInstructions,
   canShowPairQr,
+  canTest,
   defaultReplaceId,
   formatVerificationCode,
   needsInviteCode,
@@ -260,7 +261,7 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
       {state.phones.length > 0 && (
         <div style={{ ...column, alignSelf: 'stretch' }}>
           <div style={settingsKit.sectionHeadTight}>{t('settings.phone.phones')}</div>
-          {state.phones.map((phone) => <Phone key={phone.id} phone={phone} floor={state.floor} remoteApprovals={state.remoteApprovals === true} act={act} busy={busy} lang={i18n.language} />)}
+          {state.phones.map((phone) => <Phone key={phone.id} phone={phone} on={on} test={state.test} floor={state.floor} remoteApprovals={state.remoteApprovals === true} act={act} busy={busy} lang={i18n.language} />)}
         </div>
       )}
 
@@ -371,7 +372,7 @@ function ConfirmStep({ waiting, phones, busy, onPair, onDecline }: {
   );
 }
 
-function Phone({ phone, floor, remoteApprovals, act, busy, lang }: { phone: PhoneRow; floor: boolean; remoteApprovals: boolean; act: Act; busy: boolean; lang: string }) {
+function Phone({ phone, on, test, floor, remoteApprovals, act, busy, lang }: { phone: PhoneRow; on: boolean; test: PhoneState['test']; floor: boolean; remoteApprovals: boolean; act: Act; busy: boolean; lang: string }) {
   const { t } = useTranslation();
   const [asking, setAsking] = useState<'remove' | 'command' | 'approve' | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -414,6 +415,7 @@ function Phone({ phone, floor, remoteApprovals, act, busy, lang }: { phone: Phon
       </div>
       <p style={small} {...(!canCommand ? { 'data-phone-view-only': true } : {})}>
         {t(`settings.phone.kind.${phone.kind}`)} · {last} · {t(permissionSummaryKey(phone))}
+        {phone.alerts.stopped && <> · {t('settings.phone.row.alertsStopped')}</>}
       </p>
       {!floor && (
         <>
@@ -475,11 +477,28 @@ function Phone({ phone, floor, remoteApprovals, act, busy, lang }: { phone: Phon
           {t(asking === 'approve' ? 'settings.phone.permission.approveAsk' : 'settings.phone.permission.commandAsk', { name: phone.name })}
         </Confirm>
       )}
+      {!floor && canTest(phone, on) && <TestAlert id={phone.id} test={test} act={act} />}
       {asking === 'remove' && (
         <Confirm yes={t('settings.phone.row.remove')} onNo={() => setAsking(null)} onYes={() => { setAsking(null); void act(window.cth.phoneRemove(phone.id)); }}>
           {t('settings.phone.row.removeAsk', { name: phone.name })}
         </Confirm>
       )}
+    </div>
+  );
+}
+
+/** An alert on request, to see that they arrive. One at a time, for all the phones. */
+function TestAlert({ id, test, act }: { id: string; test: PhoneState['test']; act: Act }) {
+  const { t } = useTranslation();
+  const mine = test?.phone === id ? test.state : null;
+  return (
+    <div style={{ ...column, gap: 4 }}>
+      <span data-phone-test>
+        <PixelButton variant="secondary" size="sm" disabled={test?.state === 'waiting'} onClick={() => { void act(window.cth.phoneTestAlert(id)); }}>
+          {t('settings.phone.test.send')}
+        </PixelButton>
+      </span>
+      <p role="status" data-phone-test-state={mine ?? 'none'} style={small}>{t(`settings.phone.test.${mine ?? 'hint'}`)}</p>
     </div>
   );
 }

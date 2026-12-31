@@ -123,4 +123,4 @@ phone-01, 04, 05, 06, 07 and 08, and stages 1 and 2 of the tracks, can run whate
 | Is a desktop card without Allow and Deny all right (D6)? | user | nothing. phone-14 builds it that way unless told otherwise |
 | Can the app tell on Linux whether anybody is at the desk? Under X11 yes, under Wayland no ([tried](../../architecture/phone-spike-s3.md#idle-time-on-linux)) | the user's Omarchy machine, to check Hyprland | approvals from the phone on Linux |
 | Cost of the live approval check | user | part of phone-15 |
-| A NetBird account, with both phones and the Mac on it | user | the second sitting in `real-phones.md` |
+| A VPN, with both phones and the Mac on it | user | the second sitting in `real-phones.md` |

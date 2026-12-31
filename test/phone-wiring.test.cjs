@@ -29,7 +29,7 @@ const temp = (t) => {
 async function until(what, check, ms = 5_000) {
   const end = Date.now() + ms;
   for (;;) {
-    const got = check();
+    const got = await check();
     if (got) return got;
     assert.ok(Date.now() < end, `never happened: ${what}`);
     await wait(10);
@@ -660,6 +660,7 @@ test('relay-09: extra floor rejects phone:permit and other mutating IPC calls wi
     ['phone:decline', { request: 'r1' }],
     ['phone:rename', { id: 'p1', name: 'Phone' }],
     ['phone:remove', { id: 'p1' }],
+    ['phone:testAlert', { id: 'p1' }],
     ['phone:newCode', undefined],
     ['phone:reset', undefined]
   ]) {
@@ -668,4 +669,93 @@ test('relay-09: extra floor rejects phone:permit and other mutating IPC calls wi
   }
   assert.equal(asked, 0);
   assert.deepEqual(await env.call('phone:record'), []);
+});
+
+const subscription = () => ({
+  endpoint: 'https://fcm.googleapis.com/fcm/send/made-up', keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) }
+});
+
+/** A phone that is paired and connected, and its ID. */
+async function connectedPhone(t, env, relay, name) {
+  const { state } = await env.call('phone:newCode');
+  const phone = createPhoneHarness(t, relay.relayOrigin);
+  await phone.pairFromUrl(state.pairing.url);
+  const waiting = await until('waiting', async () => (await env.state()).waiting);
+  const confirmed = await env.call('phone:confirm', { request: waiting.request, name });
+  await phone.waitConnected();
+  phone.id = confirmed.state.phones.find((p) => p.name === name).id;
+  /** Said, and taken by the office: messages of one phone are taken in order. */
+  phone.alerts = async (kinds) => {
+    phone.conn.setAlerts(kinds, subscription());
+    await until('alerts taken', async () => (await env.state()).phones.find((p) => p.id === phone.id).alerts.kinds.join() === kinds.join());
+  };
+  return phone;
+}
+
+/** `until` with a check that answers later. */
+async function untilTest(env, state) {
+  for (let i = 0; i < 500 && (await env.state()).test?.state !== state; i++) await wait(10);
+  assert.equal((await env.state()).test?.state, state);
+}
+
+test('a test alert is confirmed when its phone opens it, and not when another phone does', async (t) => {
+  const sent = [];
+  const { env, relay } = await enabledEnv(t, { testAfter: 10, send: async (to, payload) => { sent.push(JSON.parse(payload)); } });
+  const mine = await connectedPhone(t, env, relay, 'Mine');
+  const other = await connectedPhone(t, env, relay, 'Other');
+  await mine.alerts(['decision']);
+  await env.call('phone:testAlert', { id: mine.id });
+  await untilTest(env, 'sent');
+  const alert = sent[0].notification.tag;
+
+  other.conn.openAlert(alert);
+  await other.alerts(['decision']);
+  assert.equal((await env.state()).test.state, 'sent');
+  mine.conn.openAlert(alert);
+  await untilTest(env, 'opened');
+});
+
+/** A test alert whose send has not answered yet: the phone has it all the same. */
+async function testPending(t) {
+  const sent = [];
+  const answers = {};
+  const { env, relay } = await enabledEnv(t, {
+    testAfter: 10,
+    send: (to, payload) => new Promise((resolve, reject) => {
+      sent.push(JSON.parse(payload));
+      answers.answered = resolve;
+      answers.timedOut = () => reject(new Error('timed out'));
+    })
+  });
+  const mine = await connectedPhone(t, env, relay, 'Mine');
+  await mine.alerts(['decision']);
+  await env.call('phone:testAlert', { id: mine.id });
+  await until('sent', () => sent.length > 0);
+  return {
+    ...answers,
+    state: async () => (await env.state()).test.state,
+    open: async () => { mine.conn.openAlert(sent[0].notification.tag); await untilTest(env, 'opened'); },
+    settle: () => wait(30)
+  };
+}
+
+for (const [name, answer] of [['is answered', 'answered'], ['times out', 'timedOut']]) {
+  test(`a test alert tapped before its send ${name} has arrived`, async (t) => {
+    const env = await testPending(t);
+    assert.equal(await env.state(), 'waiting');
+    await env.open();
+    assert.equal(await env.state(), 'opened');
+    env[answer]();
+    await env.settle();
+    assert.equal(await env.state(), 'opened');
+  });
+}
+
+test('a test alert tapped after its send timed out has arrived', async (t) => {
+  const env = await testPending(t);
+  env.timedOut();
+  await env.settle();
+  assert.equal(await env.state(), 'failed');
+  await env.open();
+  assert.equal(await env.state(), 'opened');
 });

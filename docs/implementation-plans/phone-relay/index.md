@@ -86,6 +86,8 @@ Task files that produce or consume a contract MUST copy the relevant contract bl
   - `phones: PhoneRow[]` (with `can`, `connected`, `alerts`)
   - `floor: boolean` (kept disabled on extra floors), `sealing`, `always`, `approvalsAtDesk`
 - IPC actions: `phone:enable` (with pilot invite code in Stage 2–5), `phone:disable`, `phone:newCode` / `phone:cancelCode`, `phone:confirm({ request, name, replaceId? })`, `phone:decline(request)`, `phone:permit(id, can)`, `phone:rename(id, name)`, `phone:remove(id)`, `phone:reset()`.
+- For the title bar's button (from main, PR #90): `phone:glance` (asks nothing of the keychain while access is off). A problem is `error`, or `relayStatus` `unavailable`, `quota-exceeded` or `error`.
+- Test alert (from main, PR #90): `phone:testAlert(id)`, with its result in `PhoneState.test: { phone; state: 'waiting' | 'sent' | 'opened' | 'failed' } | null`. It opens the registered `pwaOrigin`, as ordinary alerts do.
 
 ### `X8` — Command Receipt Payload Hash (`src/main/phone/commandRecord.ts`, `src/main/phone/commands.ts`)
 - `CommandRow` adds `payloadHash?: string` (SHA-256 hex of canonical JSON of `{ a, on, text, tool, decision, digest, asked }` without storing raw message text).

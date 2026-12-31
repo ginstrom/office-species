@@ -28,6 +28,9 @@ export type PhoneError =
   | 'floor'
   | 'failed';
 
+/** For the button in the title bar. Asking for it doesn't start anything. */
+export interface PhoneGlance { floor: boolean; on: boolean; problem: boolean; phones: number; connected: number }
+
 export interface EnableChoice {
   inviteCode?: string;
 }
@@ -68,7 +71,13 @@ export interface PhoneState {
   waiting: { request: string; check: string; kind: PhoneKind; suggestedName: string } | null;
   /** Only for the window that has pairing open: 2-minute QR invitation (`qr` is an SVG). */
   pairing: { url: string; qr: string; until: number } | null;
+  /** The last test alert. `opened`: the phone says it was tapped. */
+  test: { phone: string; state: 'waiting' | 'sent' | 'opened' | 'failed' } | null;
 }
+
+/** Is something wrong that the person should look at? `reconnecting` passes by itself. */
+export const hasProblem = (s: Pick<PhoneState, 'error' | 'relayStatus'>): boolean =>
+  s.error !== undefined || s.relayStatus === 'unavailable' || s.relayStatus === 'quota-exceeded' || s.relayStatus === 'error';
 
 /** What an action answers with: how things are now, and why it didn't work. */
 export interface PhoneAnswer { state: PhoneState; error?: PhoneError }

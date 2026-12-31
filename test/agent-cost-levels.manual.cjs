@@ -50,7 +50,7 @@ ${answer}printf '%s' '${done}' > "$AGENT_DIR/outbox/done.json.tmp" && mv "$AGENT
 const readJson = (file, otherwise) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return otherwise; } };
 const historyRows = (office) => {
   try {
-    return fs.readFileSync(office.at('data', 'worker-history.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    return fs.readFileSync(office.at('user', 'data', 'worker-history.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
   } catch { return []; }
 };
 
@@ -84,7 +84,7 @@ async function runJob(office, item, fixture, { dry, seconds }) {
   let end = Date.now() + seconds * 1000;
   let stopped = null;
   for (;;) {
-    const chain = readJson(office.at('data', 'levels.json'), {}).chains?.find((c) => c.id === item.id);
+    const chain = readJson(office.at('user', 'data', 'levels.json'), {}).chains?.find((c) => c.id === item.id);
     if (chain && (chain.state === 'ended' || chain.state === 'asking') && chain.attempts.every((a) => a.settled)) return { chain, stopped };
     if (fs.existsSync(path.join(queue, '.failed', `${item.id}.json`))) throw new Error(`${item.id} didn't start: ${office.log().slice(-600)}`);
     if (office.app.exitCode !== null) throw new Error(`the app quit with code ${office.app.exitCode}`);

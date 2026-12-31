@@ -1,5 +1,5 @@
 'use strict';
-// What Settings → スマホ decides by itself (components/settings/phoneSteps.ts).
+// What Settings → スマホ and the title bar's phone button decide by themselves (components/settings/phoneSteps.ts).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -22,7 +22,11 @@ const {
   canAnswerApprovals,
   nextCommandGrant,
   nextApprovalGrant,
-  permissionSummaryKey
+  permissionSummaryKey,
+  glanceOf,
+  buttonOf,
+  opensList,
+  canTest
 } = loadTs('src/renderer/src/components/settings/phoneSteps.ts');
 
 test('invite code is required only on first enable before registration', () => {
@@ -105,7 +109,7 @@ test('relay-10: PhoneSection exposes separate Approvals switch requiring Instruc
     const renderWith = (can, extra = {}) => {
       const phoneRow = {
         id: 'p1', name: 'My iPhone', kind: 'ios', can, pairedAt: 1000, connected: true,
-        alerts: { kinds: [], stopped: false }
+        alerts: { kinds: ['decision'], stopped: extra.stopped === true }
       };
       const state = {
         floor: false, on: true, registered: true, sealing: 'ready', relayStatus: 'connected',
@@ -167,6 +171,13 @@ test('relay-10: PhoneSection exposes separate Approvals switch requiring Instruc
     assert.doesNotMatch(offHtml, /data-phone-approve-switch/, lang);
     assert.doesNotMatch(offHtml, new RegExp(dict.settings.phone.permission.approve), lang);
 
+    // A test alert is offered while alerts work; once they have stopped, the row says so
+    assert.match(commandHtml, /data-phone-test-state="none"/, lang);
+    assert.doesNotMatch(commandHtml, new RegExp(dict.settings.phone.row.alertsStopped), lang);
+    const stoppedHtml = renderWith(['command'], { stopped: true });
+    assert.doesNotMatch(stoppedHtml, /data-phone-test/, lang);
+    assert.match(stoppedHtml, new RegExp(dict.settings.phone.row.alertsStopped), lang);
+
     // Floor process hides both switches
     const floorHtml = renderWith(['command', 'approve'], { floor: true });
     assert.doesNotMatch(floorHtml, /data-phone-command-switch/, lang);
@@ -179,4 +190,86 @@ test('relay-10: PhoneSection exposes separate Approvals switch requiring Instruc
       assert.match(dict.settings.phone.permission.approveAsk, /ユーザー権限/);
     }
   }
+});
+
+const glance = (over = {}) => ({ floor: false, on: true, problem: false, phones: 0, connected: 0, ...over });
+
+test('the phone button says how things are, a problem first', () => {
+  assert.deepEqual(buttonOf(glance()), { mark: 'none', label: 'phoneButton.connect' });
+  assert.deepEqual(buttonOf(glance({ phones: 2 })), { mark: 'paired', label: 'phoneButton.phones' });
+  assert.deepEqual(buttonOf(glance({ phones: 2, connected: 1 })), { mark: 'connected', label: 'phoneButton.connected', count: 1 });
+  assert.deepEqual(buttonOf(glance({ phones: 1, connected: 1, problem: true })), { mark: 'problem', label: 'phoneButton.problem' });
+});
+
+test('the state the windows are told gives the button the same', () => {
+  const state = { floor: false, on: true, phones: [{ connected: true }, { connected: false }] };
+  assert.deepEqual(glanceOf(state), glance({ phones: 2, connected: 1 }));
+  assert.equal(glanceOf({ ...state, error: 'failed' }).problem, true);
+});
+
+test('the button lists the phones, and with none paired and no problem opens the settings', () => {
+  assert.equal(opensList({ phones: [] }), false);
+  assert.equal(opensList({ phones: [{ id: 'p' }] }), true);
+  assert.equal(opensList({ phones: [], error: 'damaged' }), true);
+});
+
+test('a test alert is offered for a phone that has alerts on, while phone access is on', () => {
+  const on = { alerts: { kinds: ['decision'], stopped: false } };
+  assert.equal(canTest(on, true), true);
+  assert.equal(canTest(on, false), false);
+  assert.equal(canTest({ alerts: { kinds: [], stopped: false } }, true), false);
+  assert.equal(canTest({ alerts: { kinds: ['decision'], stopped: true } }, true), false);
+});
+
+test('an unreachable relay is a problem for the button; reconnecting is not', () => {
+  const state = { floor: false, on: true, relayStatus: 'unavailable', phones: [] };
+  assert.equal(glanceOf(state).problem, true);
+  assert.equal(opensList(state), true);
+  assert.equal(glanceOf({ ...state, relayStatus: 'reconnecting' }).problem, false);
+});
+
+/** Renders the open list of the title bar's button, and gives its buttons by their words. */
+function phoneList(over = {}) {
+  const phone = { id: 'p1', name: 'My iPhone', kind: 'ios', can: [], pairedAt: 1, connected: false, alerts: { kinds: [], stopped: false } };
+  const state = { floor: false, on: false, registered: true, sealing: 'ready', relayStatus: 'off', always: false, phones: [phone], waiting: null, pairing: null, test: null, ...over };
+  const values = [glanceOf(state), { from: { bottom: 0, right: 0 }, state }, undefined];
+  const buttons = {};
+  const calls = [];
+  const was = { window: global.window, document: global.document };
+  global.document = { body: null };
+  global.window = {
+    innerWidth: 1000,
+    dispatchEvent: (e) => { calls.push(e.detail.section); },
+    cth: { phoneEnable: async (...args) => { calls.push(['enable', ...args]); return { state: { ...state, on: true } }; } }
+  };
+  let n = 0;
+  const { PhoneButton } = loadTs('src/renderer/src/components/phone/PhoneButton.tsx', {
+    react: { ...React, useState: () => [values[n++], () => {}], useEffect() {}, useRef: (v) => ({ current: v }), useCallback: (fn) => fn },
+    'react-dom': { createPortal: (node) => node },
+    'react-i18next': { useTranslation: () => ({ t: (k) => k, i18n: { language: 'en' } }) },
+    '../PixelButton': { PixelButton: ({ children, onClick }) => { buttons[children] = onClick; return React.createElement('button', null, children); } },
+    '../PixelPanel': { PixelPanel: ({ children }) => React.createElement('div', null, children) },
+    '../settings/classicBits': { ToneDot: () => null, useEscapeToClose() {} }
+  });
+  const html = renderToStaticMarkup(React.createElement(PhoneButton, { style: {} }));
+  return { html, buttons, calls, restore: () => Object.assign(global, was) };
+}
+
+test('"Turn it on" turns a registered office on, and otherwise opens the phone settings', async (t) => {
+  const registered = phoneList();
+  t.after(registered.restore);
+  await registered.buttons['phoneButton.turnOn']();
+  assert.deepEqual(registered.calls, [['enable']]);
+
+  const not = phoneList({ registered: false });
+  await not.buttons['phoneButton.turnOn']();
+  assert.deepEqual(not.calls, ['Phone']);
+
+  assert.equal(phoneList({ on: true, relayStatus: 'connected' }).buttons['phoneButton.turnOn'], undefined);
+});
+
+test('the list says that the relay cannot be reached', (t) => {
+  const got = phoneList({ on: true, relayStatus: 'unavailable' });
+  t.after(got.restore);
+  assert.match(got.html, /settings\.phone\.relayStatus\.unavailable/);
 });

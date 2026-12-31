@@ -11,8 +11,9 @@ import { join } from 'node:path';
 import QRCode from 'qrcode';
 import type { SecretCipher } from '../../core/secrets';
 import type { Permission, PhoneKind } from '../../shared/phone/protocol';
-import type { ConfirmChoice, PhoneAnswer, PhoneError, PhoneState, RecordRow, RelayStatus } from '../../shared/phoneDesk';
-import { createAlertOutbox, makePushKeys, takeAlertMessage, type AlertOutbox, type SendPush } from './alerts';
+import type { ConfirmChoice, PhoneAnswer, PhoneError, PhoneGlance, PhoneState, RecordRow, RelayStatus } from '../../shared/phoneDesk';
+import { hasProblem } from '../../shared/phoneDesk';
+import { createAlertOutbox, makePushKeys, newAlertId, takeAlertMessage, type AlertOutbox, type SendPush } from './alerts';
 import { createCommandGate, type CommandGate, type GateDeps, type GateOffice } from './commands';
 import { createDeviceStore, type DeviceStore } from './devices';
 import { readOfficeFile, removeOfficeFile, writeOfficeFile, type OfficeFile } from './officeFile';
@@ -76,6 +77,8 @@ export interface PhoneHost {
   handshakeTimeoutMs?: number;
   now?: () => number;
   log?: (line: string) => void;
+  /** The tests' way to shorten the wait before a test alert. */
+  testAfter?: number;
 }
 
 export interface Phone {
@@ -108,6 +111,8 @@ const TICK_MS = 1000;
 const REFRESH_TICKS = 2;
 const DEFAULT_RELAY_ORIGIN = 'https://relay-staging.officespecies.com';
 const DEFAULT_PWA_ORIGIN = 'https://phone-staging.officespecies.com';
+/** Time to lock the phone before the test alert comes. */
+const TEST_AFTER_MS = 10_000;
 
 const isString = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200;
 const field = (arg: unknown, key: string): unknown => (typeof arg === 'object' && arg !== null ? (arg as Record<string, unknown>)[key] : undefined);
@@ -174,6 +179,8 @@ export function createPhone(host: PhoneHost): Phone {
   /** The window that has pairing open, and what it is shown. */
   let owner: PhoneWindow | null = null;
   let pairing: PhoneState['pairing'] = null;
+  /** The last test alert, the ID it goes with, and where it was sent. */
+  let test: (NonNullable<PhoneState['test']> & { id: string; to?: string | null }) | null = null;
   /** What each window was last sent. */
   const sent = new Map<number, string>();
 
@@ -185,15 +192,26 @@ export function createPhone(host: PhoneHost): Phone {
       if (e.what === 'added') endPanels();
       if (e.what === 'removed') {
         outbox?.dropDevice(e.id);
+        if (test?.phone === e.id) test = null;
         gate?.dropDevice(e.id);
       }
       if (e.what === 'permissions') {
         gate?.recheckPermissions(e.id);
       }
+      // A result is about where it was sent. A waiting one has not been sent yet.
+      if (test?.phone === e.id && test.state !== 'waiting' && alertedAt(e.id) !== test.to) test = null;
       accessChanged();
       push();
     });
     return store;
+  }
+
+  /** Where a phone is alerted. Null: its alerts are off. A place the push service has dropped is still the place the
+   *  phone gave, until it gives another. */
+  function alertedAt(id: string): string | null {
+    const alerts = devices().get(id)?.alerts;
+    if (!alerts || alerts.kinds.length === 0) return null;
+    return alerts.stopped ? 'stopped' : alerts.subscription?.endpoint ?? null;
   }
 
   function accessChanged(): void {
@@ -222,7 +240,8 @@ export function createPhone(host: PhoneHost): Phone {
         always: false,
         phones: [],
         waiting: null,
-        pairing: null
+        pairing: null,
+        test: null
       };
     }
     const mine = window !== undefined && window.id === owner?.id;
@@ -257,7 +276,8 @@ export function createPhone(host: PhoneHost): Phone {
         alerts: { kinds: d.alerts.kinds, stopped: d.alerts.stopped }
       })),
       waiting,
-      pairing: mine ? pairing : null
+      pairing: mine ? pairing : null,
+      test: test && { phone: test.phone, state: test.state }
     };
   }
 
@@ -377,6 +397,10 @@ export function createPhone(host: PhoneHost): Phone {
       push();
     });
     madeSessions.onMessage((s, m) => {
+      if (m.t === 'opened' && test?.id === m.alert && test.phone === s.device) {
+        test = { ...test, state: 'opened' };
+        push();
+      }
       if (m.t === 'alerts' || m.t === 'opened') takeAlertMessage({ store: devices(), outbox: alerts(), log }, s, m);
       else if (m.t === 'command') void commands().take(s, m).then(() => view?.refresh());
       else commands().ask(s, m.ids);
@@ -445,6 +469,7 @@ export function createPhone(host: PhoneHost): Phone {
       unsavedOff = true;
     }
     error = undefined;
+    test = null;
     saveOff();
     accessChanged();
     await halt('off');
@@ -636,9 +661,45 @@ export function createPhone(host: PhoneHost): Phone {
     }));
   }
 
+  /** From what is known already: with phone access off, nothing is asked of the keychain. So the count is 0 then,
+   *  even with phones paired, as after a restart. Pressing the button reads the whole state and lists them. */
+  function glance(): PhoneGlance {
+    const on = file.on && !host.floor;
+    const known = on ? state() : null;
+    return {
+      floor: host.floor, on, problem: known ? hasProblem(known) : error !== undefined,
+      phones: known?.phones.length ?? 0, connected: known?.phones.filter((p) => p.connected).length ?? 0
+    };
+  }
+
+  /** After a moment, so that the phone can be locked. One at a time. */
+  function testAlert(id: string): PhoneError | undefined {
+    if (!relay || !file.on) return 'failed';
+    const device = devices().get(id);
+    if (!device?.alerts.subscription || device.alerts.kinds.length === 0 || test?.state === 'waiting') return 'failed';
+    const mine: NonNullable<typeof test> = { phone: id, state: 'waiting', id: newAlertId() };
+    test = mine;
+    setTimeout(() => {
+      // Turned off or the phone removed meanwhile.
+      if (test !== mine || closed) return;
+      void (async () => {
+        mine.to = alertedAt(id);
+        const went = await alerts().test(id, mine.id).catch(() => false);
+        // Tapped on the phone meanwhile: it arrived, whatever the send says.
+        if (test !== mine) return;
+        const to = alertedAt(id);
+        // Changed while it was sent. Stopped is the send's own doing, and has to be told.
+        test = to === mine.to || to === 'stopped' ? { ...mine, state: went ? 'sent' : 'failed', to } : null;
+        push();
+      })();
+    }, host.testAfter ?? TEST_AFTER_MS).unref();
+    return undefined;
+  }
+
   const saved = (ok: boolean): PhoneError | undefined => (ok ? undefined : 'not-saved');
 
   handle('phone:state', (window) => state(window));
+  handle('phone:glance', () => glance());
   handle('phone:record', (): RecordRow[] => (host.floor ? [] : commands().record()));
   action('phone:enable', enable);
   action('phone:disable', async () => {
@@ -708,6 +769,11 @@ export function createPhone(host: PhoneHost): Phone {
     }
     accessChanged();
     return saved(kept);
+  });
+  action('phone:testAlert', (arg) => {
+    if (host.floor) return 'floor';
+    const id = field(arg, 'id');
+    return isString(id) ? testAlert(id) : 'failed';
   });
   action('phone:rename', (arg) => {
     if (host.floor) return 'floor';

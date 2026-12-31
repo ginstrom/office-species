@@ -6,7 +6,7 @@ import { AgentDemand } from '../core/agentDemand';
 import { localDemandAllowed } from '../shared/localDemand';
 import { joinLaunchLine, tokenizeCommand } from '../shared/commandLine';
 import { commandWithModel } from '../shared/liveModel';
-import { officePaths } from '../core/paths';
+import { dataFolder, officeData, officePaths } from '../core/paths';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, powerMonitor, powerSaveBlocker, safeStorage, screen, shell, Notification } from 'electron';
 import { spawn } from 'node:child_process';
 import { rmSync, existsSync, readFileSync, readdirSync, statSync, cpSync, writeFileSync, unlinkSync, mkdirSync, renameSync, lstatSync, readlinkSync, symlinkSync, realpathSync } from 'node:fs';
@@ -268,7 +268,7 @@ const floorArgs = parseFloorArgs(process.argv, process.env);
 // Where git's private folders are made (src/core/gitSafe.ts): under this
 // app's (this floor's) data folder, which no agent sandbox mounts. Read when
 // first used, so after the floor's own userData is set just below.
-setGitPrivateRoot(() => join(app.getPath('userData'), 'git-private'));
+setGitPrivateRoot(() => join(officeData(), 'git-private'));
 // A packaged app opens a floor only on the folders it would have made itself. Asked before the
 // data folder is moved, so `userData` here is still this install's own.
 const checkFloor = () => (floorArgs && app.isPackaged ? floorFoldersAllowed(floorArgs, app.getPath('userData'), (p) => realpathSync(p)) : null);
@@ -287,14 +287,17 @@ if (floorArgs) {
   // First boot of this floor: its config is the main install's, seeded once
   // (onboarding done, models, keys), minus the per hive and per
   // listener keys, on the picker's folder. Later boots keep the floor's own.
-  const floorConfig = join(floorArgs.dataDir, 'config.json');
+  const floorConfig = join(dataFolder(floorArgs.dataDir), 'config.json');
   if (floorArgs.home && !existsSync(floorConfig)) {
     let seed: Record<string, unknown> = {};
-    try { seed = JSON.parse(readFileSync(join(floorArgs.sharedDir, 'config.json'), 'utf8')) as Record<string, unknown>; } catch { /* a main install with no config yet: defaults */ }
-    mkdirSync(floorArgs.dataDir, { recursive: true });
+    try { seed = JSON.parse(readFileSync(join(dataFolder(floorArgs.sharedDir), 'config.json'), 'utf8')) as Record<string, unknown>; } catch { /* a main install with no config yet: defaults */ }
+    mkdirSync(dataFolder(floorArgs.dataDir), { recursive: true, mode: 0o700 });
     writeFileSync(floorConfig, JSON.stringify(seedFloorConfig(seed, floorArgs.home), null, 2), 'utf8');
   }
 }
+
+// Most stores write straight into the folder, so it's made here, for all of them.
+try { mkdirSync(officeData(), { recursive: true, mode: 0o700 }); } catch (e) { console.error('[main] the data folder could not be made:', e); }
 
 // The data folder is final, so the settings can be read: everything main says from here on is in the chosen language.
 useSavedLanguage(readConfig().language, !app.isPackaged);
@@ -984,7 +987,7 @@ const qwenUsage = new QwenUsageScheduler({
   ingest: (sample) => engineUsage.ingest(sample)
 });
 /** What the agents have running (agentCommands.ts), read back at the next launch. */
-const agentCommands = new AgentCommands(join(app.getPath('userData'), 'agent-commands.json'), {
+const agentCommands = new AgentCommands(join(officeData(), 'agent-commands.json'), {
   roots: () => {
     const pids: Map<string, (number | RecordedCodex)[]> = new Map();
     for (const [ptyId, agentId] of ptyToAgent) {
@@ -1728,7 +1731,7 @@ const engineFeaturesNow = (timeoutMs?: number) => probeEngineFeatures({
 });
 /** Phone access (main/phone): off until turned on in Settings, and then only on the address chosen there. */
 const phone = createPhone({
-  dir: join(app.getPath('userData'), 'phone'),
+  dir: join(officeData(), 'phone'),
   files: join(__dirname, '../phone'),
   cipher: () => ({ available: () => safeStorage.isEncryptionAvailable(), encrypt: (text) => safeStorage.encryptString(text), decrypt: (bytes) => safeStorage.decryptString(bytes) }),
   ...(process.platform === 'linux' ? { backend: () => safeStorage.getSelectedStorageBackend() } : {}),
@@ -1816,7 +1819,7 @@ const engineModels = createEngineModels({
 });
 /** The long runs agents handed over with `md-run` (./runWatch.ts). */
 const runWatch = new RunWatcher({
-  file: () => join(app.getPath('userData'), 'run-watches.json'),
+  file: () => join(officeData(), 'run-watches.json'),
   root: () => hive.root(),
   agents: () => hive.registry().agents,
   send: (message) => { hive.send(message, 'system'); }
@@ -3434,18 +3437,18 @@ function skillsResourceDir(): string {
 /** Where the helper discovers `{ port, token }` for the loopback endpoint. Kept
  *  under userData (NOT the git repo, NOT mined into MemPalace). */
 function slackReplyConfigPath(): string {
-  return join(app.getPath('userData'), 'slack-reply.json');
+  return join(officeData(), 'slack-reply.json');
 }
 
 /** Ledger of task ids whose done-summary has already been posted. Ids ONLY — no
  *  secret ever lands here. Under userData (out of the repo, out of MemPalace). */
 function slackDoneNotifiedPath(): string {
-  return join(app.getPath('userData'), 'slack-done-notified.json');
+  return join(officeData(), 'slack-done-notified.json');
 }
 
 /** Directory where downloaded Slack attachments are saved (out of repo, out of MemPalace). */
 function slackFilesDir(): string {
-  return join(app.getPath('userData'), 'slack-files');
+  return join(officeData(), 'slack-files');
 }
 
 function loadSlackDoneNotified(): Set<string> {
@@ -3656,7 +3659,7 @@ function stopSlackServer(): void {
 /** Where the poller keeps its cursor and hot threads. Under userData, never in
  *  the hive repo, never a token. Shared by the polling and the socket way. */
 function slackPollStatePath(): string {
-  return join(app.getPath('userData'), 'slack-poll.json');
+  return join(officeData(), 'slack-poll.json');
 }
 
 /** The gated "received" post, the same words on both routes. */
@@ -5794,7 +5797,7 @@ void app.whenReady().then(() => {
     const moved = integrations.moveOldSecrets({
       // Keys the app keeps for itself in the data folder, this build's or another
       // build's that shares the folder: a value that matches one is never moved.
-      appKeyFiles: appKeyFilesIn(officePaths().userData()),
+      appKeyFiles: appKeyFilesIn(officeData()),
       isAgentKey: (ref) => (ref.startsWith('apikey:') && Object.hasOwn(BACKEND_KEY_ENV, ref.slice('apikey:'.length)))
         || (ref.startsWith(CUSTOM_SECRET_PREFIX) && secretNameProblem(ref.slice(CUSTOM_SECRET_PREFIX.length)) === null)
     });
@@ -6419,7 +6422,7 @@ ipcMain.handle('skills:local', (_evt, cwd: unknown): LocalSkill[] => {
   try { return listLocalSkills({ cwds, bundledDir: skillsResourceDir() }); } catch (e) { console.error('[skills] local scan failed:', e); return []; }
 });
 ipcMain.handle('skills:catalog', (_evt, force: unknown) =>
-  loadCatalog(join(app.getPath('userData'), 'skill-catalog.json'), { force: force === true }));
+  loadCatalog(join(officeData(), 'skill-catalog.json'), { force: force === true }));
 ipcMain.handle('skills:install', (_evt, url: unknown, name: unknown) => {
   if (typeof url !== 'string' || typeof name !== 'string') return { ok: false as const, error: 'bad request' };
   return installSkill(url, name);
@@ -6675,7 +6678,7 @@ ipcMain.handle('hive:codexSizeClearText', (_evt, id: unknown) => (typeof id === 
 /** The agent model presets, fetched from docs/model-catalog.json on main so a
  *  new model reaches installed copies without a release. Validated in
  *  shared/modelCatalogPayload; a null catalog means "keep the baked one". */
-const MODEL_CATALOG_CACHE = () => join(app.getPath('userData'), 'model-catalog.json');
+const MODEL_CATALOG_CACHE = () => join(officeData(), 'model-catalog.json');
 ipcMain.handle('models:catalog', async (_evt, force: unknown) =>
   loadModelCatalog(MODEL_CATALOG_CACHE(), { force: force === true }));
 /** The model an installed CLI would pick, or null to leave it to the CLI (main/recommendedModel.ts). */
@@ -8263,7 +8266,7 @@ async function processSpawnRequest(filePath: string, from: string, answered?: Pe
 
 /** Questions before a temp starts above the allowed level, and the limits on starts. */
 const levelGate = new LevelGate({
-  file: () => join(app.getPath('userData'), 'levels.json'),
+  file: () => join(officeData(), 'levels.json'),
   hive,
   office: () => officeOver({ limits: readConfig().tokenLimits, counted: Object.keys(hive.registry().agents), used: tokensUsedAt(Date.now()) }),
   usage: () => usageLimits.read(),
@@ -8299,7 +8302,7 @@ function retrySpawnRequest(filePath: string, from: string, raw: SpawnRequest): v
 
 /** What a person set each lasting agent to run on. Only the window's own
  *  "a person did this" call writes it. */
-const agentLaunches = new AgentLaunches({ file: () => join(app.getPath('userData'), 'agent-launches.json'), root: () => hive.root() });
+const agentLaunches = new AgentLaunches({ file: () => join(officeData(), 'agent-launches.json'), root: () => hive.root() });
 /** `over`: the line it was typed over. When nobody has said yes to that one, what was typed may still have an agent's
  *  words on it, so it isn't kept, and the start shows the whole of it. `folder`: the one picked for a hire. */
 ipcMain.handle('agents:setLaunch', (_evt, id: unknown, launch: unknown, more?: { over?: unknown; folder?: unknown }) => {
@@ -8311,7 +8314,7 @@ ipcMain.handle('agents:setLaunch', (_evt, id: unknown, launch: unknown, more?: {
 });
 /** What has to be a person's before an agent starts. */
 const startGate = new StartGate<Electron.WebContents>({
-  file: () => join(app.getPath('userData'), 'start-oks.json'),
+  file: () => join(officeData(), 'start-oks.json'),
   launches: agentLaunches, config: readConfig, home: homedir,
   show: sendCodexHeld,
   tell: (agentId, name, card) => {
@@ -9201,7 +9204,7 @@ app.whenReady().then(() => {
   // into the same file; the identity check and the kills run async (one ps).
   // Every kill is gated on process identity; see staleAgents.ts.
   try {
-    const agentLedgerPath = join(app.getPath('userData'), 'agent-pids.json');
+    const agentLedgerPath = join(officeData(), 'agent-pids.json');
     const previousAgents = takePreviousLedger(agentLedgerPath);
     ptyManager.setLedger(new AgentLedger(agentLedgerPath));
     if (previousAgents.length) {
@@ -9231,7 +9234,7 @@ app.whenReady().then(() => {
 
   // Does nothing: Office Species has no analytics (see analytics.ts).
   analytics.init({
-    stateDir: app.getPath('userData'),
+    stateDir: officeData(),
     appVersion: app.getVersion(),
     enabled: false
   });

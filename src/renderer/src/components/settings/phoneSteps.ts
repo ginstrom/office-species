@@ -1,5 +1,6 @@
 /** What Settings → スマホ decides by itself. No React, so a test can load it. */
-import type { PhoneError, PhoneRow, PhoneState } from '@shared/phoneDesk';
+import type { PhoneError, PhoneGlance, PhoneRow, PhoneState } from '@shared/phoneDesk';
+import { hasProblem } from '@shared/phoneDesk';
 import type { Permission } from '@shared/phone/protocol';
 import { PHONE_LIMITS } from '@shared/phone/limits';
 
@@ -68,3 +69,20 @@ export const permissionSummaryKey = (
     : canGiveInstructions(phone)
       ? 'settings.phone.permission.command'
       : 'settings.phone.row.viewOnly');
+
+/** How things are, as the title bar's button is told them. */
+export const glanceOf = (s: PhoneState): PhoneGlance => ({
+  floor: s.floor, on: s.on, problem: hasProblem(s), phones: s.phones.length, connected: s.phones.filter((p) => p.connected).length
+});
+
+/** How the button is drawn and what it is called (a key of the language files). */
+export function buttonOf({ problem, phones, connected }: PhoneGlance): { mark: 'problem' | 'connected' | 'paired' | 'none'; label: string; count?: number } {
+  if (problem) return { mark: 'problem', label: 'phoneButton.problem' };
+  if (connected > 0) return { mark: 'connected', label: 'phoneButton.connected', count: connected };
+  return phones > 0 ? { mark: 'paired', label: 'phoneButton.phones' } : { mark: 'none', label: 'phoneButton.connect' };
+}
+
+/** Is there something to list? With nothing, the button goes to the settings. */
+export const opensList = (s: PhoneState): boolean => s.phones.length > 0 || hasProblem(s);
+
+export const canTest = (phone: Pick<PhoneRow, 'alerts'>, on: boolean): boolean => on && !phone.alerts.stopped && phone.alerts.kinds.length > 0;
