@@ -60,3 +60,5 @@ export function writeOfficeFile(dir: string, file: OfficeFile): boolean {
   }
 }
 
+
+export const removeOfficeFile = (dir: string): void => rmSync(nameOf(dir), { force: true });
