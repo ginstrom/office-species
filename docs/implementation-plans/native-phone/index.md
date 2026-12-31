@@ -9,11 +9,11 @@
 | ID | Question | Status |
 | --- | --- | --- |
 | native-01 | Can existing libraries replace our Noise code? | done on the desktop |
-| native-02 | Does the same code run in React Native, fast enough on a real phone? | in progress |
-| native-03 | Can the phone's hardware sign the session and each approval, and can the desktop check it? | in progress |
-| native-04 | Can a Cloudflare Worker send through Apple and Google within the free plan? | needs accounts and a deployment |
-| native-05 | Does the relay sleep and stay in the free quota with real phones? | needs a staging deployment |
-| native-06 | Will Apple accept an app with a demo mode? | needs the Apple account |
+| native-02 | Does the same code run in React Native, fast enough on a real phone? | done |
+| native-03 | Can the phone's hardware sign the session and each approval, and can the desktop check it? | done, apart from the checks listed as not tested |
+| native-04 | Can a Cloudflare Worker send through Apple and Google within the free plan? | done. Cold starts come close to the CPU limit |
+| native-05 | Does the relay sleep and stay in the free quota with real phones? | in progress |
+| native-06 | Will Apple accept an app with a demo mode? | the question to Apple is to be sent |
 
 **Gate:** the maintainer accepts the results, or the design changes.
 
@@ -88,10 +88,11 @@
 - **A deployed Worker reaches both services.** With throwaway keys, Apple answered 403 `InvalidProviderToken` and Google 400 `invalid_grant`. The test is in `mobile/phase1/push`.
 - **CPU on the deployed Worker,** 10 requests each, Cloudflare's own numbers: Apple 1 to 13 ms, Google 2 to 10 ms, all successful. Cold starts are the slow ones, and are close to the free plan's 10 ms.
 - **For the gateway:** keep Apple's and Google's tokens in memory until they run out. Don't sign one for each notification.
-- **Open:** a real notification on each phone. It needs an Apple push key and a Firebase project.
+- **Real notifications** from the deployed Worker reached the iPhone (Apple's sandbox) and the Pixel, each unlocked and locked. No Expo push service.
 
 ### native-05: relay on staging
 
 - `office-species-relay-staging` is deployed at `relay-staging.officespecies.com`.
 - **Reconnect test:** 5 desktops with 2 phones each, all dropped at once. All 15 came back, the last after 5.2 s, and the limits held.
-- **Open:** whether the relay sleeps while phones are connected and idle, and what a day costs.
+- **Idle cost:** `mobile/phase1/idle.cjs` holds one desktop and two phones for six hours, with one message an hour. Read the usage in the Cloudflare dashboard afterwards.
+- **Open:** the result, and what a phone in use costs.
