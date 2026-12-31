@@ -376,3 +376,143 @@ test('ending says why to every phone that signed in', (t) => {
   assert.deepEqual(silent.types(), ['hello']);
   for (const p of [phone, silent]) assert.ok(p.link.ended);
 });
+
+// ── How much a phone may say ─────────────────────────────────────────────────
+
+const stop = (i) => ({ t: 'command', id: `stop-${String(i).padStart(4, '0')}`, expires: 2_000_000, do: { a: 'stop', agent: 'pig', start: 'start-1' } });
+const ask = { t: 'ask', ids: ['command-1'] };
+const flood = (phone, count, m = ask) => { for (let i = 0; i < count; i++) phone.say(m); };
+
+test('a phone gets 30 messages at once and 2 a second after that', (t) => {
+  const env = room(t);
+  const phone = env.signIn(pairDirect(env.store));
+  flood(phone, 30);
+  assert.equal(env.messages.length, 30);
+  env.time += 1000;
+  flood(phone, 2);
+  assert.equal(env.messages.length, 32);
+  env.sessions.tick();
+  assert.equal(phone.link.ended, false);
+  phone.say(ask);
+  assert.equal(env.messages.length, 32, 'the one too many is dropped');
+  assert.equal(phone.link.ended, false, 'and the connection waits for the tick');
+  env.sessions.tick();
+  assert.deepEqual(phone.last(), { t: 'bye', why: 'quit' });
+  assert.ok(phone.link.ended);
+});
+
+test('a phone over the limit can still stop somebody, and nothing else, until it is closed', (t) => {
+  const env = room(t);
+  const phone = env.signIn(pairDirect(env.store));
+  flood(phone, 31);
+  env.messages.length = 0;
+  env.time += 900;
+  phone.say(ask);
+  phone.say({ t: 'front', visible: true });
+  phone.say(stop(1));
+  assert.deepEqual(env.messages.map(([, m]) => m), [stop(1)]);
+  assert.equal(env.sessions.list()[0].front(), false);
+  env.sessions.tick();
+  phone.say(stop(2));
+  assert.equal(env.messages.length, 1);
+});
+
+test('stops have a limit of the same size, and take nothing from the other messages', (t) => {
+  const env = room(t);
+  const phone = env.signIn(pairDirect(env.store));
+  for (let i = 0; i < 30; i++) phone.say(stop(i));
+  flood(phone, 30);
+  assert.equal(env.messages.length, 60);
+  env.sessions.tick();
+  assert.equal(phone.link.ended, false);
+  phone.say(stop(30));
+  assert.equal(env.messages.length, 60);
+  env.sessions.tick();
+  assert.deepEqual(phone.last(), { t: 'bye', why: 'quit' });
+});
+
+test('visibility counts towards the limit too', (t) => {
+  const env = room(t);
+  const phone = env.signIn(pairDirect(env.store));
+  for (let i = 0; i < 31; i++) phone.say({ t: 'front', visible: i % 2 === 0 });
+  env.sessions.tick();
+  assert.deepEqual(phone.last(), { t: 'bye', why: 'quit' });
+});
+
+test('connecting again does not give a phone a new allowance, and another phone has its own', (t) => {
+  const env = room(t);
+  const who = pairDirect(env.store);
+  const other = pairDirect(env.store);
+  const first = env.signIn(who);
+  flood(first, 30);
+  first.conn.closed();
+  env.sessions.tick();
+  const again = env.signIn(who);
+  const second = env.signIn(other, '10.0.0.3');
+  again.say(ask);
+  second.say(ask);
+  assert.deepEqual(env.messages.slice(30).map(([device]) => device), [other.id]);
+  env.sessions.tick();
+  assert.deepEqual(again.last(), { t: 'bye', why: 'quit' });
+  assert.equal(second.link.ended, false);
+  // Once it has waited it has all of it back, and no more.
+  env.time += 15_000;
+  env.sessions.tick();
+  env.messages.length = 0;
+  const later = env.signIn(who);
+  flood(later, 31);
+  assert.equal(env.messages.length, 30);
+});
+
+test('a start and three quick reconnects stay far under the limit', (t) => {
+  const env = room(t);
+  const who = pairDirect(env.store);
+  // All that a phone says of itself each time it connects: src/phone/connection.ts, commands.ts and alerts.ts.
+  const start = [
+    { t: 'front', visible: true }, { t: 'opened', alert: 'alert-0001' }, { t: 'ask', ids: ['command-1'] },
+    { t: 'alerts', kinds: ['decision'], subscription: null }
+  ];
+  let phone;
+  for (let i = 0; i < 4; i++) {
+    phone = env.signIn(who);
+    for (const m of start) phone.say(m);
+    env.sessions.tick();
+    assert.equal(phone.link.ended, false);
+  }
+  assert.equal(env.messages.length, 12, 'all but `front`');
+  // Nearly half is left, though no time passed at all.
+  flood(phone, 14);
+  env.sessions.tick();
+  assert.equal(phone.link.ended, false);
+  assert.equal(env.messages.length, 26);
+});
+
+// ── Alert settings that change nothing ───────────────────────────────────────
+
+const place = (endpoint = 'https://web.push.apple.com/one') => ({ endpoint, expirationTime: null, keys: { p256dh: 'A'.repeat(87), auth: 'B'.repeat(22) } });
+
+test('alert settings that would change nothing are not passed on', (t) => {
+  const env = room(t);
+  const who = pairDirect(env.store);
+  const phone = env.signIn(who);
+  const say = (kinds, subscription) => {
+    env.messages.length = 0;
+    phone.say({ t: 'alerts', kinds, subscription });
+    return env.messages.length;
+  };
+  assert.equal(say([], null), 0, 'none, as before');
+  env.store.setAlerts(who.id, { kinds: ['decision', 'delivery'], subscription: place(), stopped: false });
+  assert.equal(say(['decision', 'delivery'], place()), 0);
+  assert.equal(say(['delivery', 'decision', 'delivery'], place()), 0, 'the same kinds in another order');
+  assert.equal(say(['decision'], place()), 1, 'other kinds');
+  assert.equal(say(['decision', 'delivery'], place('https://web.push.apple.com/two')), 1, 'another address');
+  assert.equal(say(['decision', 'delivery'], { ...place(), keys: { ...place().keys, auth: 'C'.repeat(22) } }), 1, 'other keys');
+  assert.equal(say(['decision', 'delivery'], null), 1, 'no address');
+  env.store.setAlerts(who.id, { kinds: ['decision'], subscription: place(), stopped: true });
+  assert.equal(say(['decision'], place()), 1, 'the same address starts stopped alerts again');
+  env.store.setAlerts(who.id, { kinds: ['decision'], subscription: null, stopped: true });
+  assert.equal(say(['decision'], null), 0, 'still stopped');
+  // A refused address is stored as none, so the phone still hears that nothing is on.
+  env.store.setAlerts(who.id, { kinds: [], subscription: null, stopped: false });
+  assert.equal(say([], place('https://refused.example/one')), 1);
+});

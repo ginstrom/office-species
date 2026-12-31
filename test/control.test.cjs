@@ -107,3 +107,44 @@ test('a listener that throws never reaches the caller', (t) => {
   assert.equal(control.takeSteer('a'), 'go left');
   assert.equal(logged.mock.callCount(), 2);
 });
+
+test('a note tied to a check is dropped, and said to be, when the check fails as it would go out', () => {
+  const control = new ControlRegistry();
+  const dropped = [];
+  control.onDropped((note) => dropped.push(note));
+  let holds = true;
+  const tied = control.steer('a', 'from a phone');
+  tied.onlyWhile(() => holds);
+  control.steer('a', 'from the desk');
+  holds = false;
+  assert.equal(control.takeSteer('a'), 'from the desk');
+  assert.deepEqual(dropped, [tied.note]);
+  assert.equal(control.snapshot('a').pendingSteers, 0);
+});
+
+test('a check that throws lets nothing out, and the hook still gets its answer', (t) => {
+  t.mock.method(console, 'error', () => {});
+  const control = new ControlRegistry();
+  control.steer('a', 'from a phone').onlyWhile(() => { throw new Error('unreadable'); });
+  assert.equal(control.takeNote('a'), undefined);
+});
+
+test('a tied note that comes back is still tied', () => {
+  const control = new ControlRegistry();
+  let holds = true;
+  control.steer('a', 'from a phone').onlyWhile(() => holds);
+  const out = control.takeNote('a');
+  control.returnSteer('a', out.text, out.note);
+  holds = false;
+  assert.equal(control.takeNote('a'), undefined);
+});
+
+test('one note can be withdrawn while it is queued, and not once it is out', () => {
+  const control = new ControlRegistry();
+  const first = control.steer('a', 'one');
+  const second = control.steer('a', 'two');
+  assert.equal(second.withdraw(), true);
+  assert.equal(control.takeSteer('a'), 'one');
+  assert.equal(first.withdraw(), false);
+  assert.equal(control.takeSteer('a'), undefined);
+});
