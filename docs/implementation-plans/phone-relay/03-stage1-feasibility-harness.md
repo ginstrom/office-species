@@ -65,3 +65,21 @@ Execute and record every Stage 1 exit check in `stage1-feasibility-report.md`:
 - [ ] Status and commit hash updated in `index.md`; evidence recorded below.
 
 ## Execution record
+
+### Local Harness & Automated Verification (`1d737e2`)
+
+- **Delivered:**
+  - `relay/feasibility/desktop-sim.mjs`: Synthetic desktop client registering via `X-Invite-Code`, minting `desktop`/`pair`/`phone` tickets, outputting QR URL with explicit manual-scan warning (and excluding secrets/tokens/payloads from normal logs), completing `IKpsk1` pairing + `KK` reconnect handshakes, exchanging encrypted echo/probe frames, sending edge `ping`/`pong`, and reconnecting with jittered exponential backoff (`1s..60s`).
+  - `relay/feasibility/pwa/`: Minimal static feasibility PWA (`index.html`, `styles.css`, `app.ts`, `client.ts`, `_headers`, `tsconfig.json`, `build.mjs`) with strict CSP (`default-src 'none'; script-src 'self' 'wasm-unsafe-eval'`, `Referrer-Policy: no-referrer`, zero third-party scripts), immediate fragment stripping via `history.replaceState` before network/crypto work, `Sec-WebSocket-Protocol: officespecies-v1, ticket.<ticket>` upgrade, `IKpsk1` pairing + `KK` reconnect with IndexedDB persistence, edge `ping` -> `pong`, encrypted echo RTT display, and jittered backoff reconnect.
+  - `relay/package.json`: Added `build:feasibility`, expanded `typecheck` to include `feasibility/pwa/tsconfig.json`, and updated `test` to run both `vitest run` and `node --test test/feasibility.test.mjs`.
+  - `docs/implementation-plans/phone-relay/stage1-feasibility-report.md`: Structured Stage 1 deploy runbook and blank measurement tables for all 6 exit checks.
+- **Verification commands & exit codes:**
+  - `cd relay && npm run typecheck && npm run build:feasibility && npm test` — exited `0`:
+    - `tsc --noEmit` & `tsc --noEmit -p feasibility/pwa/tsconfig.json`: passed.
+    - `node feasibility/pwa/build.mjs`: built self-contained `relay/feasibility/pwa/dist/` (`index.html`, `styles.css`, `app.js`, `_headers`).
+    - `vitest run` (`test/relay.test.ts`): `9/9` passed.
+    - `node --test test/feasibility.test.mjs`: `5/5` passed (fragment stripping + URL validation, jittered backoff bounds, static PWA build & strict CSP check, end-to-end local Worker `unstable_dev` test covering registration, `IKpsk1` pairing + verification code match, `KK` session, `ping` -> `pong`, encrypted echo & probe, auto-reconnect after socket drop, `0600` state file persistence, and zero secret leaks in logs, plus `desktop-sim.mjs --help`).
+  - `npm run typecheck && npm run check:locales && node --test test/phone-relay-crypto.test.cjs` — exited `0` (`typecheck:node`, `typecheck:web`, `check:locales` EN/JA complete, `9/9` crypto/wire contract tests passed).
+- **Pending (manual Cloudflare staging & physical device execution):**
+  - Staging Worker (`relay-staging.<domain>`) and Pages (`phone-staging.<domain>`) deployment and all 6 real-device checks on physical iPhone & Android in `stage1-feasibility-report.md` remain unchecked pending Cloudflare credentials and hardware testing.
+
