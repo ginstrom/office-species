@@ -67,9 +67,21 @@ Covers `R8` (separate desktop-only Instructions switch, 7-step command gate, `co
 
 ## Completion Criteria
 
-- [ ] `CommandRow.payloadHash` implemented and tested against duplicate-ID content tampering.
-- [ ] Stage 4 disconnect and desktop-restart recovery tests pass with zero duplicate jobs.
-- [ ] `npm run typecheck`, `npm run check:locales`, and `npm run test:focused` pass on macOS and Linux.
-- [ ] Status and commit hash updated in `index.md`; evidence recorded below.
+- [x] `CommandRow.payloadHash` implemented and tested against duplicate-ID content tampering (`95aa30d`).
+- [x] Stage 4 disconnect and desktop-restart recovery tests pass with zero duplicate jobs (`95aa30d`).
+- [ ] `npm run typecheck`, `npm run check:locales`, and `npm run test:focused` pass on macOS and Linux (macOS targeted verification, typecheck, locales, and build passed; Linux CI and full `test:focused` not run in this session).
+- [x] Status and commit hash updated in `index.md`; evidence recorded below.
 
 ## Execution record
+
+- **Implementation commit:** `95aa30d`
+- **Verification commands (macOS, after final code edit):**
+  - `npm run typecheck` — exit `0` (`tsc --noEmit -p tsconfig.node.json` & `tsconfig.web.json` clean)
+  - `npm run check:locales` — exit `0` (`en`: `0 wrong, 0 missing`; `ja`: `0 wrong, 0 missing`)
+  - `node --test --test-timeout=60000 test/phone-commands.test.cjs test/phone-app-commands.test.cjs test/phone-settings.test.cjs test/phone-wiring.test.cjs test/phone-app.test.cjs` — exit `0` (`154` tests, `154` pass, `0` fail)
+  - `node --test --test-timeout=60000 test/phone-app-screens.test.cjs test/phone-relay-client.test.cjs test/phone-server.test.cjs` — exit `0` (`120` tests, `120` pass, `0` fail)
+  - `npm run build` — exit `0` (`electron-vite build`, `build:phone`, `copy:main-assets` succeeded)
+- **Notes / Deviations:**
+  - Approvals toggle (`approve`) remains hidden/disabled in `PhoneSection.tsx` until `relay-10` per step scope.
+  - Note for `relay-10`: `CommandGate` accepts `officeId?: () => string` (wired in `src/main/phone/index.ts`), `recheckPermissions(id)` (invoked on `permissions` `DeviceChange`), and `PhoneSession.ready?.()` / `PhoneSession.office?.()`; `PhoneCommands.busy()` blocks targets with unreviewed `unknown` outcomes until `PhoneCommands.review(id)` is called.
+  - Full `npm run test:focused` across all non-phone test files and Linux execution were not run in this macOS session.
