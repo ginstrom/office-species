@@ -1148,6 +1148,41 @@ test('a full reset the keychain refused is finished when phone settings are open
   }
 });
 
+/** From its `from`th ask on, the keychain refuses, until `from` is Infinity. */
+function refusableFrom(env) {
+  const { cipher } = env.host;
+  const keychain = { asked: 0, from: Infinity };
+  const ask = (work) => {
+    if (++keychain.asked >= keychain.from) throw new Error('denied');
+    return work();
+  };
+  env.host.cipher = () => ({ available: () => true, encrypt: (x) => ask(() => cipher().encrypt(x)), decrypt: (b) => ask(() => cipher().decrypt(b)) });
+  return keychain;
+}
+
+for (const [what, from] of [['start', 4], ['start', 8], ['enable', 7], ['enable', 11]]) {
+  test(`a keychain that refuses from ask ${from} of ${what === 'start' ? 'a start' : 'turning phone access on'} leaves an error, and opening phone settings connects`, async (t) => {
+    const { env } = await enabledEnv(t);
+    await env.phone.stop('quit');
+    const keychain = refusableFrom(env);
+    env.make();
+    if (what === 'enable') {
+      await env.phone.start();
+      await env.call('phone:disable');
+    }
+    Object.assign(keychain, { asked: 0, from });
+    if (what === 'start') await env.phone.start();
+    else await env.call('phone:enable');
+    for (let i = 0; i < 3; i++) await env.phone.tick();
+    assert.ok(keychain.asked >= from, 'it refused');
+    assert.equal(env.window.last().error, 'no-sealing');
+
+    keychain.from = Infinity;
+    await env.state();
+    await until('connected', () => env.window.last().relayStatus === 'connected' && !env.window.last().error);
+  });
+}
+
 test('after an untold reset phone access can be turned on again, and the old route is still told', async (t) => {
   const { env, relay, net, old } = await resettable(t);
   net.answer = status(500);

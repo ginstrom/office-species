@@ -535,8 +535,9 @@ export function createPhone(host: PhoneHost): Phone {
     if (timer) clearInterval(timer);
     timer = setInterval(() => void tick(), TICK_MS);
     timer.unref();
-    // It can be opened now, and reaching the relay can take a while.
-    error = undefined;
+    // It can be opened now, and reaching the relay can take a while. Unless the keychain refused partway through this
+    // start: opening phone settings has to start it again.
+    error = denied ? 'no-sealing' : undefined;
     // It gave up when it was refused the store, and still counts as started.
     if (madeRelay.status() === 'error') madeRelay.reconnectNow();
     await madeRelay.start();
