@@ -1,45 +1,41 @@
 # The phone fixture
 
-The real phone server, pairing, view and protocol around a made-up office. No agent, model, Electron or money. It serves
-`out/phone` when the app is built, and one page saying it isn't when it isn't.
+The desktop's real relay client, pairing, view and protocol around a made-up office, over the stand-in relay
+(`relay/local/standin.mjs`). No agent, model, Electron, keychain or money. It serves `out/phone` when the app is built
+(`npm run build:phone`), and one page saying it isn't when it isn't.
 
 ```sh
-node tools/phone-fixture/serve.cjs --address <ip> [--bind <ip>] [--port 47820] [--control 47900] [--state <folder>] [--lang ja|en] [--vpn] [--auto-pair] [--push-to <url>]
+node tools/phone-fixture/serve.cjs [--relay-port 8787] [--app-port 8788] [--control 47900] [--lang ja|en] [--auto-pair] [--push-to <url>]
 ```
 
-- `--address` is what phones use. It listens on `--bind`, or else on `--address`. Public and all-addresses are refused.
-  Use `127.0.0.1` or `--bind 127.0.0.1` unless a real phone has to reach it: any other address is open to that network.
-- When ready it prints one line: `{"url","setupUrl","rootFile","code","control"}`. `setupUrl` is null without `--vpn`,
-  which makes the server treat the address as a VPN's and open the setup page (for 10 minutes, or until a phone pairs).
-- `code` works once, for 2 minutes. `control` `code` makes another. A phone opens `<url>/#/pair/<code>`.
-- `--state` keeps the certificate and the phones, so the root is installed once. Without it everything is temporary.
-  The key that seals them is a plain file beside them. **That is for a fixture and nowhere else.**
+- Everything listens on 127.0.0.1 only. A port of 0 takes any free one.
+- When ready it prints one line: `{"pairingUrl","until","appOrigin","relayOrigin","control","stop":{"pid","signal"}}`.
+- The built app looks for its relay at port 8787 when its page is on loopback, so **leave `--relay-port` alone when a
+  browser is the phone**. Build it without `VITE_RELAY_ORIGIN`, or with this relay's origin.
+- A phone opens `pairingUrl`. It works once, for 2 minutes (`until`). `control` `invite` makes another.
+- Nothing is kept: the relay forgets who registered when it stops, so phones pair again with the next run. Within a run,
+  `restart` reads the phones from their file again, as the app does.
 - `--auto-pair` presses the desktop's Pair button for you. Permissions still need `permit`.
 - A phone that turns alerts on gets real pushes, through Apple or Google. With `--push-to`, every push goes to a
   stand-in on this computer instead (an https loopback address; `push.cjs` makes one that decrypts).
-- Ctrl+C or SIGTERM stops it.
+- Ctrl+C or SIGTERM to `stop.pid` stops it.
 
 ## iPhone simulator
 
 It shares the Mac's network, so loopback works.
 
 ```sh
-node tools/phone-fixture/serve.cjs --address 127.0.0.1 --vpn --state ~/.office-species-fixture/ios
-# with the printed values
-xcrun simctl keychain office-species-ios add-root-cert <rootFile>   # or open <setupUrl> and take the steps a person takes
-xcrun simctl openurl office-species-ios "<url>/#/pair/<code>"
+xcrun simctl openurl office-species-ios "<pairingUrl>"
 ```
 
 ## Android emulator
 
-It sees the Mac's loopback as `10.0.2.2`.
+Its own loopback has to lead to the Mac's.
 
 ```sh
-node tools/phone-fixture/serve.cjs --address 10.0.2.2 --bind 127.0.0.1 --vpn --state ~/.office-species-fixture/android
-# with the printed values
-adb -s emulator-5554 push <rootFile> /sdcard/Download/office-root.cer        # then install it in Settings
-adb -s emulator-5554 shell am start -a android.intent.action.VIEW -d "<setupUrl>"
-adb -s emulator-5554 shell am start -a android.intent.action.VIEW -d "<url>/#/pair/<code>"
+adb -s emulator-5554 reverse tcp:8787 tcp:8787
+adb -s emulator-5554 reverse tcp:8788 tcp:8788
+adb -s emulator-5554 shell "am start -a android.intent.action.VIEW -d '<pairingUrl>'"
 ```
 
 ## Control
@@ -52,7 +48,7 @@ curl -s http://127.0.0.1:47900/ -d '{"do":"permit","can":["command"]}'
 
 | `do` | Does |
 |---|---|
-| `code`, `confirm` (`name`), `remove` (`device`), `permit` (`can`, `device`) | What the desktop's settings do. Without `device`: every phone |
+| `invite`, `confirm` (`name`), `remove` (`device`), `permit` (`can`, `device`) | What the desktop's settings do. Without `device`: every phone |
 | `drop` | Connections close with no goodbye |
 | `silence` (`ms`, 35000) | Nothing arrives either way, then everything held does |
 | `sleep`, `wake` | The computer sleeps, and wakes with the same run ID |
@@ -60,7 +56,7 @@ curl -s http://127.0.0.1:47900/ -d '{"do":"permit","can":["command"]}'
 | `question`, `answer-at-desk` (`taskId`) | A question arrives, or is answered at the computer |
 | `deliver` (`job`), `fail` (`job`), `cut-off` | A job ends, or work is cut off |
 | `alert` (`kind`: decision, failure or delivery) | It happens, and the phones that asked are pushed. A phone with the app in front gets nothing |
-| `state` | What the office holds: `snapshot`, and one for each phone with its permissions, to compare with the phone |
+| `state` | The connection to the `relay`, the `run` ID, and what the office holds: `snapshot`, and one for each phone with its permissions, to compare with the phone |
 
 Approvals go through the app's own desk (`src/core/approvals.ts`), with a stand-in for the engine's hook. Without
 `id`, a command is about the newest request.
