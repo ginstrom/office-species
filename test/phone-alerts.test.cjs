@@ -914,10 +914,8 @@ test('private and local IP addresses are classified and rejected before connecti
 
 test('web-push rejects HTTP 3xx redirects without following them, and outbox stops retrying', async (t) => {
   const https = require('node:https');
-  const { makeChain } = loadTs('src/main/phone/cert.ts');
-  const made = await makeChain('127.0.0.1', Date.now());
   let targetHits = 0;
-  const target = https.createServer({ cert: made.server + made.intermediate, key: made.serverKey }, (_req, res) => {
+  const target = https.createServer(require('../tools/phone-fixture/loopback-cert.cjs'), (_req, res) => {
     targetHits++;
     res.writeHead(201);
     res.end();
