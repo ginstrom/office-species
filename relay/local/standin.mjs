@@ -32,11 +32,13 @@ const {
   addressBucket,
   decideRegistration,
   extendedExpiry,
+  frameRefusal,
   networkBucket,
   nextExpiryCheck,
   readLimits,
   socketRefusal,
   takeChange,
+  takeFrames,
   takeHandshake,
   usedPercent,
   utcDay,
@@ -286,13 +288,25 @@ export async function startStandinRelay(options = {}) {
   /** The refusal for one socket too many on this channel, or null with the handshake counted. */
   function refuseConnection(inst, role, channelId) {
     const ownSockets = [...inst.sockets].filter((ws) => socketMeta.get(ws).channelId === channelId).length;
-    const tooMany = socketRefusal(role, ownSockets);
-    if (tooMany) return tooMany;
+    const refusal = frameRefusal(inst.counts, limits, Date.now()) ?? socketRefusal(role, ownSockets);
+    if (refusal) return refusal;
     const taken = takeHandshake(inst.counts, role, channelId, Date.now());
     if (!taken.ok) return taken.refusal;
     inst.counts = taken.counts;
     noteUse(0, 0, ROWS.handshake);
     return null;
+  }
+
+  /** Counts a frame by itself, where the Worker counts 500 at a time. False when it used up the route's day. */
+  function countFrame(inst) {
+    noteUse(0, 1 / ADMISSION.messagesPerRequest, 1 / ADMISSION.framesPerCount);
+    inst.counts = takeFrames(inst.counts, 1, Date.now());
+    if (!frameRefusal(inst.counts, limits, Date.now())) return true;
+    const closedCount = inst.socketsByChannel.size;
+    for (const ws of inst.socketsByChannel.values()) closeSocketSafely(ws, 4029, 'daily frame limit');
+    inst.socketsByChannel.clear();
+    emitMetric('route_frame_limit', { outcome: 'rejected', closedCount });
+    return false;
   }
 
   /** Does what the Worker's alarm does, but only when somebody asks for the route: no timer runs for 180 days. */
@@ -829,6 +843,13 @@ export async function startStandinRelay(options = {}) {
       return;
     }
 
+    const refusal = frameRefusal(inst.counts, limits, now);
+    if (refusal) {
+      emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
+      sendRefusal(res, refusal, cors);
+      return;
+    }
+
     const signed = signTicket({
       routeId,
       role: 'phone',
@@ -988,7 +1009,7 @@ export async function startStandinRelay(options = {}) {
         dropSocket(inst, ws, channelId, role, 1003, 'binary frames required');
         return;
       }
-      noteUse(0, 1 / ADMISSION.messagesPerRequest);
+      if (!countFrame(inst)) return;
 
       const bytes = toUint8Array(raw);
       if (bytes.byteLength === 0 || bytes.byteLength > PHONE_LIMITS.relayFrameBytes) {

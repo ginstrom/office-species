@@ -1,10 +1,11 @@
 import { SELF, env, evictDurableObject, reset, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RELAY_SUBPROTOCOL } from '../../src/shared/phone/relayProtocol';
+import { RELAY_SUBPROTOCOL, encodeRelayFrame } from '../../src/shared/phone/relayProtocol';
 import {
   ADMISSION, NO_COUNTS, type RouteCounts, addressBucket, decideRegistration, networkBucket, readLimits, takeChange, takeHandshake, usedPercent, warningsDue
 } from '../src/admission';
 import type { RelayEnv } from '../src/env';
+import { signTicket } from '../src/tickets';
 import worker from '../src/worker';
 
 const NOON = Date.UTC(2027, 0, 5, 12);
@@ -93,8 +94,8 @@ describe('admission policy', () => {
   });
 
   it('reads its vars, and falls back when one is not a usable number', () => {
-    expect(readLimits({ REGISTRATION_DAILY_LIMIT: '900', DAILY_REQUEST_ALLOWANCE: '1000000', DAILY_ROWS_WRITTEN_ALLOWANCE: '2000000' }))
-      .toEqual({ ...limits, registrationsPerDay: 900, requestsPerDay: 1_000_000, rowsPerDay: 2_000_000 });
+    expect(readLimits({ REGISTRATION_DAILY_LIMIT: '900', DAILY_REQUEST_ALLOWANCE: '1000000', DAILY_ROWS_WRITTEN_ALLOWANCE: '2000000', ROUTE_DAILY_FRAME_LIMIT: '30000' }))
+      .toEqual({ ...limits, registrationsPerDay: 900, requestsPerDay: 1_000_000, rowsPerDay: 2_000_000, framesPerRoutePerDay: 30_000 });
     expect(readLimits({ REGISTRATION_DAILY_LIMIT: 'lots', DAILY_REQUEST_ALLOWANCE: '0', DAILY_ROWS_WRITTEN_ALLOWANCE: '' }))
       .toEqual({ ...limits, registrationsPerDay: 200, requestsPerDay: 100_000, rowsPerDay: 100_000 });
     expect(readLimits({ REGISTRATION_DAILY_LIMIT: '0' }).registrationsPerDay).toBe(0);
@@ -520,6 +521,167 @@ describe('per-route caps', () => {
     expect((await requestTicket('phone', 'p1')).status).toBe(403);
     at(NOON + 12 * HOUR);
     expect((await resetRoute()).status).toBe(200);
+  });
+});
+
+describe('daily frame cap', () => {
+  type Role = 'desktop' | 'phone';
+  const TICKETS = 'https://relay.example.test/v1/tickets';
+
+  async function setUp(start = NOON) {
+    let clock = start;
+    at(clock);
+    // Nothing is sampled, and a wake's countdown starts at 251.
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const { routeId, desktopToken } = (await (await register()).json()) as { routeId: string; desktopToken: string };
+    const stub = env.INSTALLATION.get(env.INSTALLATION.idFromName(`route:${routeId}`));
+    const auth = { Authorization: `Bearer ${desktopToken}` };
+    const mint = (role: Role, token = desktopToken, headers = {}) => SELF.fetch(TICKETS, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ routeId, role, ...(role === 'phone' ? { channelId: 'p1' } : {}) })
+    });
+    const { renewalToken } = (await (await mint('phone')).json()) as { renewalToken: string };
+    // Signed here: a capped route gives a phone no ticket, but one it already had must not get it in.
+    const ticketFor = async (role: Role) =>
+      (await signTicket(env.TICKET_SIGNING_KEY, { routeId, role, channelId: role === 'desktop' ? 'desktop' : 'p1' })).ticket;
+    const held: Response[] = [];
+    const connect = async (role: Role) => {
+      const ticket = await ticketFor(role);
+      const res = await SELF.fetch(`https://relay.example.test/v1/ws/${role}?route=${routeId}`, {
+        headers: {
+          Upgrade: 'websocket',
+          ...(role === 'desktop'
+            ? { Authorization: `Bearer ${ticket}` }
+            : { Origin: 'https://phone.example.test', 'Sec-WebSocket-Protocol': `${RELAY_SUBPROTOCOL}, ticket.${ticket}` })
+        }
+      });
+      held.push(res);
+      const closes: number[] = [];
+      const received: unknown[] = [];
+      // No close back: the relay's side stays closing.
+      res.webSocket?.accept({ allowHalfOpen: true });
+      res.webSocket?.addEventListener('close', (event) => { closes.push(event.code); });
+      res.webSocket?.addEventListener('message', (event) => { received.push(event.data); });
+      return { res, closes, received };
+    };
+    /** Frames of the desktop to a phone that isn't there, below its rate per second. */
+    const frames = (count: number) => runInDurableObject(stub, async (instance, state) => {
+      const [ws] = state.getWebSockets('ch:desktop');
+      const frame = encodeRelayFrame({ channelId: 'gone', connection: 1, kind: 'data', payload: new Uint8Array(1) });
+      for (let i = 0; i < count; i++) {
+        if (i % 100 === 0) at((clock += 1000));
+        await instance.webSocketMessage(ws, frame.slice().buffer as ArrayBuffer);
+      }
+    });
+    const counted = () => runInDurableObject(stub, (_instance, state) =>
+      (JSON.parse(state.storage.sql.exec<{ json: string }>('SELECT json FROM counts').one().json) as RouteCounts).frames);
+    const post = (path: string) =>
+      SELF.fetch(`https://relay.example.test/v1/${path}?route=${routeId}`, { method: 'POST', headers: auth });
+    return { held, stub, mint, connect, frames, counted, post, renewalToken };
+  }
+
+  it('closes every socket of the route with 4029, and refuses new ones until 00:00 UTC', async () => {
+    const { mint, connect, frames, counted, renewalToken } = await setUp();
+    const desktop = await connect('desktop');
+    const phone = await connect('phone');
+    // The 40th count of 500 comes with frame 251 + 39 * 500.
+    await frames(19_750);
+    expect(await counted()).toBe(19_500);
+    expect([desktop.closes, phone.closes]).toEqual([[], []]);
+    await frames(1);
+    expect(await counted()).toBe(20_000);
+    await vi.waitFor(() => expect([desktop.closes, phone.closes]).toEqual([[4029], [4029]]));
+
+    for (const role of ['desktop', 'phone'] as const) {
+      const wait = await expectRefusal((await connect(role)).res, 429, 'route_frame_limit');
+      expect(wait).toBe(Math.ceil((NOON + 12 * HOUR - Date.now()) / 1000));
+    }
+    const ticket = await mint('phone', renewalToken, { Origin: 'https://phone.example.test' });
+    expect(ticket.headers.get('Access-Control-Allow-Origin')).toBe('https://phone.example.test');
+    await expectRefusal(ticket, 429, 'route_frame_limit');
+    // Only somebody with the phone's token learns of it.
+    expect((await mint('phone', 'x'.repeat(43), { Origin: 'https://phone.example.test' })).status).toBe(401);
+  });
+
+  it('opens again the next day', async () => {
+    const { mint, connect, frames, counted, renewalToken } = await setUp();
+    await connect('desktop');
+    await frames(20_000);
+    await expectRefusal((await connect('desktop')).res, 429, 'route_frame_limit');
+    at(NOON + 12 * HOUR);
+    expect((await mint('phone', renewalToken)).status).toBe(200);
+    expect((await connect('desktop')).res.status).toBe(101);
+    expect(await counted()).toBe(0);
+  });
+
+  it('starts at nothing on a new day, with the sockets still open', async () => {
+    const { connect, frames, counted } = await setUp(NOON + 12 * HOUR - 150_000);
+    const desktop = await connect('desktop');
+    await frames(14_900); // the last of them at one second to midnight
+    expect(await counted()).toBe(15_000);
+    await frames(15_000);
+    expect(await counted()).toBe(15_000);
+    expect(desktop.closes).toEqual([]);
+  });
+
+  it('keeps its count through sleep, and starts each wake at a random point of the 500', async () => {
+    const { stub, connect, frames, counted } = await setUp();
+    const desktop = await connect('desktop');
+    await frames(250);
+    expect(await counted()).toBe(0);
+    await evictDurableObject(stub);
+    vi.spyOn(Math, 'random').mockReturnValue(0.004); // the third frame counts
+    await frames(2);
+    expect(await counted()).toBe(0);
+    await frames(1);
+    expect(await counted()).toBe(500);
+    await evictDurableObject(stub);
+    vi.spyOn(Math, 'random').mockReturnValue(0.999); // the 500th
+    await frames(499);
+    expect(await counted()).toBe(500);
+    await frames(18_500);
+    expect(await counted()).toBe(19_000);
+    await frames(501);
+    await vi.waitFor(() => expect(desktop.closes).toEqual([4029]));
+    await evictDurableObject(stub);
+    await expectRefusal((await connect('desktop')).res, 429, 'route_frame_limit');
+  });
+
+  it('lets the desktop revoke and reset while capped, and a reset does not lift the cap', async () => {
+    const { connect, frames, post, stub } = await setUp();
+    await connect('desktop');
+    await frames(20_000);
+    expect((await post('channels/p1/revoke')).status).toBe(200);
+    expect(await runInDurableObject(stub, (_instance, state) =>
+      state.storage.sql.exec('SELECT channel_id, revoked FROM channels').toArray())).toEqual([{ channel_id: 'p1', revoked: 1 }]);
+    expect((await post('reset')).status).toBe(200);
+    await expectRefusal((await connect('desktop')).res, 429, 'route_frame_limit');
+  });
+
+  it('leaves other routes alone', async () => {
+    const capped = await setUp();
+    await capped.connect('desktop');
+    await capped.frames(20_000);
+    const other = await setUp();
+    expect((await other.connect('desktop')).res.status).toBe(101);
+  });
+
+  it.each(['awake', 'after a sleep'])('forwards nothing from a socket it closed, %s', async (when) => {
+    const { stub, connect } = await setUp();
+    const desktop = await connect('desktop');
+    const phone = await connect('phone');
+    phone.res.webSocket!.send(new Uint8Array([1]));
+    await vi.waitFor(() => expect(desktop.received).toHaveLength(2)); // open, data
+    phone.res.webSocket!.send('text');
+    await vi.waitFor(() => expect(phone.closes).toEqual([1003]));
+    await vi.waitFor(() => expect(desktop.received).toHaveLength(3)); // close
+    if (when !== 'awake') await evictDurableObject(stub);
+    const seen = await runInDurableObject(stub, (instance) => vi.spyOn(instance, 'webSocketMessage'));
+    phone.res.webSocket!.send(new Uint8Array([2]));
+    await vi.waitFor(() => expect(seen).toHaveBeenCalled());
+    await runInDurableObject(stub, () => undefined);
+    expect(desktop.received).toHaveLength(3);
   });
 });
 

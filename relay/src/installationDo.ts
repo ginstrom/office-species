@@ -16,9 +16,12 @@ import {
   type Refusal,
   type RouteCounts,
   extendedExpiry,
+  frameRefusal,
   nextExpiryCheck,
+  readLimits,
   socketRefusal,
   takeChange,
+  takeFrames,
   takeHandshake
 } from './admission';
 import type { RelayEnv } from './env';
@@ -98,6 +101,11 @@ export class InstallationDO extends DurableObject<RelayEnv> {
   private registered = false;
   /** Sockets whose dropped frames were logged once already. */
   private dropLogged = new WeakSet<WebSocket>();
+  /**
+   * Frames until the next 500 are written down. Sleeping loses it, so each wake starts at a random point:
+   * on average every frame then counts for one, however short the wakes.
+   */
+  private framesToCount = 1 + Math.floor(Math.random() * ADMISSION.framesPerCount);
   private rateWindows = new Map<WebSocket, { sec: number; count: number }>();
 
   constructor(ctx: DurableObjectState, env: RelayEnv) {
@@ -143,7 +151,10 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     `);
   }
 
-  /** Rebuilds the in-memory channel-to-WebSocket map from hibernated sockets: the newest per channel. */
+  /**
+   * Rebuilds the in-memory channel-to-WebSocket map from hibernated sockets: the newest per channel. Not one
+   * the relay has closed: until its client closes back it is still listed, and still delivers frames.
+   */
   rebuildChannelMap(): number {
     this.socketsByChannel.clear();
     const newestFirst = this.ctx.getWebSockets()
@@ -152,6 +163,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       .sort((a, b) => b.att.connection - a.att.connection);
     for (const { ws, att } of newestFirst) {
       this.lastConnection = Math.max(this.lastConnection, att.connection);
+      if (ws.readyState !== WebSocket.OPEN) continue;
       if (this.socketsByChannel.has(att.channelId)) {
         this.closeSocketSafely(ws, 4001, 'superseded');
       } else {
@@ -183,7 +195,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
 
   private readCounts(): RouteCounts {
     const row = this.ctx.storage.sql.exec<{ json: string }>('SELECT json FROM counts WHERE id = 1').toArray()[0];
-    return row ? (JSON.parse(row.json) as RouteCounts) : NO_COUNTS;
+    return row ? { ...NO_COUNTS, ...(JSON.parse(row.json) as Partial<RouteCounts>) } : NO_COUNTS;
   }
 
   /** One row, whatever changed. Stored, so that sleeping doesn't reset the caps. */
@@ -451,6 +463,13 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       return jsonResponse({ error: 'unauthorized' }, 401);
     }
 
+    // A browser can't read why a handshake was refused, but it can read this.
+    const refusal = frameRefusal(this.readCounts(), readLimits(this.env), now);
+    if (refusal) {
+      emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
+      return refusalResponse(refusal);
+    }
+
     const signed = await signTicket(this.env.TICKET_SIGNING_KEY, {
       routeId,
       role: 'phone',
@@ -646,12 +665,33 @@ export class InstallationDO extends DurableObject<RelayEnv> {
 
   /** Holds each channel to its own sockets and handshakes, so that none can use up another's. */
   private refuseConnection(role: TicketRole, channelId: string): Refusal | null {
-    const tooMany = socketRefusal(role, this.ctx.getWebSockets(`ch:${channelId}`).length);
-    if (tooMany) return tooMany;
-    const taken = takeHandshake(this.readCounts(), role, channelId, Date.now());
+    const counts = this.readCounts();
+    const now = Date.now();
+    const refusal =
+      frameRefusal(counts, readLimits(this.env), now) ??
+      socketRefusal(role, this.ctx.getWebSockets(`ch:${channelId}`).length);
+    if (refusal) return refusal;
+    const taken = takeHandshake(counts, role, channelId, now);
     if (!taken.ok) return taken.refusal;
     this.writeCounts(taken.counts);
     return null;
+  }
+
+  /** Counts a frame. False when it used up the route's day, and with it closed every socket. */
+  private countFrame(): boolean {
+    this.framesToCount -= 1;
+    if (this.framesToCount > 0) return true;
+    this.framesToCount = ADMISSION.framesPerCount;
+    const now = Date.now();
+    const counts = takeFrames(this.readCounts(), ADMISSION.framesPerCount, now);
+    this.writeCounts(counts);
+    if (!frameRefusal(counts, readLimits(this.env), now)) return true;
+    const closedCount = this.socketsByChannel.size;
+    for (const ws of this.socketsByChannel.values()) this.closeSocketSafely(ws, 4029, 'daily frame limit');
+    this.socketsByChannel.clear();
+    this.rateWindows.clear();
+    emitMetric('route_frame_limit', { outcome: 'rejected', closedCount });
+    return false;
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
@@ -666,6 +706,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     }
     // Superseded, dropped or revoked, with frames still on their way.
     if (this.socketsByChannel.get(att.channelId) !== ws) return;
+    if (!this.countFrame()) return;
 
     if (typeof message === 'string') {
       this.dropSocket(ws, att.channelId, att.role, 1003, 'binary frames required');

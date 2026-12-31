@@ -24,6 +24,7 @@ export const ADMISSION = {
   registrationsPerHour: 5,
   registrationsPerAddressPerDay: 20,
   registrationsPerNetworkPerDay: 40,
+  framesPerRoutePerDay: 20_000,
   requestsPerDay: 100_000,
   rowsPerDay: 100_000,
   warnAtPercent: [50, 75, 90],
@@ -32,7 +33,9 @@ export const ADMISSION = {
   /** One request, or row written, in this many reports itself, and stands for all of them. */
   sampleEvery: 50,
   /** Cloudflare counts this many incoming WebSocket messages as one object request. */
-  messagesPerRequest: 20
+  messagesPerRequest: 20,
+  /** A route writes down its frames in steps of so many, one row each. */
+  framesPerCount: 500
 } as const;
 
 const SECOND_MS = 1_000;
@@ -51,6 +54,7 @@ export type RefusalError =
   | 'route_handshake_limit'
   | 'route_socket_limit'
   | 'route_change_limit'
+  | 'route_frame_limit'
   | 'pairing_disabled';
 
 export interface Refusal {
@@ -66,6 +70,7 @@ export interface AdmissionLimits {
   registrationsPerAddressPerDay: number;
   /** Per IPv6 /48. */
   registrationsPerNetworkPerDay: number;
+  framesPerRoutePerDay: number;
   requestsPerDay: number;
   rowsPerDay: number;
 }
@@ -90,10 +95,11 @@ interface ChannelCounts {
 export interface RouteCounts {
   day: string;
   changes: number;
+  frames: number;
   channels: readonly ChannelCounts[];
 }
 
-export const NO_COUNTS: RouteCounts = { day: '', changes: 0, channels: [] };
+export const NO_COUNTS: RouteCounts = { day: '', changes: 0, frames: 0, channels: [] };
 
 export const UNAVAILABLE: Refusal = { status: 503, error: 'registration_unavailable', retryAfterSec: 60 };
 export const PAIRING_DISABLED: Refusal = { status: 503, error: 'pairing_disabled', retryAfterSec: 3600 };
@@ -122,6 +128,7 @@ export function readLimits(vars: {
   REGISTRATION_HOURLY_LIMIT_PER_ADDRESS?: string;
   REGISTRATION_DAILY_LIMIT_PER_ADDRESS?: string;
   REGISTRATION_DAILY_LIMIT_PER_IPV6_48?: string;
+  ROUTE_DAILY_FRAME_LIMIT?: string;
   DAILY_REQUEST_ALLOWANCE?: string;
   DAILY_ROWS_WRITTEN_ALLOWANCE?: string;
 }): AdmissionLimits {
@@ -134,6 +141,7 @@ export function readLimits(vars: {
     registrationsPerNetworkPerDay: wholeNumber(
       vars.REGISTRATION_DAILY_LIMIT_PER_IPV6_48, 1, ADMISSION.registrationsPerNetworkPerDay
     ),
+    framesPerRoutePerDay: wholeNumber(vars.ROUTE_DAILY_FRAME_LIMIT, 1, ADMISSION.framesPerRoutePerDay),
     requestsPerDay: wholeNumber(vars.DAILY_REQUEST_ALLOWANCE, 1, ADMISSION.requestsPerDay),
     rowsPerDay: wholeNumber(vars.DAILY_ROWS_WRITTEN_ALLOWANCE, 1, ADMISSION.rowsPerDay)
   };
@@ -195,7 +203,7 @@ function countsAt(counts: RouteCounts, now: number): RouteCounts {
   const day = utcDay(now);
   if (counts.day === day) return counts;
   const running = counts.channels.filter((c) => now >= c.startedAt && now < c.startedAt + MINUTE_MS);
-  return { day, changes: 0, channels: running.map((c) => ({ ...c, today: 0 })) };
+  return { day, changes: 0, frames: 0, channels: running.map((c) => ({ ...c, today: 0 })) };
 }
 
 /** Counts a handshake of a channel, or refuses it and counts nothing. */
@@ -235,6 +243,17 @@ export function takeChange(before: RouteCounts, now: number): Counted {
     return { ok: false, refusal: { status: 429, error: 'route_change_limit', retryAfterSec: secondsToNextDay(now) } };
   }
   return { ok: true, counts: { ...counts, changes: counts.changes + 1 } };
+}
+
+export function takeFrames(before: RouteCounts, frames: number, now: number): RouteCounts {
+  const counts = countsAt(before, now);
+  return { ...counts, frames: counts.frames + frames };
+}
+
+/** Once a route has used its frames, nothing of it may connect until the next UTC day. */
+export function frameRefusal(counts: RouteCounts, limits: AdmissionLimits, now: number): Refusal | null {
+  if (countsAt(counts, now).frames < limits.framesPerRoutePerDay) return null;
+  return { status: 429, error: 'route_frame_limit', retryAfterSec: secondsToNextDay(now) };
 }
 
 /** `openOrClosing` counts the sockets of the one channel. */

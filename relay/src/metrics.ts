@@ -8,6 +8,7 @@ export type RelayMetricEvent =
   | 'frames_sampled'
   | 'frame_dropped'
   | 'rate_limited'
+  | 'route_frame_limit'
   | 'frame_oversized'
   | 'slow_consumer'
   | 'channel_revoked'
