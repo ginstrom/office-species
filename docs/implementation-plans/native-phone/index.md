@@ -25,6 +25,9 @@
 - **The rest:** the 20 other test files that touch the phone's pairing, relay or sessions pass (750 tests), as do the typecheck, both builds and the license check. 
 - **What the wrapper adds,** because `salty-crypto` leaves it to the caller: key lengths, whose turn it is, one kind of error, wiping of keys, and a limit of 2^31 - 1 messages. Its counter leaves the standard's sequence after that.
 - **Open:** Noise limits a message to 65,535 bytes, and the relay allows 262,144. The code before this did too. Split larger messages in phase 2, while the wire format can still change.
+  - **Why it can't wait longer:** ordinary offices already exceed one relay frame. The relay session measured 10 agents with 100 finished jobs: 182 KB at one piece per job, 330 KB at three and 699 KB at eight.
+  - **Until then,** the desktop leaves out the oldest finished jobs and sends how many as `office.left`. The apps should show it. Approvals are never left out, so about 16 of the largest would still not fit.
+  - **Cost:** each part counts toward the relay's daily frame limits.
 
 ### native-02 and native-03: the test app
 
@@ -49,9 +52,33 @@
 | Approval key after a new fingerprint is enrolled | no prompt, "Key permanently invalidated"; `isKeyValid` says false |
 
 - **For the app:** call `isKeyValid` before an approval. When it says false, the phone has to be paired again before it can approve.
-- **Open:** all of this on a real Android phone and a real iPhone, with timings and key levels.
+- **For the app:** sign with the identity key through `sign`, never `signWithOptions`. In the iPhone simulator the second one asks for the passcode even for a key that needs no prompt.
+
+**Results on a Pixel 8, Android 17, release build**
+
+| Check | Result |
+| --- | --- |
+| Where the keys are | both in StrongBox |
+| Approval prompt | enforced by the hardware, biometrics only, ends when a fingerprint is added |
+| Pairing, both ends on the phone | 163 ms, the first 170 ms |
+| Reconnecting, both ends on the phone | 159 ms |
+| Encrypt and decrypt 200 KB | 66 ms |
+| One approval with a real fingerprint | signed, and Node accepts it |
+
+**iPhone 17 simulator, iOS 27.2:** pairs, reconnects and signs the session without a prompt. Its keys are in software.
+
+- **Open:** a second approval, Cancel and a new fingerprint on the Pixel, and everything on a real iPhone.
 
 ### native-04: push gateway
 
 - Signing and sealing with `jose`, measured in Node on a Mac: 0.2 ms to seal a push handle, 0.1 ms to open one, 0.1 ms for Apple's token and 1.4 ms for Google's. The free plan allows 10 ms.
-- **Open:** all of it on a deployed Worker, and whether Apple answers one.
+- **A deployed Worker reaches both services.** With throwaway keys, Apple answered 403 `InvalidProviderToken` and Google 400 `invalid_grant`. The test is in `mobile/phase1/push`.
+- **CPU on the deployed Worker,** 10 requests each, Cloudflare's own numbers: Apple 1 to 13 ms, Google 2 to 10 ms, all successful. Cold starts are the slow ones, and are close to the free plan's 10 ms.
+- **For the gateway:** keep Apple's and Google's tokens in memory until they run out. Don't sign one for each notification.
+- **Open:** a real notification on each phone. It needs an Apple push key and a Firebase project.
+
+### native-05: relay on staging
+
+- `office-species-relay-staging` is deployed at `relay-staging.officespecies.com`.
+- **Reconnect test:** 5 desktops with 2 phones each, all dropped at once. All 15 came back, the last after 5.2 s, and the limits held.
+- **Open:** whether the relay sleeps while phones are connected and idle, and what a day costs.

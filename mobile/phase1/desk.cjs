@@ -1,7 +1,7 @@
 'use strict';
 /**
  * Stands in for the desktop in phase 1: pairs, reconnects and checks the phone's signatures, with the desktop's own
- * noise.ts and Node's crypto. Listens on this computer only. For a phone on USB or adb: adb reverse tcp:8799 tcp:8799
+ * noise.ts and Node's crypto. Listens on this computer only, unless HOST says otherwise. For a phone on USB or adb: adb reverse tcp:8799 tcp:8799
  */
 const crypto = require('node:crypto');
 // The desktop's own copy: React Native brings an older one.
@@ -16,7 +16,7 @@ const verify = (key, data, signature) => crypto.verify('sha256', data,
 const curve = (key) => crypto.createPublicKey({ key: Buffer.from(key, 'base64'), format: 'der', type: 'spki' }).asymmetricKeyDetails.namedCurve;
 
 const desktop = noise.generateStaticKeyPair();
-const server = new WebSocketServer({ host: '127.0.0.1', port: Number(process.env.PORT ?? 8799) });
+const server = new WebSocketServer({ host: process.env.HOST ?? '127.0.0.1', port: Number(process.env.PORT ?? 8799) });
 server.on('listening', () => say('listening', server.address()));
 
 server.on('connection', (socket, request) => {

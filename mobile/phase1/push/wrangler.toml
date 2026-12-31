@@ -1,0 +1,10 @@
+# Phase 1 only: can a Worker reach Apple's and Google's push services, and what does the signing cost?
+# Delete it afterwards: npx wrangler delete
+name = "office-species-push-test"
+main = "worker.mjs"
+compatibility_date = "2026-01-01"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false

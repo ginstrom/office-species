@@ -1,5 +1,5 @@
 import {
-  BiometricStrength, createKeysWithOptions, InputEncoding, isKeyValid, isSensorAvailable, signWithOptions
+  BiometricStrength, createKeysWithOptions, InputEncoding, isKeyValid, isSensorAvailable, sign, signWithOptions
 } from '@sbaiahmed1/react-native-biometrics';
 import { requireNativeModule } from 'expo';
 import { useEffect, useRef, useState } from 'react';
@@ -10,7 +10,8 @@ import {
 import { statement } from './phase1/statement.cjs';
 
 /** Phase 1 only: it answers whether the design's assumptions hold on a real phone. The app itself comes later. */
-const DESK = 'ws://localhost:8799';
+// A real iPhone needs the computer's address, set when the app is built.
+const DESK = process.env.EXPO_PUBLIC_DESK ?? 'ws://localhost:8799';
 const IDENTITY = 'office-species-identity';
 const AUTHORIZE = 'office-species-authorize';
 const ACTION = 'Bash\n/Users/me/project\ngit push';
@@ -121,7 +122,8 @@ export default function App() {
           }
           link.current = { send, session };
           send({ t: 'report', report: { os: Platform.OS, version: Platform.Version, dev: __DEV__, timing, sensor, levels } });
-          const signed = await signWithOptions({
+          // signWithOptions would ask for the passcode in the iPhone simulator, even for a key without a prompt.
+          const signed = await sign({
             keyAlias: IDENTITY, data: base64(statement('identity', session.handshakeHash, '')), inputEncoding: InputEncoding.Base64
           });
           log(`Identity signature: ${signed.success ? 'made without a prompt' : JSON.stringify(signed)}`);
