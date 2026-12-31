@@ -166,3 +166,34 @@ describe('when the desktop goes away', () => {
     expect([revoked.closes, phone.closes]).toEqual([[4003], [4004]]);
   });
 });
+
+describe('when a phone or pairing goes away', () => {
+  const kinds = (desktop: Client) => desktop.received.map((b) => decodeRelayFrame(b)?.kind);
+  const cases = (['phone', 'pair'] as const).flatMap((role) => [[role, 'awake'], [role, 'asleep']] as const);
+
+  it.each(cases)('tells the desktop once that a %s closed, %s', async (role, state) => {
+    const route = await setUp();
+    const desktop = await route.connect('desktop');
+    const other = await route.connect(role, role === 'phone' ? 'p1' : 'pair');
+    await vi.waitFor(() => expect(kinds(desktop)).toEqual(['open']));
+    if (state === 'asleep') await evictDurableObject(route.stub);
+    // Not through heard(), which would wake the object first.
+    other.ws.close(1000);
+    await vi.waitFor(() => expect(kinds(desktop)).toEqual(['open', 'close']));
+    const [opened, closed] = desktop.received.map((b) => decodeRelayFrame(b));
+    expect(closed).toEqual({ ...opened, kind: 'close' });
+    expect(desktop.closes).toEqual([]);
+  });
+
+  it.each(['awake', 'asleep'])('says nothing more of a phone that replaced its socket, %s', async (state) => {
+    const route = await setUp();
+    const desktop = await route.connect('desktop');
+    const old = await route.connect('phone', 'p1');
+    const phone = await route.connect('phone', 'p1');
+    await vi.waitFor(() => expect(old.closes).toEqual([4001]));
+    if (state === 'asleep') await evictDurableObject(route.stub);
+    await route.heard('webSocketClose', () => old.ws.close(1000));
+    await expectConnected(phone, desktop);
+    expect(kinds(desktop)).toEqual(['open', 'open', 'data']);
+  });
+});

@@ -849,8 +849,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     const att = ws.deserializeAttachment() as SocketAttachment | null;
     if (!att) return;
     const current = this.socketsByChannel.get(att.channelId);
-    // A desktop whose close woke the object is no longer open, so the rebuilt map doesn't have it.
-    const closedAsleep = att.role === 'desktop' && !current && !att.ended;
+    // A socket whose close woke the object is no longer open, so the rebuilt map doesn't have it.
+    const closedAsleep = !current && !att.ended;
     this.markEnded(ws);
     if (current === ws || closedAsleep) {
       this.socketsByChannel.delete(att.channelId);
