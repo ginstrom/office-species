@@ -201,8 +201,18 @@ export class ControlRegistry {
     return { deny: false };
   }
 
-  /** Put back a steer whose hook reply could not be written, first in line again. */
-  returnSteer(id: string, text: string, note = ++this.notes): void { this.change(id, () => { this.ensure(id).steerQueue.unshift({ note, text }); }); }
+  /** Put back a steer whose hook reply could not be written, ahead of the notes queued after it. One that is back
+   *  already stays as it is, and one that may not go any more is dropped. */
+  returnSteer(id: string, text: string, note?: number): void {
+    this.change(id, () => {
+      const q = this.ensure(id).steerQueue;
+      if (note === undefined) { q.unshift({ note: ++this.notes, text }); return; }
+      if (q.some((n) => n.note === note)) return;
+      if (!this.mayGo(note)) { this.drop([{ note, text }]); return; }
+      const later = q.findIndex((n) => n.note > note);
+      q.splice(later < 0 ? q.length : later, 0, { note, text });
+    });
+  }
 
   /** Dequeue one pending steer note for delivery, or undefined. Those that may not go any more are dropped. */
   takeNote(id: string): SteerNote | undefined {

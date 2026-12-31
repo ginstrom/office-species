@@ -263,13 +263,13 @@ export function createCommandGate(deps: GateDeps): CommandGate {
   }
 
   const stops = [
-    office.onLanded(({ agentId, what, note }) => {
+    office.onLanded(({ agentId, what, note, unsure }) => {
       for (const [key, w] of [...waiting]) {
         if (w.agent !== agentId || w.what !== what) continue;
         if (w.what === 'steer') {
           if (w.queued.note !== note) continue;
           w.queued.arrived();
-          finish(key, applied, w.quiet);
+          finish(key, unsure ? { stage: 'unknown' } : applied, w.quiet);
           continue;
         }
         if (waitingInvalidated(key, w)) continue;
