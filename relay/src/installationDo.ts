@@ -1,0 +1,729 @@
+import { DurableObject } from 'cloudflare:workers';
+import { PHONE_LIMITS } from '../../src/shared/phone/limits';
+import {
+  PAIR_CHANNEL_ID,
+  RELAY_HEARTBEAT_PING,
+  RELAY_HEARTBEAT_PONG,
+  RELAY_SUBPROTOCOL,
+  decodeRelayFrame,
+  encodeRelayFrame
+} from '../../src/shared/phone/relayProtocol';
+import type { RelayEnv } from './env';
+import { emitMetric } from './metrics';
+import {
+  CHANNEL_ID_RE,
+  DESKTOP_CHANNEL_ID,
+  DESKTOP_TOKEN_TTL_MS,
+  ROUTE_ID_RE,
+  SHA256_HEX_RE,
+  type TicketRole,
+  constantTimeEqual,
+  isValidChannelForRole,
+  randomBase64Url,
+  sha256Hex,
+  signTicket
+} from './tickets';
+
+export const PHONE_MAX_FRAMES_PER_SEC = 30;
+export const DESKTOP_MAX_FRAMES_PER_SEC = 120;
+
+interface SocketAttachment {
+  role: TicketRole;
+  channelId: string;
+  issuedAt: number;
+}
+
+interface InstallationRow {
+  route_id: string;
+  desktop_token_hash: string;
+  expires_at: number;
+}
+
+interface ChannelRow {
+  channel_id: string;
+  renewal_token_hash: string | null;
+  revoked: number;
+}
+
+const textEncoder = new TextEncoder();
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8' }
+  });
+}
+
+function toUint8Array(message: ArrayBuffer | ArrayBufferView): Uint8Array {
+  if (message instanceof ArrayBuffer) {
+    return new Uint8Array(message);
+  }
+  return new Uint8Array(message.buffer, message.byteOffset, message.byteLength);
+}
+
+export class InstallationDO extends DurableObject<RelayEnv> {
+  private socketsByChannel = new Map<string, WebSocket>();
+  private rateWindows = new Map<WebSocket, { sec: number; count: number }>();
+
+  constructor(ctx: DurableObjectState, env: RelayEnv) {
+    super(ctx, env);
+    this.ctx.setWebSocketAutoResponse(
+      new WebSocketRequestResponsePair(RELAY_HEARTBEAT_PING, RELAY_HEARTBEAT_PONG)
+    );
+    this.ctx.blockConcurrencyWhile(async () => {
+      this.initSchema();
+      this.rebuildChannelMap();
+    });
+  }
+
+  private initSchema(): void {
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS installation (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        route_id TEXT NOT NULL,
+        desktop_token_hash TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS channels (
+        channel_id TEXT PRIMARY KEY,
+        renewal_token_hash TEXT,
+        revoked INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        revoked_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS used_invites (
+        code_hash TEXT PRIMARY KEY,
+        used_at INTEGER NOT NULL
+      );
+    `);
+  }
+
+  /** Rebuilds the in-memory channel-to-WebSocket map from hibernated sockets. */
+  rebuildChannelMap(): number {
+    this.socketsByChannel.clear();
+    const sockets = this.ctx.getWebSockets();
+    for (const ws of sockets) {
+      const att = ws.deserializeAttachment() as SocketAttachment | null;
+      if (!att || typeof att.channelId !== 'string' || typeof att.role !== 'string') continue;
+      if (!isValidChannelForRole(att.role, att.channelId)) continue;
+      const existing = this.socketsByChannel.get(att.channelId);
+      if (existing && existing !== ws) {
+        try {
+          existing.close(4001, 'superseded');
+        } catch {
+          // ignore close errors on stale sockets
+        }
+      }
+      this.socketsByChannel.set(att.channelId, ws);
+    }
+    return this.socketsByChannel.size;
+  }
+
+  /** Returns active channel IDs currently tracked from hibernated/live sockets (for diagnostics/tests). */
+  getActiveChannels(): string[] {
+    return Array.from(this.socketsByChannel.keys());
+  }
+
+  private getInstallation(): InstallationRow | null {
+    const rows = this.ctx.storage.sql
+      .exec('SELECT route_id, desktop_token_hash, expires_at FROM installation WHERE id = 1')
+      .toArray() as unknown as InstallationRow[];
+    return rows.length > 0 ? rows[0] : null;
+  }
+
+  private async verifyDesktopToken(routeId: string, token: string): Promise<InstallationRow | null> {
+    const inst = this.getInstallation();
+    if (!inst || inst.route_id !== routeId) return null;
+    if (inst.expires_at <= Date.now()) return null;
+    const tokenHash = await sha256Hex(token);
+    if (!constantTimeEqual(tokenHash, inst.desktop_token_hash)) return null;
+    return inst;
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (request.method === 'POST' && url.pathname === '/internal/consume-invite') {
+      return this.handleConsumeInvite(request);
+    }
+    if (request.method === 'POST' && url.pathname === '/internal/init') {
+      return this.handleInit(request);
+    }
+    if (request.method === 'POST' && url.pathname === '/internal/tickets') {
+      return this.handleMintTicket(request);
+    }
+    if (request.method === 'POST' && url.pathname === '/internal/revoke') {
+      return this.handleRevoke(request);
+    }
+    if (request.method === 'POST' && url.pathname === '/internal/reset') {
+      return this.handleReset(request);
+    }
+    if (request.method === 'GET' && url.pathname === '/internal/ws') {
+      return this.handleWebSocketUpgrade(request);
+    }
+    return jsonResponse({ error: 'not_found' }, 404);
+  }
+
+  private async handleConsumeInvite(request: Request): Promise<Response> {
+    const body = (await request.json()) as { codeHash?: string };
+    const codeHash = body.codeHash;
+    if (!codeHash || !SHA256_HEX_RE.test(codeHash)) {
+      return jsonResponse({ error: 'invalid_invite' }, 400);
+    }
+    const existing = this.ctx.storage.sql
+      .exec('SELECT code_hash FROM used_invites WHERE code_hash = ?', codeHash)
+      .toArray();
+    if (existing.length > 0) {
+      return jsonResponse({ error: 'invite_used' }, 409);
+    }
+    this.ctx.storage.sql.exec(
+      'INSERT INTO used_invites (code_hash, used_at) VALUES (?, ?)',
+      codeHash,
+      Date.now()
+    );
+    return jsonResponse({ ok: true });
+  }
+
+  private async handleInit(request: Request): Promise<Response> {
+    const body = (await request.json()) as {
+      routeId?: string;
+      desktopTokenHash?: string;
+      expiresAt?: number;
+    };
+    if (
+      !body.routeId ||
+      !ROUTE_ID_RE.test(body.routeId) ||
+      !body.desktopTokenHash ||
+      !SHA256_HEX_RE.test(body.desktopTokenHash) ||
+      typeof body.expiresAt !== 'number' ||
+      !Number.isSafeInteger(body.expiresAt)
+    ) {
+      return jsonResponse({ error: 'invalid_init' }, 400);
+    }
+    if (this.getInstallation()) {
+      return jsonResponse({ error: 'already_initialized' }, 409);
+    }
+    const now = Date.now();
+    this.ctx.storage.sql.exec(
+      `INSERT INTO installation (id, route_id, desktop_token_hash, expires_at, created_at, updated_at)
+       VALUES (1, ?, ?, ?, ?, ?)`,
+      body.routeId,
+      body.desktopTokenHash,
+      body.expiresAt,
+      now,
+      now
+    );
+    return jsonResponse({ ok: true }, 201);
+  }
+
+  private async handleMintTicket(request: Request): Promise<Response> {
+    const body = (await request.json()) as {
+      routeId?: string;
+      role?: TicketRole;
+      channelId?: string;
+      token?: string;
+      renewalTokenHash?: string;
+      fromOrigin?: boolean;
+      killSwitch?: boolean;
+    };
+    const { routeId, role, token } = body;
+    if (!routeId || !ROUTE_ID_RE.test(routeId) || !token) {
+      return jsonResponse({ error: 'invalid_request' }, 400);
+    }
+    if (role !== 'desktop' && role !== 'pair' && role !== 'phone') {
+      return jsonResponse({ error: 'invalid_role' }, 400);
+    }
+    const inst = this.getInstallation();
+    if (!inst || inst.route_id !== routeId) {
+      emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unknown_route' });
+      return jsonResponse({ error: 'unknown_route' }, 404);
+    }
+
+    const now = Date.now();
+    const tokenHash = await sha256Hex(token);
+    const isDesktop =
+      !body.fromOrigin &&
+      inst.expires_at > now &&
+      constantTimeEqual(tokenHash, inst.desktop_token_hash);
+
+    if (isDesktop) {
+      if (role === 'desktop') {
+        const signed = await signTicket(this.env.TICKET_SIGNING_KEY, {
+          routeId,
+          role: 'desktop',
+          channelId: DESKTOP_CHANNEL_ID
+        });
+        emitMetric('ticket_mint', { role: 'desktop', outcome: 'ok' });
+        return jsonResponse({ ...signed, role: 'desktop', channelId: DESKTOP_CHANNEL_ID });
+      }
+      if (role === 'pair') {
+        if (body.killSwitch) {
+          emitMetric('kill_switch_blocked', { role: 'pair', outcome: 'rejected', reason: 'kill_switch' });
+          return jsonResponse({ error: 'pairing_disabled' }, 503);
+        }
+        const signed = await signTicket(this.env.TICKET_SIGNING_KEY, {
+          routeId,
+          role: 'pair',
+          channelId: PAIR_CHANNEL_ID
+        });
+        emitMetric('ticket_mint', { role: 'pair', outcome: 'ok' });
+        return jsonResponse({ ...signed, role: 'pair', channelId: PAIR_CHANNEL_ID });
+      }
+
+      // role === 'phone' minted by desktop
+      const channelId = body.channelId ?? randomBase64Url(12);
+      if (!isValidChannelForRole('phone', channelId)) {
+        return jsonResponse({ error: 'invalid_channel' }, 400);
+      }
+      if (body.renewalTokenHash !== undefined && !SHA256_HEX_RE.test(body.renewalTokenHash)) {
+        return jsonResponse({ error: 'invalid_renewal_hash' }, 400);
+      }
+
+      const existingRows = this.ctx.storage.sql
+        .exec('SELECT channel_id, renewal_token_hash, revoked FROM channels WHERE channel_id = ?', channelId)
+        .toArray() as unknown as ChannelRow[];
+
+      let issuedRenewalToken: string | undefined;
+      if (existingRows.length > 0) {
+        const existing = existingRows[0];
+        if (existing.revoked !== 0) {
+          emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_revoked' });
+          return jsonResponse({ error: 'channel_revoked' }, 403);
+        }
+        if (body.renewalTokenHash) {
+          this.ctx.storage.sql.exec(
+            'UPDATE channels SET renewal_token_hash = ? WHERE channel_id = ?',
+            body.renewalTokenHash,
+            channelId
+          );
+        }
+      } else {
+        const countRows = this.ctx.storage.sql
+          .exec('SELECT COUNT(*) AS cnt FROM channels WHERE revoked = 0')
+          .toArray() as unknown as Array<{ cnt: number }>;
+        if ((countRows[0]?.cnt ?? 0) >= PHONE_LIMITS.phones) {
+          emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_limit_reached' });
+          return jsonResponse({ error: 'channel_limit_reached' }, 409);
+        }
+        let storedHash: string;
+        if (body.renewalTokenHash) {
+          storedHash = body.renewalTokenHash;
+        } else {
+          issuedRenewalToken = randomBase64Url(32);
+          storedHash = await sha256Hex(issuedRenewalToken);
+        }
+        this.ctx.storage.sql.exec(
+          'INSERT INTO channels (channel_id, renewal_token_hash, revoked, created_at) VALUES (?, ?, 0, ?)',
+          channelId,
+          storedHash,
+          now
+        );
+      }
+
+      const signed = await signTicket(this.env.TICKET_SIGNING_KEY, {
+        routeId,
+        role: 'phone',
+        channelId
+      });
+      emitMetric('ticket_mint', { role: 'phone', outcome: 'ok' });
+      return jsonResponse({
+        ...signed,
+        role: 'phone',
+        channelId,
+        ...(issuedRenewalToken ? { renewalToken: issuedRenewalToken } : {})
+      });
+    }
+
+    // Renewal flow authenticated by phone's channel renewal token
+    if (role !== 'phone') {
+      emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unauthorized' });
+      return jsonResponse({ error: 'unauthorized' }, 401);
+    }
+    const channelId = body.channelId;
+    if (!channelId || !isValidChannelForRole('phone', channelId)) {
+      emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'invalid_channel' });
+      return jsonResponse({ error: 'invalid_channel' }, 400);
+    }
+    const rows = this.ctx.storage.sql
+      .exec('SELECT channel_id, renewal_token_hash, revoked FROM channels WHERE channel_id = ?', channelId)
+      .toArray() as unknown as ChannelRow[];
+    if (rows.length === 0) {
+      emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'unknown_channel' });
+      return jsonResponse({ error: 'unauthorized' }, 401);
+    }
+    const ch = rows[0];
+    if (ch.revoked !== 0) {
+      emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_revoked' });
+      return jsonResponse({ error: 'channel_revoked' }, 403);
+    }
+    if (!ch.renewal_token_hash || !constantTimeEqual(tokenHash, ch.renewal_token_hash)) {
+      emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'invalid_renewal_token' });
+      return jsonResponse({ error: 'unauthorized' }, 401);
+    }
+
+    const signed = await signTicket(this.env.TICKET_SIGNING_KEY, {
+      routeId,
+      role: 'phone',
+      channelId
+    });
+    emitMetric('ticket_mint', { role: 'phone', outcome: 'ok' });
+    return jsonResponse({ ...signed, role: 'phone', channelId });
+  }
+
+  private async handleRevoke(request: Request): Promise<Response> {
+    const body = (await request.json()) as { routeId?: string; channelId?: string; token?: string };
+    if (!body.routeId || !body.channelId || !body.token) {
+      return jsonResponse({ error: 'invalid_request' }, 400);
+    }
+    const inst = await this.verifyDesktopToken(body.routeId, body.token);
+    if (!inst) {
+      return jsonResponse({ error: 'unauthorized' }, 401);
+    }
+    if (!CHANNEL_ID_RE.test(body.channelId) || body.channelId === DESKTOP_CHANNEL_ID) {
+      return jsonResponse({ error: 'invalid_channel' }, 400);
+    }
+
+    const now = Date.now();
+    if (body.channelId !== PAIR_CHANNEL_ID) {
+      const existing = this.ctx.storage.sql
+        .exec('SELECT channel_id FROM channels WHERE channel_id = ?', body.channelId)
+        .toArray();
+      if (existing.length > 0) {
+        this.ctx.storage.sql.exec(
+          'UPDATE channels SET revoked = 1, renewal_token_hash = NULL, revoked_at = ? WHERE channel_id = ?',
+          now,
+          body.channelId
+        );
+      } else {
+        this.ctx.storage.sql.exec(
+          'INSERT INTO channels (channel_id, renewal_token_hash, revoked, created_at, revoked_at) VALUES (?, NULL, 1, ?, ?)',
+          body.channelId,
+          now,
+          now
+        );
+      }
+    }
+
+    let closedCount = 0;
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as SocketAttachment | null;
+      if (att && att.channelId === body.channelId) {
+        this.closeSocketSafely(ws, 4003, 'channel revoked');
+        this.rateWindows.delete(ws);
+        closedCount++;
+      }
+    }
+    this.socketsByChannel.delete(body.channelId);
+    if (closedCount > 0) {
+      this.notifyDesktopLifecycle(body.channelId, 'close');
+    }
+
+    emitMetric('channel_revoked', { outcome: 'ok', closedCount });
+    return jsonResponse({ ok: true, channelId: body.channelId, closedCount });
+  }
+
+  private async handleReset(request: Request): Promise<Response> {
+    const body = (await request.json()) as { routeId?: string; token?: string };
+    if (!body.routeId || !body.token) {
+      return jsonResponse({ error: 'invalid_request' }, 400);
+    }
+    const inst = await this.verifyDesktopToken(body.routeId, body.token);
+    if (!inst) {
+      return jsonResponse({ error: 'unauthorized' }, 401);
+    }
+
+    let closedCount = 0;
+    for (const ws of this.ctx.getWebSockets()) {
+      this.closeSocketSafely(ws, 4004, 'installation reset');
+      closedCount++;
+    }
+    this.socketsByChannel.clear();
+    this.rateWindows.clear();
+    this.ctx.storage.sql.exec('DELETE FROM channels');
+
+    const newDesktopToken = randomBase64Url(32);
+    const newHash = await sha256Hex(newDesktopToken);
+    const now = Date.now();
+    const expiresAt = now + DESKTOP_TOKEN_TTL_MS;
+    this.ctx.storage.sql.exec(
+      'UPDATE installation SET desktop_token_hash = ?, expires_at = ?, updated_at = ? WHERE id = 1',
+      newHash,
+      expiresAt,
+      now
+    );
+
+    emitMetric('installation_reset', { outcome: 'ok', closedCount });
+    return jsonResponse({
+      ok: true,
+      routeId: body.routeId,
+      desktopToken: newDesktopToken,
+      expiresAt
+    });
+  }
+
+  private handleWebSocketUpgrade(request: Request): Response {
+    const routeId = request.headers.get('X-Relay-Route-Id');
+    const role = request.headers.get('X-Relay-Role') as TicketRole | null;
+    const channelId = request.headers.get('X-Relay-Channel-Id');
+    const echoSubprotocol = request.headers.get('X-Relay-Echo-Subprotocol') === '1';
+
+    if (
+      !routeId ||
+      !ROUTE_ID_RE.test(routeId) ||
+      (role !== 'desktop' && role !== 'pair' && role !== 'phone') ||
+      !channelId ||
+      !isValidChannelForRole(role, channelId)
+    ) {
+      return jsonResponse({ error: 'invalid_upgrade_claims' }, 400);
+    }
+
+    const inst = this.getInstallation();
+    if (!inst || inst.route_id !== routeId) {
+      emitMetric('ws_connect_rejected', { role, outcome: 'rejected', reason: 'unknown_route', status: 404 });
+      return jsonResponse({ error: 'unknown_route' }, 404);
+    }
+
+    if (role === 'pair' && this.env.PAIRING_KILL_SWITCH === 'true') {
+      emitMetric('kill_switch_blocked', { role: 'pair', outcome: 'rejected', reason: 'kill_switch', status: 503 });
+      return jsonResponse({ error: 'pairing_disabled' }, 503);
+    }
+
+    if (role === 'phone') {
+      const rows = this.ctx.storage.sql
+        .exec('SELECT channel_id, revoked FROM channels WHERE channel_id = ?', channelId)
+        .toArray() as unknown as Array<{ channel_id: string; revoked: number }>;
+      if (rows.length === 0 || rows[0].revoked !== 0) {
+        emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: 'channel_revoked', status: 403 });
+        return jsonResponse({ error: 'channel_revoked' }, 403);
+      }
+      if (!this.socketsByChannel.has(channelId)) {
+        let activePhones = 0;
+        for (const ch of this.socketsByChannel.keys()) {
+          if (ch !== DESKTOP_CHANNEL_ID && ch !== PAIR_CHANNEL_ID) activePhones++;
+        }
+        if (activePhones >= PHONE_LIMITS.phones) {
+          emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: 'channel_limit_reached', status: 409 });
+          return jsonResponse({ error: 'channel_limit_reached' }, 409);
+        }
+      }
+    }
+
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+
+    const previous = this.socketsByChannel.get(channelId);
+    if (previous) {
+      this.closeSocketSafely(previous, 4001, 'superseded');
+      this.rateWindows.delete(previous);
+      this.socketsByChannel.delete(channelId);
+    }
+
+    const attachment: SocketAttachment = {
+      role,
+      channelId,
+      issuedAt: Date.now()
+    };
+    this.ctx.acceptWebSocket(server, [role, `ch:${channelId}`]);
+    server.serializeAttachment(attachment);
+    this.socketsByChannel.set(channelId, server);
+
+    emitMetric('ws_connect_accepted', { role, outcome: 'ok', status: 101 });
+
+    if (role === 'pair' || role === 'phone') {
+      this.notifyDesktopLifecycle(channelId, 'open');
+    } else {
+      for (const [chId, sock] of this.socketsByChannel.entries()) {
+        if (chId !== DESKTOP_CHANNEL_ID && sock !== server) {
+          this.notifyDesktopLifecycle(chId, 'open');
+        }
+      }
+    }
+
+    const headers = new Headers();
+    if (echoSubprotocol) {
+      headers.set('Sec-WebSocket-Protocol', RELAY_SUBPROTOCOL);
+    }
+    return new Response(null, { status: 101, webSocket: client, headers });
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const att = ws.deserializeAttachment() as SocketAttachment | null;
+    if (!att || !isValidChannelForRole(att.role, att.channelId)) {
+      this.closeSocketSafely(ws, 1008, 'missing attachment');
+      return;
+    }
+    if (!this.socketsByChannel.has(att.channelId)) {
+      this.socketsByChannel.set(att.channelId, ws);
+    }
+
+    if (typeof message === 'string') {
+      this.dropSocket(ws, att.channelId, att.role, 1003, 'binary frames required');
+      return;
+    }
+
+    const bytes = toUint8Array(message);
+    if (bytes.byteLength === 0 || bytes.byteLength > PHONE_LIMITS.relayFrameBytes) {
+      emitMetric('frame_oversized', { role: att.role, outcome: 'rejected', bytes: bytes.byteLength });
+      this.dropSocket(ws, att.channelId, att.role, 1009, 'frame size out of bounds');
+      return;
+    }
+
+    if (!this.consumeRateQuota(ws, att.role)) {
+      this.dropSocket(ws, att.channelId, att.role, 1008, 'rate limit exceeded');
+      return;
+    }
+
+    if (att.role === 'pair' || att.role === 'phone') {
+      const channelBytes = textEncoder.encode(att.channelId);
+      if (3 + channelBytes.byteLength + bytes.byteLength > PHONE_LIMITS.relayFrameBytes) {
+        emitMetric('frame_oversized', { role: att.role, outcome: 'rejected', bytes: bytes.byteLength });
+        this.dropSocket(ws, att.channelId, att.role, 1009, 'frame size out of bounds');
+        return;
+      }
+
+      const desktopWs = this.socketsByChannel.get(DESKTOP_CHANNEL_ID);
+      if (!desktopWs) {
+        emitMetric('frame_dropped', { role: att.role, reason: 'desktop_absent', bytes: bytes.byteLength });
+        return;
+      }
+      const outer = encodeRelayFrame({
+        channelId: att.channelId,
+        kind: 'data',
+        payload: bytes
+      });
+      if (this.safeSend(desktopWs, DESKTOP_CHANNEL_ID, 'desktop', outer)) {
+        emitMetric('frame_forwarded', { role: att.role, frames: 1, bytes: bytes.byteLength });
+      }
+      return;
+    }
+
+    // att.role === 'desktop'
+    const frame = decodeRelayFrame(bytes);
+    if (!frame || frame.channelId === DESKTOP_CHANNEL_ID) {
+      this.dropSocket(ws, att.channelId, att.role, 1002, 'malformed relay frame');
+      return;
+    }
+
+    const targetWs = this.socketsByChannel.get(frame.channelId);
+    if (!targetWs) {
+      emitMetric('frame_dropped', {
+        role: 'desktop',
+        reason: 'channel_absent',
+        bytes: frame.payload?.byteLength ?? 0
+      });
+      return;
+    }
+
+    const targetAtt = targetWs.deserializeAttachment() as SocketAttachment | null;
+    const targetRole: TicketRole = targetAtt?.role ?? (frame.channelId === PAIR_CHANNEL_ID ? 'pair' : 'phone');
+
+    if (frame.kind === 'data') {
+      const payload = frame.payload ?? new Uint8Array(0);
+      if (this.safeSend(targetWs, frame.channelId, targetRole, payload)) {
+        emitMetric('frame_forwarded', { role: 'desktop', frames: 1, bytes: payload.byteLength });
+      }
+      return;
+    }
+    if (frame.kind === 'close') {
+      this.dropSocket(targetWs, frame.channelId, targetRole, 1000, 'closed by desktop', false);
+      return;
+    }
+    if (frame.kind === 'error') {
+      this.dropSocket(targetWs, frame.channelId, targetRole, 1008, 'channel error', false);
+    }
+  }
+
+  async webSocketClose(ws: WebSocket, code: number, _reason: string, _wasClean: boolean): Promise<void> {
+    this.handleSocketTeardown(ws, code);
+  }
+
+  async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
+    this.handleSocketTeardown(ws, 1011);
+  }
+
+  private handleSocketTeardown(ws: WebSocket, code: number): void {
+    this.rateWindows.delete(ws);
+    const att = ws.deserializeAttachment() as SocketAttachment | null;
+    if (!att) return;
+    if (this.socketsByChannel.get(att.channelId) === ws) {
+      this.socketsByChannel.delete(att.channelId);
+      emitMetric('ws_disconnect', { role: att.role, code });
+      if (att.role === 'pair' || att.role === 'phone') {
+        this.notifyDesktopLifecycle(att.channelId, 'close');
+      }
+    }
+  }
+
+  private consumeRateQuota(ws: WebSocket, role: TicketRole): boolean {
+    const sec = Math.floor(Date.now() / 1000);
+    const limit = role === 'desktop' ? DESKTOP_MAX_FRAMES_PER_SEC : PHONE_MAX_FRAMES_PER_SEC;
+    const current = this.rateWindows.get(ws);
+    if (!current || current.sec !== sec) {
+      this.rateWindows.set(ws, { sec, count: 1 });
+      return true;
+    }
+    current.count += 1;
+    if (current.count > limit) {
+      emitMetric('rate_limited', { role, outcome: 'rejected', frames: current.count });
+      return false;
+    }
+    return true;
+  }
+
+  private notifyDesktopLifecycle(channelId: string, kind: 'open' | 'close'): void {
+    const desktopWs = this.socketsByChannel.get(DESKTOP_CHANNEL_ID);
+    if (!desktopWs) return;
+    const frame = encodeRelayFrame({ channelId, kind });
+    this.safeSend(desktopWs, DESKTOP_CHANNEL_ID, 'desktop', frame);
+  }
+
+  private safeSend(
+    target: WebSocket,
+    targetChannelId: string,
+    targetRole: TicketRole,
+    data: Uint8Array
+  ): boolean {
+    const buffered = target.bufferedAmount ?? 0;
+    if (buffered > PHONE_LIMITS.relayPendingBytes) {
+      emitMetric('slow_consumer', { role: targetRole, outcome: 'rejected', bytes: buffered });
+      this.dropSocket(target, targetChannelId, targetRole, 1008, 'slow consumer');
+      return false;
+    }
+    try {
+      target.send(data);
+      return true;
+    } catch {
+      this.dropSocket(target, targetChannelId, targetRole, 1011, 'send failed');
+      return false;
+    }
+  }
+
+  private dropSocket(
+    ws: WebSocket,
+    channelId: string,
+    role: TicketRole,
+    code: number,
+    reason: string,
+    notifyDesktop = true
+  ): void {
+    this.rateWindows.delete(ws);
+    if (this.socketsByChannel.get(channelId) === ws) {
+      this.socketsByChannel.delete(channelId);
+    }
+    this.closeSocketSafely(ws, code, reason);
+    emitMetric('ws_disconnect', { role, code, reason });
+    if (notifyDesktop && (role === 'pair' || role === 'phone')) {
+      this.notifyDesktopLifecycle(channelId, 'close');
+    }
+  }
+
+  private closeSocketSafely(ws: WebSocket, code: number, reason: string): void {
+    try {
+      ws.close(code, reason);
+    } catch {
+      // ignore already-closed socket
+    }
+  }
+}
