@@ -19,7 +19,9 @@ const {
   problemOf,
   staleProblem,
   canGiveInstructions,
+  canAnswerApprovals,
   nextCommandGrant,
+  nextApprovalGrant,
   permissionSummaryKey
 } = loadTs('src/renderer/src/components/settings/phoneSteps.ts');
 
@@ -70,16 +72,28 @@ test('an answered problem goes when the state that had it no longer does', () =>
   assert.equal(staleProblem(null, 'damaged', undefined), null);
 });
 
-test('relay-09: phoneSteps command permission helpers grant/revoke command only and report summary key', () => {
+test('relay-10: phoneSteps command & approval helpers enforce command dependency and cascade revocation', () => {
   assert.equal(canGiveInstructions({ can: [] }), false);
   assert.equal(canGiveInstructions({ can: ['command'] }), true);
+  assert.equal(canAnswerApprovals({ can: [] }), false);
+  assert.equal(canAnswerApprovals({ can: ['command'] }), false);
+  assert.equal(canAnswerApprovals({ can: ['approve'] }), false);
+  assert.equal(canAnswerApprovals({ can: ['command', 'approve'] }), true);
+
   assert.deepEqual(nextCommandGrant(true), ['command']);
   assert.deepEqual(nextCommandGrant(false), []);
+  // Approvals require command; turning on approve without command grants nothing
+  assert.deepEqual(nextApprovalGrant(true, []), []);
+  assert.deepEqual(nextApprovalGrant(true, ['command']), ['command', 'approve']);
+  assert.deepEqual(nextApprovalGrant(false, ['command', 'approve']), ['command']);
+  assert.deepEqual(nextApprovalGrant(false, []), []);
+
   assert.equal(permissionSummaryKey({ can: [] }), 'settings.phone.row.viewOnly');
   assert.equal(permissionSummaryKey({ can: ['command'] }), 'settings.phone.permission.command');
+  assert.equal(permissionSummaryKey({ can: ['command', 'approve'] }), 'settings.phone.permission.approve');
 });
 
-test('relay-09: PhoneSection exposes desktop-only Instructions switch in EN & JA and keeps Approvals hidden', () => {
+test('relay-10: PhoneSection exposes separate Approvals switch requiring Instructions and desktop-user warning in EN & JA', () => {
   const lookup = (obj, dotted) => dotted.split('.').reduce((acc, part) => (acc && typeof acc === 'object' ? acc[part] : undefined), obj);
   for (const lang of ['en', 'ja']) {
     const dict = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/locales', lang, 'app.json'), 'utf8'));
@@ -88,14 +102,14 @@ test('relay-09: PhoneSection exposes desktop-only Instructions switch in EN & JA
       return String(raw).replace(/\{\{(\w+)\}\}/g, (_, k) => String(vars[k] ?? ''));
     };
 
-    const renderWith = (can) => {
+    const renderWith = (can, extra = {}) => {
       const phoneRow = {
         id: 'p1', name: 'My iPhone', kind: 'ios', can, pairedAt: 1000, connected: true,
         alerts: { kinds: [], stopped: false }
       };
       const state = {
         floor: false, on: true, registered: true, sealing: 'ready', relayStatus: 'connected',
-        always: false, phones: [phoneRow], waiting: null, pairing: null
+        always: false, phones: [phoneRow], waiting: null, pairing: null, ...extra
       };
       let stateCall = 0;
       const ReactStub = {
@@ -121,18 +135,42 @@ test('relay-09: PhoneSection exposes desktop-only Instructions switch in EN & JA
       return renderToStaticMarkup(React.createElement(PhoneSection, { onShowKeepAwake: () => {} }));
     };
 
+    // View-only phone: command OFF, approve OFF and disabled
     const viewOnlyHtml = renderWith([]);
     assert.match(viewOnlyHtml, /data-phone-command-switch/, lang);
+    assert.match(viewOnlyHtml, /data-phone-approve-switch/, lang);
     assert.match(viewOnlyHtml, new RegExp(dict.settings.phone.permission.command), lang);
+    assert.match(viewOnlyHtml, new RegExp(dict.settings.phone.permission.approve), lang);
     assert.match(viewOnlyHtml, new RegExp(dict.settings.phone.row.viewOnly), lang);
     assert.match(viewOnlyHtml, new RegExp(`<span data-phone-command-switch="true"><button>${dict.common.off}</button></span>`), lang);
-    // Approvals toggle MUST stay hidden until relay-10
-    assert.doesNotMatch(viewOnlyHtml, new RegExp(dict.settings.phone.permission.approve), lang);
-    assert.doesNotMatch(viewOnlyHtml, /data-phone-approve-switch/, lang);
+    assert.match(viewOnlyHtml, new RegExp(`<span data-phone-approve-switch="true"><button disabled="">${dict.common.off}</button></span>`), lang);
+    assert.doesNotMatch(viewOnlyHtml, /data-phone-always/, lang);
 
+    // Command-only phone: command ON, approve OFF and enabled
     const commandHtml = renderWith(['command']);
     assert.match(commandHtml, new RegExp(`<span data-phone-command-switch="true"><button>${dict.common.on}</button></span>`), lang);
+    assert.match(commandHtml, new RegExp(`<span data-phone-approve-switch="true"><button>${dict.common.off}</button></span>`), lang);
     assert.doesNotMatch(commandHtml, /data-phone-view-only/, lang);
-    assert.doesNotMatch(commandHtml, new RegExp(dict.settings.phone.permission.approve), lang);
+    assert.doesNotMatch(commandHtml, /data-phone-always/, lang);
+
+    // Approving phone: both switches ON, always & approvalsAtDesk rendered
+    const approveHtml = renderWith(['command', 'approve'], { approvalsAtDesk: true });
+    assert.match(approveHtml, new RegExp(`<span data-phone-command-switch="true"><button>${dict.common.on}</button></span>`), lang);
+    assert.match(approveHtml, new RegExp(`<span data-phone-approve-switch="true"><button>${dict.common.on}</button></span>`), lang);
+    assert.match(approveHtml, new RegExp(dict.settings.phone.permission.approve), lang);
+    assert.match(approveHtml, /data-phone-always/, lang);
+    assert.match(approveHtml, /data-phone-at-desk/, lang);
+
+    // Floor process hides both switches
+    const floorHtml = renderWith(['command', 'approve'], { floor: true });
+    assert.doesNotMatch(floorHtml, /data-phone-command-switch/, lang);
+    assert.doesNotMatch(floorHtml, /data-phone-approve-switch/, lang);
+
+    // Warning text explicitly states approved commands run as the desktop user
+    if (lang === 'en') {
+      assert.match(dict.settings.phone.permission.approveAsk, /desktop user/i);
+    } else {
+      assert.match(dict.settings.phone.permission.approveAsk, /ユーザー権限/);
+    }
   }
 });

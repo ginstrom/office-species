@@ -49,10 +49,22 @@ export const staleProblem = (
 export const canGiveInstructions = (phone: Pick<PhoneRow, 'can'>): boolean =>
   phone.can.includes('command');
 
+export const canAnswerApprovals = (phone: Pick<PhoneRow, 'can'>): boolean =>
+  phone.can.includes('command') && phone.can.includes('approve');
+
 export const nextCommandGrant = (enable: boolean): Permission[] =>
   (enable ? ['command'] : []);
 
+export const nextApprovalGrant = (enable: boolean, current: readonly Permission[]): Permission[] => {
+  if (!current.includes('command')) return [];
+  return enable ? ['command', 'approve'] : ['command'];
+};
+
 export const permissionSummaryKey = (
   phone: Pick<PhoneRow, 'can'>
-): 'settings.phone.permission.command' | 'settings.phone.row.viewOnly' =>
-  (canGiveInstructions(phone) ? 'settings.phone.permission.command' : 'settings.phone.row.viewOnly');
+): 'settings.phone.permission.approve' | 'settings.phone.permission.command' | 'settings.phone.row.viewOnly' =>
+  (canAnswerApprovals(phone)
+    ? 'settings.phone.permission.approve'
+    : canGiveInstructions(phone)
+      ? 'settings.phone.permission.command'
+      : 'settings.phone.row.viewOnly');

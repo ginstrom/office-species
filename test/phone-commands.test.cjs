@@ -1618,7 +1618,7 @@ test('relay-09 review: initial welcome snapshot includes approval.action when pe
   const { createSessions } = loadTs('src/main/phone/sessions.ts');
   const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
   const sDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sessions-ready-'));
-  t.after(() => fs.rmSync(sDir, { recursive: true, force: true }));
+  t.after(() => removeHive(sDir));
   const key = createKeyCipher(randomBytes(32));
   const store = createDeviceStore({ dir: sDir, cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }), log: () => {} });
   const { code } = store.newCode();
@@ -1651,4 +1651,362 @@ test('relay-09 review: initial welcome snapshot includes approval.action when pe
   assert.equal(readyDuringSnapshot, false, 'session must not be ready before welcome finishes');
   assert.deepEqual(canDuringSnapshot, ['command', 'approve'], 'welcome snapshot receives stored device grants');
   assert.equal(sessions.list()[0].ready(), true, 'session is ready once welcome completes');
+});
+
+test('relay-10: approval binds to deadline (until) and rejects expired or mismatched deadlines before dispatch and mid-flight', async (t) => {
+  const o = await approving(t);
+
+  // 1. Expired past held.until before command reaches gate -> immediate refused:'expired', hook released
+  const expiredReq = o.ask();
+  o.time = expiredReq.held.until;
+  assert.deepEqual(await o.take(expiredReq.command('allow')), { stage: 'refused', reason: 'expired' });
+  assert.deepEqual(expiredReq.replies, [null]);
+  assert.deepEqual(o.stages(o.sent.at(-1)[1].id), ['refused']);
+
+  // 2. Expired between ack and run -> refused:'expired', never handed to engine
+  const midReq = o.ask();
+  o.open({ at: (point) => { if (point === 'run') o.time = midReq.held.until; } });
+  const midMsg = o.message(midReq.command('allow'));
+  await o.gate.take(o.session(), midMsg);
+  assert.deepEqual(o.stages(midMsg.id), ['acknowledged', 'refused']);
+  assert.equal(o.last(midMsg.id).reason, 'expired');
+  assert.deepEqual(midReq.replies, [null]);
+
+  // 3. Mismatched optional until field -> refused:'changed', hook stays intact
+  o.open();
+  const mismatchReq = o.ask();
+  assert.deepEqual(
+    await o.take({ ...mismatchReq.command('allow'), until: mismatchReq.held.until + 1000 }),
+    { stage: 'refused', reason: 'changed' }
+  );
+  assert.deepEqual(mismatchReq.replies, []);
+});
+
+test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, changed digest, expiry, desktop race, revocation cascade, malicious relay, zero cached contents)', async (t) => {
+  const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
+  const { PhoneCommands } = loadTs('src/phone/commands.ts');
+  const { decide } = loadTs('src/phone/approval.ts');
+  const { createStorage } = loadTs('src/phone/storage.ts');
+  const fakeIndexedDB = require('./fake-indexeddb.cjs');
+  t.after(() => { delete globalThis.indexedDB; });
+
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-stage5-'));
+  const hive = new HiveManager(() => home);
+  t.after(() => removeHive(home, hive));
+  await hive.ensureAgent({ id: 'god', name: 'Michael', provider: 'claude', cwd: home, isGod: true });
+  await hive.ensureAgent({ id: 'pig', name: 'Pig', provider: 'claude', cwd: home });
+  bindHumanAnswers({ hive });
+
+  const { startStandinRelay } = await import('../relay/local/standin.mjs');
+  const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
+  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['BETA-S5'] });
+  t.after(() => relay.close());
+
+  const dir = path.join(home, 'userData', 'phone');
+  const key = createKeyCipher(randomBytes(32));
+  const control = new ControlRegistry();
+  const server = new HookServer(hive, () => ({ send() {} }), () => ({ notifications: false }), control);
+  const handlers = new Map();
+  const window = { id: 1, send() {}, isDestroyed: () => false, once() {}, removeListener() {} };
+  const allFeatures = Object.fromEntries(['resume', 'background', 'computer', 'approvals', 'stop'].map((f) => [f, { state: 'available' }]));
+  const desktopLogs = [];
+  let nowTime = Date.now();
+  let away = true;
+  let holdGate = null;
+
+  let phoneInstance = null;
+  const desk = createApprovalDesk({
+    now: () => nowTime,
+    on: () => phoneInstance?.approvals.on() === true,
+    away: () => away,
+    always: () => phoneInstance?.approvals.always() === true,
+    paired: () => phoneInstance?.approvals.paired() === true,
+    reach: () => phoneInstance?.approvals.reach() === true,
+    available: (engine) => phoneInstance?.approvals.available(engine) === true,
+    attention: { setHeld() {}, setDesk() {}, answered() {} },
+    log: (line) => desktopLogs.push(line)
+  });
+
+  phoneInstance = createPhone({
+    dir, lang: () => 'en', text: (k) => k, floor: false,
+    relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN, pingIntervalMs: 0,
+    now: () => nowTime,
+    cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }),
+    send: async () => {},
+    log: (line) => desktopLogs.push(line),
+    ipc: { handle: (ch, cb) => handlers.set(ch, cb) },
+    allowed: () => true, windows: () => [window],
+    accessChanged: () => desk.tick(nowTime),
+    at: (point, cmd) => holdGate?.(point, cmd),
+    view: {
+      office: () => ({ name: 'Stage5 Office', lang: 'en' }),
+      jobs: () => [], cards: () => hive.tasks().tasks, registry: () => hive.registry(),
+      terminal: () => undefined,
+      attention: { now: () => ({ agents: { pig: 'waiting' }, needs: [], people: 0 }), onChange: () => () => {} },
+      controls: control,
+      approvals: desk,
+      probeFeatures: async () => ['claude', 'codex'].map((engine) => ({ engine, features: allFeatures }))
+    },
+    act: {
+      enabled: () => hive.enabled(),
+      tellBear: (text) => hive.send({ to: 'god', act: 'request', subject: 'Task', body: text }, 'human'),
+      answer: answerAsPerson, control, onLanded: (cb) => server.onLanded(cb),
+      goOn: async () => ({ ok: true, problems: [] }),
+      approvals: desk,
+      awaitingApproval: (agent) => desk.list().some((h) => h.agent === agent)
+    }
+  });
+  t.after(() => phoneInstance.stop('quit'));
+  await phoneInstance.start();
+  const call = (ch, arg) => handlers.get(ch)({ sender: window }, arg);
+
+  const untilAsync = async (what, fn, ms = 15_000) => {
+    const end = Date.now() + ms;
+    for (;;) {
+      const got = await fn();
+      if (got) return got;
+      assert.ok(Date.now() < end, `never happened: ${what}`);
+      await wait(10);
+    }
+  };
+
+  assert.equal((await call('phone:enable', { inviteCode: 'BETA-S5' })).error, undefined);
+  await untilAsync('desktop connected', async () => (await call('phone:state')).relayStatus === 'connected');
+  await untilAsync('engines probed', () => phoneInstance.approvals.available('claude'));
+
+  const fetched = [];
+  async function makePhoneClient(label) {
+    // The app's own storage over a stand-in database, so that what is searched below is what a phone would keep.
+    const indexed = fakeIndexedDB();
+    globalThis.indexedDB = indexed;
+    const storage = createStorage();
+    await storage.load();
+    const dump = () => JSON.stringify([...indexed.stores].map(([name, rows]) => [name, [...rows]]));
+    const frames = [];
+    const sockets = [];
+    const conn = new PhoneConnection({
+      socket: (url, protocols) => {
+        const ws = new WebSocket(url, protocols, { headers: { Origin: PWA_ORIGIN } });
+        const link = {
+          binaryType: 'arraybuffer',
+          get protocol() { return ws.protocol; },
+          send(data) { if (typeof data !== 'string') frames.push(Uint8Array.from(data)); if (ws.readyState === WebSocket.OPEN) ws.send(data, { binary: typeof data !== 'string' }); },
+          close(code, reason) { try { ws.close(code, reason); } catch {} },
+          onopen: null, onmessage: null, onclose: null, onerror: null
+        };
+        ws.on('open', () => link.onopen?.());
+        ws.on('message', (data, isBinary) => link.onmessage?.({ data: isBinary ? new Uint8Array(data) : data.toString('utf8') }));
+        ws.on('close', (code, reason) => link.onclose?.({ code, reason: reason?.toString('utf8') }));
+        ws.on('error', () => {});
+        sockets.push(ws);
+        return link;
+      },
+      fetch: (url, init = {}) => {
+        const headers = new Headers(init.headers ?? {});
+        headers.set('Origin', PWA_ORIGIN);
+        fetched.push([String(url), init.method ?? 'GET']);
+        return fetch(url, { ...init, headers });
+      },
+      clock: { now: () => nowTime, setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; }, clearTimeout },
+      storage, origin: PWA_ORIGIN, relayOrigin: relay.relayOrigin, kind: 'ios',
+      reload: { once: () => false, done() {} }, allowInsecureLocalhost: true, isOnline: () => true
+    });
+    t.after(() => { conn.stop(); for (const ws of sockets) ws.terminate(); });
+    let seq = 0;
+    const cmds = new PhoneCommands({ connection: conn, now: () => nowTime, newId: () => `${label}-cmd-${++seq}-${randomBytes(4).toString('hex')}` });
+    return { conn, cmds, sockets, frames, dump };
+  }
+
+  // Pair Approver phone and Observer phone (read/command only)
+  const approver = await makePhoneClient('approver');
+  const qr1 = await call('phone:newCode');
+  await approver.conn.start({ invitation: captureAndStripInvitation(qr1.state.pairing.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  approver.conn.confirmConnect();
+  const w1 = await untilAsync('waiting 1', async () => (await call('phone:state')).waiting);
+  await call('phone:confirm', { request: w1.request, name: 'Approver Phone' });
+  await untilAsync('approver connected', () => approver.conn.view().link === 'connected');
+  const approverId = (await call('phone:state')).phones.find((p) => p.name === 'Approver Phone').id;
+  await call('phone:permit', { id: approverId, can: ['command', 'approve'] });
+  await untilAsync('approver granted approve', () => approver.conn.view().can.includes('approve'));
+
+  const observer = await makePhoneClient('observer');
+  const qr2 = await call('phone:newCode');
+  await observer.conn.start({ invitation: captureAndStripInvitation(qr2.state.pairing.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  observer.conn.confirmConnect();
+  const w2 = await untilAsync('waiting 2', async () => (await call('phone:state')).waiting);
+  await call('phone:confirm', { request: w2.request, name: 'Observer Phone' });
+  await untilAsync('observer connected', () => observer.conn.view().link === 'connected');
+  await call('phone:permit', { id: (await call('phone:state')).phones.find((p) => p.name === 'Observer Phone').id, can: ['command'] });
+  await untilAsync('observer granted command only', () => observer.conn.view().can.includes('command'));
+
+  const SECRET_CMD = 'echo SECRET_APPROVAL_PAYLOAD_999';
+  const SECRET_CWD = '/tmp/secret-approval-workspace';
+  const askHeld = (extra = {}) => {
+    const replies = [];
+    const held = desk.request({
+      agent: 'pig', engine: 'claude', session: 's1', cwd: SECRET_CWD, tool: 'Bash',
+      input: { command: SECRET_CMD, description: 'Secret description' },
+      reply: async (body) => { replies.push(body); return true; },
+      onClosed() {},
+      ...extra
+    });
+    return { held, replies };
+  };
+
+  // 1. Changed digest & observer without approve permission
+  const req1 = askHeld();
+  assert.ok(req1.held);
+  await untilAsync('approver sees req1', () => approver.conn.view().snapshot?.approvals.some((a) => a.id === req1.held.id && a.action?.input.command === SECRET_CMD));
+  await untilAsync('the view with req1 is saved', () => approver.dump().includes(req1.held.id));
+  assert.equal(approver.dump().includes('SECRET_APPROVAL_PAYLOAD_999'), false, 'while it is being viewed');
+  assert.equal(observer.conn.view().snapshot?.approvals.find((a) => a.id === req1.held.id)?.action, undefined);
+
+  // Observer sends approve directly -> refused not-permitted
+  assert.equal(observer.conn.send({ t: 'command', id: 'obs-try-0001', expires: nowTime + 20_000, do: { a: 'approve', approval: req1.held.id, digest: req1.held.digest, decision: 'allow' } }), true);
+  await untilAsync('observer refused', async () => (await call('phone:record')).some((r) => r.a === 'approve' && r.reason === 'not-permitted'));
+  assert.equal(req1.replies.length, 0);
+
+  // Changed digest -> refused changed
+  assert.equal(approver.conn.send({ t: 'command', id: 'app-bad-digest', expires: nowTime + 20_000, do: { a: 'approve', approval: req1.held.id, digest: 'WRONG_DIGEST', decision: 'allow' } }), true);
+  await untilAsync('changed digest refused', async () => (await call('phone:record')).some((r) => r.digest === 'WRONG_DIGEST' && r.reason === 'changed'));
+  assert.equal(req1.replies.length, 0);
+
+  // The digest of another request, as if the command had changed after it was shown
+  const other = askHeld({ helper: 'h_other', input: { command: 'rm -rf build' } });
+  assert.ok(other.held);
+  assert.equal(approver.conn.send({ t: 'command', id: 'app-other-digest', expires: nowTime + 20_000, do: { a: 'approve', approval: req1.held.id, digest: other.held.digest, decision: 'allow' } }), true);
+  await untilAsync('swapped digest refused', async () => (await call('phone:record')).some((r) => r.digest === other.held.digest && r.reason === 'changed'));
+  assert.deepEqual([req1.replies, other.replies], [[], []]);
+  desk.release(other.held.id, 'over');
+
+  // 2. Simultaneous desktop decision race at 'run': desktop releases to terminal while phone submits
+  let holdDone = null;
+  holdGate = (point, cmd) => {
+    if (point === 'run' && cmd?.a === 'approve') {
+      desk.release(req1.held.id, 'terminal');
+      holdDone = true;
+    }
+  };
+  assert.equal(decide({ commands: approver.cmds, now: () => nowTime, id: req1.held.id, digest: req1.held.digest, decision: 'allow', ready: true }), true);
+  await untilAsync('race settled', () => holdDone && approver.cmds.latest({ a: 'approve', approval: req1.held.id })?.stage === 'refused');
+  holdGate = null;
+  assert.equal(approver.cmds.latest({ a: 'approve', approval: req1.held.id }).reason, 'gone');
+  assert.deepEqual(req1.replies, [null], 'desktop release wins cleanly; zero allow written');
+
+  // 3. Expired approval past deadline
+  const req2 = askHeld();
+  assert.ok(req2.held);
+  await untilAsync('approver sees req2', () => approver.conn.view().snapshot?.approvals.some((a) => a.id === req2.held.id));
+  nowTime = req2.held.until + 1;
+  // Bypass phone-side check to test desktop gate enforcement directly
+  assert.equal(approver.conn.send({ t: 'command', id: 'app-expired-01', expires: nowTime + 20_000, do: { a: 'approve', approval: req2.held.id, digest: req2.held.digest, decision: 'allow' } }), true);
+  await untilAsync('expired refused', async () => (await call('phone:record')).some((r) => r.a === 'approve' && r.reason === 'expired'));
+  assert.deepEqual(req2.replies, [null]);
+
+  // 4. Grant revocation cascade (turning off command revokes approve immediately and releases held hook)
+  const req3 = askHeld();
+  assert.ok(req3.held);
+  await untilAsync('approver sees req3', () => approver.conn.view().snapshot?.approvals.some((a) => a.id === req3.held.id));
+  // Turning off 'command' via phone:permit([]) cascades to remove 'approve' too
+  await call('phone:permit', { id: approverId, can: [] });
+  await untilAsync('approver downgraded to read-only', () => approver.conn.view().can.length === 0 && approver.conn.view().snapshot?.approvals.every((a) => !a.action));
+  assert.deepEqual(req3.replies, [null], 'held hook released immediately on grant revocation');
+  assert.equal(approver.cmds.send({ a: 'approve', approval: req3.held.id, digest: req3.held.digest, decision: 'allow' }), false);
+  // Even if a compromised client bypasses PhoneCommands and sends over the socket directly, desktop refuses not-permitted
+  assert.equal(approver.conn.send({ t: 'command', id: 'app-revoked-01', expires: nowTime + 20_000, do: { a: 'approve', approval: req3.held.id, digest: req3.held.digest, decision: 'allow' } }), true);
+  await untilAsync('raw revoked command refused on desktop', async () => (await call('phone:record')).some((r) => r.a === 'approve' && r.reason === 'not-permitted'));
+
+  // Re-grant command + approve, then test successful approval + command-gate replay + malicious relay tampering
+  await call('phone:permit', { id: approverId, can: ['command', 'approve'] });
+  await untilAsync('approver re-granted', () => approver.conn.view().can.includes('approve'));
+  const req4 = askHeld();
+  assert.ok(req4.held);
+  await untilAsync('approver sees req4', () => approver.conn.view().snapshot?.approvals.some((a) => a.id === req4.held.id));
+
+  // Replay / tamper at Noise transport level drops connection without affecting held approval
+  relay.injectFault('tamper-next');
+  approver.conn.send({ t: 'command', id: 'app-tampered-01', expires: nowTime + 20_000, do: { a: 'approve', approval: req4.held.id, digest: req4.held.digest, decision: 'allow' } });
+  await untilAsync('malicious tamper dropped connection', () => approver.conn.view().link !== 'connected');
+  assert.equal(approver.conn.view().snapshot?.approvals.every((a) => !a.action), true, 'offline/reconnecting strips approval actions from memory');
+  assert.equal(req4.replies.length, 0, 'tampered frame never reached approval desk');
+  assert.equal(decide({ commands: approver.cmds, now: () => nowTime, id: req4.held.id, digest: req4.held.digest, decision: 'allow', ready: true }), false, 'a stale view sends nothing');
+
+  // The relay keeps back a genuine approval and delivers it in the phone's next session. The gate has never seen
+  // its ID, so only the Noise session can refuse it.
+  const live = () => approver.conn.view().link === 'connected' && approver.conn.view().snapshot?.approvals.some((a) => a.id === req4.held.id && a.action?.digest === req4.held.digest);
+  approver.conn.online();
+  await untilAsync('approver back before the withheld frame', live);
+  await wait(100); // what the phone says on connecting has passed the relay, so the fault meets the approval
+  relay.injectFault('drop-next');
+  assert.equal(approver.conn.send({ t: 'command', id: 'app-withheld-01', expires: nowTime + 20_000, do: { a: 'approve', approval: req4.held.id, digest: req4.held.digest, decision: 'allow' } }), true);
+  const withheld = approver.frames.at(-1);
+  approver.sockets.at(-1).close();
+  await untilAsync('old session over', () => approver.conn.view().link !== 'connected');
+  approver.conn.online();
+  await untilAsync('next session', live);
+  approver.sockets.at(-1).send(withheld, { binary: true });
+  await untilAsync('frame of the old session dropped the channel', () => approver.conn.view().link !== 'connected');
+  assert.equal(req4.replies.length, 0, 'a withheld approval cannot be used later');
+
+  // Reconnect gets fresh live snapshot, test Noise-level duplicate replay rejection, then allow once
+  approver.conn.online();
+  await untilAsync('approver reconnected with live action', () =>
+    approver.conn.view().link === 'connected' && approver.conn.view().snapshot?.approvals.some((a) => a.id === req4.held.id && a.action?.digest === req4.held.digest)
+  );
+  // Duplicate-next replays the exact encrypted Noise command frame; Noise rejects the duplicate nonce and drops the channel, while the first copy executes at most once
+  const reqDup = askHeld({ helper: 'h_dup' });
+  assert.ok(reqDup.held);
+  await untilAsync('approver sees reqDup', () => approver.conn.view().snapshot?.approvals.some((a) => a.id === reqDup.held.id));
+  await wait(100);
+  relay.injectFault('duplicate-next');
+  assert.equal(approver.conn.send({ t: 'command', id: 'app-dup-noise-01', expires: nowTime + 20_000, do: { a: 'approve', approval: reqDup.held.id, digest: reqDup.held.digest, decision: 'deny' } }), true);
+  await untilAsync('Noise duplicate frame dropped channel after first execution', () => approver.conn.view().link !== 'connected' && reqDup.replies.length === 1);
+  assert.equal(reqDup.replies[0].hookSpecificOutput.decision.behavior, 'deny');
+  desk.noteHook('pig', 'SubagentStop', { helper: 'h_dup' });
+
+  approver.conn.online();
+  await untilAsync('approver reconnected for req4 allow', () =>
+    approver.conn.view().link === 'connected' && approver.conn.view().snapshot?.approvals.some((a) => a.id === req4.held.id && a.action?.digest === req4.held.digest)
+  );
+  const allowId = 'app-valid-0001';
+  const allowOutcomes = [];
+  const offOutcomes = approver.conn.onOutcome((m) => { if (m.id === allowId) allowOutcomes.push(m); });
+  assert.equal(approver.conn.send({ t: 'command', id: allowId, expires: nowTime + 20_000, do: { a: 'approve', approval: req4.held.id, digest: req4.held.digest, decision: 'allow' } }), true);
+  await untilAsync('valid approval handed', () => req4.replies.length === 1);
+  assert.equal(req4.replies[0].hookSpecificOutput.decision.behavior, 'allow');
+  desk.noteHook('pig', 'PostToolUse', { session: 's1', tool: 'Bash', input: { command: SECRET_CMD, description: 'Secret description' } });
+  await untilAsync('applied outcome', () => allowOutcomes.some((m) => m.stage === 'applied'));
+
+  // Command-gate replay with same ID returns stored receipt without calling desk again, and altered decision is refused invalid
+  const receipts = allowOutcomes.length;
+  approver.conn.send({ t: 'command', id: allowId, expires: nowTime + 20_000, do: { a: 'approve', approval: req4.held.id, digest: req4.held.digest, decision: 'allow' } });
+  await untilAsync('the replay is answered', () => allowOutcomes.length > receipts);
+  assert.equal(allowOutcomes.at(-1).stage, 'applied', 'the saved receipt, not a second run');
+  approver.conn.send({ t: 'command', id: allowId, expires: nowTime + 20_000, do: { a: 'approve', approval: req4.held.id, digest: req4.held.digest, decision: 'deny' } });
+  await untilAsync('altered replay refused invalid', () => allowOutcomes.some((m) => m.stage === 'refused' && m.reason === 'invalid'));
+  offOutcomes();
+  assert.equal(req4.replies.length, 1);
+
+  // 5. After viewing and deciding: nothing of the action in IndexedDB, Cache Storage, the command record or the logs
+  await untilAsync('the view is saved', () => approver.dump().includes('"savedAt"'));
+  assert.ok(approver.dump().includes('"approvals"'), 'the saved view has its approvals field');
+  const puts = [];
+  const on = {};
+  new Function('self', 'caches', 'fetch', 'location', 'setTimeout', 'clearTimeout', 'Response',
+    fs.readFileSync(path.join(__dirname, '..', 'src/phone/sw.js'), 'utf8').replace('__CACHE__', '"c"').replace('__FILES__', '["/"]'))(
+    { addEventListener: (name, cb) => { on[name] = cb; } },
+    { match: async () => undefined, open: async () => ({ put: async (key) => { puts.push(key); } }) },
+    async () => ({ ok: true, clone: () => ({}) }), { origin: PWA_ORIGIN }, () => 0, () => {}, { error: () => 'error' });
+  const caught = async (url, method) => {
+    let answer;
+    on.fetch({ request: { url, method }, respondWith: (p) => { answer = p; } });
+    await answer;
+    return answer !== undefined;
+  };
+  assert.ok(fetched.length, 'the phones asked the relay for tickets');
+  for (const [url, method] of fetched) assert.equal(await caught(url, method), false, url);
+  assert.equal(await caught(`${PWA_ORIGIN}/#/approval/${req4.held.id}`, 'GET'), true);
+  assert.deepEqual(puts, ['/'], 'the approval page is only the static shell to the worker');
+  const kept = approver.dump() + observer.dump() + fs.readFileSync(path.join(dir, 'commands.jsonl'), 'utf8') + desktopLogs.join('\n');
+  for (const leak of ['SECRET_APPROVAL_PAYLOAD_999', SECRET_CWD, 'Secret description']) assert.equal(kept.includes(leak), false, leak);
 });

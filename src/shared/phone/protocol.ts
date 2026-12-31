@@ -59,7 +59,8 @@ export type Command =
   | { a: 'go-on'; job: string; stoppedSeq: number; fresh?: string[] }
   /** To a job that waits for one. `since` is when the question the phone showed was asked. */
   | { a: 'reply'; job: string; since: string; text: string }
-  | { a: 'approve'; approval: string; digest: string; decision: 'allow' | 'deny' };
+  /** `until` is the deadline the phone showed. An app from before it existed leaves it out. */
+  | { a: 'approve'; approval: string; digest: string; decision: 'allow' | 'deny'; until?: number };
 
 export type Stage = 'acknowledged' | 'applied' | 'refused' | 'unknown';
 /** `paused`: the agent is paused or stopped. `gated`: its tool is blocked. Both only for an approval's "allow". */
@@ -158,7 +159,8 @@ const command: Reader<Command> = tagged<Command>('a', {
   'go-on': object<Extract<Command, { a: 'go-on' }>>({ a: exactly('go-on'), job: name, stoppedSeq: whole(), fresh: optional(list(name, 100)) }),
   approve: object<Extract<Command, { a: 'approve' }>>({
     a: exactly('approve'), approval: id, digest: matching(/^[A-Za-z0-9_-]{1,128}$/),
-    decision: oneOf<'allow' | 'deny'>({ allow: true, deny: true })
+    decision: oneOf<'allow' | 'deny'>({ allow: true, deny: true }),
+    until: optional(whole())
   })
 });
 

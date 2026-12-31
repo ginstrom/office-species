@@ -79,7 +79,7 @@ export interface GateOffice {
   /** Is the engine's `stop` feature available? Pause and steer go by the same hooks. */
   canStop(engine: string): boolean;
   /** Permission requests that wait for an answer (core/approvals.ts). */
-  approvals?: Pick<ApprovalDesk, 'list' | 'answer' | 'onSettled'>;
+  approvals?: Pick<ApprovalDesk, 'list' | 'answer' | 'onSettled'> & Partial<Pick<ApprovalDesk, 'release'>>;
   /** An agent waiting for an approval isn't stopped. */
   awaitingApproval?(agentId: string): boolean;
 }
@@ -148,6 +148,8 @@ function hashCommand(command: Command): string {
     tool: null,
     decision: command.a === 'approve' ? command.decision : null,
     digest: command.a === 'approve' ? command.digest : null,
+    // Left out when it wasn't sent, so that rows written before it existed still match.
+    ...(command.a === 'approve' && command.until !== undefined ? { until: command.until } : {}),
     asked: command.a === 'answer'
       ? JSON.stringify([command.ref.q, command.ref.askedAt ?? null, command.ref.nth ?? null, command.ref.labels ?? null, command.chosen ?? null])
       : null
@@ -363,6 +365,11 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     const held = heldAs(command);
     if (!held) return refused('gone');
     if (held.digest !== command.digest) return refused('changed');
+    if (command.until !== undefined && command.until !== held.until) return refused('changed');
+    if (now() >= held.until) {
+      approvals.release?.(held.id, 'timeout');
+      return refused('expired');
+    }
     const back = heldBack(command, held);
     if (back) return back;
     return async (row) => {

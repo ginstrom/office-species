@@ -393,8 +393,12 @@ export class PhoneConnection {
     } catch {
       // ignore
     }
-    if (this.state.link === 'connected') {
-      this.set({ link: 'connecting', can: [] });
+    if (this.state.link === 'connected' || this.state.snapshot?.approvals.some((a) => a.action !== undefined)) {
+      this.set({
+        ...(this.state.link === 'connected' ? { link: 'connecting' as const } : {}),
+        can: [],
+        ...(this.state.snapshot ? { snapshot: withoutActions(this.state.snapshot) } : {})
+      });
     }
   }
 

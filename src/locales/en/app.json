@@ -1102,7 +1102,7 @@
         "approve": "Can answer approvals",
         "allow": "Allow",
         "commandAsk": "{{name}} will be able to give the bear work, answer questions, send agents instructions, and pause and stop them.",
-        "approveAsk": "{{name}} will be able to allow or deny when an agent asks to run a command or the like. What you allow runs on this computer."
+        "approveAsk": "{{name}} will be able to allow or deny when an agent asks to run a command or the like. Approved commands run on this computer as your desktop user."
       },
       "reset": "Full reset",
       "resetAsk": "This revokes every paired phone on the relay, rotates your desktop keys, clears local data, and turns phone access off.",
