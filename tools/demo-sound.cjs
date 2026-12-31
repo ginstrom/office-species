@@ -178,11 +178,11 @@ async function cues() {
     await sleep(4000);
     await hears('muted', [], () => failure(3), { clicks: true });
     await mute(); await sound('on');
-    assert.equal(JSON.parse(fs.readFileSync(o.at('data', 'config.json'), 'utf8')).sound.effects, listen ? 0.7 : 0.01, 'the mute lost the volumes');
+    assert.equal(JSON.parse(fs.readFileSync(o.at('user', 'data', 'config.json'), 'utf8')).sound.effects, listen ? 0.7 : 0.01, 'the mute lost the volumes');
     if (!TRACKS.length) assert.equal(await playing(), 0);
 
     // The settings: a mute and a slider each for everything, the effects and the music.
-    const saved = () => JSON.parse(fs.readFileSync(o.at('data', 'config.json'), 'utf8')).sound;
+    const saved = () => JSON.parse(fs.readFileSync(o.at('user', 'data', 'config.json'), 'utf8')).sound;
     const row = (of) => `document.querySelector('[data-volume=${of}]')`;
     const muteRow = async (of, muted) => {
       await o.run(`${row(of)}.querySelector('button').click()`);

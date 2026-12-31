@@ -18,7 +18,7 @@
  *
  * Everything here runs in the Electron main process.
  */
-import { officePaths } from '../core/paths';
+import { dataFolder, officePaths } from '../core/paths';
 import { agentIdentity, HIVE_IDENTITY_FILE, writeCursorIdentity } from '../core/agentIdentity';
 import { followCodexHome, type OpenSqliteToWrite } from './codexMoved';
 import { copyPrivatePlace, EngineFilesNotMoved, hiveSockPath, privateAgentDir, privateRootOf, replaceFile, takePrivatePlace, waitsFor } from './hivePrivate';
@@ -601,8 +601,8 @@ export function inGitWorkTree(folder: string | undefined, home: string = homedir
 
 /** The deny rule for the app's own data folder (userData), which holds config.json with the switch that lets the
  *  orchestrator add agents unasked, and the secrets. `Edit(//<abs path>/**)` holds for Write and Edit alike. When a folder the agent must write sits inside
- *  it (a hive put there by hand), by its path or through a link, only the app's own files there are denied by
- *  name (USER_DATA_KEPT). None on Windows, where the rule's path form differs, or before a host has set its paths. */
+ *  it (a hive put there by hand), by its path or through a link, only our own `data` folder in it is denied, and
+ *  when it sits inside that one, only the app's files there, by name (DATA_KEPT). None on Windows, where the rule's path form differs, or before a host has set its paths. */
 function userDataDeny(writable: string[]): string[] {
   if (process.platform === 'win32') return [];
   let dir: string;
@@ -612,14 +612,16 @@ function userDataDeny(writable: string[]): string[] {
     const r = relative(base, d);
     return r === '' || (r !== '..' && !r.startsWith(`..${sep}`) && !isAbsolute(r));
   };
-  const holds = writable.some((d) => under(dir, resolve(d)) || under(real(dir), real(d)));
-  return holds ? USER_DATA_KEPT.map((f) => `Edit(/${join(dir, f)})`) : [`Edit(/${dir}/**)`];
+  const holds = (base: string): boolean => writable.some((d) => under(base, resolve(d)) || under(real(base), real(d)));
+  const data = dataFolder(dir);
+  if (!holds(dir)) return [`Edit(/${dir}/**)`];
+  return holds(data) ? DATA_KEPT.map((f) => `Edit(/${join(data, f)})`) : [`Edit(/${data}/**)`];
 }
 
-/** The app's own files in userData that an agent's Write and Edit tools may never touch, named one by one for the
+/** The app's own files in its `data` folder that an agent's Write and Edit tools may never touch, named one by one for the
  *  case where the folder as a whole cannot be denied: the config with the add switch, the keys, what a person set
- *  each agent to run and approved for temps, and git's private folder. */
-const USER_DATA_KEPT = ['config.json', 'integration-secrets.json', 'agent-launches.json', 'levels.json', join('git-private', '**'), 'harness.db*'];
+ *  each agent to run and approved for temps and projects, the phones, and git's private folder. */
+const DATA_KEPT = ['config.json', 'integration-secrets.json', 'agent-launches.json', 'start-oks.json', 'levels.json', join('phone', '**'), join('git-private', '**'), 'harness.db*'];
 
 /** Above the hooks the app adds to an agent's Codex config. */
 const CODEX_HOOKS_MARK = '# --- species-hive lifecycle hooks (auto-generated; do not edit) ---';

@@ -11,6 +11,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { dataFolder } from '../core/paths';
 import {
   graphicsModeFromConfigText, graphicsModeOf, hardwareCompositing,
   type GraphicsMode, type GraphicsStatus
@@ -27,10 +28,10 @@ let applied: GraphicsMode = 'auto';
 let hardwareDisabled = false;
 let appliedOnce = false;
 
-/** The mode saved in `<userData>/config.json`; 'auto' when the file is missing, unreadable or damaged. */
+/** The mode saved in config.json; 'auto' when the file is missing, unreadable or damaged. */
 export function readStartupGraphicsMode(userData: string, read: (p: string) => string = (p) => readFileSync(p, 'utf8')): GraphicsMode {
   let text: string | null = null;
-  try { text = read(join(userData, 'config.json')); } catch { /* missing or unreadable: the default */ }
+  try { text = read(join(dataFolder(userData), 'config.json')); } catch { /* missing or unreadable: the default */ }
   return graphicsModeFromConfigText(text);
 }
 

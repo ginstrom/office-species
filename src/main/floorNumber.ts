@@ -14,6 +14,7 @@
  */
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { dataFolder } from '../core/paths';
 import { nativeText } from '../shared/language';
 
 export const FLOOR_NUMBERS_FILE = 'floor-numbers.json';
@@ -22,7 +23,7 @@ export const APP_TITLE = 'Office Species';
 export type FloorNumbers = Record<string, { pid: number; dataDir: string }>;
 
 export function floorNumbersPath(sharedDir: string): string {
-  return join(sharedDir, FLOOR_NUMBERS_FILE);
+  return join(dataFolder(sharedDir), FLOOR_NUMBERS_FILE);
 }
 
 export function readFloorNumbers(sharedDir: string): FloorNumbers {

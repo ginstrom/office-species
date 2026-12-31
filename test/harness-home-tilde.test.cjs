@@ -35,7 +35,7 @@ test.after(() => { fs.rmSync(userData, { recursive: true, force: true }); });
 
 test('readConfig serves a pre-fix config with every ~ expanded (the upgrade path)', () => {
   const home = os.homedir();
-  fs.writeFileSync(path.join(userData, 'config.json'), JSON.stringify({
+  fs.writeFileSync(path.join(userData, 'data', 'config.json'), JSON.stringify({
     harnessHome: '~/OfficeSpecies',
     // A stale tilde entry, its already-absolute twin, and an unrelated recent.
     recentHives: ['~/OfficeSpecies', path.join(home, 'OfficeSpecies'), '~/OtherHive']

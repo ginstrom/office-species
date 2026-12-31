@@ -69,7 +69,7 @@ function ownFolders() {
     const dir = path.join(data, name);
     folders.push(dir);
     try {
-      const home = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).harnessHome;
+      const home = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'config.json'), 'utf8')).harnessHome;
       if (home) folders.push(home);
     } catch { /* no office there */ }
   }
@@ -85,7 +85,7 @@ async function startOffice({ realEngines, env = {}, seconds = 900 }) {
   const ui = await launch({
     real: realEngines, seconds, env,
     config: (at) => {
-      assertIsolated([at('data'), at('office')], ownFolders());
+      assertIsolated([at('user'), at('office')], ownFolders());
       return { onboardingComplete: true, harnessHome: at('office'), language: 'en', autoMode: true, autoUpdate: false, semanticMemory: false };
     }
   });
@@ -104,7 +104,7 @@ async function startOffice({ realEngines, env = {}, seconds = 900 }) {
 
 const rows = (office) => {
   try {
-    return fs.readFileSync(office.at('data', 'worker-history.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    return fs.readFileSync(office.at('user', 'data', 'worker-history.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
   } catch { return []; }
 };
 

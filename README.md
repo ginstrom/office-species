@@ -73,6 +73,19 @@ It runs agents under your own logins. Claude Code and Codex agents can read file
 | Linux (x64) | Released |
 | Windows | To do |
 
+## Where your files are
+
+| | macOS | Linux |
+|---|---|---|
+| Settings, keys, history, paired phones | `~/Library/Application Support/office-species/data` | `~/.config/office-species/data` |
+| Logs | `~/Library/Logs/office-species` | `~/.config/office-species/logs` |
+| What the agents' engines run and trust | `~/.office-species` | `~/.office-species` |
+| Your office: agents, memory, jobs | The folder you chose in setup | The same |
+
+To back up, close the app and copy `data`, `~/.office-species` and your office folder. Saved keys and paired phones are encrypted with this computer's keychain, so they don't work on another one. The rest of `office-species` belongs to Chromium, and is made again if you delete it.
+
+**From 0.1.1 or earlier,** these files were beside Chromium's, and 0.2.0 doesn't look for them there. To bring them over, close the app and move the ones you have into `data`, replacing what's there: `config.json`, `harness.db` and any `harness.db-wal` or `harness.db-shm`, `integration-secrets.json`, `secret-store.key`, `agent-launches.json`, `start-oks.json`, `levels.json`, the files whose names start with `slack-`, `trigger-history` or `worker-history`, and the folders `phone` and `knowledge`. If you'd rather start afresh, you can delete them. An extra floor has its own set, in `floors`.
+
 ## Documents
 
 - [Your phone](docs/phone.md): set it up, what leaves the computer, and how to remove it

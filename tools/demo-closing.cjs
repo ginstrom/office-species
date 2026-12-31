@@ -74,7 +74,7 @@ app.whenReady().then(() => setInterval(() => {
     if (fs.existsSync(at('asked'))) throw new Error('hiding the window asked about unsaved files');
 
     // Somebody opens the app again.
-    const again = spawn(require('electron'), [ROOT, '--use-mock-keychain', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, HOME: at(), MD_USER_DATA: at('data') } });
+    const again = spawn(require('electron'), [ROOT, '--use-mock-keychain', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, HOME: at(), MD_USER_DATA: at('user') } });
     await is('showing');
     again.kill();
     working('when the app was opened again');
@@ -110,7 +110,7 @@ app.whenReady().then(() => setInterval(() => {
     doThis('close'); await dialog('close');
     await run("document.querySelector('[data-close-dialog] input[type=checkbox]').click()");
     await click('keepWorking'); await is('hidden');
-    same(JSON.parse(fs.readFileSync(at('data', 'config.json'), 'utf8')).keepWorkingOnClose, true, 'the saved choice');
+    same(JSON.parse(fs.readFileSync(at('user', 'data', 'config.json'), 'utf8')).keepWorkingOnClose, true, 'the saved choice');
     doThis('quit');
     await is('showing'); await dialog('quit');
     await sleep(300);

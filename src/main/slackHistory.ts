@@ -13,14 +13,14 @@
  * SECURITY: rows are built field by field; the bot token never reaches this
  * module. Text is the Slack message body as posted or received.
  */
-import { officePaths } from '../core/paths';
+import { officeData } from '../core/paths';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { parseSlackHistory, withSlackHistoryEntry, type SlackHistoryEntry, type SlackHistoryInput } from '../shared/slackHistory';
 
 function historyPath(): string {
-  return join(officePaths().userData(), 'slack-history.json');
+  return join(officeData(), 'slack-history.json');
 }
 
 function readAll(): SlackHistoryEntry[] {

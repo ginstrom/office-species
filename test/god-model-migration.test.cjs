@@ -10,7 +10,7 @@ const loadTs = require('./load-ts.cjs');
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'office-god-model-'));
 require('./office-paths.cjs')(userData);
 const { readConfig, writeConfig, withoutClaudeGodModel } = loadTs('src/main/config.ts');
-const file = path.join(userData, 'config.json');
+const file = path.join(userData, 'data', 'config.json');
 const onDisk = () => JSON.parse(fs.readFileSync(file, 'utf8'));
 
 test.after(() => fs.rmSync(userData, { recursive: true, force: true }));

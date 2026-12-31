@@ -45,12 +45,12 @@ async function launch({ config = null, seconds = 45, watch, args: more = () => [
   const deadline = Date.now() + seconds * 1000;
   const home = again ?? fs.mkdtempSync(path.join(os.tmpdir(), 'office-smoke-'));
   const at = (...parts) => path.join(home, ...parts);
-  for (const dir of ['bin', 'data', 'office']) fs.mkdirSync(at(dir), { recursive: true });
+  for (const dir of ['bin', path.join('user', 'data'), 'office']) fs.mkdirSync(at(dir), { recursive: true });
   for (const name of real ? [] : ['claude', 'codex']) {
     fs.writeFileSync(at('bin', name), '#!/bin/sh\ncase "$1" in --version) echo "99.0.0"; exit 0;; esac\n[ -n "$AGENT_ID" ] && printf "%s\\n" "$@" > "$HOME/args-$AGENT_ID.tmp" && mv "$HOME/args-$AGENT_ID.tmp" "$HOME/args-$AGENT_ID"\nprev=; for a in "$@"; do [ "$prev" = --resume ] && { echo "$a" >> "$HOME/resumed"; [ -f "$HOME/refuse" ] && echo "No conversation found with session ID: $a" && exit 1; }; prev=$a; done\n[ -x "$HOME/command-$AGENT_ID" ] && "$HOME/command-$AGENT_ID" &\n[ -f "$HOME/stubborn-$AGENT_ID" ] && trap "" HUP\necho "stand-in agent"\nexec sleep 600\n', { mode: 0o755 });
   }
   if (!real) fs.writeFileSync(at('.profile'), `PATH="${at('bin')}:/usr/bin:/bin"\n`);
-  if (config) fs.writeFileSync(at('data', 'config.json'), JSON.stringify(typeof config === 'function' ? config(at) : config));
+  if (config) fs.writeFileSync(at('user', 'data', 'config.json'), JSON.stringify(typeof config === 'function' ? config(at) : config));
   if (watch) fs.writeFileSync(at('watch.cjs'), watch(at));
 
   const args = [...(watch ? ['-r', at('watch.cjs')] : []), ROOT, '--remote-debugging-port=0', '--use-mock-keychain', ...more(at)];
@@ -58,7 +58,7 @@ async function launch({ config = null, seconds = 45, watch, args: more = () => [
   const app = spawn(require('electron'), args, {
     cwd: ROOT,
     detached: true, // its own process group, so its agents stop with it
-    env: { ...(real ? realUser() : { HOME: home, USER: 'smoke', PATH: `${at('bin')}:/usr/bin:/bin`, SHELL: '/bin/sh' }), LANG: 'en_US.UTF-8', TMPDIR: os.tmpdir(), MD_USER_DATA: at('data'), MD_PRIVATE_DIR: at('.office-species'), DISPLAY: process.env.DISPLAY ?? '', XAUTHORITY: process.env.XAUTHORITY ?? '', ...env }
+    env: { ...(real ? realUser() : { HOME: home, USER: 'smoke', PATH: `${at('bin')}:/usr/bin:/bin`, SHELL: '/bin/sh' }), LANG: 'en_US.UTF-8', TMPDIR: os.tmpdir(), MD_USER_DATA: at('user'), MD_PRIVATE_DIR: at('.office-species'), DISPLAY: process.env.DISPLAY ?? '', XAUTHORITY: process.env.XAUTHORITY ?? '', ...env }
   });
   running.add(app);
   let log = '';

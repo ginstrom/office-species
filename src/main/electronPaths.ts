@@ -10,11 +10,16 @@
  */
 import { app, safeStorage } from 'electron';
 import { join } from 'node:path';
-import { setOfficePaths } from '../core/paths';
+import { logsFolder, setOfficePaths } from '../core/paths';
 import { setSecretCipher } from '../core/secrets';
+import { isFloorProcess } from './sharedData';
 
 setOfficePaths({
   userData: () => app.getPath('userData'),
+  logs: () => logsFolder({
+    platform: process.platform, userData: app.getPath('userData'), appLogs: () => app.getPath('logs'),
+    floor: isFloorProcess(), ownFolder: !app.isPackaged && !!process.env.MD_USER_DATA
+  }),
   // Packaged: everything sits in the resources folder. A dev run reads the
   // repo: the KG core beside main's sources, the rest under resources/.
   bundled: (name) => app.isPackaged

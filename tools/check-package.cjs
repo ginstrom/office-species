@@ -38,11 +38,12 @@ const { hiveSockPath, privateRootOf } = loadTs('src/main/hivePrivate.ts');
 const { listAddresses } = loadTs('src/main/phone/addresses.ts');
 const UPSTREAM = /munder|harnessmd|chaitanyagiri|posthog/i;
 const REAL_HOME = os.homedir();
-/** Where the app keeps its settings, in a home folder. */
-const DATA = process.platform === 'darwin' ? 'Library/Application Support/office-species' : '.config/office-species';
+/** Where the app keeps its settings, in a home folder. Chromium's own files are in the folder above. */
+const USER = process.platform === 'darwin' ? 'Library/Application Support/office-species' : '.config/office-species';
+const DATA = `${USER}/data`;
 const FENCE = `(version 1)(allow default)
 (deny file-write* (subpath ${JSON.stringify(REAL_HOME)}))
-(deny file-read* (subpath ${JSON.stringify(path.join(REAL_HOME, DATA))}))`;
+(deny file-read* (subpath ${JSON.stringify(path.join(REAL_HOME, USER))}))`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The licence files, and the lines in them that have to be there. */

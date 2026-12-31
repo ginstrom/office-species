@@ -18,7 +18,7 @@
  *
  * Contract: hive/docs/integrations-spec.md.
  */
-import { officePaths } from '../core/paths';
+import { officeData } from '../core/paths';
 import { secretCipher } from '../core/secrets';
 import { baseAddress, type SecretUse } from '../core/sealedSecrets';
 import { join } from 'node:path';
@@ -102,14 +102,14 @@ export function listRecordsRedacted(): Array<Omit<IntegrationRecord, 'secretRef'
 // ─── Secret store (sealed, encrypted at rest) ────────────────────────────────
 
 function secretsPath(): string {
-  return join(officePaths().userData(), 'integration-secrets.json');
+  return join(officeData(), 'integration-secrets.json');
 }
 
 let store: SealedStore | null = null;
 let storeDir = '';
 /** The sealed store over this office's data folder. */
 function secrets(): SealedStore {
-  const dir = officePaths().userData();
+  const dir = officeData();
   if (!store || storeDir !== dir) {
     store = createSealedStore({ secretsFile: secretsPath(), keyFile: join(dir, 'secret-store.key'), cipher: secretCipher, expectedRefs: () => listRecords().flatMap((r) => (r.secretRef ? [r.secretRef] : [])) });
     storeDir = dir;
