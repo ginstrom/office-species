@@ -1127,6 +1127,46 @@ test('a stop that lands before anybody noticed the permission was gone is unknow
   for (const x of [first, second]) assert.deepEqual(p.last(x.id), { stage: 'refused', reason: 'not-permitted' });
 });
 
+const UNDONE = [
+  ['session noticed as it lands', (o, agent) => { o.terminals.set(agent, START + 5000); }, 'changed'],
+  ['session noticed by the clock', (o, agent) => { o.terminals.set(agent, START + 5000); o.gate.tick(); }, 'changed'],
+  ['resume', (o, agent) => o.control.resume(agent), 'changed'],
+  ['permission', (o) => { o.phones.set(PHONE, { name: 'My phone', can: [] }); o.gate.recheckPermissions(PHONE); }, 'not-permitted']
+];
+
+test('a stop taken back while the reply that ends the turn is being written is unknown', async (t) => {
+  for (const [agent, event] of [['pig', 'PreToolUse'], ['pig', 'PostToolUse'], ['frog', 'Stop'], ['frog', 'UserPromptSubmit']]) {
+    for (const [what, undo] of UNDONE) {
+      const o = await office(t);
+      const m = o.message(agentCommand(o, 'stop', agent));
+      await o.gate.take(o.session(), m);
+      const out = hookOut(o, agent, event);
+      assert.match(out.said, /"continue":false/);
+      undo(o, agent);
+      out.end();
+      assert.deepEqual(o.stages(m.id), ['acknowledged', 'unknown'], `${agent}, ${event}, ${what}`);
+      assert.equal(o.control.snapshot(agent).halted, false);
+    }
+  }
+});
+
+test('a stop taken back after a reply that could not end the turn is refused, and says why', async (t) => {
+  const helper = (o) => o.server.handle({ agent_id: 'helper-1', agent_type: 'helper', hive_agent: 'pig', hook_event_name: 'PreToolUse', tool_name: 'Bash' });
+  for (const [agent, hook] of [
+    ['frog', (o) => hookOut(o, 'frog', 'PreToolUse').end()], ['frog', (o) => hookOut(o, 'frog', 'PostToolUse').end()], ['pig', helper]
+  ]) {
+    for (const [what, undo, reason] of UNDONE) {
+      const o = await office(t);
+      const m = o.message(agentCommand(o, 'stop', agent));
+      await o.gate.take(o.session(), m);
+      hook(o);
+      undo(o, agent);
+      o.gate.tick();
+      assert.deepEqual(o.last(m.id), { stage: 'refused', reason }, `${agent}, ${what}`);
+    }
+  }
+});
+
 test('a closed gate lets none of its queued notes out', async (t) => {
   const o = await office(t);
   await o.gate.take(o.session(), o.message(steerPig(o, WORD)));

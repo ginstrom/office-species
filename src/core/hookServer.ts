@@ -722,7 +722,7 @@ export class HookServer {
     // 7C.3 — a graceful operator HALT overrides everything (incl. the inbox
     // drain below): stop the agent CLEANLY at this hook boundary rather than
     // killing the PTY. session_id is in the payload for a later --resume.
-    if (agentId && this.control?.shouldHalt(agentId)) {
+    if (agentId && this.control?.shouldHalt(agentId, () => this.honorsStop(agentId, event))) {
       if (this.honorsStop(agentId, event)) this.stopsOut.set(p, agentId);
       this.emit(agentId, event, p);
       const reply = this.stopReply(agentId, event);

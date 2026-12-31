@@ -37,7 +37,7 @@ interface AgentControl {
   paused: boolean;
   halted: boolean;
   /** A stop that holds only while this says so: one aimed at a single session. */
-  haltWhile?: () => boolean;
+  haltWhile?: (ends: boolean) => boolean;
   autoDeliveryPaused: boolean;
   gatedTools: Set<string>;
   steerQueue: SteerNote[];
@@ -171,8 +171,9 @@ export class ControlRegistry {
    *  touches ONLY the halt flag: pause, gated tools and queued steers stay
    *  exactly as they are (resume() is the broader clear). */
   unhalt(id: string): void { this.change(id, () => { const c = this.map.get(id); if (c) { c.halted = false; delete c.haltWhile; } }); }
-  /** A stop for as long as `still()` holds. It leaves the desktop's own stop as it is. */
-  haltWhile(id: string, still: () => boolean): void { this.change(id, () => { this.ensure(id).haltWhile = still; }); }
+  /** A stop for as long as `still()` holds. It leaves the desktop's own stop as it is. `ends`: a hook asks, and its
+   *  reply will end the turn. */
+  haltWhile(id: string, still: (ends: boolean) => boolean): void { this.change(id, () => { this.ensure(id).haltWhile = still; }); }
   /** Drop all queued-but-undelivered steer notes (e.g. a steer withdrawn
    *  before a busy agent's next hook boundary consumed the instruction). */
   clearSteers(id: string): void { this.change(id, () => { const c = this.map.get(id); if (c) this.drop(c.steerQueue.splice(0)); }); }
@@ -181,11 +182,12 @@ export class ControlRegistry {
 
   // ─── Reads (used by HookServer) ────────────────────────────────────────────
 
-  /** Asked as a hook arrives, so a stop whose session is over is dropped before it can reach the next. */
-  shouldHalt(id: string): boolean {
+  /** Asked as a hook arrives, so a stop whose session is over is dropped before it can reach the next. `ends`: can
+   *  the hook's reply end the agent's turn? Without it, no. */
+  shouldHalt(id: string, ends?: () => boolean): boolean {
     const c = this.map.get(id);
     if (!c) return false;
-    if (c.haltWhile && !c.haltWhile()) this.change(id, () => { delete c.haltWhile; });
+    if (c.haltWhile && !c.haltWhile(!!ends?.())) this.change(id, () => { delete c.haltWhile; });
     return c.halted || !!c.haltWhile;
   }
   isAutoDeliveryPaused(id: string): boolean {
