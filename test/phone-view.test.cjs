@@ -886,7 +886,9 @@ test('finished jobs go first, by when they closed, and open ones stay whole', (t
 });
 
 test('with no finished job left, long texts are cut, the oldest first, before any open job goes', () => {
-  const o = holding([...saved(1, 20, 'delivered'), ...saved(21, 190, 'open')]);
+  const o = holding([...saved(1, 20, 'delivered'), ...saved(21, 210, 'open')]);
+  // No history has anything to take out, or that would go first.
+  for (const job of o.jobs) job.events.splice(4);
   assert.ok(bytesOf(o.jobs.slice(20)) > VIEW_BYTES);
   const { snapshot } = welcome(o);
   assert.ok(bytesOf(snapshot) <= VIEW_BYTES);
@@ -928,6 +930,56 @@ test('400 open jobs: the oldest that nobody waits for go, and nothing that waits
   assert.equal(snapshot.questions[0].ref.q, ref.q);
   assert.ok(snapshot.questions[0].earlier[0].a.endsWith('…'), 'an earlier answer is only for reading');
   assert.deepEqual(o.lines, []);
+});
+
+/** A job's history: `count` events, a stop at each of these places. */
+const history = (id, count, ...stops) => Array.from({ length: count }, (_, seq) => (
+  { seq, at: minute(seq), job: id, piece: `${id}-p`, agent: 'pig', ...(stops.includes(seq) ? { kind: 'stopped' } : { kind: 'assigned', from: 'god' }) }));
+const seqs = (job) => job.events.map((e) => e.seq);
+
+test('25 stopped jobs with 100 events each reach the phone, with all it takes to go on with them', () => {
+  const o = holding(saved(1, 25, 'open', { stopped: ['pig'] }));
+  for (const job of o.jobs) job.events = history(job.id, 100, 10, 50);
+  const { snapshot } = welcome(o);
+  assert.ok(bytesOf(snapshot) <= VIEW_BYTES, `${bytesOf(snapshot)} bytes`);
+  assert.deepEqual(o.lines, []);
+  assert.deepEqual(ids(snapshot), o.jobs.map((j) => j.id));
+  assert.deepEqual(seqs(snapshot.jobs[0]), [0, 50, 97, 98, 99], 'the first, the last three and the last stop');
+  assert.equal(snapshot.jobs.at(-1).events.length, 100, 'no more are shortened than it takes');
+  for (const [i, job] of snapshot.jobs.entries()) {
+    assert.deepEqual(job.stopped, { agents: ['pig'], seq: 50 });
+    assert.equal(job.title, o.jobs[i].title, 'no text was cut');
+  }
+});
+
+test('histories go in this order: finished jobs, open ones, then those that wait for the person', () => {
+  const o = holding([...saved(1, 3, 'open', { stopped: ['pig'] }), ...saved(4, 3, 'open'), ...saved(7, 3, 'delivered')]);
+  const lengths = (count) => {
+    for (const job of o.jobs) job.events = history(job.id, count, count - 1);
+    return welcome(o).snapshot.jobs.map((j) => (j.events.length === count ? 'whole' : j.events.length));
+  };
+  // Room for less than 8 of the 9 histories, then for less than 5 and for less than 2 of the open jobs' 6.
+  const each = bytesOf(welcomeRaw(o).jobs[0].events) / 5;
+  const per = (jobs) => Math.ceil(VIEW_BYTES / each / jobs);
+  assert.deepEqual(lengths(per(8)), [...Array(6).fill('whole'), 4, 4, 'whole']);
+  assert.deepEqual(lengths(per(5)), ['whole', 'whole', 'whole', 4, 4, 'whole']);
+  assert.deepEqual(lengths(per(2)), [4, 4, 'whole', 4, 4, 4]);
+});
+
+test('an open job that is shortened and still too long has its texts cut too, and is written no more than twice', () => {
+  const o = holding(saved(1, 400, 'open'));
+  for (const job of o.jobs) job.events = history(job.id, 30, 12);
+  const written = new Map();
+  const real = JSON.stringify;
+  JSON.stringify = (v, ...rest) => { if (v?.job?.id) written.set(v.job.id, (written.get(v.job.id) ?? 0) + 1); return real(v, ...rest); };
+  let snapshot;
+  try { snapshot = welcomeRaw(o); } finally { JSON.stringify = real; }
+  assert.ok(Math.max(...written.values()) <= 2);
+  assert.ok(bytesOf(snapshot) <= VIEW_BYTES);
+  assert.ok(snapshot.jobs.every((j) => j.title.endsWith('…')));
+  assert.deepEqual(seqs(snapshot.jobs[0]), [0, 12, 27, 28, 29]);
+  // The size was counted right: one more job would not have fitted.
+  assert.ok(bytesOf(snapshot) + bytesOf(snapshot.jobs[0]) + 1 > VIEW_BYTES);
 });
 
 test('after a shortened snapshot, a job left out stays out of the updates, and comes back when there is room', () => {
