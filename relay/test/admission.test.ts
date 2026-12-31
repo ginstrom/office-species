@@ -1,7 +1,9 @@
 import { SELF, env, evictDurableObject, reset, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RELAY_SUBPROTOCOL } from '../../src/shared/phone/relayProtocol';
-import { ADMISSION, addressBucket, decideRegistration, readLimits, takeHandshake, usedPercent, warningsDue } from '../src/admission';
+import {
+  ADMISSION, NO_COUNTS, type RouteCounts, addressBucket, decideRegistration, readLimits, takeChange, takeHandshake, usedPercent, warningsDue
+} from '../src/admission';
 import type { RelayEnv } from '../src/env';
 import worker from '../src/worker';
 
@@ -84,13 +86,68 @@ describe('admission policy', () => {
     expect(addressBucket(null)).toBe('unknown');
   });
 
-  it('starts a new handshake window after a minute, and leaves a full one alone', () => {
-    const full = { startedAt: NOON, count: ADMISSION.desktopHandshakesPerMinute };
-    expect(takeHandshake(full, 'desktop', NOON + 15_000)).toEqual({
+  /** The counts after `times` handshakes at `now`, all of which must be allowed. */
+  const taken = (counts: RouteCounts, channelId: string, times: number, now: number, role: 'desktop' | 'pair' | 'phone' = 'phone') => {
+    for (let i = 0; i < times; i++) {
+      const next = takeHandshake(counts, role, channelId, now);
+      if (!next.ok) throw new Error(`refused at ${i}`);
+      counts = next.counts;
+    }
+    return counts;
+  };
+  const refusedFor = (counts: RouteCounts, channelId: string, now: number, role: 'desktop' | 'pair' | 'phone' = 'phone') => {
+    const next = takeHandshake(counts, role, channelId, now);
+    return next.ok ? null : next.refusal.retryAfterSec;
+  };
+
+  it.each(['p1', '__proto__'])('counts the handshakes of channel %s by itself, and anew after a minute', (channelId) => {
+    const full = taken(NO_COUNTS, channelId, ADMISSION.handshakes.phone.perMinute, NOON);
+    expect(takeHandshake(full, 'phone', channelId, NOON + 15_000)).toEqual({
       ok: false, refusal: { status: 429, error: 'route_handshake_limit', retryAfterSec: 45 }
     });
-    expect(takeHandshake(full, 'phone', NOON + 15_000)).toEqual({ ok: true, window: { startedAt: NOON, count: 21 } });
-    expect(takeHandshake(full, 'desktop', NOON + 60_000)).toEqual({ ok: true, window: { startedAt: NOON + 60_000, count: 1 } });
+    expect(refusedFor(full, 'p2', NOON + 15_000)).toBeNull();
+    expect(refusedFor(full, 'desktop', NOON + 15_000, 'desktop')).toBeNull();
+    expect(refusedFor(full, channelId, NOON + 60_000)).toBeNull();
+  });
+
+  it('caps the handshakes of a channel per UTC day', () => {
+    let counts = NO_COUNTS;
+    const { perMinute, perDay } = ADMISSION.handshakes.phone;
+    for (let i = 0; i < perDay / perMinute; i++) counts = taken(counts, 'p1', perMinute, NOON + i * 60_000);
+    expect(refusedFor(counts, 'p1', NOON + HOUR)).toBe(11 * 3600);
+    expect(refusedFor(counts, 'p2', NOON + HOUR)).toBeNull();
+    expect(refusedFor(counts, 'p1', NOON + 12 * HOUR)).toBeNull();
+  });
+
+  it('caps the phones of a route together per UTC day, so that new channels bring no more', () => {
+    let counts = NO_COUNTS;
+    const { perMinute, perDay } = ADMISSION.handshakes.phone;
+    for (let p = 0; p < ADMISSION.phoneHandshakesPerDay / perDay; p++) {
+      for (let i = 0; i < perDay / perMinute; i++) counts = taken(counts, `p${p}`, perMinute, NOON + i * 60_000);
+    }
+    expect(refusedFor(counts, 'new', NOON + HOUR)).toBe(11 * 3600);
+    expect(refusedFor(counts, 'pair', NOON + HOUR, 'pair')).toBeNull();
+    expect(refusedFor(counts, 'desktop', NOON + HOUR, 'desktop')).toBeNull();
+  });
+
+  it('keeps a full minute full over midnight', () => {
+    const midnight = NOON + 12 * HOUR;
+    const full = taken(NO_COUNTS, 'p1', ADMISSION.handshakes.phone.perMinute, midnight - 10_000);
+    const other = taken(full, 'p2', 1, midnight + 1_000);
+    expect(refusedFor(other, 'p1', midnight + 1_000)).toBe(49);
+  });
+
+  it('caps the changes of a route per UTC day', () => {
+    let counts = NO_COUNTS;
+    for (let i = 0; i < ADMISSION.routeChangesPerDay; i++) {
+      const next = takeChange(counts, NOON);
+      if (!next.ok) throw new Error('refused');
+      counts = next.counts;
+    }
+    expect(takeChange(counts, NOON)).toEqual({
+      ok: false, refusal: { status: 429, error: 'route_change_limit', retryAfterSec: 12 * 3600 }
+    });
+    expect(takeChange(counts, NOON + 12 * HOUR).ok).toBe(true);
   });
 });
 
@@ -166,18 +223,22 @@ it('stores nothing when asked about a route nobody registered', async () => {
 });
 
 describe('per-route caps', () => {
+  type Role = 'desktop' | 'pair' | 'phone';
   async function setUp() {
     const { routeId, desktopToken } = (await (await register()).json()) as { routeId: string; desktopToken: string };
-    const mint = async (role: string, channelId?: string) => {
-      const res = await SELF.fetch('https://relay.example.test/v1/tickets', {
+    const auth = { Authorization: `Bearer ${desktopToken}` };
+    const requestTicket = (role: Role, channelId?: string, renewalTokenHash?: string) =>
+      SELF.fetch('https://relay.example.test/v1/tickets', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${desktopToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ routeId, role, channelId })
+        headers: { ...auth, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ routeId, role, channelId, renewalTokenHash })
       });
-      return ((await res.json()) as { ticket: string }).ticket;
-    };
-    const connect = async (role: 'desktop' | 'phone', ticket: string) => {
-      const res = await SELF.fetch(`https://relay.example.test/v1/ws/${role}?route=${routeId}`, {
+    const mint = async (role: Role, channelId?: string) =>
+      ((await (await requestTicket(role, channelId)).json()) as { ticket: string }).ticket;
+    // Held on to: a client socket that is collected as garbage closes.
+    const held: Response[] = [];
+    const connect = async (role: Role, ticket: string) => {
+      const res = await SELF.fetch(`https://relay.example.test/v1/ws/${role === 'desktop' ? 'desktop' : 'phone'}?route=${routeId}`, {
         headers: {
           Upgrade: 'websocket',
           ...(role === 'desktop'
@@ -187,14 +248,37 @@ describe('per-route caps', () => {
       });
       // Not closing back leaves the replaced socket closing on the relay's side.
       res.webSocket?.accept();
+      held.push(res);
       return res;
     };
+    const revoke = (channelId: string) =>
+      SELF.fetch(`https://relay.example.test/v1/channels/${channelId}/revoke?route=${routeId}`, { method: 'POST', headers: auth });
+    const resetRoute = () => SELF.fetch(`https://relay.example.test/v1/reset?route=${routeId}`, { method: 'POST', headers: auth });
     const stub = env.INSTALLATION.get(env.INSTALLATION.idFromName(`route:${routeId}`));
-    return { mint, connect, stub };
+    /** Rows written while `run` does its work, without the sampled reports. */
+    const rowsWritten = async (run: () => Promise<unknown>) => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.99);
+      let rows = 0;
+      const spy = await runInDurableObject(stub, (_instance, state) => {
+        const proto = Object.getPrototypeOf(state.storage.sql) as SqlStorage;
+        const exec = proto.exec;
+        return vi.spyOn(proto, 'exec').mockImplementation(function (this: SqlStorage, ...args: Parameters<SqlStorage['exec']>) {
+          const cursor = exec.apply(this, args);
+          rows += cursor.rowsWritten;
+          return cursor;
+        } as SqlStorage['exec']);
+      });
+      await run();
+      spy.mockRestore();
+      return rows;
+    };
+    const channelRows = () => runInDurableObject(stub, (_instance, state) =>
+      state.storage.sql.exec('SELECT channel_id, revoked FROM channels ORDER BY channel_id').toArray());
+    return { held, requestTicket, mint, connect, revoke, resetRoute, stub, rowsWritten, channelRows };
   }
 
   it('refuses the 21st desktop handshake in a minute, also after the object was evicted, but not a phone', async () => {
-    at(Date.now());
+    at(NOON);
     const { mint, connect, stub } = await setUp();
     const desktop = await mint('desktop');
     const phone = await mint('phone', 'p1');
@@ -207,17 +291,80 @@ describe('per-route caps', () => {
     const wait = await expectRefusal(await connect('desktop', desktop), 429, 'route_handshake_limit');
     expect(wait).toBeLessThanOrEqual(60);
     expect((await connect('phone', phone)).status).toBe(101);
-    at(Date.now() + 60_000);
+    at(NOON + 60_000);
     expect((await connect('desktop', desktop)).status).toBe(101);
   });
 
-  it('refuses a socket when 21 are open or closing', async () => {
-    const { mint, connect, stub } = await setUp();
-    const phone = await mint('phone', 'p1');
-    await runInDurableObject(stub, (_instance, state) => {
-      for (let i = 0; i < ADMISSION.routeSockets; i++) state.acceptWebSocket(new WebSocketPair()[1]);
-    });
-    await expectRefusal(await connect('phone', phone), 429, 'route_socket_limit');
+  it.each(['phone', 'pair'] as const)('a %s that never closes back fills only its own sockets', async (role) => {
+    at(NOON);
+    const { mint, connect } = await setUp();
+    const own = await mint(role, role === 'phone' ? 'p1' : undefined);
+    const other = await mint(role === 'phone' ? 'pair' : 'phone', role === 'phone' ? undefined : 'p1');
+    const desktop = await mint('desktop');
+    for (let i = 0; i < ADMISSION.channelSockets; i++) expect((await connect(role, own)).status).toBe(101);
+    await expectRefusal(await connect(role, own), 429, 'route_socket_limit');
+    expect((await connect(role === 'phone' ? 'pair' : 'phone', other)).status).toBe(101);
+    // More than a phone may have: the desktop can always replace its own, closing or not.
+    for (let i = 0; i <= ADMISSION.channelSockets; i++) expect((await connect('desktop', desktop)).status).toBe(101);
+  });
+
+  it('writes one row for a handshake and none for a refused one', async () => {
+    at(NOON);
+    const { mint, connect, rowsWritten } = await setUp();
+    const desktop = await mint('desktop');
+    const once = async () => { (await connect('desktop', desktop)).webSocket?.close(1000); };
+    expect(await rowsWritten(once)).toBe(1);
+    expect(await rowsWritten(once)).toBe(1);
+    for (let i = 2; i < 20; i++) await once();
+    expect(await rowsWritten(once)).toBe(0);
+  });
+
+  it('writes nothing when an unknown or a revoked channel is revoked', async () => {
+    const { mint, revoke, rowsWritten, channelRows } = await setUp();
+    await mint('phone', 'p1');
+    expect(await rowsWritten(() => revoke('p1'))).toBe(1);
+    expect(await rowsWritten(async () => {
+      expect((await revoke('p1')).status).toBe(200);
+      expect((await revoke('nobody')).status).toBe(200);
+    })).toBe(0);
+    expect(await channelRows()).toEqual([{ channel_id: 'p1', revoked: 1 }]);
+  });
+
+  it('keeps the newest revoked channels only', async () => {
+    at(NOON);
+    const { requestTicket, revoke, channelRows } = await setUp();
+    const over = ADMISSION.revokedChannelsKept + 2;
+    for (let i = 0; i < over; i++) {
+      at(NOON + i);
+      const id = `c${String(i).padStart(2, '0')}`;
+      expect((await requestTicket('phone', id)).status).toBe(200);
+      expect((await revoke(id)).status).toBe(200);
+    }
+    const kept = (await channelRows()).map((row) => row.channel_id);
+    expect(kept).toHaveLength(ADMISSION.revokedChannelsKept);
+    expect(kept[0]).toBe('c02');
+    expect((await requestTicket('phone', 'c02')).status).toBe(403);
+  });
+
+  it('caps new channels, new renewal hashes and resets a day together, but never a revoke', async () => {
+    at(NOON);
+    const { requestTicket, revoke, resetRoute, rowsWritten } = await setUp();
+    const hash = (i: number) => i.toString(16).padStart(64, '0');
+    expect((await requestTicket('phone', 'p1', hash(0))).status).toBe(200);
+    for (let i = 1; i < ADMISSION.routeChangesPerDay; i++) {
+      expect((await requestTicket('phone', 'p1', hash(i))).status).toBe(200);
+    }
+    expect(await rowsWritten(async () => {
+      expect(await expectRefusal(await requestTicket('phone', 'p1', hash(99)), 429, 'route_change_limit')).toBe(12 * 3600);
+      await expectRefusal(await requestTicket('phone', 'p2'), 429, 'route_change_limit');
+      await expectRefusal(await resetRoute(), 429, 'route_change_limit');
+      // Nothing new to store.
+      expect((await requestTicket('phone', 'p1', hash(ADMISSION.routeChangesPerDay - 1))).status).toBe(200);
+    })).toBe(0);
+    expect((await revoke('p1')).status).toBe(200);
+    expect((await requestTicket('phone', 'p1')).status).toBe(403);
+    at(NOON + 12 * HOUR);
+    expect((await resetRoute()).status).toBe(200);
   });
 });
 

@@ -5,10 +5,22 @@
 export const ADMISSION = {
   registrationsPerHour: 5,
   registrationsPerAddressPerDay: 20,
-  desktopHandshakesPerMinute: 20,
-  phoneHandshakesPerMinute: 60,
-  /** Per route, sockets still closing included: a desktop, a pairing and 5 phones, three times over. */
-  routeSockets: 21,
+  /** Per route for the desktop and for pairing, per channel for a phone. Each accepted one writes a row. */
+  handshakes: {
+    desktop: { perMinute: 20, perDay: 1440 },
+    pair: { perMinute: 20, perDay: 200 },
+    phone: { perMinute: 20, perDay: 500 }
+  },
+  /** All phone channels of a route together: 5 phones' worth, however often channels are made anew. */
+  phoneHandshakesPerDay: 2500,
+  /**
+   * Sockets of the pair slot or of one phone, those still closing included: a client that never closes back
+   * keeps its old ones. The desktop has no such cap, only its handshakes, so that it can always replace its own.
+   */
+  channelSockets: 6,
+  /** Per route: new phone channels, new renewal hashes and resets together. A revoke is never refused. */
+  routeChangesPerDay: 50,
+  revokedChannelsKept: 20,
   /** Defaults of the wrangler vars REGISTRATION_DAILY_LIMIT and DAILY_REQUEST_ALLOWANCE. */
   registrationsPerDay: 200,
   requestsPerDay: 100_000,
@@ -33,6 +45,7 @@ export type RefusalError =
   | 'registration_unavailable'
   | 'route_handshake_limit'
   | 'route_socket_limit'
+  | 'route_change_limit'
   | 'pairing_disabled';
 
 export interface Refusal {
@@ -51,10 +64,23 @@ export interface Usage {
   object: number;
 }
 
-export interface HandshakeWindow {
+interface ChannelCounts {
+  role: 'desktop' | 'pair' | 'phone';
+  channelId: string;
+  /** When its minute began, and the handshakes in it. */
   startedAt: number;
-  count: number;
+  minute: number;
+  today: number;
 }
+
+/** What one route has used. Kept as a single row, so that counting a handshake writes one. */
+export interface RouteCounts {
+  day: string;
+  changes: number;
+  channels: readonly ChannelCounts[];
+}
+
+export const NO_COUNTS: RouteCounts = { day: '', changes: 0, channels: [] };
 
 export const UNAVAILABLE: Refusal = { status: 503, error: 'registration_unavailable', retryAfterSec: 60 };
 export const PAIRING_DISABLED: Refusal = { status: 503, error: 'pairing_disabled', retryAfterSec: 3600 };
@@ -128,25 +154,58 @@ export function decideRegistration(input: {
   return overBudget ? { status: 503, error: 'registration_budget', retryAfterSec: nextDay } : null;
 }
 
-/** Counts a handshake into its minute, or refuses it and leaves the count alone. */
-export function takeHandshake(
-  current: HandshakeWindow | null,
-  role: 'desktop' | 'pair' | 'phone',
-  now: number
-): { ok: true; window: HandshakeWindow } | { ok: false; refusal: Refusal } {
-  const limit = role === 'desktop' ? ADMISSION.desktopHandshakesPerMinute : ADMISSION.phoneHandshakesPerMinute;
-  if (!current || now >= current.startedAt + MINUTE_MS || now < current.startedAt) {
-    return { ok: true, window: { startedAt: now, count: 1 } };
-  }
-  if (current.count >= limit) {
-    const retryAfterSec = secondsUntil(current.startedAt + MINUTE_MS, now);
-    return { ok: false, refusal: { status: 429, error: 'route_handshake_limit', retryAfterSec } };
-  }
-  return { ok: true, window: { startedAt: current.startedAt, count: current.count + 1 } };
+type Counted = { ok: true; counts: RouteCounts } | { ok: false; refusal: Refusal };
+
+/** The counts as they stand at `now`. A new day keeps only the minutes still running. */
+function countsAt(counts: RouteCounts, now: number): RouteCounts {
+  const day = utcDay(now);
+  if (counts.day === day) return counts;
+  const running = counts.channels.filter((c) => now >= c.startedAt && now < c.startedAt + MINUTE_MS);
+  return { day, changes: 0, channels: running.map((c) => ({ ...c, today: 0 })) };
 }
 
-export function socketRefusal(openOrClosing: number): Refusal | null {
-  if (openOrClosing < ADMISSION.routeSockets) return null;
+/** Counts a handshake of a channel, or refuses it and counts nothing. */
+export function takeHandshake(
+  before: RouteCounts,
+  role: 'desktop' | 'pair' | 'phone',
+  channelId: string,
+  now: number
+): Counted {
+  const refuse = (retryAfterSec: number): Counted => ({
+    ok: false,
+    refusal: { status: 429, error: 'route_handshake_limit', retryAfterSec }
+  });
+  const limit = ADMISSION.handshakes[role];
+  const counts = countsAt(before, now);
+  const own = counts.channels.find((c) => c.channelId === channelId) ?? { role, channelId, startedAt: now, minute: 0, today: 0 };
+  const phonesToday = counts.channels.reduce((sum, c) => sum + (c.role === 'phone' ? c.today : 0), 0);
+  if (own.today >= limit.perDay || (role === 'phone' && phonesToday >= ADMISSION.phoneHandshakesPerDay)) {
+    return refuse(secondsToNextDay(now));
+  }
+  const running = now >= own.startedAt && now < own.startedAt + MINUTE_MS;
+  if (running && own.minute >= limit.perMinute) return refuse(secondsUntil(own.startedAt + MINUTE_MS, now));
+  const taken: ChannelCounts = {
+    role,
+    channelId,
+    startedAt: running ? own.startedAt : now,
+    minute: running ? own.minute + 1 : 1,
+    today: own.today + 1
+  };
+  return { ok: true, counts: { ...counts, channels: [...counts.channels.filter((c) => c !== own), taken] } };
+}
+
+/** Counts a change to what the route stores, or refuses it and counts nothing. */
+export function takeChange(before: RouteCounts, now: number): Counted {
+  const counts = countsAt(before, now);
+  if (counts.changes >= ADMISSION.routeChangesPerDay) {
+    return { ok: false, refusal: { status: 429, error: 'route_change_limit', retryAfterSec: secondsToNextDay(now) } };
+  }
+  return { ok: true, counts: { ...counts, changes: counts.changes + 1 } };
+}
+
+/** `openOrClosing` counts the sockets of the one channel. */
+export function socketRefusal(role: 'desktop' | 'pair' | 'phone', openOrClosing: number): Refusal | null {
+  if (role === 'desktop' || openOrClosing < ADMISSION.channelSockets) return null;
   return { status: 429, error: 'route_socket_limit', retryAfterSec: 10 };
 }
 

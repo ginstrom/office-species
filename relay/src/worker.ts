@@ -220,7 +220,8 @@ async function handleMintTicket(request: Request, env: RelayEnv): Promise<Respon
   });
 
   const payload = await doRes.json();
-  return jsonResponse(payload, doRes.status, cors);
+  const retryAfter = doRes.headers.get('Retry-After');
+  return jsonResponse(payload, doRes.status, retryAfter ? { ...cors, 'Retry-After': retryAfter } : cors);
 }
 
 async function handleRevokeChannel(

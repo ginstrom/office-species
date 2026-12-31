@@ -66,8 +66,9 @@ For a launch, raise `REGISTRATION_DAILY_LIMIT`.
 The other limits are in `src/admission.ts`:
 
 - 5 registrations an hour and 20 a day from one address. An IPv6 `/64` counts as one address. People behind one office or event network share this.
-- 20 desktop and 60 phone handshakes a minute per route.
-- 21 sockets per route.
+- Handshakes: 20 a minute for the desktop, for pairing and for each phone. A day (UTC): 1440 for the desktop, 200 for pairing, 500 for each phone and 2500 for all phones of a route.
+- 6 sockets for pairing and for each phone, closing ones included. The desktop has no socket cap, so it can always replace its own.
+- 50 changes a day per route: new phones, new renewal hashes and resets. Revoking a phone always works.
 
 As the day's use goes up:
 

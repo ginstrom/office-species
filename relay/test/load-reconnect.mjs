@@ -216,7 +216,7 @@ async function storm(relay, standin) {
 }
 
 /** Opens sockets on one ticket until one is refused. */
-async function openUntilRefused(relay, route, role, ticket, { stall = false } = {}) {
+async function openUntilRefused(relay, route, role, ticket, { stall = false, whileFull } = {}) {
   takeRefusals();
   const opened = [];
   for (let i = 0; i <= 100; i++) {
@@ -226,14 +226,16 @@ async function openUntilRefused(relay, route, role, ticket, { stall = false } = 
     if (stall) ws.pause();
     opened.push(ws);
   }
+  const refused = [...takeRefusals().keys()].join(', ') || 'nothing';
+  await whileFull?.();
   for (const ws of opened) ws.terminate();
-  return { accepted: opened.length, refused: [...takeRefusals().keys()].join(', ') || 'nothing' };
+  return { accepted: opened.length, refused };
 }
 
-async function capHeld(relay, route, { what, role, channelId, limit, error, stall }) {
+async function capHeld(relay, route, { what, role, channelId, limit, error, stall, whileFull }) {
   const minted = route && (await relay.mint(route, role, route, channelId));
   if (!minted?.ok) return check(false, `${what}: no ticket (${listed(takeRefusals())})`);
-  const { accepted, refused } = await openUntilRefused(relay, route, role, minted.json.ticket, { stall });
+  const { accepted, refused } = await openUntilRefused(relay, route, role, minted.json.ticket, { stall, whileFull });
   // A route that has been in use has some of its allowance spent already.
   const held = local ? accepted === limit : accepted <= limit;
   check(held && refused === `429 ${error}`, `${what}: ${accepted} accepted (limit ${limit}), then ${refused}`);
@@ -260,15 +262,21 @@ async function caps(relay, clients) {
 
   await capHeld(relay, await routeFor(0), {
     what: 'desktop handshakes per route per minute', role: 'desktop',
-    limit: ADMISSION.desktopHandshakesPerMinute, error: 'route_handshake_limit'
+    limit: ADMISSION.handshakes.desktop.perMinute, error: 'route_handshake_limit'
   });
   await capHeld(relay, await routeFor(1), {
-    what: 'phone handshakes per route per minute', role: 'pair', channelId: PAIR_CHANNEL_ID,
-    limit: ADMISSION.phoneHandshakesPerMinute, error: 'route_handshake_limit'
+    what: 'pairing handshakes per route per minute', role: 'pair', channelId: PAIR_CHANNEL_ID,
+    limit: ADMISSION.handshakes.pair.perMinute, error: 'route_handshake_limit'
   });
-  await capHeld(relay, await routeFor(2), {
-    what: 'sockets per route, closing ones included', role: 'pair', channelId: PAIR_CHANNEL_ID,
-    limit: ADMISSION.routeSockets, error: 'route_socket_limit', stall: true
+  const stalled = await routeFor(2);
+  await capHeld(relay, stalled, {
+    what: 'sockets of the pair slot, closing ones included', role: 'pair', channelId: PAIR_CHANNEL_ID,
+    limit: ADMISSION.channelSockets, error: 'route_socket_limit', stall: true,
+    whileFull: async () => {
+      const ws = await connect(relay, { route: stalled, role: 'desktop', as: stalled });
+      check(Boolean(ws), 'a desktop connects while the pair slot is full');
+      ws?.terminate();
+    }
   });
   takeRefusals();
 }

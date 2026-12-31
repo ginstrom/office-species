@@ -26,11 +26,13 @@ const {
 
 const {
   ADMISSION,
+  NO_COUNTS,
   PAIRING_DISABLED,
   addressBucket,
   decideRegistration,
   readLimits,
   socketRefusal,
+  takeChange,
   takeHandshake,
   usedPercent,
   utcDay,
@@ -269,14 +271,21 @@ export async function startStandinRelay(options = {}) {
     return null;
   }
 
-  /** The refusal for one socket too many on this route, or null with the handshake counted. */
-  function refuseConnection(inst, role) {
-    const tooMany = socketRefusal(inst.sockets.size);
+  /** The refusal for one socket too many on this channel, or null with the handshake counted. */
+  function refuseConnection(inst, role, channelId) {
+    const ownSockets = [...inst.sockets].filter((ws) => socketMeta.get(ws).channelId === channelId).length;
+    const tooMany = socketRefusal(role, ownSockets);
     if (tooMany) return tooMany;
-    const kind = role === 'desktop' ? 'desktop' : 'phone';
-    const taken = takeHandshake(inst.handshakes[kind] ?? null, role, Date.now());
+    const taken = takeHandshake(inst.counts, role, channelId, Date.now());
     if (!taken.ok) return taken.refusal;
-    inst.handshakes[kind] = taken.window;
+    inst.counts = taken.counts;
+    return null;
+  }
+
+  function refuseChange(inst) {
+    const taken = takeChange(inst.counts, Date.now());
+    if (!taken.ok) return taken.refusal;
+    inst.counts = taken.counts;
     return null;
   }
 
@@ -561,7 +570,7 @@ export async function startStandinRelay(options = {}) {
       channels: new Map(),
       socketsByChannel: new Map(),
       sockets: new Set(), // closing ones too
-      handshakes: {}
+      counts: NO_COUNTS
     });
     counters.registrations += 1;
     emitMetric('register', { outcome: 'ok', status: 201 });
@@ -702,7 +711,13 @@ export async function startStandinRelay(options = {}) {
           sendJson(res, 403, { error: 'channel_revoked' }, cors);
           return;
         }
-        if (typeof body.renewalTokenHash === 'string') {
+        if (typeof body.renewalTokenHash === 'string' && body.renewalTokenHash !== existing.renewalTokenHash) {
+          const refusal = refuseChange(inst);
+          if (refusal) {
+            emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
+            sendRefusal(res, refusal, cors);
+            return;
+          }
           existing.renewalTokenHash = body.renewalTokenHash;
         }
       } else {
@@ -713,6 +728,12 @@ export async function startStandinRelay(options = {}) {
         if (activeCount >= PHONE_LIMITS.phones) {
           emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_limit_reached' });
           sendJson(res, 409, { error: 'channel_limit_reached' }, cors);
+          return;
+        }
+        const refusal = refuseChange(inst);
+        if (refusal) {
+          emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
+          sendRefusal(res, refusal, cors);
           return;
         }
         let storedHash;
@@ -827,8 +848,13 @@ export async function startStandinRelay(options = {}) {
       sendJson(res, 400, { error: 'invalid_channel' });
       return;
     }
-    if (channelId !== PAIR_CHANNEL_ID) {
+    const known = inst.channels.get(channelId);
+    if (known && !known.revoked) {
+      // Put back at the end, so that the first revoked ones are the oldest.
+      inst.channels.delete(channelId);
       inst.channels.set(channelId, { renewalTokenHash: null, revoked: true });
+      const revoked = [...inst.channels].filter(([, ch]) => ch.revoked);
+      for (const [id] of revoked.slice(0, -ADMISSION.revokedChannelsKept)) inst.channels.delete(id);
     }
     let closedCount = 0;
     const active = inst.socketsByChannel.get(channelId);
@@ -845,6 +871,11 @@ export async function startStandinRelay(options = {}) {
   async function handleReset(req, res, url) {
     const inst = await resolveRouteAndVerifyDesktop(req, res, url);
     if (!inst) return;
+    const refusal = refuseChange(inst);
+    if (refusal) {
+      sendRefusal(res, refusal);
+      return;
+    }
 
     let closedCount = 0;
     for (const ws of inst.socketsByChannel.values()) {
@@ -1086,7 +1117,7 @@ export async function startStandinRelay(options = {}) {
         rejectUpgrade(socket, 404, 'unknown_route');
         return;
       }
-      const refusal = refuseConnection(inst, 'desktop');
+      const refusal = refuseConnection(inst, 'desktop', DESKTOP_CHANNEL_ID);
       if (refusal) {
         rejectConnection(socket, 'desktop', refusal);
         return;
@@ -1168,7 +1199,7 @@ export async function startStandinRelay(options = {}) {
           }
         }
       }
-      const refusal = refuseConnection(inst, role);
+      const refusal = refuseConnection(inst, role, channelId);
       if (refusal) {
         rejectConnection(socket, role, refusal);
         return;

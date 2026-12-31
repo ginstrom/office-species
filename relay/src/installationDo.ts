@@ -9,7 +9,7 @@ import {
   decodeRelayFrame,
   encodeRelayFrame
 } from '../../src/shared/phone/relayProtocol';
-import { ADMISSION, type HandshakeWindow, type Refusal, socketRefusal, takeHandshake } from './admission';
+import { ADMISSION, NO_COUNTS, type Refusal, type RouteCounts, socketRefusal, takeChange, takeHandshake } from './admission';
 import type { RelayEnv } from './env';
 import { emitMetric } from './metrics';
 import {
@@ -59,6 +59,12 @@ function jsonResponse(body: unknown, status = 200): Response {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8' }
   });
+}
+
+function refusalResponse(refusal: Refusal): Response {
+  const response = jsonResponse({ error: refusal.error }, refusal.status);
+  response.headers.set('Retry-After', String(refusal.retryAfterSec));
+  return response;
 }
 
 function readAttachment(ws: WebSocket): SocketAttachment | null {
@@ -119,11 +125,10 @@ export class InstallationDO extends DurableObject<RelayEnv> {
         revoked INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
         revoked_at INTEGER
-      );
-      CREATE TABLE IF NOT EXISTS handshakes (
-        kind TEXT PRIMARY KEY,
-        started_at INTEGER NOT NULL,
-        count INTEGER NOT NULL
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS counts (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        json TEXT NOT NULL
       );
     `);
   }
@@ -157,6 +162,27 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       .exec('SELECT route_id, desktop_token_hash, expires_at FROM installation WHERE id = 1')
       .toArray() as unknown as InstallationRow[];
     return rows.length > 0 ? rows[0] : null;
+  }
+
+  private readCounts(): RouteCounts {
+    const row = this.ctx.storage.sql.exec<{ json: string }>('SELECT json FROM counts WHERE id = 1').toArray()[0];
+    return row ? (JSON.parse(row.json) as RouteCounts) : NO_COUNTS;
+  }
+
+  /** One row, whatever changed. Stored, so that sleeping doesn't reset the caps. */
+  private writeCounts(counts: RouteCounts): void {
+    this.ctx.storage.sql.exec(
+      'INSERT INTO counts (id, json) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET json = excluded.json',
+      JSON.stringify(counts)
+    );
+  }
+
+  /** Counts a change to what this route stores, or says why there can't be one. */
+  private refuseChange(): Refusal | null {
+    const taken = takeChange(this.readCounts(), Date.now());
+    if (!taken.ok) return taken.refusal;
+    this.writeCounts(taken.counts);
+    return null;
   }
 
   private async verifyDesktopToken(routeId: string, token: string): Promise<InstallationRow | null> {
@@ -286,6 +312,10 @@ export class InstallationDO extends DurableObject<RelayEnv> {
         return jsonResponse({ error: 'invalid_renewal_hash' }, 400);
       }
 
+      // Made first: from the look at the channels to the write nothing may wait, or two requests pass one cap.
+      const newRenewalToken = body.renewalTokenHash ? undefined : randomBase64Url(32);
+      const newHash = body.renewalTokenHash ?? (await sha256Hex(newRenewalToken!));
+
       const existingRows = this.ctx.storage.sql
         .exec('SELECT channel_id, renewal_token_hash, revoked FROM channels WHERE channel_id = ?', channelId)
         .toArray() as unknown as ChannelRow[];
@@ -297,7 +327,12 @@ export class InstallationDO extends DurableObject<RelayEnv> {
           emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_revoked' });
           return jsonResponse({ error: 'channel_revoked' }, 403);
         }
-        if (body.renewalTokenHash) {
+        if (body.renewalTokenHash && body.renewalTokenHash !== existing.renewal_token_hash) {
+          const refusal = this.refuseChange();
+          if (refusal) {
+            emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
+            return refusalResponse(refusal);
+          }
           this.ctx.storage.sql.exec(
             'UPDATE channels SET renewal_token_hash = ? WHERE channel_id = ?',
             body.renewalTokenHash,
@@ -312,17 +347,16 @@ export class InstallationDO extends DurableObject<RelayEnv> {
           emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_limit_reached' });
           return jsonResponse({ error: 'channel_limit_reached' }, 409);
         }
-        let storedHash: string;
-        if (body.renewalTokenHash) {
-          storedHash = body.renewalTokenHash;
-        } else {
-          issuedRenewalToken = randomBase64Url(32);
-          storedHash = await sha256Hex(issuedRenewalToken);
+        const refusal = this.refuseChange();
+        if (refusal) {
+          emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
+          return refusalResponse(refusal);
         }
+        issuedRenewalToken = newRenewalToken;
         this.ctx.storage.sql.exec(
           'INSERT INTO channels (channel_id, renewal_token_hash, revoked, created_at) VALUES (?, ?, 0, ?)',
           channelId,
-          storedHash,
+          newHash,
           now
         );
       }
@@ -390,23 +424,18 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       return jsonResponse({ error: 'invalid_channel' }, 400);
     }
 
-    const now = Date.now();
+    // A channel the relay doesn't know has no way in either, so there is nothing to store about it.
     if (body.channelId !== PAIR_CHANNEL_ID) {
-      const existing = this.ctx.storage.sql
-        .exec('SELECT channel_id FROM channels WHERE channel_id = ?', body.channelId)
-        .toArray();
-      if (existing.length > 0) {
+      const revoked = this.ctx.storage.sql.exec(
+        'UPDATE channels SET revoked = 1, renewal_token_hash = NULL, revoked_at = ? WHERE channel_id = ? AND revoked = 0',
+        Date.now(),
+        body.channelId
+      );
+      if (revoked.rowsWritten > 0) {
         this.ctx.storage.sql.exec(
-          'UPDATE channels SET revoked = 1, renewal_token_hash = NULL, revoked_at = ? WHERE channel_id = ?',
-          now,
-          body.channelId
-        );
-      } else {
-        this.ctx.storage.sql.exec(
-          'INSERT INTO channels (channel_id, renewal_token_hash, revoked, created_at, revoked_at) VALUES (?, NULL, 1, ?, ?)',
-          body.channelId,
-          now,
-          now
+          `DELETE FROM channels WHERE channel_id IN (
+             SELECT channel_id FROM channels WHERE revoked = 1 ORDER BY revoked_at DESC LIMIT -1 OFFSET ?)`,
+          ADMISSION.revokedChannelsKept
         );
       }
     }
@@ -439,6 +468,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     if (!inst) {
       return jsonResponse({ error: 'unauthorized' }, 401);
     }
+    const refusal = this.refuseChange();
+    if (refusal) return refusalResponse(refusal);
 
     let closedCount = 0;
     for (const ws of this.ctx.getWebSockets()) {
@@ -516,16 +547,10 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       }
     }
 
-    const refusal = this.refuseConnection(role);
+    const refusal = this.refuseConnection(role, channelId);
     if (refusal) {
       emitMetric('ws_connect_rejected', { role, outcome: 'rejected', reason: refusal.error, status: refusal.status });
-      return new Response(JSON.stringify({ error: refusal.error }), {
-        status: refusal.status,
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Retry-After': String(refusal.retryAfterSec)
-        }
-      });
+      return refusalResponse(refusal);
     }
 
     const pair = new WebSocketPair();
@@ -570,22 +595,13 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     return new Response(null, { status: 101, webSocket: client, headers });
   }
 
-  /** Holds the route to its sockets and handshakes. Stored, so that sleeping between them doesn't reset the count. */
-  private refuseConnection(role: TicketRole): Refusal | null {
-    const tooMany = socketRefusal(this.ctx.getWebSockets().length);
+  /** Holds each channel to its own sockets and handshakes, so that none can use up another's. */
+  private refuseConnection(role: TicketRole, channelId: string): Refusal | null {
+    const tooMany = socketRefusal(role, this.ctx.getWebSockets(`ch:${channelId}`).length);
     if (tooMany) return tooMany;
-    const kind = role === 'desktop' ? 'desktop' : 'phone';
-    const rows = this.ctx.storage.sql
-      .exec('SELECT started_at AS startedAt, count FROM handshakes WHERE kind = ?', kind)
-      .toArray() as unknown as HandshakeWindow[];
-    const taken = takeHandshake(rows[0] ?? null, role, Date.now());
+    const taken = takeHandshake(this.readCounts(), role, channelId, Date.now());
     if (!taken.ok) return taken.refusal;
-    this.ctx.storage.sql.exec(
-      'INSERT OR REPLACE INTO handshakes (kind, started_at, count) VALUES (?, ?, ?)',
-      kind,
-      taken.window.startedAt,
-      taken.window.count
-    );
+    this.writeCounts(taken.counts);
     return null;
   }
 

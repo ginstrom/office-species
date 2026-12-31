@@ -692,19 +692,30 @@ test('standin.mjs registers by the same limits as the Worker', async () => {
   }
 });
 
-test('standin.mjs caps handshakes and sockets per route', async () => {
+test('standin.mjs caps handshakes, sockets and changes like the Worker', async () => {
   const relay = await startStandinRelay({ allowedPwaOrigin: ALLOWED_PWA_ORIGIN });
   const reg = await (await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' })).json();
-  const { ticket } = await (await fetch(`${relay.relayOrigin}/v1/tickets`, {
+  const auth = { Authorization: `Bearer ${reg.desktopToken}` };
+  const answer = async (res) => ({ status: res.status, wait: Number(res.headers.get('retry-after')), ...(await res.json()) });
+  const mint = async (role, channelId) => answer(await fetch(`${relay.relayOrigin}/v1/tickets`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${reg.desktopToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ routeId: reg.routeId, role: 'desktop' })
-  })).json();
-  const upgrade = () => new Promise((resolve, reject) => {
-    const ws = new WebSocket(`${relay.relayOrigin.replace('http', 'ws')}/v1/ws/desktop?route=${reg.routeId}`, {
-      headers: { Authorization: `Bearer ${ticket}` }
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ routeId: reg.routeId, role, channelId })
+  }));
+  const revoke = async (channelId) => answer(await fetch(
+    `${relay.relayOrigin}/v1/channels/${channelId}/revoke?route=${reg.routeId}`, { method: 'POST', headers: auth }
+  ));
+  const sockets = [];
+  const upgrade = (role, ticket) => new Promise((resolve, reject) => {
+    const url = `${relay.relayOrigin.replace('http', 'ws')}/v1/ws/${role}?route=${reg.routeId}`;
+    const ws = role === 'desktop'
+      ? new WebSocket(url, { headers: { Authorization: `Bearer ${ticket}` } })
+      : new WebSocket(url, ['officespecies-v1', `ticket.${ticket}`], { headers: { Origin: ALLOWED_PWA_ORIGIN } });
+    ws.on('open', () => {
+      sockets.push(ws);
+      ws.pause(); // never answers a close
+      resolve({ status: 101 });
     });
-    ws.on('open', () => resolve({ status: 101 }));
     ws.on('unexpected-response', (_req, res) => {
       let body = '';
       res.on('data', (d) => { body += d; });
@@ -713,11 +724,29 @@ test('standin.mjs caps handshakes and sockets per route', async () => {
     ws.on('error', reject);
   });
   try {
-    for (let i = 0; i < 20; i++) assert.equal((await upgrade()).status, 101);
-    const refused = await upgrade();
+    const phone = (await mint('phone', 'p1')).ticket;
+    for (let i = 0; i < 6; i++) assert.equal((await upgrade('phone', phone)).status, 101);
+    const full = await upgrade('phone', phone);
+    assert.deepEqual([full.status, full.error], [429, 'route_socket_limit']);
+    assert.equal((await upgrade('phone', (await mint('pair')).ticket)).status, 101);
+
+    const { ticket } = await mint('desktop');
+    for (let i = 0; i < 20; i++) assert.equal((await upgrade('desktop', ticket)).status, 101);
+    const refused = await upgrade('desktop', ticket);
     assert.deepEqual([refused.status, refused.error], [429, 'route_handshake_limit']);
     assert.ok(refused.wait > 0 && refused.wait <= 60);
+
+    // An unknown channel leaves nothing behind when revoked: it can still be made.
+    assert.equal((await revoke('c1')).status, 200);
+    for (let i = 1; i < 50; i++) {
+      assert.equal((await mint('phone', `c${i}`)).status, 200);
+      assert.equal((await revoke(`c${i}`)).status, 200);
+    }
+    const change = await mint('phone', 'c50');
+    assert.deepEqual([change.status, change.error, change.wait > 0], [429, 'route_change_limit', true]);
+    assert.equal((await revoke('p1')).closedCount, 1);
   } finally {
+    for (const ws of sockets) ws.terminate();
     await relay.close();
   }
 });
