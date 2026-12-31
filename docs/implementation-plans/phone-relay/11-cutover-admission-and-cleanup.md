@@ -88,3 +88,23 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 - [ ] Status and commit hash updated in `index.md`; evidence recorded below.
 
 ## Execution record
+
+### Desktop half (in progress)
+
+**Done: the invite code is gone** from Settings, the title bar's list, IPC and `register()`.
+- Any 429 or 503 from `/v1/register` is the error `try-later`, whatever its code. Other failures are still `unavailable`.
+- A 429 or 503 on `/v1/tickets` or the desktop's socket goes through the usual backoff, and waits at least the relay's `Retry-After` (in seconds, an hour at most).
+- Tests start the stand-in without `inviteCodes`, which lets everyone register.
+- Checks: typecheck #2318, check:locales #2319, affected tests #2320 (218 pass), `phone-app` in #2315 (that run's one failure was the title bar test, since changed to the new behavior and passing in #2320).
+
+**Deviation, decided by the user:** no upgrade migration. 0.2.0 starts afresh, and since #86 the app doesn't read 0.1.x's files. An old-format phone file in the current data folder only has to leave phone access off, without a crash or a leak.
+
+**Left, desktop half:**
+- The test for that old-format file. By reading, not yet tested: `start()` turns access off with `not-registered` when `keys.relay` is missing, but `keys.chain` (old certificate keys) stays in the sealed file.
+- Delete `addresses.ts`, `cert.ts`, `setupPage.ts`, `server.ts`, `src/shared/phone/trust*.ts`, `PhoneKeys.chain`, `newCode`/`tryCode` if nothing else uses them, both ports and `setupMs`, and the old locale keys.
+- `trust*.ts` also hold the steps `src/phone` shows (`alerts.ts`, `platform/*`, `screens/Settings.tsx`): keep the steps that aren't about certificates.
+- `cert.ts` is also used by `tools/phone-fixture/push.cjs` (which `phone-alerts` and `phone-app-alerts` tests need), `tools/phone-ios`, `tools/phone-android`, and the tests of S1, S2, the platforms and the alerts.
+- The first part of `phone-server.test.cjs` (up to line 475) tests sessions and pairing, not the server: keep what the relay path still has.
+- `@peculiar/*` and `reflect-metadata`: `package.json`, the lock file, `BUNDLED` in `electron.vite.config.ts`, `credits.ts`, `CreditsPage.tsx`, `phone-credits.test.cjs`.
+- `out/phone` out of `electron-builder.yml` and `package-contents.test.cjs`, `build:phone` out of `build` and into CI as its own step.
+- `tools/phone-fixture/serve.cjs`, `demo-phone.cjs`, `check-package.cjs` and `live-approval.cjs` through the relay stand-in, and a test that no local port is opened.
