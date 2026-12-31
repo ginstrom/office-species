@@ -15,7 +15,7 @@ const repoRoot = path.resolve(relayDir, '..');
 const require = createRequire(import.meta.url);
 const loadTs = require(path.join(repoRoot, 'test', 'load-ts.cjs'));
 
-const PWA_ORIGIN = 'https://phone-staging.officespecies.app';
+const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
 const TEST_SIGNING_KEY = 'test-only-feasibility-ticket-signing-key-32bytes-min';
 const INVITE_CODES = 'feasibility-invite-01,feasibility-invite-02,feasibility-invite-03';
 
@@ -64,7 +64,7 @@ test('captureAndStripInvitation strips fragment before network activity and vali
   // Query parameters and HTTP (non-localhost) must be rejected while still stripping fragment
   const replacedBad = [];
   const badRes = captureAndStripInvitation(
-    `http://phone-staging.officespecies.app/?leak=1#v=1&r=route_test_1234&t=ticket.abcdefgh&k=${validPub}&s=${validSecret}&l=en`,
+    `http://phone-staging.officespecies.com/?leak=1#v=1&r=route_test_1234&t=ticket.abcdefgh&k=${validPub}&s=${validSecret}&l=en`,
     (next) => replacedBad.push(next)
   );
   assert.deepEqual(replacedBad, ['/?leak=1']);
@@ -330,18 +330,25 @@ test('FeasibilityPhoneClient guards in-flight connect/renew against rapid online
     createWebSocket: () => {
       wsCreatedCount += 1;
       const listeners = new Map();
-      return {
+      const sock = {
         binaryType: 'arraybuffer',
         readyState: 0, // CONNECTING
         protocol: 'officespecies-v1',
         send() {},
-        close() {},
+        close(code = 1000, reason = '') {
+          if (sock.readyState === 3) return;
+          sock.readyState = 3;
+          for (const fn of listeners.get('close') ?? []) {
+            fn({ code, reason });
+          }
+        },
         addEventListener(type, fn) {
           const list = listeners.get(type) ?? [];
           list.push(fn);
           listeners.set(type, list);
         }
       };
+      return sock;
     },
     randomFn: () => 0,
     onStateChange: (st) => phases.push(st.phase)

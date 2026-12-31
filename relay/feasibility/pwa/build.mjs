@@ -32,7 +32,10 @@ export async function buildFeasibilityPwa(options = {}) {
     target: ['es2022', 'safari16', 'chrome110'],
     minify: true,
     sourcemap: false,
-    legalComments: 'none'
+    legalComments: 'none',
+    define: {
+      __DEFAULT_RELAY_ORIGIN__: JSON.stringify(relayOrigin || '')
+    }
   });
 
   copyFileSync(path.join(__dirname, 'index.html'), path.join(outDir, 'index.html'));

@@ -3,7 +3,7 @@ main = "src/worker.ts"
 compatibility_date = "2026-01-01"
 
 [vars]
-ALLOWED_PWA_ORIGIN = "https://phone-staging.officespecies.app"
+ALLOWED_PWA_ORIGIN = "https://phone-staging.officespecies.com"
 PAIRING_KILL_SWITCH = "false"
 
 [[durable_objects.bindings]]
@@ -17,11 +17,11 @@ new_sqlite_classes = ["InstallationDO"]
 [env.staging]
 name = "office-species-relay-staging"
 routes = [
-  { pattern = "relay-staging.officespecies.app", custom_domain = true }
+  { pattern = "relay-staging.officespecies.com", custom_domain = true }
 ]
 
 [env.staging.vars]
-ALLOWED_PWA_ORIGIN = "https://phone-staging.officespecies.app"
+ALLOWED_PWA_ORIGIN = "https://phone-staging.officespecies.com"
 PAIRING_KILL_SWITCH = "false"
 
 [[env.staging.durable_objects.bindings]]
@@ -31,11 +31,11 @@ class_name = "InstallationDO"
 [env.production]
 name = "office-species-relay"
 routes = [
-  { pattern = "relay.officespecies.app", custom_domain = true }
+  { pattern = "relay.officespecies.com", custom_domain = true }
 ]
 
 [env.production.vars]
-ALLOWED_PWA_ORIGIN = "https://phone.officespecies.app"
+ALLOWED_PWA_ORIGIN = "https://phone.officespecies.com"
 PAIRING_KILL_SWITCH = "false"
 
 [[env.production.durable_objects.bindings]]

@@ -46,6 +46,7 @@ export class DesktopSim {
   constructor(opts) {
     this.relayOrigin = new URL(opts.relayOrigin).origin;
     this.pwaOrigin = new URL(opts.pwaOrigin).origin;
+    this.allowInsecureLocalhost = Boolean(opts.allowInsecureLocalhost);
     this.inviteCode = opts.inviteCode ?? null;
     this.routeId = opts.routeId ?? null;
     this.desktopToken = opts.desktopToken ?? null;
@@ -184,15 +185,18 @@ export class DesktopSim {
     const pairTicket = await this.mintTicket('pair');
     this.pairingSecret = noise.generatePairingSecret();
 
-    const qrUrl = relayProto.encodeRelayInvitation({
-      origin: this.pwaOrigin,
-      version: relayProto.RELAY_PROTOCOL_VERSION,
-      routeId: this.routeId,
-      pairingTicket: pairTicket.ticket,
-      desktopPublicKey: this.desktopKeys.publicKey,
-      pairingSecret: this.pairingSecret,
-      lang: this.lang
-    });
+    const qrUrl = relayProto.encodeRelayInvitation(
+      {
+        origin: this.pwaOrigin,
+        version: relayProto.RELAY_PROTOCOL_VERSION,
+        routeId: this.routeId,
+        pairingTicket: pairTicket.ticket,
+        desktopPublicKey: this.desktopKeys.publicKey,
+        pairingSecret: this.pairingSecret,
+        lang: this.lang
+      },
+      { allowInsecureLocalhost: this.allowInsecureLocalhost }
+    );
 
     this.log('Minted pairing invitation');
     this.onQrUrl?.(qrUrl);
@@ -674,8 +678,9 @@ function printHelp() {
   console.log(`Usage: node relay/feasibility/desktop-sim.mjs [options]
 
 Options:
-  --relay <url>             Relay origin URL (default: https://relay-staging.officespecies.app)
-  --pwa <url>               PWA origin URL (default: https://phone-staging.officespecies.app)
+  --relay <url>             Relay origin URL (default: https://relay-staging.officespecies.com)
+  --pwa <url>               PWA origin URL (default: https://phone-staging.officespecies.com)
+  --allow-insecure-localhost Allow http://127.0.0.1 or http://localhost PWA origin for local dev
   --invite <code>           Single-use beta invite code for POST /v1/register
   --route <routeId>         Existing routeId (skip registration if --token also given)
   --token <desktopToken>    Existing desktopToken
@@ -696,8 +701,9 @@ Interactive commands:
 async function runCli() {
   const { values } = parseArgs({
     options: {
-      relay: { type: 'string', default: 'https://relay-staging.officespecies.app' },
-      pwa: { type: 'string', default: 'https://phone-staging.officespecies.app' },
+      relay: { type: 'string', default: 'https://relay-staging.officespecies.com' },
+      pwa: { type: 'string', default: 'https://phone-staging.officespecies.com' },
+      'allow-insecure-localhost': { type: 'boolean', default: false },
       invite: { type: 'string' },
       route: { type: 'string' },
       token: { type: 'string' },
@@ -717,6 +723,7 @@ async function runCli() {
   const sim = new DesktopSim({
     relayOrigin: values.relay,
     pwaOrigin: values.pwa,
+    allowInsecureLocalhost: values['allow-insecure-localhost'],
     inviteCode: values.invite,
     routeId: values.route,
     desktopToken: values.token,

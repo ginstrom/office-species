@@ -1,0 +1,1179 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import http from 'node:http';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { WebSocket, WebSocketServer } from 'ws';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '..', '..');
+const require = createRequire(import.meta.url);
+const loadTs = require(path.join(repoRoot, 'test', 'load-ts.cjs'));
+
+const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
+const {
+  PAIR_CHANNEL_ID,
+  RELAY_HEARTBEAT_PING,
+  RELAY_HEARTBEAT_PONG,
+  RELAY_SUBPROTOCOL,
+  decodeBase64UrlExact,
+  decodeRelayFrame,
+  encodeBase64Url,
+  encodeRelayFrame
+} = loadTs('src/shared/phone/relayProtocol.ts');
+
+const ROUTE_ID_RE = /^[A-Za-z0-9_-]{8,128}$/;
+const CHANNEL_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const TICKET_RE = /^[A-Za-z0-9_.-]{8,512}$/;
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+
+const DESKTOP_CHANNEL_ID = 'desktop';
+const DESKTOP_TOKEN_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+const DEFAULT_TICKET_TTL_MS = 120_000;
+const MAX_TICKET_TTL_MS = 900_000;
+const PHONE_MAX_FRAMES_PER_SEC = 30;
+const DESKTOP_MAX_FRAMES_PER_SEC = 120;
+
+const VALID_FAULT_MODES = new Set(['none', 'drop-next', 'duplicate-next', 'tamper-next', 'reorder-pair']);
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder('utf-8', { fatal: true });
+
+function randomBase64Url(numBytes) {
+  return encodeBase64Url(randomBytes(numBytes));
+}
+
+function sha256Hex(value) {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+function constantTimeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  return timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
+
+function isValidChannelForRole(role, channelId) {
+  if (!CHANNEL_ID_RE.test(channelId)) return false;
+  if (role === 'desktop') return channelId === DESKTOP_CHANNEL_ID;
+  if (role === 'pair') return channelId === PAIR_CHANNEL_ID;
+  return channelId !== DESKTOP_CHANNEL_ID && channelId !== PAIR_CHANNEL_ID;
+}
+
+function parseBearerToken(header) {
+  if (!header) return null;
+  const match = /^Bearer\s+([A-Za-z0-9_.-]{8,512})$/i.exec(header.trim());
+  return match ? match[1] : null;
+}
+
+function parsePhoneSubprotocol(header) {
+  if (!header) return { ok: false, reason: 'missing_subprotocol' };
+  const tokens = header
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  if (tokens.length === 0) return { ok: false, reason: 'missing_subprotocol' };
+
+  let hasProto = false;
+  let ticket = null;
+  for (const token of tokens) {
+    if (token === RELAY_SUBPROTOCOL) {
+      if (hasProto) return { ok: false, reason: 'duplicate_subprotocol' };
+      hasProto = true;
+      continue;
+    }
+    if (token.startsWith('ticket.')) {
+      if (ticket !== null) return { ok: false, reason: 'duplicate_ticket_subprotocol' };
+      const candidate = token.slice('ticket.'.length);
+      if (!TICKET_RE.test(candidate)) return { ok: false, reason: 'malformed_ticket' };
+      ticket = candidate;
+      continue;
+    }
+    return { ok: false, reason: 'unexpected_subprotocol' };
+  }
+  if (!hasProto) return { ok: false, reason: 'missing_subprotocol' };
+  if (!ticket) return { ok: false, reason: 'missing_ticket' };
+  return { ok: true, ticket };
+}
+
+function toUint8Array(data) {
+  if (data instanceof Uint8Array) return data;
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  return new Uint8Array(Buffer.from(data));
+}
+
+function buildInviteHashSet(inviteCodes) {
+  if (!inviteCodes) return null;
+  const rawList = Array.isArray(inviteCodes) ? inviteCodes : String(inviteCodes).split(',');
+  const hashes = new Set();
+  for (const raw of rawList) {
+    const entry = String(raw).trim();
+    if (!entry) continue;
+    if (entry.startsWith('sha256:')) {
+      const hex = entry.slice('sha256:'.length).toLowerCase();
+      if (SHA256_HEX_RE.test(hex)) hashes.add(hex);
+    } else {
+      hashes.add(sha256Hex(entry));
+    }
+  }
+  return hashes.size > 0 ? hashes : null;
+}
+
+function sendJson(res, status, body, extraHeaders = {}) {
+  const json = JSON.stringify(body);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(json),
+    ...extraHeaders
+  });
+  res.end(json);
+}
+
+function rejectUpgrade(socket, status, errorCode) {
+  const statusText =
+    status === 400
+      ? 'Bad Request'
+      : status === 401
+        ? 'Unauthorized'
+        : status === 403
+          ? 'Forbidden'
+          : status === 404
+            ? 'Not Found'
+            : status === 409
+              ? 'Conflict'
+              : status === 426
+                ? 'Upgrade Required'
+                : status === 503
+                  ? 'Service Unavailable'
+                  : 'Error';
+  const body = JSON.stringify({ error: errorCode });
+  socket.write(
+    `HTTP/1.1 ${status} ${statusText}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`
+  );
+  socket.destroy();
+}
+
+async function readJsonBody(req) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > 64 * 1024) {
+      throw Object.assign(new Error('Body too large'), { code: 'TOO_LARGE' });
+    }
+    chunks.push(chunk);
+  }
+  const text = Buffer.concat(chunks).toString('utf8');
+  if (!text) return null;
+  return JSON.parse(text);
+}
+
+/**
+ * Start the local Node stand-in relay implementing the exact `X2` & `X3` contract,
+ * plus fault injection for automated tests and local emulator verification.
+ */
+export async function startStandinRelay(options = {}) {
+  const host = options.host ?? '127.0.0.1';
+  const port = options.port ?? 0;
+  const allowedPwaOrigin = options.allowedPwaOrigin ?? 'http://127.0.0.1:8788';
+  const signingKey = options.signingKey ?? randomBytes(32).toString('hex');
+  const configuredInviteHashes = buildInviteHashSet(options.inviteCodes);
+  const usedInviteHashes = new Set();
+  const onLog = options.onLog ?? null;
+  let pairingKillSwitch = Boolean(options.pairingKillSwitch);
+
+  const installations = new Map(); // routeId -> InstallationState
+  const socketMeta = new WeakMap(); // ws -> { routeId, role, channelId, rateSec, rateCount }
+
+  let faultMode = 'none';
+  const reorderHold = new Map(); // `${routeId}:${fromChannel}->${toChannel}` -> Uint8Array
+
+  const counters = {
+    registrations: 0,
+    ticketsMinted: 0,
+    framesForwarded: 0,
+    framesDropped: 0,
+    edgePings: 0,
+    faultsInjected: 0
+  };
+
+  function emitMetric(event, fields = {}) {
+    if (!onLog) return;
+    const entry = { ts: Date.now(), event };
+    for (const key of ['role', 'outcome', 'reason', 'status', 'code', 'frames', 'bytes', 'closedCount', 'fault']) {
+      if (fields[key] !== undefined) entry[key] = fields[key];
+    }
+    onLog(JSON.stringify(entry));
+  }
+
+  function signTicket({ routeId, role, channelId, epoch, ttlMs = DEFAULT_TICKET_TTL_MS }) {
+    const expiresAt = Math.floor(Date.now() + ttlMs);
+    const payloadJson = JSON.stringify({
+      r: routeId,
+      role,
+      c: channelId,
+      exp: expiresAt,
+      ep: epoch
+    });
+    const payloadPart = encodeBase64Url(textEncoder.encode(payloadJson));
+    const sigBytes = createHmac('sha256', signingKey).update(payloadPart, 'utf8').digest();
+    const sigPart = encodeBase64Url(new Uint8Array(sigBytes));
+    const ticket = `${payloadPart}.${sigPart}`;
+    return { ticket, expiresAt };
+  }
+
+  function verifyTicket(ticket, nowMs = Date.now()) {
+    if (typeof ticket !== 'string' || !TICKET_RE.test(ticket)) {
+      return { ok: false, reason: 'malformed_ticket' };
+    }
+    const dot = ticket.indexOf('.');
+    if (dot <= 0 || dot === ticket.length - 1 || ticket.indexOf('.', dot + 1) !== -1) {
+      return { ok: false, reason: 'malformed_ticket' };
+    }
+    const payloadPart = ticket.slice(0, dot);
+    const sigPart = ticket.slice(dot + 1);
+    const sigBytes = decodeBase64UrlExact(sigPart, 32);
+    if (!sigBytes) {
+      return { ok: false, reason: 'malformed_ticket' };
+    }
+    const expectedSig = createHmac('sha256', signingKey).update(payloadPart, 'utf8').digest();
+    if (!timingSafeEqual(Buffer.from(sigBytes), expectedSig)) {
+      return { ok: false, reason: 'invalid_signature' };
+    }
+    const payloadBytes = decodeBase64UrlExact(payloadPart);
+    if (!payloadBytes) {
+      return { ok: false, reason: 'malformed_ticket' };
+    }
+    let obj;
+    try {
+      obj = JSON.parse(textDecoder.decode(payloadBytes));
+    } catch {
+      return { ok: false, reason: 'malformed_ticket' };
+    }
+    if (
+      !obj ||
+      typeof obj !== 'object' ||
+      typeof obj.r !== 'string' ||
+      !ROUTE_ID_RE.test(obj.r) ||
+      (obj.role !== 'desktop' && obj.role !== 'pair' && obj.role !== 'phone') ||
+      typeof obj.c !== 'string' ||
+      !isValidChannelForRole(obj.role, obj.c) ||
+      typeof obj.exp !== 'number' ||
+      !Number.isSafeInteger(obj.exp) ||
+      typeof obj.ep !== 'number' ||
+      !Number.isSafeInteger(obj.ep)
+    ) {
+      return { ok: false, reason: 'invalid_claims' };
+    }
+    if (obj.exp <= nowMs) {
+      return { ok: false, reason: 'expired_ticket' };
+    }
+    if (obj.exp - nowMs > MAX_TICKET_TTL_MS) {
+      return { ok: false, reason: 'invalid_claims' };
+    }
+    const inst = installations.get(obj.r);
+    if (!inst || inst.epoch !== obj.ep) {
+      return { ok: false, reason: 'ticket_invalidated' };
+    }
+    return {
+      ok: true,
+      claims: { routeId: obj.r, role: obj.role, channelId: obj.c, exp: obj.exp }
+    };
+  }
+
+  function corsHeadersForOrigin(origin) {
+    if (!origin || origin !== allowedPwaOrigin) return undefined;
+    return {
+      'Access-Control-Allow-Origin': allowedPwaOrigin,
+      Vary: 'Origin'
+    };
+  }
+
+  function closeSocketSafely(ws, code, reason) {
+    try {
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        ws.close(code, reason);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  function notifyDesktopLifecycle(inst, channelId, kind) {
+    const desktopWs = inst.socketsByChannel.get(DESKTOP_CHANNEL_ID);
+    if (!desktopWs || desktopWs.readyState !== WebSocket.OPEN) return;
+    const frame = encodeRelayFrame({ channelId, kind });
+    desktopWs.send(frame, { binary: true });
+  }
+
+  function dropSocket(inst, ws, channelId, role, code, reason, notifyDesktop = true) {
+    if (inst.socketsByChannel.get(channelId) === ws) {
+      inst.socketsByChannel.delete(channelId);
+    }
+    closeSocketSafely(ws, code, reason);
+    emitMetric('ws_disconnect', { role, code, reason });
+    if (notifyDesktop && (role === 'pair' || role === 'phone')) {
+      notifyDesktopLifecycle(inst, channelId, 'close');
+    }
+  }
+
+  function consumeRateQuota(ws, role) {
+    const meta = socketMeta.get(ws);
+    if (!meta) return false;
+    const sec = Math.floor(Date.now() / 1000);
+    const limit = role === 'desktop' ? DESKTOP_MAX_FRAMES_PER_SEC : PHONE_MAX_FRAMES_PER_SEC;
+    if (meta.rateSec !== sec) {
+      meta.rateSec = sec;
+      meta.rateCount = 1;
+      return true;
+    }
+    meta.rateCount += 1;
+    if (meta.rateCount > limit) {
+      emitMetric('rate_limited', { role, outcome: 'rejected', frames: meta.rateCount });
+      return false;
+    }
+    return true;
+  }
+
+  function safeSendBinary(inst, targetWs, targetChannelId, targetRole, bytes) {
+    if (targetWs.bufferedAmount > PHONE_LIMITS.relayPendingBytes) {
+      emitMetric('slow_consumer', { role: targetRole, outcome: 'rejected', bytes: targetWs.bufferedAmount });
+      dropSocket(inst, targetWs, targetChannelId, targetRole, 1008, 'slow consumer');
+      return false;
+    }
+    if (targetWs.readyState !== WebSocket.OPEN) return false;
+    targetWs.send(bytes, { binary: true });
+    return true;
+  }
+
+  function tamperPayload(payload) {
+    const copy = new Uint8Array(payload);
+    if (copy.byteLength > 0) {
+      copy[copy.byteLength - 1] ^= 0xff;
+    }
+    return copy;
+  }
+
+  function forwardDataWithFaults(inst, fromChannelId, toChannelId, toWs, toRole, innerPayload) {
+    const encodeWire = (pl) =>
+      toRole === 'desktop'
+        ? encodeRelayFrame({ channelId: fromChannelId, kind: 'data', payload: pl })
+        : pl;
+
+    const currentMode = faultMode;
+    if (currentMode === 'drop-next') {
+      faultMode = 'none';
+      counters.faultsInjected += 1;
+      counters.framesDropped += 1;
+      emitMetric('fault_injected', { fault: 'drop-next' });
+      return;
+    }
+
+    if (currentMode === 'tamper-next') {
+      faultMode = 'none';
+      counters.faultsInjected += 1;
+      emitMetric('fault_injected', { fault: 'tamper-next' });
+      const tampered = tamperPayload(innerPayload);
+      if (safeSendBinary(inst, toWs, toChannelId, toRole, encodeWire(tampered))) {
+        counters.framesForwarded += 1;
+      }
+      return;
+    }
+
+    if (currentMode === 'duplicate-next') {
+      faultMode = 'none';
+      counters.faultsInjected += 1;
+      emitMetric('fault_injected', { fault: 'duplicate-next' });
+      const wire = encodeWire(innerPayload);
+      if (safeSendBinary(inst, toWs, toChannelId, toRole, wire)) {
+        counters.framesForwarded += 1;
+      }
+      if (safeSendBinary(inst, toWs, toChannelId, toRole, wire)) {
+        counters.framesForwarded += 1;
+      }
+      return;
+    }
+
+    if (currentMode === 'reorder-pair') {
+      const dirKey = `${inst.routeId}:${fromChannelId}->${toChannelId}`;
+      const held = reorderHold.get(dirKey);
+      if (!held) {
+        reorderHold.set(dirKey, new Uint8Array(innerPayload));
+        return;
+      }
+      reorderHold.delete(dirKey);
+      faultMode = 'none';
+      counters.faultsInjected += 1;
+      emitMetric('fault_injected', { fault: 'reorder-pair' });
+      if (safeSendBinary(inst, toWs, toChannelId, toRole, encodeWire(innerPayload))) {
+        counters.framesForwarded += 1;
+      }
+      if (safeSendBinary(inst, toWs, toChannelId, toRole, encodeWire(held))) {
+        counters.framesForwarded += 1;
+      }
+      return;
+    }
+
+    if (safeSendBinary(inst, toWs, toChannelId, toRole, encodeWire(innerPayload))) {
+      counters.framesForwarded += 1;
+    }
+  }
+
+  async function handleRegister(req, res) {
+    if (req.headers.cookie !== undefined) {
+      emitMetric('register', { outcome: 'rejected', reason: 'cookies_forbidden', status: 403 });
+      sendJson(res, 403, { error: 'cookies_forbidden' });
+      return;
+    }
+
+    if (configuredInviteHashes) {
+      const inviteHeader = req.headers['x-invite-code'];
+      const provided = typeof inviteHeader === 'string' ? inviteHeader.trim() : '';
+      if (provided.length < 4 || provided.length > 128) {
+        emitMetric('register', { outcome: 'rejected', reason: 'invalid_invite', status: 403 });
+        sendJson(res, 403, { error: 'invalid_invite' });
+        return;
+      }
+      const providedHash = sha256Hex(provided);
+      let matched = false;
+      for (const candidate of configuredInviteHashes) {
+        if (constantTimeEqual(providedHash, candidate)) {
+          matched = true;
+        }
+      }
+      if (!matched) {
+        emitMetric('register', { outcome: 'rejected', reason: 'invalid_invite', status: 403 });
+        sendJson(res, 403, { error: 'invalid_invite' });
+        return;
+      }
+      if (usedInviteHashes.has(providedHash)) {
+        emitMetric('register', { outcome: 'rejected', reason: 'invite_used', status: 403 });
+        sendJson(res, 403, { error: 'invite_used' });
+        return;
+      }
+      usedInviteHashes.add(providedHash);
+    }
+
+    const routeId = randomBase64Url(24);
+    const desktopToken = randomBase64Url(32);
+    const desktopTokenHash = sha256Hex(desktopToken);
+    const expiresAt = Date.now() + DESKTOP_TOKEN_TTL_MS;
+
+    installations.set(routeId, {
+      routeId,
+      desktopTokenHash,
+      expiresAt,
+      epoch: 1,
+      channels: new Map(),
+      socketsByChannel: new Map()
+    });
+    counters.registrations += 1;
+    emitMetric('register', { outcome: 'ok', status: 201 });
+    sendJson(res, 201, { routeId, desktopToken, expiresAt });
+  }
+
+  function handleTicketsOptions(req, res) {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : null;
+    if (!origin || origin !== allowedPwaOrigin) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': allowedPwaOrigin,
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+      Vary: 'Origin'
+    });
+    res.end();
+  }
+
+  async function handleMintTicket(req, res, url) {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : null;
+    if (origin !== null && origin !== allowedPwaOrigin) {
+      emitMetric('ticket_mint', { outcome: 'rejected', reason: 'invalid_origin', status: 403 });
+      sendJson(res, 403, { error: 'invalid_origin' });
+      return;
+    }
+    const cors = corsHeadersForOrigin(origin) ?? {};
+
+    if (req.headers.cookie !== undefined) {
+      emitMetric('ticket_mint', { outcome: 'rejected', reason: 'cookies_forbidden', status: 403 });
+      sendJson(res, 403, { error: 'cookies_forbidden' }, cors);
+      return;
+    }
+
+    const token = parseBearerToken(
+      typeof req.headers.authorization === 'string' ? req.headers.authorization : null
+    );
+    if (!token) {
+      emitMetric('ticket_mint', { outcome: 'rejected', reason: 'missing_auth', status: 401 });
+      sendJson(res, 401, { error: 'unauthorized' }, cors);
+      return;
+    }
+
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch {
+      sendJson(res, 400, { error: 'invalid_json' }, cors);
+      return;
+    }
+    if (!body || typeof body !== 'object') {
+      sendJson(res, 400, { error: 'invalid_json' }, cors);
+      return;
+    }
+
+    const queryRoute = url.searchParams.get('route');
+    const bodyRoute = typeof body.routeId === 'string' ? body.routeId : null;
+    if (queryRoute && bodyRoute && queryRoute !== bodyRoute) {
+      sendJson(res, 400, { error: 'route_mismatch' }, cors);
+      return;
+    }
+    const routeId = bodyRoute ?? queryRoute;
+    if (!routeId || !ROUTE_ID_RE.test(routeId)) {
+      sendJson(res, 400, { error: 'invalid_route' }, cors);
+      return;
+    }
+
+    const role = body.role;
+    if (role !== 'desktop' && role !== 'pair' && role !== 'phone') {
+      sendJson(res, 400, { error: 'invalid_role' }, cors);
+      return;
+    }
+    if (role === 'pair' && pairingKillSwitch) {
+      emitMetric('kill_switch_blocked', { role: 'pair', outcome: 'rejected', reason: 'kill_switch', status: 503 });
+      sendJson(res, 503, { error: 'pairing_disabled' }, cors);
+      return;
+    }
+
+    const inst = installations.get(routeId);
+    if (!inst) {
+      emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unknown_route', status: 404 });
+      sendJson(res, 404, { error: 'unknown_route' }, cors);
+      return;
+    }
+
+    const now = Date.now();
+    const tokenHash = sha256Hex(token);
+    const isDesktop =
+      origin === null &&
+      inst.expiresAt > now &&
+      constantTimeEqual(tokenHash, inst.desktopTokenHash);
+
+    if (isDesktop) {
+      if (role === 'desktop') {
+        const signed = signTicket({
+          routeId,
+          role: 'desktop',
+          channelId: DESKTOP_CHANNEL_ID,
+          epoch: inst.epoch
+        });
+        counters.ticketsMinted += 1;
+        emitMetric('ticket_mint', { role: 'desktop', outcome: 'ok' });
+        sendJson(res, 200, { ...signed, role: 'desktop', channelId: DESKTOP_CHANNEL_ID }, cors);
+        return;
+      }
+
+      if (role === 'pair') {
+        const signed = signTicket({
+          routeId,
+          role: 'pair',
+          channelId: PAIR_CHANNEL_ID,
+          epoch: inst.epoch
+        });
+        counters.ticketsMinted += 1;
+        emitMetric('ticket_mint', { role: 'pair', outcome: 'ok' });
+        sendJson(res, 200, { ...signed, role: 'pair', channelId: PAIR_CHANNEL_ID }, cors);
+        return;
+      }
+
+      const channelId = typeof body.channelId === 'string' ? body.channelId : randomBase64Url(12);
+      if (!isValidChannelForRole('phone', channelId)) {
+        sendJson(res, 400, { error: 'invalid_channel' }, cors);
+        return;
+      }
+      if (body.renewalTokenHash !== undefined && !SHA256_HEX_RE.test(String(body.renewalTokenHash))) {
+        sendJson(res, 400, { error: 'invalid_renewal_hash' }, cors);
+        return;
+      }
+
+      let issuedRenewalToken;
+      const existing = inst.channels.get(channelId);
+      if (existing) {
+        if (existing.revoked) {
+          emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_revoked' });
+          sendJson(res, 403, { error: 'channel_revoked' }, cors);
+          return;
+        }
+        if (typeof body.renewalTokenHash === 'string') {
+          existing.renewalTokenHash = body.renewalTokenHash;
+        }
+      } else {
+        let activeCount = 0;
+        for (const ch of inst.channels.values()) {
+          if (!ch.revoked) activeCount += 1;
+        }
+        if (activeCount >= PHONE_LIMITS.phones) {
+          emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_limit_reached' });
+          sendJson(res, 409, { error: 'channel_limit_reached' }, cors);
+          return;
+        }
+        let storedHash;
+        if (typeof body.renewalTokenHash === 'string') {
+          storedHash = body.renewalTokenHash;
+        } else {
+          issuedRenewalToken = randomBase64Url(32);
+          storedHash = sha256Hex(issuedRenewalToken);
+        }
+        inst.channels.set(channelId, { renewalTokenHash: storedHash, revoked: false });
+      }
+
+      const signed = signTicket({
+        routeId,
+        role: 'phone',
+        channelId,
+        epoch: inst.epoch
+      });
+      counters.ticketsMinted += 1;
+      emitMetric('ticket_mint', { role: 'phone', outcome: 'ok' });
+      sendJson(
+        res,
+        200,
+        {
+          ...signed,
+          role: 'phone',
+          channelId,
+          ...(issuedRenewalToken ? { renewalToken: issuedRenewalToken } : {})
+        },
+        cors
+      );
+      return;
+    }
+
+    // Phone renewal flow
+    if (role !== 'phone') {
+      emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unauthorized' });
+      sendJson(res, 401, { error: 'unauthorized' }, cors);
+      return;
+    }
+    const channelId = typeof body.channelId === 'string' ? body.channelId : null;
+    if (!channelId || !isValidChannelForRole('phone', channelId)) {
+      emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'invalid_channel' });
+      sendJson(res, 400, { error: 'invalid_channel' }, cors);
+      return;
+    }
+    const ch = inst.channels.get(channelId);
+    if (!ch) {
+      emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'unknown_channel' });
+      sendJson(res, 401, { error: 'unauthorized' }, cors);
+      return;
+    }
+    if (ch.revoked) {
+      emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_revoked' });
+      sendJson(res, 403, { error: 'channel_revoked' }, cors);
+      return;
+    }
+    if (!ch.renewalTokenHash || !constantTimeEqual(tokenHash, ch.renewalTokenHash)) {
+      emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'invalid_renewal_token' });
+      sendJson(res, 401, { error: 'unauthorized' }, cors);
+      return;
+    }
+
+    const signed = signTicket({
+      routeId,
+      role: 'phone',
+      channelId,
+      epoch: inst.epoch
+    });
+    counters.ticketsMinted += 1;
+    emitMetric('ticket_mint', { role: 'phone', outcome: 'ok' });
+    sendJson(res, 200, { ...signed, role: 'phone', channelId }, cors);
+  }
+
+  async function resolveRouteAndVerifyDesktop(req, res, url) {
+    if (req.headers.cookie !== undefined) {
+      sendJson(res, 403, { error: 'cookies_forbidden' });
+      return null;
+    }
+    const token = parseBearerToken(
+      typeof req.headers.authorization === 'string' ? req.headers.authorization : null
+    );
+    if (!token) {
+      sendJson(res, 401, { error: 'unauthorized' });
+      return null;
+    }
+    let routeId = url.searchParams.get('route');
+    if (!routeId) {
+      try {
+        const body = await readJsonBody(req);
+        if (body && typeof body.routeId === 'string') routeId = body.routeId;
+      } catch {
+        // optional body
+      }
+    }
+    if (!routeId || !ROUTE_ID_RE.test(routeId)) {
+      sendJson(res, 400, { error: 'invalid_route' });
+      return null;
+    }
+    const inst = installations.get(routeId);
+    if (!inst || inst.expiresAt <= Date.now() || !constantTimeEqual(sha256Hex(token), inst.desktopTokenHash)) {
+      sendJson(res, 401, { error: 'unauthorized' });
+      return null;
+    }
+    return inst;
+  }
+
+  async function handleRevokeChannel(req, res, channelId, url) {
+    const inst = await resolveRouteAndVerifyDesktop(req, res, url);
+    if (!inst) return;
+    if (!CHANNEL_ID_RE.test(channelId) || channelId === DESKTOP_CHANNEL_ID) {
+      sendJson(res, 400, { error: 'invalid_channel' });
+      return;
+    }
+    if (channelId !== PAIR_CHANNEL_ID) {
+      inst.channels.set(channelId, { renewalTokenHash: null, revoked: true });
+    }
+    let closedCount = 0;
+    const active = inst.socketsByChannel.get(channelId);
+    if (active) {
+      inst.socketsByChannel.delete(channelId);
+      closeSocketSafely(active, 4003, 'channel revoked');
+      closedCount = 1;
+      notifyDesktopLifecycle(inst, channelId, 'close');
+    }
+    emitMetric('channel_revoked', { outcome: 'ok', closedCount });
+    sendJson(res, 200, { ok: true, channelId, closedCount });
+  }
+
+  async function handleReset(req, res, url) {
+    const inst = await resolveRouteAndVerifyDesktop(req, res, url);
+    if (!inst) return;
+
+    let closedCount = 0;
+    for (const ws of inst.socketsByChannel.values()) {
+      closeSocketSafely(ws, 4004, 'installation reset');
+      closedCount += 1;
+    }
+    inst.socketsByChannel.clear();
+    inst.channels.clear();
+    inst.epoch += 1;
+
+    const newDesktopToken = randomBase64Url(32);
+    inst.desktopTokenHash = sha256Hex(newDesktopToken);
+    inst.expiresAt = Date.now() + DESKTOP_TOKEN_TTL_MS;
+
+    emitMetric('installation_reset', { outcome: 'ok', closedCount });
+    sendJson(res, 200, {
+      ok: true,
+      routeId: inst.routeId,
+      desktopToken: newDesktopToken,
+      expiresAt: inst.expiresAt
+    });
+  }
+
+  const wss = new WebSocketServer({
+    noServer: true,
+    handleProtocols(protocols, req) {
+      const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (reqUrl.pathname === '/v1/ws/phone' && protocols.has(RELAY_SUBPROTOCOL)) {
+        return RELAY_SUBPROTOCOL;
+      }
+      return false;
+    }
+  });
+
+  function attachSocketHandlers(inst, ws, role, channelId) {
+    socketMeta.set(ws, {
+      routeId: inst.routeId,
+      role,
+      channelId,
+      rateSec: 0,
+      rateCount: 0
+    });
+
+    const previous = inst.socketsByChannel.get(channelId);
+    if (previous && previous !== ws) {
+      inst.socketsByChannel.delete(channelId);
+      closeSocketSafely(previous, 4001, 'superseded');
+    }
+    inst.socketsByChannel.set(channelId, ws);
+
+    if (role === 'pair' || role === 'phone') {
+      notifyDesktopLifecycle(inst, channelId, 'open');
+    } else {
+      for (const [chId, sock] of inst.socketsByChannel.entries()) {
+        if (chId !== DESKTOP_CHANNEL_ID && sock !== ws) {
+          notifyDesktopLifecycle(inst, chId, 'open');
+        }
+      }
+    }
+
+    ws.on('message', (raw, isBinary) => {
+      if (!isBinary) {
+        const text = raw.toString('utf8');
+        if (text === RELAY_HEARTBEAT_PING) {
+          counters.edgePings += 1;
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(RELAY_HEARTBEAT_PONG, { binary: false });
+          }
+          return;
+        }
+        dropSocket(inst, ws, channelId, role, 1003, 'binary frames required');
+        return;
+      }
+
+      const bytes = toUint8Array(raw);
+      if (bytes.byteLength === 0 || bytes.byteLength > PHONE_LIMITS.relayFrameBytes) {
+        emitMetric('frame_oversized', { role, outcome: 'rejected', bytes: bytes.byteLength });
+        dropSocket(inst, ws, channelId, role, 1009, 'frame size out of bounds');
+        return;
+      }
+      if (!consumeRateQuota(ws, role)) {
+        dropSocket(inst, ws, channelId, role, 1008, 'rate limit exceeded');
+        return;
+      }
+
+      if (role === 'pair' || role === 'phone') {
+        const channelBytes = textEncoder.encode(channelId);
+        if (3 + channelBytes.byteLength + bytes.byteLength > PHONE_LIMITS.relayFrameBytes) {
+          emitMetric('frame_oversized', { role, outcome: 'rejected', bytes: bytes.byteLength });
+          dropSocket(inst, ws, channelId, role, 1009, 'frame size out of bounds');
+          return;
+        }
+        const desktopWs = inst.socketsByChannel.get(DESKTOP_CHANNEL_ID);
+        if (!desktopWs) {
+          counters.framesDropped += 1;
+          emitMetric('frame_dropped', { role, reason: 'desktop_absent', bytes: bytes.byteLength });
+          return;
+        }
+        forwardDataWithFaults(inst, channelId, DESKTOP_CHANNEL_ID, desktopWs, 'desktop', bytes);
+        return;
+      }
+
+      // role === 'desktop'
+      const frame = decodeRelayFrame(bytes);
+      if (!frame || frame.channelId === DESKTOP_CHANNEL_ID) {
+        dropSocket(inst, ws, channelId, role, 1002, 'malformed relay frame');
+        return;
+      }
+      const targetWs = inst.socketsByChannel.get(frame.channelId);
+      if (!targetWs) {
+        counters.framesDropped += 1;
+        emitMetric('frame_dropped', {
+          role: 'desktop',
+          reason: 'channel_absent',
+          bytes: frame.payload?.byteLength ?? 0
+        });
+        return;
+      }
+      const targetMeta = socketMeta.get(targetWs);
+      const targetRole = targetMeta?.role ?? (frame.channelId === PAIR_CHANNEL_ID ? 'pair' : 'phone');
+
+      if (frame.kind === 'data') {
+        const payload = frame.payload ?? new Uint8Array(0);
+        forwardDataWithFaults(inst, DESKTOP_CHANNEL_ID, frame.channelId, targetWs, targetRole, payload);
+        return;
+      }
+      if (frame.kind === 'close') {
+        dropSocket(inst, targetWs, frame.channelId, targetRole, 1000, 'closed by desktop', false);
+        return;
+      }
+      if (frame.kind === 'error') {
+        dropSocket(inst, targetWs, frame.channelId, targetRole, 1008, 'channel error', false);
+      }
+    });
+
+    const handleTeardown = (code) => {
+      if (inst.socketsByChannel.get(channelId) === ws) {
+        inst.socketsByChannel.delete(channelId);
+        emitMetric('ws_disconnect', { role, code });
+        if (role === 'pair' || role === 'phone') {
+          notifyDesktopLifecycle(inst, channelId, 'close');
+        }
+      }
+    };
+
+    ws.on('close', (code) => handleTeardown(code));
+    ws.on('error', () => handleTeardown(1011));
+  }
+
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+
+    if (req.method === 'GET' && url.pathname === '/v1/health') {
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/register') {
+      void handleRegister(req, res);
+      return;
+    }
+    if (req.method === 'OPTIONS' && url.pathname === '/v1/tickets') {
+      handleTicketsOptions(req, res);
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/tickets') {
+      void handleMintTicket(req, res, url);
+      return;
+    }
+    const revokeMatch = /^\/v1\/channels\/([A-Za-z0-9_-]{1,64})\/revoke$/.exec(url.pathname);
+    if (req.method === 'POST' && revokeMatch) {
+      void handleRevokeChannel(req, res, revokeMatch[1], url);
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/reset') {
+      void handleReset(req, res, url);
+      return;
+    }
+    sendJson(res, 404, { error: 'not_found' });
+  });
+
+  server.on('upgrade', (req, socket, head) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+
+    if (url.pathname === '/v1/ws/desktop') {
+      emitMetric('ws_connect_attempt', { role: 'desktop' });
+      if (req.headers.cookie !== undefined) {
+        emitMetric('ws_connect_rejected', { role: 'desktop', outcome: 'rejected', reason: 'cookies_forbidden', status: 403 });
+        rejectUpgrade(socket, 403, 'cookies_forbidden');
+        return;
+      }
+      if (req.headers.origin !== undefined) {
+        emitMetric('ws_connect_rejected', { role: 'desktop', outcome: 'rejected', reason: 'unexpected_origin', status: 403 });
+        rejectUpgrade(socket, 403, 'unexpected_origin');
+        return;
+      }
+      const routeId = url.searchParams.get('route');
+      if (!routeId || !ROUTE_ID_RE.test(routeId)) {
+        emitMetric('ws_connect_rejected', { role: 'desktop', outcome: 'rejected', reason: 'invalid_route', status: 400 });
+        rejectUpgrade(socket, 400, 'invalid_route');
+        return;
+      }
+      const ticket = parseBearerToken(
+        typeof req.headers.authorization === 'string' ? req.headers.authorization : null
+      );
+      if (!ticket) {
+        emitMetric('ws_connect_rejected', { role: 'desktop', outcome: 'rejected', reason: 'missing_ticket', status: 401 });
+        rejectUpgrade(socket, 401, 'unauthorized');
+        return;
+      }
+      const verified = verifyTicket(ticket);
+      if (!verified.ok) {
+        emitMetric('ws_connect_rejected', { role: 'desktop', outcome: 'rejected', reason: verified.reason, status: 401 });
+        rejectUpgrade(socket, 401, verified.reason);
+        return;
+      }
+      if (verified.claims.role !== 'desktop') {
+        emitMetric('ws_connect_rejected', { role: 'desktop', outcome: 'rejected', reason: 'wrong_role', status: 403 });
+        rejectUpgrade(socket, 403, 'wrong_role');
+        return;
+      }
+      if (verified.claims.routeId !== routeId) {
+        emitMetric('ws_connect_rejected', { role: 'desktop', outcome: 'rejected', reason: 'route_mismatch', status: 403 });
+        rejectUpgrade(socket, 403, 'route_mismatch');
+        return;
+      }
+      const inst = installations.get(routeId);
+      if (!inst) {
+        rejectUpgrade(socket, 404, 'unknown_route');
+        return;
+      }
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        emitMetric('ws_connect_accepted', { role: 'desktop', outcome: 'ok', status: 101 });
+        attachSocketHandlers(inst, ws, 'desktop', DESKTOP_CHANNEL_ID);
+      });
+      return;
+    }
+
+    if (url.pathname === '/v1/ws/phone') {
+      emitMetric('ws_connect_attempt', { role: 'phone' });
+      if (req.headers.cookie !== undefined) {
+        emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: 'cookies_forbidden', status: 403 });
+        rejectUpgrade(socket, 403, 'cookies_forbidden');
+        return;
+      }
+      const origin = typeof req.headers.origin === 'string' ? req.headers.origin : null;
+      if (!origin || origin !== allowedPwaOrigin) {
+        emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: 'invalid_origin', status: 403 });
+        rejectUpgrade(socket, 403, 'invalid_origin');
+        return;
+      }
+      const routeId = url.searchParams.get('route');
+      if (!routeId || !ROUTE_ID_RE.test(routeId)) {
+        emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: 'invalid_route', status: 400 });
+        rejectUpgrade(socket, 400, 'invalid_route');
+        return;
+      }
+      const subproto = parsePhoneSubprotocol(
+        typeof req.headers['sec-websocket-protocol'] === 'string' ? req.headers['sec-websocket-protocol'] : null
+      );
+      if (!subproto.ok) {
+        emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: subproto.reason, status: 401 });
+        rejectUpgrade(socket, 401, subproto.reason);
+        return;
+      }
+      const verified = verifyTicket(subproto.ticket);
+      if (!verified.ok) {
+        emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: verified.reason, status: 401 });
+        rejectUpgrade(socket, 401, verified.reason);
+        return;
+      }
+      const { role, channelId, routeId: claimRoute } = verified.claims;
+      if (role !== 'pair' && role !== 'phone') {
+        rejectUpgrade(socket, 403, 'wrong_role');
+        return;
+      }
+      if (claimRoute !== routeId) {
+        rejectUpgrade(socket, 403, 'route_mismatch');
+        return;
+      }
+      if (role === 'pair' && pairingKillSwitch) {
+        emitMetric('kill_switch_blocked', { role: 'pair', outcome: 'rejected', reason: 'kill_switch', status: 503 });
+        rejectUpgrade(socket, 503, 'pairing_disabled');
+        return;
+      }
+      const inst = installations.get(routeId);
+      if (!inst) {
+        rejectUpgrade(socket, 404, 'unknown_route');
+        return;
+      }
+      if (role === 'phone') {
+        const ch = inst.channels.get(channelId);
+        if (!ch || ch.revoked) {
+          emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: 'channel_revoked', status: 403 });
+          rejectUpgrade(socket, 403, 'channel_revoked');
+          return;
+        }
+        if (!inst.socketsByChannel.has(channelId)) {
+          let activePhones = 0;
+          for (const key of inst.socketsByChannel.keys()) {
+            if (key !== DESKTOP_CHANNEL_ID && key !== PAIR_CHANNEL_ID) activePhones += 1;
+          }
+          if (activePhones >= PHONE_LIMITS.phones) {
+            rejectUpgrade(socket, 409, 'channel_limit_reached');
+            return;
+          }
+        }
+      }
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        emitMetric('ws_connect_accepted', { role, outcome: 'ok', status: 101 });
+        attachSocketHandlers(inst, ws, role, channelId);
+      });
+      return;
+    }
+
+    rejectUpgrade(socket, 404, 'not_found');
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+
+  const addr = server.address();
+  const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+  const relayOrigin = `http://${host}:${actualPort}`;
+
+  return {
+    relayOrigin,
+    port: actualPort,
+    setPairingKillSwitch(enabled) {
+      pairingKillSwitch = Boolean(enabled);
+    },
+    injectFault(mode) {
+      if (!VALID_FAULT_MODES.has(mode)) {
+        throw new Error(`Unsupported fault mode: ${String(mode)}`);
+      }
+      faultMode = mode;
+      if (mode === 'none') {
+        reorderHold.clear();
+      }
+    },
+    forceClose(role, channelId) {
+      let closed = 0;
+      for (const inst of installations.values()) {
+        for (const [chId, ws] of Array.from(inst.socketsByChannel.entries())) {
+          const matchesRole =
+            (role === 'desktop' && chId === DESKTOP_CHANNEL_ID) ||
+            (role === 'pair' && chId === PAIR_CHANNEL_ID) ||
+            (role === 'phone' && chId !== DESKTOP_CHANNEL_ID && chId !== PAIR_CHANNEL_ID);
+          if (!matchesRole) continue;
+          if (channelId !== undefined && chId !== channelId) continue;
+          ws.terminate();
+          closed += 1;
+        }
+      }
+      return closed;
+    },
+    stats() {
+      let activeConnections = 0;
+      let desktopConnections = 0;
+      let phoneConnections = 0;
+      let pairConnections = 0;
+      for (const inst of installations.values()) {
+        for (const [chId, ws] of inst.socketsByChannel.entries()) {
+          if (ws.readyState !== WebSocket.OPEN) continue;
+          activeConnections += 1;
+          if (chId === DESKTOP_CHANNEL_ID) desktopConnections += 1;
+          else if (chId === PAIR_CHANNEL_ID) pairConnections += 1;
+          else phoneConnections += 1;
+        }
+      }
+      return {
+        ...counters,
+        activeConnections,
+        desktopConnections,
+        phoneConnections,
+        pairConnections,
+        faultMode
+      };
+    },
+    async close() {
+      for (const inst of installations.values()) {
+        for (const ws of inst.socketsByChannel.values()) {
+          try {
+            ws.terminate();
+          } catch {
+            // ignore
+          }
+        }
+        inst.socketsByChannel.clear();
+      }
+      await new Promise((resolve) => wss.close(() => resolve()));
+      await new Promise((resolve) => server.close(() => resolve()));
+    }
+  };
+}
+
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+  const { values } = parseArgs({
+    options: {
+      host: { type: 'string', default: '127.0.0.1' },
+      port: { type: 'string', default: '8787' },
+      'pwa-origin': { type: 'string', default: 'http://127.0.0.1:8788' },
+      invite: { type: 'string' }
+    }
+  });
+  startStandinRelay({
+    host: values.host,
+    port: Number(values.port),
+    allowedPwaOrigin: values['pwa-origin'],
+    inviteCodes: values.invite
+  })
+    .then((relay) => {
+      console.log(`[standin] Listening at ${relay.relayOrigin} (allowed PWA origin: ${values['pwa-origin']})`);
+      const stop = () => {
+        void relay.close().then(() => process.exit(0));
+      };
+      process.on('SIGINT', stop);
+      process.on('SIGTERM', stop);
+    })
+    .catch((err) => {
+      console.error(`[standin] Fatal: ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    });
+}

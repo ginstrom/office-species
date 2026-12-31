@@ -510,11 +510,12 @@ describe('Office Species Relay', () => {
     const closeNotify = decodeRelayFrame(toBytes(await desktopWs.nextMessage()));
     expect(closeNotify).toEqual({ channelId: 'p1', kind: 'close' });
 
-    // 2. Rate limit disconnects p2 cleanly
+    // 2. Rate limit disconnects p2 cleanly (send 62 frames so even across a 1s wall-clock boundary > 30/s triggers)
     const p2 = (await connectPhoneWs(routeId, phone2Data.ticket)).client!;
     await desktopWs.nextMessage(); // open p2
     const p2Closed = p2.waitForClose();
-    for (let i = 0; i <= PHONE_MAX_FRAMES_PER_SEC + 2; i++) {
+    const rateBurstCount = 62;
+    for (let i = 0; i < rateBurstCount; i++) {
       try {
         p2.send(new Uint8Array([1, 2, 3]));
       } catch {
@@ -523,7 +524,7 @@ describe('Office Species Relay', () => {
     }
     expect((await p2Closed).code).toBe(1008);
     let sawP2Close = false;
-    for (let i = 0; i < PHONE_MAX_FRAMES_PER_SEC + 5; i++) {
+    for (let i = 0; i < rateBurstCount + 5; i++) {
       const f = decodeRelayFrame(toBytes(await desktopWs.nextMessage()));
       if (f?.channelId === 'p2' && f.kind === 'close') {
         sawP2Close = true;

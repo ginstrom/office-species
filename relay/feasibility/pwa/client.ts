@@ -156,7 +156,12 @@ export function computeJitteredBackoffMs(attempt: number, randomFn: () => number
   return Math.min(max, Math.max(min, jittered));
 }
 
+declare const __DEFAULT_RELAY_ORIGIN__: string | undefined;
+
 export function deriveDefaultRelayOrigin(pageOrigin: string): string {
+  if (typeof __DEFAULT_RELAY_ORIGIN__ === 'string' && __DEFAULT_RELAY_ORIGIN__.length > 0) {
+    return __DEFAULT_RELAY_ORIGIN__;
+  }
   try {
     const url = new URL(pageOrigin);
     if (url.hostname.startsWith('phone-staging.')) {
@@ -165,10 +170,13 @@ export function deriveDefaultRelayOrigin(pageOrigin: string): string {
     if (url.hostname.startsWith('phone.')) {
       return `${url.protocol}//relay.${url.hostname.slice('phone.'.length)}`;
     }
+    if (url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost')) {
+      return `http://${url.hostname}:8787`;
+    }
   } catch {
     // fallback below
   }
-  return 'https://relay-staging.officespecies.app';
+  return 'https://relay-staging.officespecies.com';
 }
 
 export class MemoryFeasibilityStore implements FeasibilityStore {
@@ -633,7 +641,9 @@ export class FeasibilityPhoneClient {
           handshakeDone = true;
           clearTimeout(timer);
           hs.destroy();
-          this.updateState({ phase: 'error', lastError: err.message });
+          if (!this.manualDisconnect) {
+            this.updateState({ phase: 'error', lastError: err.message });
+          }
           reject(err);
         };
 
@@ -708,17 +718,20 @@ export class FeasibilityPhoneClient {
         });
 
         ws.addEventListener('close', (ev) => {
-          if (this.ws !== ws) return;
-          this.ws = null;
-          this.clearSessionAndPending('Socket closed');
+          const isCurrent = this.ws === ws;
+          if (isCurrent) {
+            this.ws = null;
+            this.clearSessionAndPending('Socket closed');
+          }
           const code = ev.code ?? 1006;
           if (!handshakeDone) {
             failHandshake(new Error(`WebSocket closed during handshake (${code})`));
-            if (!this.manualDisconnect && this.autoReconnect) {
+            if (isCurrent && !this.manualDisconnect && this.autoReconnect) {
               this.scheduleReconnect();
             }
             return;
           }
+          if (!isCurrent) return;
           this.log(`WebSocket closed (code=${code})`);
           if (!this.manualDisconnect && this.autoReconnect) {
             this.scheduleReconnect();

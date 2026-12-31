@@ -7,9 +7,16 @@ import {
 } from './client';
 
 // Strip any QR invitation fragment from history BEFORE any network or crypto work.
-const captured = captureAndStripInvitation(window.location.href, (cleanPath) => {
-  window.history.replaceState(null, '', cleanPath);
-});
+const isLocalPage =
+  window.location.protocol === 'http:' &&
+  (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost');
+const captured = captureAndStripInvitation(
+  window.location.href,
+  (cleanPath) => {
+    window.history.replaceState(null, '', cleanPath);
+  },
+  { allowInsecureLocalhost: isLocalPage }
+);
 
 const statusPhaseEl = document.getElementById('status-phase')!;
 const verifyCodeEl = document.getElementById('verify-code')!;
