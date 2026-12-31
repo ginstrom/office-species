@@ -629,7 +629,8 @@ export function createPhone(host: PhoneHost): Phone {
     }));
   }
 
-  /** From what is known already: with phone access off, nothing is asked of the keychain. */
+  /** From what is known already: with phone access off, nothing is asked of the keychain. So the count is 0 then,
+   *  even with phones paired, as after a restart. Pressing the button reads the whole state and lists them. */
   function glance(): PhoneGlance {
     const on = file.on && !host.floor;
     const known = on ? state() : null;
@@ -641,8 +642,9 @@ export function createPhone(host: PhoneHost): Phone {
 
   /** After a moment, so that the phone can be locked. One at a time. */
   function testAlert(id: string): PhoneError | undefined {
+    if (!server || !file.on) return 'failed';
     const device = devices().get(id);
-    if (!server || !file.on || !device?.alerts.subscription || device.alerts.kinds.length === 0 || test?.state === 'waiting') return 'failed';
+    if (!device?.alerts.subscription || device.alerts.kinds.length === 0 || test?.state === 'waiting') return 'failed';
     const mine = { phone: id, state: 'waiting' as const };
     test = mine;
     setTimeout(() => {

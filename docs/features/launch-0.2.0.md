@@ -28,7 +28,7 @@ Someone who finds the home page can download the app, pick the accounts they alr
 
 ## Order
 
-1. **Before anything else.** Publish 0.1.1. The real iPhone is tried with the test alert (S1 in [real-phones.md](../implementation-plans/phone/real-phones.md)), which answers S1 too.
+1. **Before anything else.** Publish 0.1.1. A real iPhone is tried with the app's test alert. S1 in [real-phones.md](../implementation-plans/phone/real-phones.md) is a separate test page, and is run by itself.
 2. **#54, then the phone button and test alert.**
 3. **The rest.** #83, #80 and #60, which are small. Then #81, #78, #79 and #82. The phone button, #79 and #82 all change `App.tsx` and the locale files, so they take turns there.
 4. **0.2.0,** with no announcement. Someone new goes through first run, the simple panel and a phone of each kind without the guide. The rest of #57 and [#55](https://github.com/ginstrom/office-species/issues/55) is done too.

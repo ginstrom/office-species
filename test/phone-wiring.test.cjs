@@ -828,3 +828,30 @@ test('the app feeds a turn\'s end to the jobs, and sends a phone\'s reply to the
   assert.match(main, /resting: \(agent\) => !switchClear\.background\.open\(agent\) && !workerWake\.waitsOnPerson\(agent\) && !readyMail\(agent\)\.length/);
   assert.match(main, /reply: \(job, text\) => \{[\s\S]{0,300}hive\.send\(\{ to: 'god', act: 'inform',[\s\S]{0,200}job: job\.id \}, 'human'\)/);
 });
+
+test('a test alert is confirmed when its phone opens it, and not when another phone does', async (t) => {
+  const env = setup(t);
+  env.sent = [];
+  env.host.testAfter = 10;
+  env.host.send = async (to, payload) => { env.sent.push(JSON.parse(payload)); };
+  env.make();
+  const { state } = await env.call('phone:turnOn', { address: '127.0.0.1' });
+  const mine = await connectedPhone(env, state.url);
+  const other = await connectedPhone(env, state.url);
+  t.after(() => { mine.close(); other.close(); });
+  mine.say({ t: 'alerts', kinds: ['decision'], subscription: subscription() });
+  await mine.next('welcome');
+  await env.call('phone:testAlert', { id: mine.id });
+  const now = async () => (await env.call('phone:state')).test.state;
+  for (let i = 0; i < 100 && (await now()) !== 'sent'; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(await now(), 'sent');
+  const alert = env.sent[0].notification.tag;
+
+  // The office answers each `opened`, so by then it has been taken.
+  other.say({ t: 'opened', alert });
+  await other.next('open');
+  assert.equal(await now(), 'sent');
+  mine.say({ t: 'opened', alert });
+  await mine.next('open');
+  assert.equal(await now(), 'opened');
+});

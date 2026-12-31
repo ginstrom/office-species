@@ -113,7 +113,7 @@ See what the office is doing from a phone, and answer from there, over your own 
 - [x] Pair a phone, see who's waiting and the jobs, and get alerts ([#15](https://github.com/ginstrom/office-species/issues/15))
 - [x] Give instructions and answer approvals ([#16](https://github.com/ginstrom/office-species/issues/16))
 - [x] Try both on an iPhone simulator and an Android emulator
-- [ ] Try them on a real iPhone and a real Android phone over NetBird. The steps are in [the list](implementation-plans/phone/real-phones.md)
+- [ ] Try them on a real iPhone and a real Android phone over a VPN. The steps are in [the list](implementation-plans/phone/real-phones.md)
 - [ ] Approve from a phone with real engines. The steps are in [releasing.md](releasing.md)
 
 ## M8: Launch, 0.2.0 and 0.2.1
