@@ -1176,6 +1176,13 @@ export class PhoneConnection {
     return () => { this.replacements.delete(cb); };
   }
 
+  /** Which pairing this is now. The computer chose the device ID and could use one again; the key is this phone's, new each time. */
+  pairing(): Pick<SavedPairing, 'deviceId' | 'devicePublicKey'> | null {
+    if (!this.saved) return null;
+    const { deviceId, devicePublicKey } = this.saved.pairing;
+    return { deviceId, devicePublicKey };
+  }
+
   kept(): SentCommand[] { return this.saved?.open ?? []; }
 
   async keepOpen(open: SentCommand[]): Promise<void> {

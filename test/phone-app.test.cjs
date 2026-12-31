@@ -17,6 +17,7 @@ const {
   computeJitteredBackoffMs,
   deriveRelayOrigin
 } = loadTs('src/phone/connection.ts');
+const { PhoneCommands } = loadTs('src/phone/commands.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
 const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL, readFromPhone } = loadTs('src/shared/phone/protocol.ts');
 const noise = loadTs('src/shared/phone/noise.ts');
@@ -150,6 +151,9 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
     snapshot: sampleSnapshot(lang, { office: { name, lang } }),
     autoConfirm,
     declineNext: false,
+    can: [],
+    /** Given to the phone as its device ID, instead of a new one. */
+    deviceId: null,
     rejectVersion: false,
     helloVersion: PHONE_PROTOCOL,
     dropBeforeWelcome: false,
@@ -237,7 +241,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
       peer.pendingConfirm = null;
       const minted = await peer.mintTicket('phone');
       assert.equal(minted.status, 200);
-      const deviceId = `dev-${minted.body.channelId}`;
+      const deviceId = peer.deviceId ?? `dev-${minted.body.channelId}`;
       peer.devices.set(minted.body.channelId, { deviceId, publicKey: new Uint8Array(phonePub), name: deviceName });
       const payload = textEncoder.encode(JSON.stringify({
         type: 'paired',
@@ -386,7 +390,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
             t: 'welcome',
             v: peer.helloVersion,
             time: Date.now(),
-            can: [],
+            can: peer.can,
             n: peer.n,
             snapshot: peer.snapshot,
             alerts: { key: 'push-key', kinds: [], stopped: false }
@@ -579,6 +583,42 @@ test('already-paired phone scanning a new QR prompts before replacing stored des
   await until('connected to Office B', () => p.view().link === 'connected' && p.view().snapshot?.office.name === 'Office B');
   assert.notEqual(p.view().device, deviceA);
   assert.equal(p.view().lang, 'ja');
+});
+
+test('a command still being saved when another computer is paired goes to neither, also if that one reuses the device ID', async (t) => {
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peerA = await startDesktopPeer(t, relay, { name: 'Office A' });
+  const peerB = await startDesktopPeer(t, relay, { name: 'Office B' });
+  peerA.can = peerB.can = ['command'];
+  const p = createPhoneHarness(t, relay);
+  assert.equal(p.connection.pairing(), null);
+  await p.connection.start({ invitation: (await peerA.createInvitation()).parsed });
+  p.connection.confirmConnect();
+  await linked(p, 'connected');
+  const first = p.connection.pairing();
+  assert.deepEqual(first, { deviceId: p.view().device, devicePublicKey: p.storage.peek().pairing.devicePublicKey });
+  peerB.deviceId = first.deviceId;
+
+  const commands = new PhoneCommands({ connection: p.connection, now: p.clock.now, newId: () => 'phone-command-1' });
+  const keepOpen = p.storage.keepOpen.bind(p.storage);
+  let save;
+  const stalled = new Promise((resolve) => { save = resolve; });
+  let writes = 0;
+  p.storage.keepOpen = async (...args) => { if (++writes === 1) await stalled; await keepOpen(...args); };
+  assert.equal(commands.send({ a: 'tell-bear', text: 'For office A' }), true);
+
+  p.connection.stageInvitation((await peerB.createInvitation()).parsed);
+  p.connection.confirmConnect();
+  await until('connected to Office B', () => p.view().link === 'connected' && p.view().snapshot?.office.name === 'Office B');
+  assert.equal(p.connection.pairing().deviceId, first.deviceId);
+  assert.notEqual(p.connection.pairing().devicePublicKey, first.devicePublicKey);
+  save();
+  await until('nothing kept for Office B', () => writes > 1 && p.storage.peek().open?.length === 0);
+  // Whatever was sent before this has arrived by the time this has.
+  p.connection.openAlert('after-it');
+  await until('Office B heard the phone', () => peerB.receivedFromPhone.some((m) => m.t === 'opened' && m.alert === 'after-it'));
+  for (const peer of [peerA, peerB]) assert.deepEqual(peer.receivedFromPhone.filter((m) => m.t === 'command' || m.t === 'ask'), []);
+  assert.deepEqual(commands.list(), []);
 });
 
 test('pairing failure cases: invalid QR, expired/used ticket, storage refused, declined, and full', async (t) => {

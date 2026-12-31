@@ -201,7 +201,7 @@ function page(hash, view = {}, sent = []) {
   const html = render({ state: 'optional', steps: [] }, { snapshot: office, can: ['command'], ...view }, {
     hash,
     commands: (state) => (commands = new PhoneCommands({
-      connection: { view: () => state, subscribe: () => () => {}, onOutcome: () => () => {}, send: () => true, kept: () => sent, keepOpen: async () => {} },
+      connection: { view: () => state, pairing: () => (state.device === null ? null : { deviceId: state.device, devicePublicKey: 'key-1' }), subscribe: () => () => {}, onOutcome: () => () => {}, send: () => true, kept: () => sent, keepOpen: async () => {} },
       now: () => 0, newId: () => 'made-up-id'
     }))
   });
