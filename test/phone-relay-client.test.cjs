@@ -788,6 +788,60 @@ test('a session that ends late does not close the phone\'s next connection', asy
   assert.equal(phone.sockets.length, before);
 });
 
+/** The desktop's own socket: `deliver` hands the client a frame as if the relay had sent it. */
+function tappedSocket() {
+  const box = { ws: null, deliver: null, broken: false };
+  box.connectSocket = (url, headers) => {
+    const ws = new WebSocket(url, { headers, autoPong: false });
+    ws.binaryType = 'arraybuffer';
+    const send = ws.send.bind(ws);
+    ws.send = (data) => {
+      if (box.broken) throw new Error('broken');
+      send(data);
+    };
+    box.ws = ws;
+    box.deliver = (frame) => ws.emit('message', relayProto.encodeRelayFrame(frame), true);
+    return ws;
+  };
+  return box;
+}
+
+/** A phone that has done its handshake and waits for the person's yes. */
+async function phoneAsking(t, relay, env) {
+  const inv = await env.client.createInvitation('en');
+  assert.equal(inv.ok, true, JSON.stringify(inv));
+  const phone = createPhoneHarness(t, relay.relayOrigin);
+  await phone.connection.start({ invitation: captureAndStripInvitation(inv.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  phone.connection.confirmConnect();
+  return { phone, waiting: await until('waiting candidate', () => env.store.waiting()) };
+}
+
+for (const [what, drop] of [
+  ['another phone opens the pairing connection', (box) => box.deliver({ channelId: relayProto.PAIR_CHANNEL_ID, connection: 4_000_000, kind: 'open' })],
+  ['the desktop\'s connection drops', (box) => box.ws.terminate()]
+]) {
+  test(`when ${what}, the request goes, and confirming it then adds and replaces nothing`, async (t) => {
+    const relay = await startRelay(t);
+    const box = tappedSocket();
+    const env = createDesktopEnv(t, relay, { clientDeps: { connectSocket: box.connectSocket } });
+    await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+    await env.client.start();
+    await until('connected', () => env.client.status() === 'connected');
+    const { device: old } = await pairPhoneEndToEnd(t, relay, env, 'Old Phone');
+    const { waiting } = await phoneAsking(t, relay, env);
+
+    const seen = [];
+    env.client.onPairing(() => {
+      seen.push([env.store.waiting(), env.store.confirm(waiting.request, 'Ghost', { replaceId: old.id })]);
+    });
+    drop(box);
+    await until('the windows are told', () => seen.length > 0);
+    assert.deepEqual(seen[0], [null, null]);
+    assert.deepEqual(env.store.list().map((d) => d.id), [old.id]);
+    assert.equal(env.store.keys().relay.pendingRevokes, undefined);
+  });
+}
+
 test('credentials minted for one pairing connection never reach the next one', async (t) => {
   const relay = await startRelay(t);
   const mal = await startMaliciousRelayProxy(t, relay);

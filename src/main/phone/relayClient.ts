@@ -341,6 +341,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection: pendingPair.connection, kind: 'data', payload: ct });
       } catch { /* ignore */ }
       pendingPair.pairSession.destroy();
+      // Nobody is there to be let in any more, so nobody may be confirmed.
+      store.decline(pendingPair.request);
       pendingPair = null;
       emitPairing();
     }
