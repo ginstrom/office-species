@@ -259,6 +259,7 @@ const nothing = (): PhoneView => ({
 export class PhoneConnection {
   private state: PhoneView = { ...nothing(), ready: false };
   private listeners = new Set<() => void>();
+  private replacements = new Set<() => void>();
   private outcomes = new Set<(m: Extract<FromOffice, { t: 'outcome' }>) => void>();
   private socket: SocketLike | null = null;
   private session: NoiseSession | null = null;
@@ -590,6 +591,7 @@ export class PhoneConnection {
           } catch {
             storageState = 'refused';
           }
+          const replaced = this.saved !== null;
           this.saved = { pairing };
           this.drop();
           this.set({
@@ -606,6 +608,7 @@ export class PhoneConnection {
             opened: null,
             lang: invitation.lang
           });
+          if (replaced) for (const cb of [...this.replacements]) cb();
           await this.connect();
         }
       });
@@ -1165,6 +1168,12 @@ export class PhoneConnection {
   onOutcome(cb: (m: Extract<FromOffice, { t: 'outcome' }>) => void): () => void {
     this.outcomes.add(cb);
     return () => { this.outcomes.delete(cb); };
+  }
+
+  /** After a pairing took the place of another. The callback must not throw. */
+  onReplaced(cb: () => void): () => void {
+    this.replacements.add(cb);
+    return () => { this.replacements.delete(cb); };
   }
 
   kept(): SentCommand[] { return this.saved?.open ?? []; }
