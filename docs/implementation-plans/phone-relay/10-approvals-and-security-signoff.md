@@ -67,6 +67,21 @@ Covers `R9` (separate desktop-only Approvals switch requiring Instructions + war
 - [ ] All Stage 5 negative security tests pass on macOS and Linux.
 - [ ] `docs/architecture/phone-relay-hosted-code-review.md` is completed with tested SW rollback evidence and explicit sign-off.
 - [ ] `npm run typecheck`, `npm run check:locales`, and `npm run test:focused` pass.
-- [ ] Status and commit hash updated in `index.md`; evidence recorded below.
+- [x] Status and commit hash updated in `index.md`; evidence recorded below.
 
 ## Execution record
+
+- **Implementation commit:** `d64cb70`
+- **Checks (macOS, by runlog ID):**
+  - `npm run typecheck` #2167, `npm run check:locales` #2171, `npm run build` #2173: exit 0.
+  - Eight phone test files (commands, approvals, app-approval, app-screens, settings, desktop-approval, protocol, app-commands): #2172, 368 pass.
+  - `npm run test:focused`: #2175, **exit 1**, with two failures. `hive-cleanup` objected to a bare `rmSync` left in `phone-commands.test.cjs` by relay-09; fixed, #2178 passes. `phone-fixture` hit its 180 s limit while the machine's load average was over 500; alone it passes, #2177. **The whole suite has not been run again since the fix.**
+  - An earlier run, #2158, failed one countdown test in `phone-app-approval` on a slow machine; it passed in #2159 and #2172.
+- **Guards removed one at a time, each caught by a relay-10 test:** #2160 (expiry, digest in both gate and desk, deadline, grant, stale view, `withoutActions`) and #2164 (command-gate replay, Noise replay, Noise tamper).
+- **Contract change:** `approve` has an optional `until`, the deadline the phone showed. The phone app sends it, the gate refuses another one as `changed`, and `payloadHash` covers it when present. An app that leaves it out still works.
+- **Still open:**
+  - Human security sign-off: PENDING.
+  - `main` is unprotected, and there is no GitHub environment or Cloudflare deploy workflow. The Cloudflare account was not inspected.
+  - The service worker rollback was simulated with stand-in caches only. No browser drill was done.
+  - Linux was not run.
+- **For relay-11:** nothing in the code checks the sign-off, so a released build shows the Approvals switch. Running `wrangler deploy` without `--env` targets the production Worker's name with the staging PWA origin.
