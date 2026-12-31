@@ -681,6 +681,18 @@ test('standin.mjs registers by the same limits as the Worker', async () => {
     assert.equal((await register('203.0.113.9')).status, 201);
     assert.equal((await register('203.0.113.10')).error, 'registration_daily_limit');
 
+    const wide = await startStandinRelay({ limits: { registrationsPerNetworkPerDay: 2 } });
+    try {
+      const from = async (address) =>
+        (await fetch(`${wide.relayOrigin}/v1/register`, { method: 'POST', headers: { 'CF-Connecting-IP': address } })).status;
+      assert.deepEqual(
+        [await from('2001:db8:1:1::1'), await from('2001:db8:1:2::1'), await from('2001:db8:1:3::1'), await from('2001:db8:2:1::1')],
+        [201, 201, 429, 201]
+      );
+    } finally {
+      await wide.close();
+    }
+
     relay.setPairingKillSwitch(true);
     const off = await register('203.0.113.11');
     assert.deepEqual([off.status, off.error, off.wait > 0], [503, 'pairing_disabled', true]);

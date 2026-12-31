@@ -43,6 +43,9 @@ test('every deploy has both objects, the admission numbers, and logs without req
     ]);
     for (const name of [
       'REGISTRATION_DAILY_LIMIT',
+      'REGISTRATION_HOURLY_LIMIT_PER_ADDRESS',
+      'REGISTRATION_DAILY_LIMIT_PER_ADDRESS',
+      'REGISTRATION_DAILY_LIMIT_PER_IPV6_48',
       'DAILY_REQUEST_ALLOWANCE',
       'DAILY_ROWS_WRITTEN_ALLOWANCE'
     ]) assert.match(c.vars[name] ?? '', /^[1-9]\d*$/, `${env ?? 'local'} ${name}`);

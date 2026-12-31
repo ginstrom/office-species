@@ -1,5 +1,5 @@
 import { RELAY_SUBPROTOCOL } from '../../src/shared/phone/relayProtocol';
-import { ADMISSION, DESKTOP_TOKEN_TTL_MS, PAIRING_DISABLED, type Refusal, UNAVAILABLE, addressMessage } from './admission';
+import { ADMISSION, DESKTOP_TOKEN_TTL_MS, PAIRING_DISABLED, type Refusal, UNAVAILABLE, addressBucket, bucketMessage, networkBucket } from './admission';
 import { AdmissionDO } from './admissionDo';
 import type { RelayEnv } from './env';
 import { InstallationDO } from './installationDo';
@@ -94,9 +94,11 @@ export default {
 /** Null lets the registration through. Without an answer from the admission object nobody registers. */
 async function admitRegistration(request: Request, env: RelayEnv): Promise<Refusal | null> {
   try {
-    const message = addressMessage(request.headers.get('CF-Connecting-IP'), Date.now());
-    const addressHash = await hmacSha256Hex(env.TICKET_SIGNING_KEY, message);
-    return await admissionStub(env).register(addressHash);
+    const address = request.headers.get('CF-Connecting-IP');
+    const now = Date.now();
+    const hash = (bucket: string) => hmacSha256Hex(env.TICKET_SIGNING_KEY, bucketMessage(bucket, now));
+    const network = networkBucket(address);
+    return await admissionStub(env).register(await hash(addressBucket(address)), network && (await hash(network)));
   } catch {
     return UNAVAILABLE;
   }

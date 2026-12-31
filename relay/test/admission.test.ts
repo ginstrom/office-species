@@ -2,7 +2,7 @@ import { SELF, env, evictDurableObject, reset, runDurableObjectAlarm, runInDurab
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RELAY_SUBPROTOCOL } from '../../src/shared/phone/relayProtocol';
 import {
-  ADMISSION, NO_COUNTS, type RouteCounts, addressBucket, decideRegistration, readLimits, takeChange, takeHandshake, usedPercent, warningsDue
+  ADMISSION, NO_COUNTS, type RouteCounts, addressBucket, decideRegistration, networkBucket, readLimits, takeChange, takeHandshake, usedPercent, warningsDue
 } from '../src/admission';
 import type { RelayEnv } from '../src/env';
 import worker from '../src/worker';
@@ -38,7 +38,7 @@ describe('admission policy', () => {
   const limits = readLimits({});
   const idle = { worker: 0, object: 0, rows: 0 };
   const decide = (over: Partial<Parameters<typeof decideRegistration>[0]>) =>
-    decideRegistration({ now: NOON, fromAddress: [], registrationsToday: 0, usage: idle, limits, ...over });
+    decideRegistration({ now: NOON, fromAddress: [], fromNetwork: 0, registrationsToday: 0, usage: idle, limits, ...over });
 
   it('allows an address 20 a day, however they are spread', () => {
     const spread = Array.from({ length: 20 }, (_, i) => NOON - i * 0.55 * HOUR);
@@ -46,6 +46,27 @@ describe('admission policy', () => {
     expect(decide({ fromAddress: spread })).toEqual({
       status: 429, error: 'registration_rate_limited', retryAfterSec: 12 * 3600
     });
+  });
+
+  it('allows an IPv6 /48 40 a day', () => {
+    expect(decide({ fromNetwork: 39 })).toBeNull();
+    expect(decide({ fromNetwork: 40 })).toEqual({
+      status: 429, error: 'registration_rate_limited', retryAfterSec: 12 * 3600
+    });
+  });
+
+  it('takes the limits per address and per /48 from the vars', () => {
+    const raised = readLimits({
+      REGISTRATION_HOURLY_LIMIT_PER_ADDRESS: '2', REGISTRATION_DAILY_LIMIT_PER_ADDRESS: '3', REGISTRATION_DAILY_LIMIT_PER_IPV6_48: '4'
+    });
+    const early = [NOON - 5 * HOUR, NOON - 4 * HOUR];
+    expect(decide({ limits: raised, fromAddress: early })).toBeNull();
+    expect(decide({ limits: raised, fromAddress: [NOON - 1000, NOON - 2000] })?.retryAfterSec).toBe(3598);
+    expect(decide({ limits: raised, fromAddress: [...early, NOON - 3 * HOUR] })?.retryAfterSec).toBe(12 * 3600);
+    expect(decide({ limits: raised, fromNetwork: 4 })?.error).toBe('registration_rate_limited');
+    expect(readLimits({
+      REGISTRATION_HOURLY_LIMIT_PER_ADDRESS: '0', REGISTRATION_DAILY_LIMIT_PER_ADDRESS: 'x', REGISTRATION_DAILY_LIMIT_PER_IPV6_48: ''
+    })).toEqual(limits);
   });
 
   it('quarters the daily limit at 75% of the allowance and closes at 90%', () => {
@@ -86,6 +107,13 @@ describe('admission policy', () => {
     expect(addressBucket('::ffff:203.0.113.7')).toBe('203.0.113.7');
     expect(addressBucket('203.0.113.8')).not.toBe(addressBucket('203.0.113.7'));
     expect(addressBucket(null)).toBe('unknown');
+  });
+
+  it('knows the /48 of an IPv6 address, and none for an IPv4 one', () => {
+    expect(networkBucket('2001:db8:1:2::1')).toBe('2001:db8:1::/48');
+    expect(networkBucket('2001:0DB8:0001:ffff::1')).toBe('2001:db8:1::/48');
+    expect(networkBucket('2001:db8::1')).toBe('2001:db8:0::/48');
+    for (const none of ['203.0.113.7', '::ffff:203.0.113.7', null]) expect(networkBucket(none)).toBeNull();
   });
 
   /** The counts after `times` handshakes at `now`, all of which must be allowed. */
@@ -162,6 +190,17 @@ describe('POST /v1/register', () => {
     expect((await register('203.0.113.8')).status).toBe(201);
     at(NOON + HOUR);
     expect((await register()).status).toBe(201);
+  });
+
+  it('refuses the 41st in a day from one IPv6 /48, whichever /64 it comes from', async () => {
+    at(NOON);
+    const statuses = [];
+    for (let i = 0; i < 40; i++) statuses.push((await register(`2001:db8:1:${i.toString(16)}::1`)).status);
+    expect(statuses).toEqual(Array(40).fill(201));
+    expect(await expectRefusal(await register('2001:db8:1:ff::1'), 429, 'registration_rate_limited')).toBe(12 * 3600);
+    expect((await register('2001:db8:2:1::1')).status).toBe(201);
+    at(NOON + 12 * HOUR);
+    expect((await register('2001:db8:1:ff::1')).status).toBe(201);
   });
 
   it('stops at the daily limit in the vars, and opens again at 00:00 UTC', async () => {

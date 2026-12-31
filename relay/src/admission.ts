@@ -3,8 +3,6 @@
  * stand-in (local/standin.mjs) decide the same way.
  */
 export const ADMISSION = {
-  registrationsPerHour: 5,
-  registrationsPerAddressPerDay: 20,
   /** Per route for the desktop and for pairing, per channel for a phone. Each accepted one writes a row. */
   handshakes: {
     desktop: { perMinute: 20, perDay: 1440 },
@@ -23,6 +21,9 @@ export const ADMISSION = {
   revokedChannelsKept: 20,
   /** Defaults of the wrangler vars, see readLimits. */
   registrationsPerDay: 200,
+  registrationsPerHour: 5,
+  registrationsPerAddressPerDay: 20,
+  registrationsPerNetworkPerDay: 40,
   requestsPerDay: 100_000,
   rowsPerDay: 100_000,
   warnAtPercent: [50, 75, 90],
@@ -60,6 +61,11 @@ export interface Refusal {
 
 export interface AdmissionLimits {
   registrationsPerDay: number;
+  /** Per address. */
+  registrationsPerHour: number;
+  registrationsPerAddressPerDay: number;
+  /** Per IPv6 /48. */
+  registrationsPerNetworkPerDay: number;
   requestsPerDay: number;
   rowsPerDay: number;
 }
@@ -113,11 +119,21 @@ function wholeNumber(raw: string | undefined, least: number, fallback: number): 
 /** Reads the wrangler vars. One that isn't a whole number counts as absent. */
 export function readLimits(vars: {
   REGISTRATION_DAILY_LIMIT?: string;
+  REGISTRATION_HOURLY_LIMIT_PER_ADDRESS?: string;
+  REGISTRATION_DAILY_LIMIT_PER_ADDRESS?: string;
+  REGISTRATION_DAILY_LIMIT_PER_IPV6_48?: string;
   DAILY_REQUEST_ALLOWANCE?: string;
   DAILY_ROWS_WRITTEN_ALLOWANCE?: string;
 }): AdmissionLimits {
   return {
     registrationsPerDay: wholeNumber(vars.REGISTRATION_DAILY_LIMIT, 0, ADMISSION.registrationsPerDay),
+    registrationsPerHour: wholeNumber(vars.REGISTRATION_HOURLY_LIMIT_PER_ADDRESS, 1, ADMISSION.registrationsPerHour),
+    registrationsPerAddressPerDay: wholeNumber(
+      vars.REGISTRATION_DAILY_LIMIT_PER_ADDRESS, 1, ADMISSION.registrationsPerAddressPerDay
+    ),
+    registrationsPerNetworkPerDay: wholeNumber(
+      vars.REGISTRATION_DAILY_LIMIT_PER_IPV6_48, 1, ADMISSION.registrationsPerNetworkPerDay
+    ),
     requestsPerDay: wholeNumber(vars.DAILY_REQUEST_ALLOWANCE, 1, ADMISSION.requestsPerDay),
     rowsPerDay: wholeNumber(vars.DAILY_ROWS_WRITTEN_ALLOWANCE, 1, ADMISSION.rowsPerDay)
   };
@@ -141,19 +157,24 @@ export function decideRegistration(input: {
   now: number;
   /** When this address registered today (UTC), in any order. */
   fromAddress: readonly number[];
+  /** How many its IPv6 /48 registered today; 0 for an IPv4 address. */
+  fromNetwork: number;
   registrationsToday: number;
   usage: Usage;
   limits: AdmissionLimits;
 }): Refusal | null {
-  const { now, fromAddress, registrationsToday, limits } = input;
+  const { now, fromAddress, fromNetwork, registrationsToday, limits } = input;
   const nextDay = secondsToNextDay(now);
 
-  if (fromAddress.length >= ADMISSION.registrationsPerAddressPerDay) {
+  if (
+    fromAddress.length >= limits.registrationsPerAddressPerDay ||
+    fromNetwork >= limits.registrationsPerNetworkPerDay
+  ) {
     return { status: 429, error: 'registration_rate_limited', retryAfterSec: nextDay };
   }
   const lastHour = fromAddress.filter((at) => at > now - HOUR_MS).sort((a, b) => b - a);
-  if (lastHour.length >= ADMISSION.registrationsPerHour) {
-    const freesAt = lastHour[ADMISSION.registrationsPerHour - 1] + HOUR_MS;
+  if (lastHour.length >= limits.registrationsPerHour) {
+    const freesAt = lastHour[limits.registrationsPerHour - 1] + HOUR_MS;
     return { status: 429, error: 'registration_rate_limited', retryAfterSec: secondsUntil(freesAt, now) };
   }
 
@@ -243,6 +264,12 @@ export function addressBucket(address: string | null | undefined): string {
   return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
+/** The /48 of an IPv6 address, which is what a site or a tunnel broker's customer can get; null for any other address. */
+export function networkBucket(address: string | null | undefined): string | null {
+  const bucket = addressBucket(address);
+  return bucket.endsWith('::/64') ? `${bucket.split(':').slice(0, 3).join(':')}::/48` : null;
+}
+
 /** The new expiry for a desktop token in use, or null when the last one is less than a day old: each is a row written. */
 export function extendedExpiry(expiresAt: number, now: number): number | null {
   const next = now + DESKTOP_TOKEN_TTL_MS;
@@ -256,7 +283,7 @@ export function nextExpiryCheck(expiresAt: number, now: number, socketOpen: bool
   return socketOpen ? now + 7 * DAY_MS : null;
 }
 
-/** The text whose HMAC stands for an address. The day is in it, so the same address can't be followed from one to the next. */
-export function addressMessage(address: string | null | undefined, now: number): string {
-  return `registration-address:${utcDay(now)}:${addressBucket(address)}`;
+/** The text whose HMAC stands for an address or a network. The day is in it, so the same address can't be followed from one to the next. */
+export function bucketMessage(bucket: string, now: number): string {
+  return `registration-address:${utcDay(now)}:${bucket}`;
 }

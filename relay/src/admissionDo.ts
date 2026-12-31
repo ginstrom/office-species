@@ -33,30 +33,34 @@ export class AdmissionDO extends DurableObject<RelayEnv> {
     `);
   }
 
-  /** Admits and counts a registration, or says why not. */
-  register(addressHash: string): Refusal | null {
+  /** Admits and counts a registration, or says why not. An IPv6 one has a second row, for its /48. */
+  register(addressHash: string, networkHash: string | null): Refusal | null {
     const now = Date.now();
     const day = utcDay(now);
     const today = this.readDay(day);
-    const fromAddress = this.ctx.storage.sql
-      .exec<{ at: number }>('SELECT at FROM registrations WHERE address_hash = ? AND day = ?', addressHash, day)
+    const registeredBy = (hash: string) => this.ctx.storage.sql
+      .exec<{ at: number }>('SELECT at FROM registrations WHERE address_hash = ? AND day = ?', hash, day)
       .toArray()
       .map((row) => row.at);
     const refusal = decideRegistration({
       now,
-      fromAddress,
+      fromAddress: registeredBy(addressHash),
+      fromNetwork: networkHash ? registeredBy(networkHash).length : 0,
       registrationsToday: today.registrations,
       usage: today,
       limits: readLimits(this.env)
     });
     if (refusal) return refusal;
     const started = this.startDay(day);
-    const { rowsWritten } = this.ctx.storage.sql.exec(
-      'INSERT INTO registrations (day, address_hash, at) VALUES (?, ?, ?)',
-      day,
-      addressHash,
-      now
-    );
+    let rowsWritten = 0;
+    for (const hash of networkHash ? [addressHash, networkHash] : [addressHash]) {
+      rowsWritten += this.ctx.storage.sql.exec(
+        'INSERT INTO registrations (day, address_hash, at) VALUES (?, ?, ?)',
+        day,
+        hash,
+        now
+      ).rowsWritten;
+    }
     this.ctx.storage.sql.exec(
       'UPDATE days SET registrations = registrations + 1, object = object + 1, rows = rows + ? WHERE day = ?',
       started + rowsWritten + 1, // this update is a row too

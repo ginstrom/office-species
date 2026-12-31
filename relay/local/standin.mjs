@@ -32,6 +32,7 @@ const {
   addressBucket,
   decideRegistration,
   extendedExpiry,
+  networkBucket,
   nextExpiryCheck,
   readLimits,
   socketRefusal,
@@ -54,7 +55,7 @@ const PHONE_MAX_FRAMES_PER_SEC = 30;
 const DESKTOP_MAX_FRAMES_PER_SEC = 120;
 
 /** Rows the Worker writes for each. A registration's are in both of its objects, a change's its count and what changed. */
-const ROWS = { registration: 5, handshake: 1, change: 2, extension: 1 };
+const ROWS = { registration: 5, networkCount: 2, handshake: 1, change: 2, extension: 1 };
 
 const VALID_FAULT_MODES = new Set(['none', 'drop-next', 'duplicate-next', 'tamper-next', 'reorder-pair']);
 const textEncoder = new TextEncoder();
@@ -214,7 +215,7 @@ export async function startStandinRelay(options = {}) {
   const usedInviteHashes = new Set();
   const onLog = options.onLog ?? null;
   const limits = { ...readLimits({}), ...options.limits };
-  const emptyDay = (day) => ({ day, registrations: 0, byAddress: new Map(), worker: 0, object: 0, rows: 0, warned: 0 });
+  const emptyDay = (day) => ({ day, registrations: 0, byAddress: new Map(), byNetwork: new Map(), worker: 0, object: 0, rows: 0, warned: 0 });
   let dayCounts = emptyDay(utcDay(Date.now()));
   let pairingKillSwitch = Boolean(options.pairingKillSwitch);
 
@@ -271,11 +272,14 @@ export async function startStandinRelay(options = {}) {
     const day = today();
     const bucket = addressBucket(address);
     const fromAddress = day.byAddress.get(bucket) ?? [];
-    const refusal = decideRegistration({ now, fromAddress, registrationsToday: day.registrations, usage: day, limits });
+    const network = networkBucket(address);
+    const fromNetwork = day.byNetwork.get(network) ?? 0;
+    const refusal = decideRegistration({ now, fromAddress, fromNetwork, registrationsToday: day.registrations, usage: day, limits });
     if (refusal) return refusal;
     day.byAddress.set(bucket, [...fromAddress, now]);
+    if (network) day.byNetwork.set(network, fromNetwork + 1);
     day.registrations += 1;
-    noteUse(0, 0, ROWS.registration);
+    noteUse(0, 0, ROWS.registration + (network ? ROWS.networkCount : 0));
     return null;
   }
 

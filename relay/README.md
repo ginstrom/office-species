@@ -52,21 +52,25 @@ Desktops and phones reconnect by themselves.
 
 ## Limits and launch
 
-Three vars in `wrangler.toml` can be raised. Change them under `[env.<name>.vars]`, then deploy that environment.
+Six vars in `wrangler.toml` can be raised. Change them under `[env.<name>.vars]`, then deploy that environment.
 
 | Var | Default | What it does |
 | --- | --- | --- |
 | `REGISTRATION_DAILY_LIMIT` | 200 | New desktops per UTC day, for everyone together. |
+| `REGISTRATION_HOURLY_LIMIT_PER_ADDRESS` | 5 | New desktops an hour from one address. |
+| `REGISTRATION_DAILY_LIMIT_PER_ADDRESS` | 20 | New desktops per UTC day from one address. |
+| `REGISTRATION_DAILY_LIMIT_PER_IPV6_48` | 40 | New desktops per UTC day from one IPv6 `/48`, all its addresses together. |
 | `DAILY_REQUEST_ALLOWANCE` | 100000 | The day's requests the warnings are measured against. |
 | `DAILY_ROWS_WRITTEN_ALLOWANCE` | 100000 | The day's rows written the warnings are measured against. |
 
 For a launch, raise `REGISTRATION_DAILY_LIMIT`.
 
+An IPv6 `/64` counts as one address. People behind one office or event network share an address: raise the limits per address for an event.
+
 The two allowances do not change what Cloudflare allows. Raise them only if the account's plan allows more. Otherwise the warnings come too late.
 
 The other limits are in `src/admission.ts`:
 
-- 5 registrations an hour and 20 a day from one address. An IPv6 `/64` counts as one address. People behind one office or event network share this.
 - Handshakes: 20 a minute for the desktop, for pairing and for each phone. A day (UTC): 1440 for the desktop, 200 for pairing, 500 for each phone and 2500 for all phones of a route.
 - 6 sockets for pairing and for each phone, closing ones included. The desktop has no socket cap, so it can always replace its own.
 - A registration lasts 180 days from the last time its desktop asked for a ticket, which it does each time it connects. The relay writes that down at most once a day. A paired phone has no expiry of its own. A day after a registration expires, the relay deletes all it stored for it. While a socket is open it waits, and looks again each week.
