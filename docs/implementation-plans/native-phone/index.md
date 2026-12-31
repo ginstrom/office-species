@@ -75,7 +75,7 @@
 | Pairing, both ends on the phone | 96 ms, the first 91 ms |
 | Reconnecting, both ends on the phone | 93 ms |
 | Encrypt and decrypt 200 KB | 72 ms |
-| Two approvals with Face ID | both signed, and Node accepts them |
+| Two approvals with Face ID | a Face ID check for each, both signed, and Node accepts them |
 
 **iPhone 17 simulator, iOS 27.2:** pairs, reconnects and signs the session without a prompt. Its keys are in software.
 
