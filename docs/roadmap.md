@@ -116,6 +116,23 @@ See what the office is doing from a phone, and answer from there, over your own 
 - [ ] Try them on a real iPhone and a real Android phone over NetBird. The steps are in [the list](implementation-plans/phone/real-phones.md)
 - [ ] Approve from a phone with real engines. The steps are in [releasing.md](releasing.md)
 
+## M8: Launch, 0.2.0 and 0.2.1
+
+From the home page to a working office and a connected phone, without reading a guide ([scope and order](features/launch-0.2.0.md)).
+
+- [ ] Try alerts on a real iPhone, before the phone setup's last step is built
+- [ ] Keep our data in a folder of its own ([#54](https://github.com/ginstrom/office-species/issues/54))
+- [ ] A phone button and a guided setup, with NetBird ([#84](https://github.com/ginstrom/office-species/issues/84), [design](designs/phone-setup.md))
+- [ ] Several providers at once ([#78](https://github.com/ginstrom/office-species/issues/78)), and an express setup ([#79](https://github.com/ginstrom/office-species/issues/79))
+- [ ] Skills and the graph in Settings ([#83](https://github.com/ginstrom/office-species/issues/83)), and a simple panel ([#82](https://github.com/ginstrom/office-species/issues/82))
+- [ ] Clear update checks ([#80](https://github.com/ginstrom/office-species/issues/80)), and upgrades in place ([#81](https://github.com/ginstrom/office-species/issues/81))
+- [ ] Gaps between the office tracks ([#60](https://github.com/ginstrom/office-species/issues/60))
+- [ ] Release 0.2.0 without announcing it, and have someone new try it with a real iPhone and a real Android phone
+- [ ] Release 0.2.1 with the fixes, installed from inside 0.2.0
+- [ ] Update the home page and announce it
+
+**Done when:** someone new has gone from the download to a paired phone without help, and 0.2.0 has upgraded itself to 0.2.1.
+
 ## Later
 
 - [ ] Download the last three music tracks after Suno renews on 10 January 2027. All six are made: see [music](music.md)
@@ -123,7 +140,6 @@ See what the office is doing from a phone, and answer from there, over your own 
 - [ ] More languages, starting from upstream's nine drafts
 - [ ] An avatar editor that draws animals
 - [ ] ARM Linux builds
-- [ ] A landing page
 
 ## Upkeep
 
