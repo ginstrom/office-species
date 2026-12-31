@@ -622,6 +622,83 @@ test('pairing failure cases: invalid QR, expired/used ticket, storage refused, d
   await until('full', () => p.view().pairing?.step === 'failed' && p.view().pairing.why === 'full');
 });
 
+/** A phone that shows the digits, while nobody has confirmed them on the desktop yet. */
+async function comparing(t) {
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay, { autoConfirm: false });
+  const p = createPhoneHarness(t, relay);
+  await p.connection.start({ invitation: (await peer.createInvitation()).parsed });
+  p.connection.confirmConnect();
+  await showsDigits(p);
+  return { relay, peer, p };
+}
+const showsDigits = (p) => until('the digits', () => p.view().pairing?.step === 'check');
+const failedBy = (p, why) => until(`failed by ${why}`, () => p.view().pairing?.step === 'failed' && p.view().pairing.why === why);
+
+test('somebody may take almost the whole 2 minutes to compare the digits and type a name', async (t) => {
+  const { peer, p } = await comparing(t);
+  p.clock.advance(15_000);
+  assert.equal(p.view().pairing?.step, 'check', 'the handshake is over, and so is its limit');
+  p.clock.advance(PHONE_LIMITS.codeMs - 15_000);
+  assert.equal(p.view().pairing?.step, 'check', 'the desktop, whose limit it is, ends it first');
+  await peer.confirmPending('Slow phone');
+  await linked(p, 'connected');
+  assert.equal(p.view().name, 'Slow phone');
+});
+
+test('digits nobody confirms before the invitation ends ask for a new code', async (t) => {
+  const { p } = await comparing(t);
+  p.clock.advance(PHONE_LIMITS.codeMs + 10_000);
+  assert.deepEqual(p.view().pairing, { step: 'failed', why: 'code' });
+  assert.deepEqual(p.clock.waits(), []);
+  await until('the socket closed', () => p.sockets[0].readyState === WebSocket.CLOSED);
+});
+
+test('a handshake the desktop never answers is still lost after 15 s', async (t) => {
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay);
+  const { parsed } = await peer.createInvitation();
+  peer.vanished = true;
+  const p = createPhoneHarness(t, relay);
+  await p.connection.start({ invitation: parsed });
+  p.connection.confirmConnect();
+  await until('the socket opened', () => p.sockets[0]?.readyState === WebSocket.OPEN);
+  p.clock.advance(14_999);
+  assert.equal(p.view().pairing?.step, 'connecting');
+  p.clock.advance(1);
+  assert.deepEqual(p.view().pairing, { step: 'failed', why: 'lost' });
+});
+
+test('cancelling and a lost socket end the wait for the digits to be confirmed', async (t) => {
+  const { peer, p } = await comparing(t);
+  p.connection.cancelPairing();
+  assert.deepEqual(p.clock.waits(), []);
+  p.clock.advance(PHONE_LIMITS.codeMs * 2);
+  assert.equal(p.view().pairing, null);
+
+  p.connection.stageInvitation((await peer.createInvitation()).parsed);
+  p.connection.confirmConnect();
+  await showsDigits(p);
+  p.sockets.at(-1).terminate();
+  await failedBy(p, 'lost');
+  assert.deepEqual(p.clock.waits(), []);
+});
+
+test('another invitation ends the pairing before it, whose limit does not touch the new one', async (t) => {
+  const { peer, p } = await comparing(t);
+  p.clock.advance(100_000);
+  p.connection.stageInvitation((await peer.createInvitation()).parsed);
+  assert.deepEqual(p.clock.waits(), [], 'the first pairing is over once the second is asked about');
+  p.clock.advance(60_000);
+  assert.equal(p.view().pairing?.step, 'confirm-connect');
+  p.connection.confirmConnect();
+  await showsDigits(p);
+  p.clock.advance(100_000);
+  assert.equal(p.view().pairing?.step, 'check', 'it has the whole time to itself');
+  await peer.confirmPending('Second try');
+  await linked(p, 'connected');
+});
+
 // ── Hibernation-safe visibility-only `front`, backoff & error states ─────────
 
 test('front is never sent on a timer and idle connection stays connected without 30s drops', async (t) => {

@@ -52,6 +52,11 @@ const sodium: SodiumApi = (sodiumModule as unknown as { default?: SodiumApi }).d
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8', { fatal: true });
 const HANDSHAKE_TIMEOUT_MS = 15_000;
+/**
+ * How long the digits may wait to be confirmed. The desktop ends it, when its invitation does; the invitation doesn't
+ * say when that is. So this is all the time it can have left, and a little more for its last answer to arrive.
+ */
+const CONFIRM_TIMEOUT_MS = PHONE_LIMITS.codeMs + 5_000;
 /** Quiet for this long with the page visible: ask whether the desktop is still there. */
 const QUIET_MS = 60_000;
 /** Nothing at all for this long after asking: it isn't. */
@@ -264,6 +269,7 @@ export class PhoneConnection {
   private stagedInvitation: RelayInvitation | null = null;
   private pairingActive = false;
   private retryTimer: unknown = null;
+  /** The limit of a handshake, and then of the wait for the digits to be confirmed. */
   private handshakeTimer: unknown = null;
   /** Runs out when the desktop has been quiet for too long, or hasn't answered. */
   private quietTimer: unknown = null;
@@ -340,6 +346,11 @@ export class PhoneConnection {
    * Waits for explicit user confirmation (**Connect** or **Replace and connect**).
    */
   stageInvitation(invitation: RelayInvitation | null, error?: string | null): void {
+    // A pairing under way is over, or its end would take the place of what is shown now.
+    if (this.pairingActive && (invitation || error)) {
+      this.pairingActive = false;
+      this.drop();
+    }
     if (error) {
       this.stagedInvitation = null;
       this.set({ pairing: { step: 'failed', why: 'invalid-qr' } });
@@ -507,6 +518,8 @@ export class PhoneConnection {
             hs = null;
             const check = pairSession.verificationCode();
             step = 'await-paired';
+            this.deps.clock.clearTimeout(this.handshakeTimer);
+            this.handshakeTimer = this.deps.clock.setTimeout(() => fail('code'), CONFIRM_TIMEOUT_MS);
             this.set({ pairing: { step: 'check', check } });
           } catch {
             fail('code');
