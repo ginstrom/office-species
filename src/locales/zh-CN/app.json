@@ -975,43 +975,6 @@
       "intro": "在配对过的手机上查看办公室的情况。只走你自己的网络，不经过任何托管服务。",
       "asleep": "电脑休眠时，手机收不到任何内容。",
       "keepAwake": "打开“防止休眠”设置",
-      "listening": "正在监听：",
-      "waitingForAddress": "正在等待地址 {{address}} 可用。",
-      "stepsLabel": "设置步骤",
-      "step": {
-        "address": "地址",
-        "trust": "信任",
-        "pair": "配对",
-        "confirm": "确认"
-      },
-      "noAddress": "没有可用的专用网络地址。请连接网络。",
-      "vpn": "VPN（推荐：在家和外出都能用）",
-      "lan": "本地网络",
-      "noVpn": "使用 VPN，外出时也能访问。",
-      "guide": "查看 NetBird 步骤",
-      "own": {
-        "title": "使用自己的证书",
-        "note": "填写手机访问时使用的名称，并选择证书链文件和密钥文件。",
-        "name": "名称",
-        "chain": "证书链文件",
-        "key": "密钥文件",
-        "using": "正在使用你为 {{name}} 提供的证书。",
-        "drop": "不再使用自己的证书",
-        "half": "请填写名称并选择两个文件，或保持原样。"
-      },
-      "changeWarning": "更改地址后，每部手机都要重新设置信任并重新配对。当前列出的手机会被删除。",
-      "useAddress": "使用此地址",
-      "fingerprint": "证书指纹（SHA-256）",
-      "trust": {
-        "own": "使用你为 {{name}} 提供的证书，手机上无需设置。",
-        "scan": "用手机扫描此二维码并按步骤操作。请核对指纹与这里一致。",
-        "qr": "设置页面的二维码",
-        "show": "重新显示二维码",
-        "moved": "端口 {{usual}} 已被占用，因此此页面在端口 {{port}} 上。如果你的网络只放行部分端口，请把这个端口也放行。",
-        "file": "该地址不在 VPN 上，请将证书保存为文件，用 AirDrop 或数据线发送到手机。",
-        "saveIos": "保存给 iPhone",
-        "saveAndroid": "保存给 Android"
-      },
       "pair": {
         "scan": "用手机扫描此二维码。iPhone 请先添加到主屏幕，再在应用内扫描。",
         "qr": "配对二维码",
@@ -1056,13 +1019,6 @@
       "error": {
         "no-sealing": "这台电脑无法加密保存密钥，无法继续设置。在 Linux 上请安装 gnome-keyring 或 KWallet 并解锁，然后重新启动应用。",
         "damaged": "手机列表已损坏，已另存并关闭手机访问。请重新开启并重新配对。",
-        "no-address": "无法使用该地址。",
-        "port": "无法打开端口。请确认没有其他应用占用。",
-        "certificate": "无法生成证书。",
-        "own-unreadable": "无法读取证书或密钥文件。",
-        "own-mismatch": "证书与密钥不匹配。",
-        "own-name": "证书与该名称不符。",
-        "own-expired": "证书已过期。",
         "not-saved": "无法保存，请重试。",
         "floor": "额外楼层没有手机访问功能，请在第一个办公室的设置中操作。",
         "failed": "无法启动手机访问。",
@@ -2913,38 +2869,24 @@
   "native": {
     "phone": {
       "setup": {
-        "title": "设置手机",
-        "download": "下载证书",
-        "fingerprint": "证书指纹（SHA-256）。请确认与电脑上显示的一致。",
-        "other": {
-          "ios": "iPhone 步骤",
-          "android": "Android 步骤"
-        }
+        "title": "设置手机"
       },
       "steps": {
         "ios": {
-          "download": "点按“下载证书”，然后点按“允许”。",
-          "install": "在“设置”应用中打开“已下载描述文件”并安装。显示“未签名”属于正常情况。",
-          "trust": "在“设置”“通用”“关于本机”“证书信任设置”中启用 Office Species 证书。如果不启用，Safari 会提示“此连接非私人连接”。",
           "home": "在 Safari 中点按“共享”（较新的 iOS 需先点按“…”），然后选择“添加到主屏幕”。如果没有看到，请点按“查看更多”。如果有“作为网页 App 打开”开关，请保持开启。",
           "open": "从主屏幕打开 Office Species。",
           "scan": "在应用内扫描电脑上显示的二维码。",
           "alerts": "开启通知时选择“允许”。以后要更改，请前往“设置”“通知”“Office Species”。",
           "alertsOff": "在“设置”“通知”“Office Species”中关闭通知。",
-          "removeApp": "长按主屏幕上的 Office Species，然后点按“删除书签”。",
-          "removeTrust": "在“设置”“通用”“VPN与设备管理”中移除 Office Species 描述文件。"
+          "removeApp": "长按主屏幕上的 Office Species，然后点按“删除书签”。"
         },
         "android": {
-          "download": "点按“下载证书”，然后点按“保留”。如果 Android 显示有关“设置”的提示，请关闭。",
-          "install": "在“设置”中搜索“CA 证书”，安装保存的文件。然后打开“受信任的凭据”的“用户”，确认指纹与电脑上显示的一致。如果不一致，请将其移除。",
-          "warning": "Android 会警告您的数据将无法保持私密，之后还会提示网络可能受到监控。自行添加的证书都会这样。此证书只能用于电脑的这一个地址。",
           "open": "在 Chrome 中打开电脑上二维码对应的页面。",
           "app": "如果 Chrome 菜单中有“安装应用”，请选择它。",
           "shortcut": "使用浏览器菜单中的“添加到主屏幕”，即可在手机上放置 Office Species 图标。",
           "alerts": "开启通知时选择“允许”。如果当时没有允许，请点按地址旁的图标，然后依次选择“权限”“重置权限”。如果仍收不到，请在 Android“设置”的“应用”中开启 Chrome 的通知。",
           "alertsOff": "在应用的通知设置中关闭通知。",
-          "removeApp": "从主屏幕卸载 Office Species。",
-          "removeTrust": "在“设置”中搜索“受信任的凭据”，在“用户”下移除 Office Species 证书。"
+          "removeApp": "从主屏幕卸载 Office Species。"
         }
       },
       "alerts": {

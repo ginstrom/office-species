@@ -1,16 +1,12 @@
 /** This phone: its name, what it may do, how to set it up or take it away, and forgetting the office. */
 import { useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { androidTrust } from '../../shared/phone/trust-android';
-import { iosTrust } from '../../shared/phone/trust-ios';
 import type { AlertKind } from '../../shared/phone/protocol';
-import type { StepId } from '../../shared/phone/trust';
 import type { AlertProblem, PhoneAlerts } from '../alerts';
 import type { PhoneView } from '../connection';
 import type { PhonePlatform } from '../platform/types';
+import { STEPS, type StepId } from '../steps';
 import { Said } from '../text';
-
-const TRUST = { ios: iosTrust, android: androidTrust } as const;
 
 export function Steps({ ids }: { ids: StepId[] }) {
   const { t } = useTranslation();
@@ -92,7 +88,7 @@ export function Settings({ view, kind, install, forget, alerts }: {
 }) {
   const { t } = useTranslation();
   const [sure, setSure] = useState(false);
-  const trust = kind === 'other' ? null : TRUST[kind];
+  const steps = kind === 'other' ? null : STEPS[kind];
   return (
     <article>
       <h1>{t('phone.settings.title')}</h1>
@@ -108,10 +104,10 @@ export function Settings({ view, kind, install, forget, alerts }: {
         </dd>
       </dl>
       {alerts && view.alerts && <Alerts alerts={alerts} connected={view.link === 'connected'} kind={kind} install={install} />}
-      {trust && (
+      {steps && (
         <>
-          <details><summary>{t('phone.settings.setup')}</summary><Steps ids={trust.steps} /></details>
-          <details><summary>{t('phone.settings.remove')}</summary><Steps ids={trust.removeSteps} /></details>
+          <details><summary>{t('phone.settings.setup')}</summary><Steps ids={steps.setup} /></details>
+          <details><summary>{t('phone.settings.remove')}</summary><Steps ids={steps.remove} /></details>
         </>
       )}
       {sure ? (

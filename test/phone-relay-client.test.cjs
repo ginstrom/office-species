@@ -854,6 +854,28 @@ test('a desktop that keeps closing the phone\'s channel gets one immediate retry
   assert.deepEqual(clock.waits(), [2000]);
 });
 
+test('a phone that connects too often is turned away by the desktop for a minute', async (t) => {
+  const relay = await startRelay(t);
+  const env = createDesktopEnv(t, relay);
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  const { phone, device } = await pairPhoneEndToEnd(t, relay, env, 'Eager Phone');
+  phone.connection.stop();
+  await until('phone gone', () => env.sessions.list().length === 0);
+
+  while (env.sessions.admit(device.channelId)) { /* its connections of this minute, used up */ }
+  const again = createPhoneHarness(t, relay.relayOrigin, { storage: phone.storage });
+  await again.connection.start();
+  await until('turned away', () => again.view().link === 'desktop-unavailable');
+  assert.equal(env.sessions.list().length, 0);
+
+  env.clock.advance(60_000);
+  const later = createPhoneHarness(t, relay.relayOrigin, { storage: phone.storage });
+  await later.connection.start();
+  await until('let in again', () => later.view().link === 'connected');
+});
+
 test('hibernation safety: idle session sends zero beat frames over 60s and uses edge ping/pong', async (t) => {
   const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay, { pingIntervalMs: 30_000, pongTimeoutMs: 5_000 });

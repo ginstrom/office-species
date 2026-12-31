@@ -258,8 +258,8 @@ test('the signed text is fixed', () => {
   // 5: a page from before the reasons `paused` and `gated` can't read an outcome that has one.
   assert.equal(PHONE_PROTOCOL, 5);
   assert.equal(
-    signedText({ office: 'office-1', run: 'run-2', nonce: 'nonce-3', device: 'device-4', origin: 'https://100.64.0.1:47820' }),
-    'office-species-phone-1\noffice-1\nrun-2\nnonce-3\ndevice-4\nhttps://100.64.0.1:47820'
+    signedText({ office: 'office-1', run: 'run-2', nonce: 'nonce-3', device: 'device-4', origin: 'https://phone.example' }),
+    'office-species-phone-1\noffice-1\nrun-2\nnonce-3\ndevice-4\nhttps://phone.example'
   );
 });
 
@@ -268,17 +268,13 @@ test('the limits are the ones in the contract', () => {
     fromPhoneBytes: 65536, phones: 5, codeDigits: 8, codeMs: 120_000, codeTries: 5, nonceMs: 30_000,
     commandMs: 30_000, beatMs: 15_000, staleMs: 30_000, retryMs: [1000, 2000, 4000, 8000, 15000], connectsPerMinute: 20,
     failedTries: 5, failedWaitMs: 60_000, tellChars: 4000, steerChars: 2000, answerChars: 4000, actionBytes: 16384,
-    setupMs: 600_000, port: 47820, setupPort: 47821, recordDays: 30, recordMax: 1000, holdMs: 540_000, awayMs: 120_000,
+    recordDays: 30, recordMax: 1000, holdMs: 540_000, awayMs: 120_000,
     relayFrameBytes: 262_144, relayBackoffMinMs: 1_000, relayBackoffMaxMs: 60_000, relayPendingBytes: 1_048_576
   });
 });
 
 // ── The seam the two tracks build on ─────────────────────────────────────────
 
-const STEPS = {
-  ios: ['ios.download', 'ios.install', 'ios.trust', 'ios.home', 'ios.open', 'ios.scan', 'ios.alerts', 'ios.alertsOff', 'ios.removeApp', 'ios.removeTrust'],
-  android: ['android.download', 'android.install', 'android.warning', 'android.open', 'android.app', 'android.shortcut', 'android.alerts', 'android.alertsOff', 'android.removeApp', 'android.removeTrust']
-};
 const load = (file, name) => loadTs(`src/${file}.ts`)[name];
 const platforms = () => ({
   other: load('phone/platform/browser', 'browser'),
@@ -301,10 +297,14 @@ async function inBrowser(globals, run) {
 }
 const window = (standalone) => ({ matchMedia: () => ({ matches: standalone }) });
 
-test('every step is in its platform\'s steps or remove steps', () => {
-  for (const [kind, ids] of Object.entries(STEPS)) {
-    const trust = load(`shared/phone/trust-${kind}`, `${kind}Trust`);
-    assert.deepEqual([...new Set([...trust.steps, ...trust.removeSteps])].sort(), [...ids].sort());
+test('every step has its words in Japanese and English', () => {
+  const STEPS = load('phone/steps', 'STEPS');
+  for (const lang of ['ja', 'en']) {
+    const words = require(`../src/locales/${lang}/app.json`).native.phone.steps;
+    for (const [kind, { setup, remove }] of Object.entries(STEPS)) {
+      // And no words are left for a step nobody is shown.
+      assert.deepEqual(Object.keys(words[kind]).map((id) => `${kind}.${id}`).sort(), [...setup, ...remove].sort(), lang);
+    }
   }
 });
 

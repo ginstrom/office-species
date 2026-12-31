@@ -975,43 +975,6 @@
       "intro": "Suivez le bureau depuis un téléphone associé. Tout passe par votre propre réseau, sans rien héberger.",
       "asleep": "Rien n’arrive au téléphone quand l’ordinateur est en veille.",
       "keepAwake": "Ouvrir le réglage anti-veille",
-      "listening": "À l’écoute sur",
-      "waitingForAddress": "En attente de l’adresse {{address}}.",
-      "stepsLabel": "Étapes de configuration",
-      "step": {
-        "address": "Adresse",
-        "trust": "Confiance",
-        "pair": "Associer",
-        "confirm": "Confirmer"
-      },
-      "noAddress": "Aucune adresse privée disponible. Connectez-vous à un réseau.",
-      "vpn": "VPN (recommandé : à la maison comme ailleurs)",
-      "lan": "Réseau local",
-      "noVpn": "Avec un VPN, cela fonctionne aussi à l’extérieur.",
-      "guide": "Lire les étapes NetBird",
-      "own": {
-        "title": "Utiliser mon propre certificat",
-        "note": "Indiquez le nom que les téléphones utiliseront, la chaîne de certificats et le fichier de clé.",
-        "name": "Nom",
-        "chain": "Fichier de chaîne de certificats",
-        "key": "Fichier de clé",
-        "using": "Votre certificat pour {{name}} est utilisé.",
-        "drop": "Ne plus utiliser mon propre certificat",
-        "half": "Indiquez le nom et les deux fichiers, ou laissez tel quel."
-      },
-      "changeWarning": "Changer d’adresse oblige chaque téléphone à refaire la confiance et l’association. Les téléphones listés seront supprimés.",
-      "useAddress": "Utiliser cette adresse",
-      "fingerprint": "Empreinte du certificat (SHA-256)",
-      "trust": {
-        "own": "Votre certificat pour {{name}} est utilisé : rien à régler sur le téléphone.",
-        "scan": "Scannez ce code QR avec le téléphone et suivez les étapes. Vérifiez que l’empreinte est la même.",
-        "qr": "Code QR de la page de configuration",
-        "show": "Réafficher le code QR",
-        "moved": "Le port {{usual}} était occupé : cette page est donc sur le port {{port}}. Si votre réseau ne laisse passer que certains ports, autorisez aussi celui-ci.",
-        "file": "Cette adresse n’est pas sur un VPN : enregistrez le certificat dans un fichier et envoyez-le par AirDrop ou par câble.",
-        "saveIos": "Enregistrer pour iPhone",
-        "saveAndroid": "Enregistrer pour Android"
-      },
       "pair": {
         "scan": "Scannez ce code QR avec le téléphone. Sur iPhone, ajoutez d’abord l’app à l’écran d’accueil et scannez depuis celle-ci.",
         "qr": "Code QR d’association",
@@ -1056,13 +1019,6 @@
       "error": {
         "no-sealing": "Cet ordinateur ne peut pas chiffrer les clés. Sous Linux, installez gnome-keyring ou KWallet, déverrouillez-le et relancez l’application.",
         "damaged": "La liste des téléphones était endommagée. Elle a été mise de côté et l’accès désactivé. Réactivez-le et associez de nouveau.",
-        "no-address": "Cette adresse ne peut pas être utilisée.",
-        "port": "Impossible d’ouvrir le port. Vérifiez qu’aucune autre application ne l’utilise.",
-        "certificate": "Impossible de créer le certificat.",
-        "own-unreadable": "Fichier de certificat ou de clé illisible.",
-        "own-mismatch": "Le certificat et la clé ne correspondent pas.",
-        "own-name": "Le certificat ne correspond pas à ce nom.",
-        "own-expired": "Le certificat a expiré.",
         "not-saved": "Enregistrement impossible. Réessayez.",
         "floor": "Un étage supplémentaire n’a pas d’accès par téléphone. Utilisez les réglages du premier bureau.",
         "failed": "Impossible de démarrer l’accès par téléphone.",
@@ -2914,38 +2870,24 @@
   "native": {
     "phone": {
       "setup": {
-        "title": "Configurer votre téléphone",
-        "download": "Télécharger le certificat",
-        "fingerprint": "Empreinte du certificat (SHA-256). Vérifiez qu’elle correspond à celle de l’ordinateur.",
-        "other": {
-          "ios": "Étapes pour iPhone",
-          "android": "Étapes pour Android"
-        }
+        "title": "Configurer votre téléphone"
       },
       "steps": {
         "ios": {
-          "download": "Touchez « Télécharger le certificat », puis « Autoriser ».",
-          "install": "Dans l’app Réglages, ouvrez « Profil téléchargé » et installez-le. Il est indiqué « Non signé », c’est normal.",
-          "trust": "Dans Réglages, Général, Informations, Réglages des certificats, activez le certificat Office Species. Sinon, Safari indique « Cette connexion n’est pas privée ».",
           "home": "Dans Safari, touchez Partager (sur les iOS récents, d’abord « … »), puis « Sur l’écran d’accueil ». Si l’option n’apparaît pas, touchez Afficher plus. S’il y a un réglage « Ouvrir comme app web », laissez-le activé.",
           "open": "Ouvrez Office Species depuis l’écran d’accueil.",
           "scan": "Dans l’application, scannez le code QR affiché sur l’ordinateur.",
           "alerts": "En activant les notifications, choisissez « Autoriser ». Pour changer, allez dans Réglages, Notifications, Office Species.",
           "alertsOff": "Dans Réglages, Notifications, Office Species, désactivez les notifications.",
-          "removeApp": "Maintenez le doigt sur Office Species sur l’écran d’accueil, puis touchez « Supprimer le signet ».",
-          "removeTrust": "Dans Réglages, Général, VPN et gestion de l’appareil, supprimez le profil Office Species."
+          "removeApp": "Maintenez le doigt sur Office Species sur l’écran d’accueil, puis touchez « Supprimer le signet »."
         },
         "android": {
-          "download": "Touchez « Télécharger le certificat », puis « Conserver ». Si Android affiche un message à propos des paramètres, fermez-le.",
-          "install": "Dans Paramètres, cherchez « certificat CA » et installez le fichier enregistré. Ouvrez ensuite « Identifiants de confiance », « Utilisateur », et vérifiez que son empreinte correspond à celle de l’ordinateur. Sinon, supprimez-le.",
-          "warning": "Android avertira que vos données ne seront pas privées, puis que le réseau peut être surveillé. C’est normal pour un certificat que vous ajoutez vous-même. Celui-ci ne vaut que pour la seule adresse de votre ordinateur.",
           "open": "Dans Chrome, ouvrez la page du code QR affiché sur l’ordinateur.",
           "app": "Dans le menu de Chrome, choisissez « Installer l’application » si l’option est proposée.",
           "shortcut": "« Ajouter à l’écran d’accueil », dans le menu du navigateur, place une icône Office Species sur votre téléphone.",
           "alerts": "En activant les notifications, choisissez « Autoriser ». Si vous avez refusé, touchez l’icône à côté de l’adresse, puis « Autorisations » et « Réinitialiser les autorisations ». Si cela ne suffit pas, activez les notifications de Chrome dans les Paramètres d’Android, sous « Applications ».",
           "alertsOff": "Désactivez les notifications dans les réglages de l’application.",
-          "removeApp": "Désinstallez Office Species depuis l’écran d’accueil.",
-          "removeTrust": "Dans Paramètres, cherchez « Identifiants de confiance » et supprimez le certificat Office Species sous « Utilisateur »."
+          "removeApp": "Désinstallez Office Species depuis l’écran d’accueil."
         }
       },
       "alerts": {

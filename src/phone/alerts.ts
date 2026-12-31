@@ -8,7 +8,7 @@
  * No React, no DOM: the connection, the platform and the timer are handed in.
  */
 import type { AlertKind } from '../shared/phone/protocol';
-import type { StepId } from '../shared/phone/trust';
+import type { StepId } from './steps';
 import type { PhoneView } from './connection';
 import type { PhonePlatform } from './platform/types';
 

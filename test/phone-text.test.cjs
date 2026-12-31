@@ -1,5 +1,5 @@
 'use strict';
-// The words the app gives the phone parts: every one the setup page and the alerts ask for is found.
+// The words the app gives the phone parts: every one the alerts ask for is found.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -8,16 +8,10 @@ const path = require('node:path');
 const loadTs = require('./load-ts.cjs');
 
 const { phoneText } = loadTs('src/main/phone/text.ts');
-const { iosTrust } = loadTs('src/shared/phone/trust-ios.ts');
-const { androidTrust } = loadTs('src/shared/phone/trust-android.ts');
 const english = require('../src/locales/en/app.json').native.phone;
 
-test('the setup page and the alerts are shown words, not the names of words', () => {
-  const keys = [
-    'setup.title', 'setup.download', 'setup.fingerprint', 'setup.other.ios', 'setup.other.android',
-    ...[...iosTrust.steps, ...androidTrust.steps].map((id) => `steps.${id}`),
-    ...Object.keys(english.alerts).map((kind) => `alerts.${kind}`)
-  ];
+test('the alerts are shown words, not the names of words', () => {
+  const keys = Object.keys(english.alerts).map((kind) => `alerts.${kind}`);
   for (const key of keys) {
     const said = phoneText(key);
     assert.equal(typeof said, 'string', key);

@@ -1018,43 +1018,6 @@
         "quota-exceeded": "Relay quota exceeded",
         "error": "Relay connection error"
       },
-      "listening": "Listening at",
-      "waitingForAddress": "Waiting for the address {{address}} to be available.",
-      "stepsLabel": "Setup steps",
-      "step": {
-        "address": "Address",
-        "trust": "Trust",
-        "pair": "Pair",
-        "confirm": "Confirm"
-      },
-      "noAddress": "There is no private address to use. Connect to a network.",
-      "vpn": "VPN (recommended: works at home and away)",
-      "lan": "Local network",
-      "noVpn": "With a VPN, it also works away from home.",
-      "guide": "Read the NetBird steps",
-      "own": {
-        "title": "Use my own certificate",
-        "note": "Give the name your phones will use, and the certificate chain and key files.",
-        "name": "Name",
-        "chain": "Certificate chain file",
-        "key": "Key file",
-        "using": "Your certificate for {{name}} is in use.",
-        "drop": "Stop using my own certificate",
-        "half": "Give the name and both files, or leave them as they are."
-      },
-      "changeWarning": "Changing the address means every phone has to set up trust and pair again. The phones listed now will be removed.",
-      "useAddress": "Use this address",
-      "fingerprint": "Certificate fingerprint (SHA-256)",
-      "trust": {
-        "own": "Your certificate for {{name}} is used, so there is nothing to set up on the phone.",
-        "scan": "Scan this QR code with the phone and follow the steps. Check that the fingerprint matches this one.",
-        "qr": "QR code of the setup page",
-        "show": "Show the QR code again",
-        "moved": "Port {{usual}} was taken, so this page is on port {{port}}. If your network only lets some ports through, allow this one too.",
-        "file": "This address is not on a VPN, so save the certificate to a file and send it to the phone with AirDrop or a cable.",
-        "saveIos": "Save for iPhone",
-        "saveAndroid": "Save for Android"
-      },
       "pair": {
         "scan": "Scan this QR code with your phone, or open it from the Office Species app on your Home Screen.",
         "qr": "QR code for pairing",
@@ -1122,13 +1085,6 @@
         "unavailable": "Could not reach the relay. Check your connection and try again.",
         "pairing-disabled": "Pairing is temporarily disabled on the relay.",
         "not-registered": "Phone access is not set up on this computer yet. Turn it on to set it up.",
-        "no-address": "That address cannot be used.",
-        "port": "The port could not be opened. Check that no other app is using it.",
-        "certificate": "The certificate could not be made.",
-        "own-unreadable": "The certificate or key file cannot be read.",
-        "own-mismatch": "The certificate and the key do not match.",
-        "own-name": "The certificate is not for that name.",
-        "own-expired": "The certificate has expired.",
         "not-saved": "It could not be saved. Try again.",
         "floor": "An extra floor has no phone access. Use the settings of the first office.",
         "failed": "Phone access could not be started.",
@@ -3115,38 +3071,24 @@
   "native": {
     "phone": {
       "setup": {
-        "title": "Set up your phone",
-        "download": "Download the certificate",
-        "fingerprint": "Certificate fingerprint (SHA-256). Check that it matches the one on your computer.",
-        "other": {
-          "ios": "Steps for iPhone",
-          "android": "Steps for Android"
-        }
+        "title": "Set up your phone"
       },
       "steps": {
         "ios": {
-          "download": "Tap \"Download the certificate\", then \"Allow\".",
-          "install": "In the Settings app, open \"Profile Downloaded\" and install it. iOS calls it \"Not Signed\", which is expected.",
-          "trust": "In Settings, General, About, Certificate Trust Settings, turn on the Office Species certificate. Without this, Safari says \"This Connection Is Not Private\".",
           "home": "In Safari, tap Share (on newer iOS, \"…\" first), then \"Add to Home Screen\". If you don't see it, tap View More. If there's an \"Open as Web App\" switch, leave it on.",
           "open": "Open Office Species from the Home Screen.",
           "scan": "Inside the app, scan the QR code shown on your computer.",
           "alerts": "When you turn alerts on, choose \"Allow\". To change it later, go to Settings, Notifications, Office Species.",
           "alertsOff": "In Settings, Notifications, Office Species, turn notifications off.",
-          "removeApp": "Touch and hold Office Species on the Home Screen, then tap \"Delete Bookmark\".",
-          "removeTrust": "In Settings, General, VPN & Device Management, remove the Office Species profile."
+          "removeApp": "Touch and hold Office Species on the Home Screen, then tap \"Delete Bookmark\"."
         },
         "android": {
-          "download": "Tap \"Download the certificate\", then \"Keep\". If Android shows a message about Settings, close it.",
-          "install": "In Settings, search for \"CA certificate\" and install the file you saved. Then open \"Trusted credentials\", \"User\", and check that its fingerprint matches the one on your computer. If it doesn't, remove it.",
-          "warning": "Android will warn \"Your data won't be private\", and later that the network may be monitored. That's expected for a certificate you add yourself. This one can only be used for your computer's one address.",
           "open": "In Chrome, open the page from the QR code on your computer.",
           "app": "In Chrome's menu, choose \"Install app\" if it's there.",
           "shortcut": "\"Add to Home screen\" in your browser's menu puts an Office Species icon on your phone.",
           "alerts": "When you turn alerts on, choose \"Allow\". If you chose not to, tap the icon beside the address, then \"Permissions\", then \"Reset permissions\". If that isn't enough, turn on notifications for Chrome in Android's Settings, under \"Apps\".",
           "alertsOff": "Turn notifications off in the app's notification settings.",
-          "removeApp": "Uninstall Office Species from the Home screen.",
-          "removeTrust": "In Settings, search for \"Trusted credentials\" and remove the Office Species certificate under \"User\"."
+          "removeApp": "Uninstall Office Species from the Home screen."
         }
       },
       "alerts": {

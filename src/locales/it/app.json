@@ -975,43 +975,6 @@
       "intro": "Guarda cosa succede in ufficio da un telefono abbinato. Usa la tua rete, senza nulla di ospitato.",
       "asleep": "Mentre il computer è in stop, al telefono non arriva nulla.",
       "keepAwake": "Apri l’impostazione contro lo stop",
-      "listening": "In ascolto su",
-      "waitingForAddress": "In attesa che l’indirizzo {{address}} sia disponibile.",
-      "stepsLabel": "Passaggi di configurazione",
-      "step": {
-        "address": "Indirizzo",
-        "trust": "Fiducia",
-        "pair": "Abbina",
-        "confirm": "Conferma"
-      },
-      "noAddress": "Non c’è nessun indirizzo privato. Collegati a una rete.",
-      "vpn": "VPN (consigliata: funziona a casa e fuori)",
-      "lan": "Rete locale",
-      "noVpn": "Con una VPN funziona anche fuori casa.",
-      "guide": "Leggi i passaggi per NetBird",
-      "own": {
-        "title": "Usa un mio certificato",
-        "note": "Indica il nome che useranno i telefoni, la catena di certificati e il file della chiave.",
-        "name": "Nome",
-        "chain": "File della catena di certificati",
-        "key": "File della chiave",
-        "using": "È in uso il tuo certificato per {{name}}.",
-        "drop": "Non usare più il mio certificato",
-        "half": "Indica il nome ed entrambi i file, oppure lascia tutto com’è."
-      },
-      "changeWarning": "Cambiando indirizzo, ogni telefono dovrà rifare la fiducia e l’abbinamento. I telefoni in elenco saranno rimossi.",
-      "useAddress": "Usa questo indirizzo",
-      "fingerprint": "Impronta del certificato (SHA-256)",
-      "trust": {
-        "own": "Si usa il tuo certificato per {{name}}: sul telefono non c’è nulla da configurare.",
-        "scan": "Inquadra questo codice QR con il telefono e segui i passaggi. Controlla che l’impronta coincida.",
-        "qr": "Codice QR della pagina di configurazione",
-        "show": "Mostra di nuovo il codice QR",
-        "moved": "La porta {{usual}} era occupata, quindi questa pagina è sulla porta {{port}}. Se la tua rete lascia passare solo alcune porte, consenti anche questa.",
-        "file": "Questo indirizzo non è in una VPN: salva il certificato in un file e invialo con AirDrop o via cavo.",
-        "saveIos": "Salva per iPhone",
-        "saveAndroid": "Salva per Android"
-      },
       "pair": {
         "scan": "Inquadra questo codice QR con il telefono. Su iPhone, aggiungi prima l’app alla schermata Home e inquadra da lì.",
         "qr": "Codice QR di abbinamento",
@@ -1056,13 +1019,6 @@
       "error": {
         "no-sealing": "Questo computer non può salvare le chiavi cifrate. Su Linux installa gnome-keyring o KWallet, sbloccalo e riavvia l’app.",
         "damaged": "L’elenco dei telefoni era danneggiato. È stato messo da parte e l’accesso disattivato. Riattivalo e abbina di nuovo.",
-        "no-address": "Quell’indirizzo non si può usare.",
-        "port": "Impossibile aprire la porta. Controlla che non la usi un’altra app.",
-        "certificate": "Impossibile creare il certificato.",
-        "own-unreadable": "Il file del certificato o della chiave non è leggibile.",
-        "own-mismatch": "Certificato e chiave non corrispondono.",
-        "own-name": "Il certificato non è per quel nome.",
-        "own-expired": "Il certificato è scaduto.",
         "not-saved": "Salvataggio non riuscito. Riprova.",
         "floor": "Un piano aggiuntivo non ha l’accesso da telefono. Usa le impostazioni del primo ufficio.",
         "failed": "Impossibile avviare l’accesso da telefono.",
@@ -2914,38 +2870,24 @@
   "native": {
     "phone": {
       "setup": {
-        "title": "Configura il telefono",
-        "download": "Scarica il certificato",
-        "fingerprint": "Impronta del certificato (SHA-256). Controlla che sia uguale a quella sul computer.",
-        "other": {
-          "ios": "Passaggi per iPhone",
-          "android": "Passaggi per Android"
-        }
+        "title": "Configura il telefono"
       },
       "steps": {
         "ios": {
-          "download": "Tocca «Scarica il certificato», poi «Consenti».",
-          "install": "Nell’app Impostazioni apri «Profilo scaricato» e installalo. Risulta «Non firmato», ed è previsto.",
-          "trust": "In Impostazioni, Generali, Info, Attendibilità certificati, attiva il certificato di Office Species. Senza, Safari dice «Questa connessione non è privata».",
           "home": "In Safari tocca Condividi (su iOS più recenti, prima «…»), poi «Aggiungi alla schermata Home». Se non la vedi, tocca Mostra altro. Se c’è l’interruttore «Apri come app web», lascialo attivo.",
           "open": "Apri Office Species dalla schermata Home.",
           "scan": "Nell’app, inquadra il codice QR sul computer.",
           "alerts": "Quando attivi le notifiche scegli «Consenti». Per cambiare, vai in Impostazioni, Notifiche, Office Species.",
           "alertsOff": "In Impostazioni, Notifiche, Office Species, disattiva le notifiche.",
-          "removeApp": "Tieni premuto Office Species sulla schermata Home e tocca «Elimina segnalibro».",
-          "removeTrust": "In Impostazioni, Generali, VPN e gestione dispositivi, rimuovi il profilo di Office Species."
+          "removeApp": "Tieni premuto Office Species sulla schermata Home e tocca «Elimina segnalibro»."
         },
         "android": {
-          "download": "Tocca «Scarica il certificato», poi «Conserva». Se Android mostra un messaggio sulle Impostazioni, chiudilo.",
-          "install": "In Impostazioni cerca «certificato CA» e installa il file salvato. Poi apri «Credenziali attendibili», «Utente», e controlla che l’impronta sia uguale a quella sul computer. Se è diversa, rimuovilo.",
-          "warning": "Android avviserà che i tuoi dati non saranno privati e, in seguito, che la rete potrebbe essere monitorata. È previsto per un certificato aggiunto da te. Questo vale solo per l’unico indirizzo del tuo computer.",
           "open": "In Chrome apri la pagina del codice QR sul computer.",
           "app": "Nel menu di Chrome scegli «Installa app», se c’è.",
           "shortcut": "«Aggiungi a schermata Home», nel menu del browser, mette un’icona di Office Species sul telefono.",
           "alerts": "Quando attivi le notifiche scegli «Consenti». Se hai rifiutato, tocca l’icona accanto all’indirizzo, poi «Autorizzazioni» e «Reimposta autorizzazioni». Se non basta, attiva le notifiche di Chrome nelle Impostazioni di Android, in «App».",
           "alertsOff": "Disattiva le notifiche nelle impostazioni dell’app.",
-          "removeApp": "Disinstalla Office Species dalla schermata Home.",
-          "removeTrust": "In Impostazioni cerca «Credenziali attendibili» e rimuovi il certificato di Office Species in «Utente»."
+          "removeApp": "Disinstalla Office Species dalla schermata Home."
         }
       },
       "alerts": {

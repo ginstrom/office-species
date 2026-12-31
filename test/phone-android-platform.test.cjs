@@ -2,12 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { X509Certificate } = require('node:crypto');
 const loadTs = require('./load-ts.cjs');
 
 const { android } = loadTs('src/phone/platform/android.ts');
-const { androidTrust } = loadTs('src/shared/phone/trust-android.ts');
-const { makeChain } = loadTs('src/main/phone/cert.ts');
 
 /** Run with a stand-in for what a browser has. */
 async function inBrowser(globals, run) {
@@ -35,29 +32,6 @@ const installIn = (userAgent, display = 'browser') => inBrowser({
   navigator: { userAgent },
   window: { matchMedia: (query) => ({ matches: query === `(display-mode: ${display})` }) }
 }, () => android.install());
-
-test('the certificate is offered as the root, for the phone to install', async () => {
-  const chain = await makeChain('192.168.1.20', Date.now());
-  const body = androidTrust.file.body(chain.root);
-  assert.deepEqual(body, chain.root);
-  // Android installs it under "CA certificate" only if it says it is one.
-  assert.equal(new X509Certificate(Buffer.from(body)).ca, true);
-  assert.equal(androidTrust.file.name, 'office-species.crt');
-  assert.equal(androidTrust.file.type, 'application/x-x509-ca-cert');
-});
-
-test('the warning comes before the step that brings it up', () => {
-  const at = (id) => androidTrust.steps.indexOf(id);
-  assert.ok(at('android.download') < at('android.warning'));
-  assert.ok(at('android.warning') < at('android.install'));
-});
-
-test('every step has its words in Japanese and English', () => {
-  for (const lang of ['ja', 'en']) {
-    const words = require(`../src/locales/${lang}/app.json`).native.phone.steps.android;
-    for (const id of [...androidTrust.steps, ...androidTrust.removeSteps]) assert.ok(words[id.slice('android.'.length)], `${lang} ${id}`);
-  }
-});
 
 test('an Android tab can stay a tab, and is told how to make an app of it', async () => {
   assert.deepEqual(await installIn(AGENTS.chrome), { state: 'optional', steps: ['android.app', 'android.shortcut'] });

@@ -1,13 +1,11 @@
 'use strict';
 
-// The iPhone track's tests: the certificate profile, and what `ios.ts` says of a browser.
+// The iPhone track's tests: what `ios.ts` says of a browser.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
 const loadTs = require('./load-ts.cjs');
 
 const { ios } = loadTs('src/phone/platform/ios.ts');
-const { iosTrust } = loadTs('src/shared/phone/trust-ios.ts');
 
 /** Run with a stand-in for what a browser has. */
 async function inBrowser(globals, run) {
@@ -29,45 +27,6 @@ const refused = {
   navigator: { serviceWorker: {} },
   Notification: { requestPermission: async () => 'denied' }
 };
-
-// A stand-in for the root's DER: the profile carries the bytes, it doesn't read them.
-const ROOT = Uint8Array.from({ length: 700 }, (_, i) => (i * 7 + 48) % 256);
-const profile = (root = ROOT) => Buffer.from(iosTrust.file.body(root)).toString('utf8');
-const all = (xml, key) => [...xml.matchAll(new RegExp(`<key>${key}</key><(?:string|integer)>([^<]*)<`, 'g'))].map((m) => m[1]);
-const UUID = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/;
-
-test('the certificate is offered as a configuration profile', () => {
-  assert.equal(iosTrust.file.name, 'office-species.mobileconfig');
-  assert.equal(iosTrust.file.type, 'application/x-apple-aspen-config');
-});
-
-test('the profile installs the root as a certificate authority, and nothing else', () => {
-  const xml = profile();
-  // The profile itself, and one thing in it.
-  assert.deepEqual(all(xml, 'PayloadType'), ['Configuration', 'com.apple.security.root']);
-  const data = [...xml.matchAll(/<data>([^<]*)<\/data>/g)];
-  assert.equal(data.length, 1);
-  assert.deepEqual(new Uint8Array(Buffer.from(data[0][1], 'base64')), ROOT);
-  assert.deepEqual(all(xml, 'PayloadDisplayName'), ['Office Species', 'Office Species']);
-});
-
-test('the same root makes the same profile, and another root another one', () => {
-  assert.equal(profile(), profile());
-  const other = profile(Uint8Array.from(ROOT, (b, i) => (i === 699 ? b ^ 1 : b)));
-  const ids = (xml) => [...all(xml, 'PayloadUUID'), ...all(xml, 'PayloadIdentifier')];
-  // iOS replaces a profile with the same identifier: two offices must not.
-  assert.equal(new Set([...ids(profile()), ...ids(other)]).size, 8);
-  for (const uuid of all(profile(), 'PayloadUUID')) assert.match(uuid, UUID);
-});
-
-test('Apple\'s own tool reads the profile', { skip: process.platform !== 'darwin' }, () => {
-  execFileSync('plutil', ['-lint', '-'], { input: profile() });
-});
-
-test('the steps cover installing, trusting, adding the app and taking it all away', () => {
-  assert.deepEqual(iosTrust.steps, ['ios.download', 'ios.install', 'ios.trust', 'ios.home', 'ios.open', 'ios.scan', 'ios.alerts']);
-  assert.deepEqual(iosTrust.removeSteps, ['ios.alertsOff', 'ios.removeApp', 'ios.removeTrust']);
-});
 
 test('an iPhone tells its Home Screen app from a Safari tab', async () => {
   const tab = { state: 'needs-install', steps: ['ios.home', 'ios.open', 'ios.scan'] };
