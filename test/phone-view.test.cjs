@@ -600,6 +600,8 @@ test('100 full jobs are more than a phone can be sent, and the newest of them ar
   const bytes = Buffer.byteLength(JSON.stringify(snapshot));
   t.diagnostic(`${snapshot.jobs.length} of 100 jobs of 8 pieces: ${bytes} bytes, ${last.events.length} events a job`);
   assert.ok(bytes <= VIEW_BYTES, `${bytes} bytes`);
+  // Without the shorter histories it was 33.
+  assert.ok(snapshot.jobs.length > 33, `${snapshot.jobs.length} jobs`);
 });
 
 test('a listener that fails does not keep the others from hearing', () => {
@@ -765,8 +767,43 @@ function fillTo(o, bytes) {
   o.jobs[0].result = 'x'.repeat(bytes - short - ',"result":""'.length);
 }
 
-test('a view at the limit is whole, and one byte more leaves out the oldest finished job and nothing else', () => {
+test('a view at the limit is whole, and one byte more shortens the history of the oldest finished job and nothing else', () => {
   const o = holding(saved(1, 60, 'delivered'));
+  fillTo(o, VIEW_BYTES);
+  const whole = welcomeRaw(o);
+  assert.equal(bytesOf(whole), VIEW_BYTES);
+  assert.deepEqual(whole.jobs.map((j) => j.events.length), Array(60).fill(5));
+
+  // The next oldest has the extra byte: the oldest is shortened all the same.
+  o.jobs[1].result += 'x';
+  const { snapshot } = welcome(o);
+  assert.deepEqual(snapshot.jobs[0], { ...whole.jobs[0], events: [0, 2, 3, 4].map((i) => whole.jobs[0].events[i]) }, 'its first event and its last few');
+  assert.deepEqual(snapshot.jobs.slice(2), whole.jobs.slice(2));
+  assert.equal(snapshot.jobs[1].events.length, 5);
+});
+
+test('every finished job\'s history is shortened before one is left out, and no open job\'s is', () => {
+  const o = holding([...saved(1, 100, 'delivered'), ...saved(101, 100, 'open')]);
+  const { snapshot } = welcome(o);
+  const [finished, open] = [snapshot.jobs.filter((j) => j.state !== 'open'), snapshot.jobs.filter((j) => j.state === 'open')];
+  assert.ok(finished.length > 0 && finished.length < 100, `${finished.length} left`);
+  assert.ok(finished.every((j) => j.events.length === 4));
+  assert.equal(open.length, 100);
+  assert.ok(open.every((j) => j.events.length === 5));
+});
+
+test('a finished job the person is still asked about keeps its whole history', () => {
+  const o = holding(saved(1, 200, 'delivered'));
+  o.attention.set({ agents: {}, needs: [{ id: 'need-1', kind: 'terminal', job: 'job-1', why: 'not-taken', since: 1 }], people: 1 });
+  const { snapshot } = welcome(o);
+  assert.equal(snapshot.jobs[0].id, 'job-1');
+  assert.equal(snapshot.jobs[0].events.length, 5);
+  assert.equal(snapshot.jobs[1].events.length, 4);
+});
+
+test('with nothing to shorten, one byte more leaves out the oldest finished job and nothing else', () => {
+  const o = holding(saved(1, 60, 'delivered'));
+  for (const job of o.jobs) job.events.splice(4);
   fillTo(o, VIEW_BYTES);
   assert.equal(bytesOf(welcomeRaw(o)), VIEW_BYTES);
   assert.equal(welcomeRaw(o).jobs.length, 60);
@@ -795,7 +832,7 @@ test('the largest welcome and update fit one relay frame, whatever the phone and
   }
 });
 
-test('finished jobs go first, by when they closed, and open ones stay whole', () => {
+test('finished jobs go first, by when they closed, and open ones stay whole', (t) => {
   const finished = saved(1, 100, 'delivered');
   // The first in the list closed last.
   finished[0].closedAt = minute(5000);
@@ -803,6 +840,7 @@ test('finished jobs go first, by when they closed, and open ones stay whole', ()
   const { snapshot } = welcome(o);
   assert.ok(bytesOf(snapshot) <= VIEW_BYTES);
   const left = snapshot.jobs.filter((j) => j.state !== 'open');
+  t.diagnostic(`${left.length} of 100 finished jobs beside 100 open ones`);
   assert.ok(left.length > 1 && left.length < 100, `${left.length} left`);
   assert.deepEqual(ids({ jobs: left }), ['job-1', ...finished.slice(101 - left.length).map((j) => j.id)]);
   assert.deepEqual(snapshot.jobs.filter((j) => j.state === 'open').map((j) => j.title), o.jobs.slice(100).map((j) => j.title));

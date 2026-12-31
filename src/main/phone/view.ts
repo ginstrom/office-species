@@ -85,6 +85,9 @@ const MESSAGE_BYTES = 512;
 export const VIEW_BYTES = PHONE_LIMITS.relayFrameBytes - FRAME_BYTES - MESSAGE_BYTES;
 /** How much of a long text is kept in a view that's too large. */
 const CUT_CHARS = 40;
+/** How much of a finished job's history is kept in one: how it began, and how it ended. */
+const FIRST_EVENTS = 1;
+const LAST_EVENTS = 3;
 
 /** Which run of an agent's terminal a command was meant for. */
 export const startOf = (terminalId: string, startedAt: number): string =>
@@ -128,6 +131,10 @@ function cut(text: string): string {
   return letters.length > CUT_CHARS ? `${letters.slice(0, CUT_CHARS - 1).join('')}…` : text;
 }
 
+const shortHistory = (job: PhoneJob): PhoneJob => ({
+  ...job, events: [...job.events.slice(0, FIRST_EVENTS), ...job.events.slice(-LAST_EVENTS)]
+});
+
 /** What it asks the person stays whole. */
 const cutJob = (job: PhoneJob): PhoneJob => ({
   ...job, title: cut(job.title), ...(job.result ? { result: cut(job.result) } : {}),
@@ -150,9 +157,10 @@ function waitsFor({ needs }: PhoneSnapshot): (job: PhoneJob) => boolean {
 interface Shown { snapshot: PhoneSnapshot; next: Map<string, Change>; text: Map<string, string>; tooLarge: boolean }
 
 /**
- * The view as it's sent. One that's too large for the relay loses, until it fits, its oldest finished jobs, then
- * the ends of long texts, then the oldest open jobs that nobody waits for. A job left out is only absent: the
- * phone hears `dropJob`, never an ending. Each job is written once, and once more if its texts are cut.
+ * The view as it's sent. One that's too large for the relay loses, until it fits, the middle of its finished
+ * jobs' histories, then its oldest finished jobs, then the ends of long texts, then the oldest open jobs that
+ * nobody waits for. A job left out is only absent: the phone hears `dropJob`, never an ending. Each job is
+ * written once, and once more if it's shortened.
  */
 function toFit(whole: PhoneSnapshot): Shown {
   const next = parts(whole);
@@ -180,7 +188,12 @@ function toFit(whole: PhoneSnapshot): Shown {
     text.set(key, shorter);
   };
 
-  leaveOut(oldestFirst((j) => j.closedAt ?? j.openedAt, spare.filter((j) => j.state !== 'open')));
+  const finished = oldestFirst((j) => j.closedAt ?? j.openedAt, spare.filter((j) => j.state !== 'open'));
+  for (const job of finished) {
+    if (size <= VIEW_BYTES) break;
+    if (job.events.length > FIRST_EVENTS + LAST_EVENTS) replace(jobKey(job), { job: shortHistory(job) });
+  }
+  leaveOut(finished);
   let { questions } = whole;
   if (size > VIEW_BYTES && questions.some((q) => q.earlier.length)) {
     questions = questions.map(cutEarlier);
