@@ -145,10 +145,8 @@
       "title": "Mit dem Computer verbinden",
       "intro": "Öffne am Computer die Einstellungen, dann Handy, und scanne den angezeigten QR-Code.",
       "scan": "QR-Code scannen",
-      "noCamera": "Die Kamera lässt sich nicht verwenden. Gib den Code unten ein.",
+      "noCamera": "Die Kamera lässt sich nicht verwenden.",
       "otherCode": "Das ist kein Code für dieses Büro.",
-      "code": "Code (8 Ziffern)",
-      "go": "Verbinden",
       "connecting": "Verbinde…",
       "compare": "Prüfe, ob diese vier Ziffern mit denen am Computer übereinstimmen, und drücke dort auf Koppeln.",
       "unsupported": "Dieser Browser kann nicht mit Office Species verwendet werden. Öffne diese Seite in einem anderen Browser.",
@@ -977,13 +975,9 @@
       "keepAwake": "Einstellung gegen den Ruhezustand öffnen",
       "pair": {
         "scan": "Scanne diesen QR-Code mit dem Smartphone. Beim iPhone zuerst zum Home-Bildschirm hinzufügen und in der App scannen.",
-        "qr": "QR-Code zum Koppeln",
-        "digits": "Geht die Kamera nicht, gib diese Ziffern ein.",
-        "renews": "Der Code wird von selbst erneuert.",
-        "newCode": "Neuer Code"
+        "qr": "QR-Code zum Koppeln"
       },
       "confirm": {
-        "waiting": "Warten, bis ein Smartphone den Code sendet.",
         "asks": "Ein Smartphone ({{kind}}) möchte sich koppeln.",
         "match": "Prüfe, ob diese vier Ziffern mit denen auf dem Smartphone übereinstimmen.",
         "name": "Name des Smartphones",
@@ -1014,15 +1008,12 @@
         "commandAsk": "{{name}} kann dann dem Bären Aufgaben geben, Fragen beantworten, Agenten anweisen sowie sie anhalten und stoppen.",
         "approveAsk": "{{name}} kann dann erlauben oder ablehnen, wenn ein Agent etwa einen Befehl ausführen will. Was du erlaubst, läuft auf diesem Computer mit deinen Benutzerrechten."
       },
-      "removeAll": "Alles entfernen",
-      "removeAllAsk": "Dies löscht alle gekoppelten Smartphones, die Schlüssel und Zertifikate sowie das Protokoll der Befehle von Handys und schaltet den Zugriff aus.",
       "error": {
         "no-sealing": "Dieser Computer kann Schlüssel nicht verschlüsselt speichern. Installiere unter Linux gnome-keyring oder KWallet, entsperre ihn und starte die App neu.",
         "damaged": "Die Liste der Smartphones war beschädigt. Sie wurde beiseitegelegt und der Zugriff ausgeschaltet. Schalte ihn ein und kopple neu.",
         "not-saved": "Speichern fehlgeschlagen. Versuche es erneut.",
         "floor": "Eine zusätzliche Etage hat keinen Smartphone-Zugriff. Nutze die Einstellungen des ersten Büros.",
-        "failed": "Der Smartphone-Zugriff konnte nicht gestartet werden.",
-        "not-confirmed": "Dies würde die gekoppelten Smartphones entfernen und braucht deine Bestätigung."
+        "failed": "Der Smartphone-Zugriff konnte nicht gestartet werden."
       },
       "record": {
         "title": "Befehle von Handys",

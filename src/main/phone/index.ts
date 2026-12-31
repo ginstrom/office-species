@@ -35,8 +35,6 @@ export interface PhoneCall { sender: PhoneWindow }
 export interface PhoneHost {
   /** `<userData>/phone`. */
   dir: string;
-  /** Optional legacy field; unused by the relay client. */
-  files?: string;
   cipher: () => SecretCipher;
   /** `safeStorage.getSelectedStorageBackend()`, on Linux only. */
   backend?: () => string | undefined;

@@ -150,10 +150,8 @@
       "intro": "On your computer, open Settings, then Phone, and scan the QR code shown there.",
       "iosInstalledHint": "Already paired in Safari? Scan a new QR code here and choose Replace existing phone on your computer so the old Safari pairing is removed.",
       "scan": "Scan the QR code",
-      "noCamera": "The camera can't be used. Type the code below.",
+      "noCamera": "The camera can't be used. Allow it in your phone's settings, then scan again.",
       "otherCode": "That isn't a code for this office.",
-      "code": "Code (8 digits)",
-      "go": "Connect",
       "connect": "Connect",
       "connectIntro": "Tap Connect to link this phone to your computer.",
       "replaceTitle": "Replace your connected computer?",
@@ -1023,14 +1021,9 @@
         "qr": "QR code for pairing",
         "expiresIn": "Expires in {{seconds}}s",
         "expired": "This QR code expired. Refresh to generate a new one.",
-        "refresh": "Refresh",
-        "show": "Show QR code",
-        "digits": "If the camera cannot be used, type these digits.",
-        "renews": "The code is replaced by itself.",
-        "newCode": "New code"
+        "refresh": "Refresh"
       },
       "confirm": {
-        "waiting": "Waiting for a phone to send the code.",
         "asks": "A phone ({{kind}}) is asking to pair.",
         "match": "Does this code match the one on your phone?",
         "name": "Device label",
@@ -1075,8 +1068,6 @@
         "opened": "It arrived. Alerts work.",
         "failed": "It couldn't be sent. Try again in a moment."
       },
-      "removeAll": "Remove everything",
-      "removeAllAsk": "This deletes every paired phone, the keys, the certificates and the record of commands from phones, and turns phone access off.",
       "error": {
         "no-sealing": "This computer cannot keep keys encrypted, so setup cannot go on. On Linux, install gnome-keyring or KWallet, unlock it, and start the app again.",
         "damaged": "The list of phones was damaged. It was set aside and phone access was turned off. Enable it again to set up.",
@@ -1087,8 +1078,7 @@
         "not-registered": "Phone access is not set up on this computer yet. Turn it on to set it up.",
         "not-saved": "It could not be saved. Try again.",
         "floor": "An extra floor has no phone access. Use the settings of the first office.",
-        "failed": "Phone access could not be started.",
-        "not-confirmed": "This would remove the paired phones, so it needs your confirmation."
+        "failed": "Phone access could not be started."
       },
       "record": {
         "title": "Commands from phones",

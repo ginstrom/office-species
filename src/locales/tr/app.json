@@ -145,10 +145,8 @@
       "title": "Bilgisayarınıza bağlanın",
       "intro": "Bilgisayarda Ayarlar, sonra Telefon bölümünü açın ve QR kodunu okutun.",
       "scan": "QR kodunu okut",
-      "noCamera": "Kamera kullanılamıyor. Kodu aşağıya yazın.",
+      "noCamera": "Kamera kullanılamıyor.",
       "otherCode": "Bu, bu ofisin kodu değil.",
-      "code": "Kod (8 rakam)",
-      "go": "Bağlan",
       "connecting": "Bağlanıyor…",
       "compare": "Bu dört rakamın bilgisayardakiyle aynı olduğunu kontrol edip orada Eşleştir'e basın.",
       "unsupported": "Bu tarayıcı Office Species ile kullanılamaz. Bu sayfayı başka bir tarayıcıda açın.",
@@ -977,13 +975,9 @@
       "keepAwake": "Uykuyu engelleme ayarını aç",
       "pair": {
         "scan": "Bu QR kodu telefonla okutun. iPhone’da önce uygulamayı Ana Ekran’a ekleyip uygulamanın içinden okutun.",
-        "qr": "Eşleştirme QR kodu",
-        "digits": "Kamera kullanılamıyorsa bu rakamları yazın.",
-        "renews": "Kod kendiliğinden yenilenir.",
-        "newCode": "Yeni kod"
+        "qr": "Eşleştirme QR kodu"
       },
       "confirm": {
-        "waiting": "Bir telefonun kodu göndermesi bekleniyor.",
         "asks": "Bir telefon ({{kind}}) eşleşmek istiyor.",
         "match": "Bu dört rakamın telefondakiyle aynı olduğunu kontrol edin.",
         "name": "Telefonun adı",
@@ -1014,15 +1008,12 @@
         "commandAsk": "{{name}} ayıya iş verebilecek, soruları yanıtlayabilecek, ajanları yönlendirebilecek, duraklatıp durdurabilecek.",
         "approveAsk": "Bir ajan örneğin komut çalıştırmak istediğinde {{name}} izin verebilecek veya reddedebilecek. İzin verdikleriniz bu bilgisayarda sizin kullanıcı yetkilerinizle çalışır."
       },
-      "removeAll": "Her şeyi kaldır",
-      "removeAllAsk": "Eşleşmiş tüm telefonları, anahtarları, sertifikaları ve telefonlardan gelen komutların kaydını siler ve telefon erişimini kapatır.",
       "error": {
         "no-sealing": "Bu bilgisayar anahtarları şifreli saklayamıyor. Linux’ta gnome-keyring veya KWallet kurun, kilidini açın ve uygulamayı yeniden başlatın.",
         "damaged": "Telefon listesi bozuktu. Kenara alındı ve erişim kapatıldı. Açıp yeniden eşleştirin.",
         "not-saved": "Kaydedilemedi. Yeniden deneyin.",
         "floor": "Ek katta telefon erişimi yoktur. İlk ofisin ayarlarını kullanın.",
-        "failed": "Telefon erişimi başlatılamadı.",
-        "not-confirmed": "Bu, eşleşmiş telefonları kaldıracağı için onayınız gerekir."
+        "failed": "Telefon erişimi başlatılamadı."
       },
       "record": {
         "title": "Telefonlardan gelen komutlar",

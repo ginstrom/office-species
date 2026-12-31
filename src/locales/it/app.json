@@ -145,10 +145,8 @@
       "title": "Collega il computer",
       "intro": "Sul computer apri Impostazioni, poi Telefono, e inquadra il codice QR.",
       "scan": "Inquadra il codice QR",
-      "noCamera": "Impossibile usare la fotocamera. Scrivi il codice qui sotto.",
+      "noCamera": "Impossibile usare la fotocamera.",
       "otherCode": "Non è un codice di questo ufficio.",
-      "code": "Codice (8 cifre)",
-      "go": "Collega",
       "connecting": "Collegamento…",
       "compare": "Controlla che queste quattro cifre siano le stesse del computer, poi premi lì Abbina.",
       "unsupported": "Questo browser non può essere usato con Office Species. Apri questa pagina in un altro browser.",
@@ -977,13 +975,9 @@
       "keepAwake": "Apri l’impostazione contro lo stop",
       "pair": {
         "scan": "Inquadra questo codice QR con il telefono. Su iPhone, aggiungi prima l’app alla schermata Home e inquadra da lì.",
-        "qr": "Codice QR di abbinamento",
-        "digits": "Se la fotocamera non si può usare, digita queste cifre.",
-        "renews": "Il codice si rinnova da solo.",
-        "newCode": "Nuovo codice"
+        "qr": "Codice QR di abbinamento"
       },
       "confirm": {
-        "waiting": "In attesa che un telefono invii il codice.",
         "asks": "Un telefono ({{kind}}) chiede di abbinarsi.",
         "match": "Controlla che queste quattro cifre coincidano con quelle sul telefono.",
         "name": "Nome del telefono",
@@ -1014,15 +1008,12 @@
         "commandAsk": "{{name}} potrà affidare lavoro all’orso, rispondere alle domande, dare indicazioni agli agenti, metterli in pausa e fermarli.",
         "approveAsk": "{{name}} potrà consentire o negare quando un agente chiede per esempio di eseguire un comando. Ciò che consenti viene eseguito su questo computer con i permessi del tuo utente."
       },
-      "removeAll": "Rimuovi tutto",
-      "removeAllAsk": "Elimina tutti i telefoni abbinati, le chiavi, i certificati e il registro dei comandi dai telefoni e disattiva l’accesso.",
       "error": {
         "no-sealing": "Questo computer non può salvare le chiavi cifrate. Su Linux installa gnome-keyring o KWallet, sbloccalo e riavvia l’app.",
         "damaged": "L’elenco dei telefoni era danneggiato. È stato messo da parte e l’accesso disattivato. Riattivalo e abbina di nuovo.",
         "not-saved": "Salvataggio non riuscito. Riprova.",
         "floor": "Un piano aggiuntivo non ha l’accesso da telefono. Usa le impostazioni del primo ufficio.",
-        "failed": "Impossibile avviare l’accesso da telefono.",
-        "not-confirmed": "Così si rimuoverebbero i telefoni abbinati: serve la tua conferma."
+        "failed": "Impossibile avviare l’accesso da telefono."
       },
       "record": {
         "title": "Comandi dai telefoni",

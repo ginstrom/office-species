@@ -145,10 +145,8 @@
       "title": "Se connecter à l’ordinateur",
       "intro": "Sur l’ordinateur, ouvrez Réglages puis Téléphone, et scannez le code QR affiché.",
       "scan": "Scanner le code QR",
-      "noCamera": "La caméra est inutilisable. Saisissez le code ci-dessous.",
+      "noCamera": "La caméra est inutilisable.",
       "otherCode": "Ce n’est pas un code de ce bureau.",
-      "code": "Code (8 chiffres)",
-      "go": "Connecter",
       "connecting": "Connexion…",
       "compare": "Vérifiez que ces quatre chiffres sont ceux affichés sur l’ordinateur, puis appuyez là-bas sur Associer.",
       "unsupported": "Ce navigateur ne peut pas être utilisé avec Office Species. Ouvrez cette page dans un autre navigateur.",
@@ -977,13 +975,9 @@
       "keepAwake": "Ouvrir le réglage anti-veille",
       "pair": {
         "scan": "Scannez ce code QR avec le téléphone. Sur iPhone, ajoutez d’abord l’app à l’écran d’accueil et scannez depuis celle-ci.",
-        "qr": "Code QR d’association",
-        "digits": "Si la caméra est inutilisable, saisissez ces chiffres.",
-        "renews": "Le code se renouvelle tout seul.",
-        "newCode": "Nouveau code"
+        "qr": "Code QR d’association"
       },
       "confirm": {
-        "waiting": "En attente du code envoyé par un téléphone.",
         "asks": "Un téléphone ({{kind}}) demande à s’associer.",
         "match": "Vérifiez que ces quatre chiffres sont les mêmes que sur le téléphone.",
         "name": "Nom du téléphone",
@@ -1014,15 +1008,12 @@
         "commandAsk": "{{name}} pourra confier du travail à l’ours, répondre aux questions, donner des consignes aux agents, les mettre en pause et les arrêter.",
         "approveAsk": "{{name}} pourra autoriser ou refuser quand un agent demande par exemple à exécuter une commande. Ce que vous autorisez s’exécute sur cet ordinateur avec les droits de votre compte."
       },
-      "removeAll": "Tout supprimer",
-      "removeAllAsk": "Supprime tous les téléphones associés, les clés, les certificats et l’historique des commandes depuis les téléphones, et désactive l’accès.",
       "error": {
         "no-sealing": "Cet ordinateur ne peut pas chiffrer les clés. Sous Linux, installez gnome-keyring ou KWallet, déverrouillez-le et relancez l’application.",
         "damaged": "La liste des téléphones était endommagée. Elle a été mise de côté et l’accès désactivé. Réactivez-le et associez de nouveau.",
         "not-saved": "Enregistrement impossible. Réessayez.",
         "floor": "Un étage supplémentaire n’a pas d’accès par téléphone. Utilisez les réglages du premier bureau.",
-        "failed": "Impossible de démarrer l’accès par téléphone.",
-        "not-confirmed": "Cela supprimerait les téléphones associés : votre confirmation est nécessaire."
+        "failed": "Impossible de démarrer l’accès par téléphone."
       },
       "record": {
         "title": "Commandes depuis les téléphones",

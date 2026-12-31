@@ -145,10 +145,8 @@
       "title": "Conectar ao computador",
       "intro": "No computador, abra Configurações e depois Celular, e leia o código QR.",
       "scan": "Ler o código QR",
-      "noCamera": "Não é possível usar a câmera. Digite o código abaixo.",
+      "noCamera": "Não é possível usar a câmera.",
       "otherCode": "Esse não é um código deste escritório.",
-      "code": "Código (8 dígitos)",
-      "go": "Conectar",
       "connecting": "Conectando…",
       "compare": "Confira se estes quatro dígitos são os mesmos do computador e toque lá em Parear.",
       "unsupported": "Este navegador não pode ser usado com o Office Species. Abra esta página em outro navegador.",
@@ -977,13 +975,9 @@
       "keepAwake": "Abrir o ajuste para não suspender",
       "pair": {
         "scan": "Leia este QR code com o celular. No iPhone, adicione o app à Tela de Início antes e leia por dentro dele.",
-        "qr": "QR code de pareamento",
-        "digits": "Se não puder usar a câmera, digite estes números.",
-        "renews": "O código é trocado sozinho.",
-        "newCode": "Novo código"
+        "qr": "QR code de pareamento"
       },
       "confirm": {
-        "waiting": "Aguardando um celular enviar o código.",
         "asks": "Um celular ({{kind}}) pede para parear.",
         "match": "Confira se estes quatro dígitos são iguais aos do celular.",
         "name": "Nome do celular",
@@ -1014,15 +1008,12 @@
         "commandAsk": "{{name}} poderá passar trabalho ao urso, responder perguntas, orientar os agentes, pausá-los e pará-los.",
         "approveAsk": "{{name}} poderá permitir ou negar quando um agente pedir, por exemplo, para rodar um comando. O que você permitir é executado neste computador com as permissões do seu usuário."
       },
-      "removeAll": "Remover tudo",
-      "removeAllAsk": "Apaga todos os celulares pareados, as chaves, os certificados e o registro dos comandos dos celulares, e desliga o acesso.",
       "error": {
         "no-sealing": "Este computador não consegue guardar as chaves criptografadas. No Linux, instale o gnome-keyring ou o KWallet, desbloqueie e abra o app de novo.",
         "damaged": "A lista de celulares estava danificada. Ela foi separada e o acesso desligado. Ligue de novo e pareie novamente.",
         "not-saved": "Não foi possível salvar. Tente de novo.",
         "floor": "Um andar extra não tem acesso por celular. Use os ajustes do primeiro escritório.",
-        "failed": "Não foi possível iniciar o acesso por celular.",
-        "not-confirmed": "Isso removeria os celulares pareados e precisa da sua confirmação."
+        "failed": "Não foi possível iniciar o acesso por celular."
       },
       "record": {
         "title": "Comandos dos celulares",

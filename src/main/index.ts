@@ -1732,7 +1732,6 @@ const engineFeaturesNow = (timeoutMs?: number) => probeEngineFeatures({
 /** Phone access (main/phone): off until turned on in Settings, and then only on the address chosen there. */
 const phone = createPhone({
   dir: join(officeData(), 'phone'),
-  files: join(__dirname, '../phone'),
   cipher: () => ({ available: () => safeStorage.isEncryptionAvailable(), encrypt: (text) => safeStorage.encryptString(text), decrypt: (bytes) => safeStorage.decryptString(bytes) }),
   ...(process.platform === 'linux' ? { backend: () => safeStorage.getSelectedStorageBackend() } : {}),
   lang: currentLanguage,

@@ -145,10 +145,8 @@
       "title": "Conectar con tu ordenador",
       "intro": "En el ordenador, abre Ajustes y después Móvil, y escanea el código QR.",
       "scan": "Escanear el código QR",
-      "noCamera": "No se puede usar la cámara. Escribe el código abajo.",
+      "noCamera": "No se puede usar la cámara.",
       "otherCode": "Ese código no es de esta oficina.",
-      "code": "Código (8 cifras)",
-      "go": "Conectar",
       "connecting": "Conectando…",
       "compare": "Comprueba que estas cuatro cifras coinciden con las del ordenador y pulsa allí Vincular.",
       "unsupported": "Este navegador no se puede usar con Office Species. Abre esta página en otro navegador.",
@@ -977,13 +975,9 @@
       "keepAwake": "Abrir el ajuste para evitar el reposo",
       "pair": {
         "scan": "Escanea este código QR con el teléfono. En iPhone, añade primero la app a la pantalla de inicio y escanea desde ella.",
-        "qr": "Código QR de emparejamiento",
-        "digits": "Si no puedes usar la cámara, escribe estas cifras.",
-        "renews": "El código se renueva solo.",
-        "newCode": "Código nuevo"
+        "qr": "Código QR de emparejamiento"
       },
       "confirm": {
-        "waiting": "Esperando a que un teléfono envíe el código.",
         "asks": "Un teléfono ({{kind}}) pide emparejarse.",
         "match": "Comprueba que estas cuatro cifras coinciden con las del teléfono.",
         "name": "Nombre del teléfono",
@@ -1014,15 +1008,12 @@
         "commandAsk": "{{name}} podrá encargar trabajo al oso, responder preguntas, dar indicaciones a los agentes, pausarlos y detenerlos.",
         "approveAsk": "{{name}} podrá permitir o denegar cuando un agente pida, por ejemplo, ejecutar un comando. Lo que permitas se ejecuta en este ordenador con los permisos de tu usuario."
       },
-      "removeAll": "Eliminar todo",
-      "removeAllAsk": "Esto borra todos los teléfonos emparejados, las claves, los certificados y el registro de órdenes desde teléfonos, y desactiva el acceso.",
       "error": {
         "no-sealing": "Este ordenador no puede guardar las claves cifradas. En Linux, instala gnome-keyring o KWallet, desbloquéalo y vuelve a abrir la app.",
         "damaged": "La lista de teléfonos estaba dañada. Se apartó y se desactivó el acceso. Actívalo y empareja de nuevo.",
         "not-saved": "No se pudo guardar. Inténtalo de nuevo.",
         "floor": "Una planta adicional no tiene acceso desde el teléfono. Usa los ajustes de la primera oficina.",
-        "failed": "No se pudo iniciar el acceso desde el teléfono.",
-        "not-confirmed": "Esto eliminaría los teléfonos emparejados y necesita tu confirmación."
+        "failed": "No se pudo iniciar el acceso desde el teléfono."
       },
       "record": {
         "title": "Órdenes desde teléfonos",
