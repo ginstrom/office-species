@@ -99,6 +99,7 @@ jobs:
             out/souvenirs
             out/jokes
             out/phone-demo
+            out/phone-setup-demo
             out/endings
             out/closing
             out/stopped

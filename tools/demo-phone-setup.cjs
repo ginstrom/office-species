@@ -1,6 +1,6 @@
 'use strict';
 // The guided phone setup in the real app, in Japanese with an iPhone and in English with an Android phone: from the
-// button in the title bar to a connected phone. NetBird, the phone and the push service are played by this script. It
+// button in the title bar to a connected phone. NetBird, the phone, the push service and the keyring are played by this script. It
 // looks for no real NetBird, listens only on this computer, and sends nothing to Apple or Google. No agent or money.
 //
 // It fails if anything listens before a phone is chosen, if a screen doesn't go on by itself when it should, if a
@@ -84,7 +84,7 @@ async function setup(code, kind) {
   const phone = createPhoneClient(kind);
   const ui = await office({
     code, out, seconds: 170, workers: ['pig'], env: { MD_PHONE_LOOPBACK: '1' }, config: { autoUpdate: false, appTheme: 'light' },
-    watch: (at) => standIns({ netbird: at('netbird'), push: push.url })
+    watch: (at) => standIns({ netbird: at('netbird'), push: push.url, keyring: true })
   });
   const netbird = (status) => fs.writeFileSync(ui.at('netbird'), JSON.stringify(status));
   const run = (js) => ui.run(js);
