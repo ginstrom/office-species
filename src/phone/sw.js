@@ -1,5 +1,7 @@
-// Keeps the app's own files for when the office can't be reached. It always asks the office first, and it never
-// sees the office's data or a command: those go over the WebSocket. The build fills in the two names below.
+// Static-asset-only Service Worker (`C-STORAGE`). Caches only hashed build files listed in `FILES` and never
+// caches WebSocket traffic, `/v1/*` relay responses, or office views.
+// Rollback: deploying a prior build emits a new `CACHE` name; `install` calls `skipWaiting()` and `activate` deletes
+// every other cache key and calls `clients.claim()`, immediately taking control.
 const CACHE = __CACHE__;
 const FILES = __FILES__;
 

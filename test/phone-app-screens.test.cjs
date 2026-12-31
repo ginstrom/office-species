@@ -47,6 +47,62 @@ test('saved data that couldn\'t be deleted is reported', () => {
   assert.match(render({ state: 'optional', steps: [] }, { storage: 'kept' }), /phone\.forgetFailed/);
 });
 
+test('QR invitation prompts to tap Connect when unpaired, and prompts to replace when already paired', () => {
+  const connectHtml = render({ state: 'optional', steps: [] }, { ...unpaired, pairing: { step: 'confirm-connect' } });
+  assert.match(connectHtml, /phone\.pair\.connectIntro/);
+  assert.match(connectHtml, /phone\.pair\.connect</);
+  assert.doesNotMatch(connectHtml, /phone\.pair\.connecting/);
+
+  const replaceHtml = render({ state: 'ready', steps: [] }, { device: 'd1', name: 'Office A', pairing: { step: 'confirm-replace', currentName: 'Office A' } });
+  assert.match(replaceHtml, /phone\.pair\.replaceTitle/);
+  assert.match(replaceHtml, /phone\.pair\.replaceConfirm/);
+  assert.match(replaceHtml, /common\.cancel/);
+
+  const checkHtml = render({ state: 'ready', steps: [] }, { ...unpaired, pairing: { step: 'check', check: '482910' } });
+  assert.match(checkHtml, /482910/);
+  assert.match(checkHtml, /phone\.pair\.compare/);
+});
+
+test('relay and offline error states render in both EN and JA, and stale views keep actions disabled', () => {
+  const lookup = (obj, dotted) => dotted.split('.').reduce((acc, part) => (acc && typeof acc === 'object' ? acc[part] : undefined), obj);
+  const renderLang = (lang, view) => {
+    const dict = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/locales', lang, 'app.json'), 'utf8'));
+    const t = (key, vars = {}) => {
+      const raw = lookup(dict, key) ?? key;
+      return String(raw).replace(/\{\{(\w+)\}\}/g, (_, k) => String(vars[k] ?? ''));
+    };
+    globalThis.location = { hash: '' };
+    const { App } = loadTs('src/phone/App.tsx', {
+      'react-i18next': { useTranslation: () => ({ t, i18n: { language: lang } }) },
+      './faces': { Face: () => null },
+      '../faces': { Face: () => null },
+      './i18n': { speak: async () => {}, setBear() {}, flavorNow: () => ({}) },
+      '../i18n': { flavorNow: () => ({}) },
+      './platform': { platform: { kind: 'android', install: () => ({ state: 'ready', steps: [] }) } }
+    });
+    const state = { ready: true, device: 'd1', name: 'Phone', storage: 'ok', link: 'connected', closed: null, lastContact: Date.UTC(2026, 0, 1, 12, 0), snapshot, can: [], lang, offset: 0, pairing: null, ...view };
+    return renderToStaticMarkup(React.createElement(App, { connection: { view: () => state, subscribe: () => () => {} } }));
+  };
+
+  for (const [lang, expectedDesktop, expectedRelay, expectedRemoved] of [
+    ['en', /Can&#x27;t reach your computer\. Check that it&#x27;s awake and Office Species is open\./, /relay service is temporarily unavailable/i, /This phone has been removed/],
+    ['ja', /パソコンに接続できません。スリープしておらず、Office Species が開いているか確認してください。/, /中継サービスに一時的に接続できません/, /このスマホは登録を解除されました/]
+  ]) {
+    const desktopHtml = renderLang(lang, { link: 'desktop-unavailable' });
+    assert.match(desktopHtml, expectedDesktop, lang);
+    assert.match(desktopHtml, /class="old"/, lang);
+    const relayHtml = renderLang(lang, { link: 'relay-unavailable' });
+    assert.match(relayHtml, expectedRelay, lang);
+    const quotaHtml = renderLang(lang, { link: 'quota-exceeded' });
+    assert.match(quotaHtml, lang === 'en' ? /busy right now/i : /混み合っています/, lang);
+    const removedHtml = renderLang(lang, { device: null, snapshot: null, link: 'removed' });
+    assert.match(removedHtml, expectedRemoved, lang);
+    const offlineHtml = renderLang(lang, { link: 'offline' });
+    assert.match(offlineHtml, lang === 'en' ? /Last contact/ : /最終接続/, lang);
+    assert.match(offlineHtml, /class="old"/, lang);
+  }
+});
+
 // ── What a phone with permission can press ───────────────────────────────────
 
 const { PhoneCommands } = loadTs('src/phone/commands.ts');
@@ -196,69 +252,126 @@ test('a need finds its own agent\'s question', () => {
 
 // ── Storage ──────────────────────────────────────────────────────────────────
 
-/** Just enough of IndexedDB. `dead` connections throw as a closed one does. */
+/** Multi-store stand-in for IndexedDB v2 (`office-species-phone`). `dead` connections throw as a closed one does. */
 function fakeIndexedDB() {
-  let value;
+  const stores = new Map();
   const opened = [];
   const later = (request, result) => queueMicrotask(() => { request.result = result; request.onsuccess?.(); });
   return {
     opened,
-    open() {
+    stores,
+    open(name, version) {
       const db = {
+        name,
+        version,
         dead: false,
-        createObjectStore() {},
+        objectStoreNames: { contains: (n) => stores.has(n) },
+        createObjectStore(n) { if (!stores.has(n)) stores.set(n, new Map()); },
         close() { this.dead = true; },
-        transaction() {
+        transaction(names, _mode) {
           if (this.dead) throw Object.assign(new Error('closing'), { name: 'InvalidStateError' });
+          const list = Array.isArray(names) ? names : [names];
           const transaction = {};
-          const store = {
-            get() { const r = {}; later(r, value); setImmediate(() => transaction.oncomplete?.()); return r; },
-            put(v) { value = v; },
-            delete() { value = undefined; }
+          let scheduled = false;
+          const finish = () => {
+            if (scheduled) return;
+            scheduled = true;
+            setImmediate(() => transaction.oncomplete?.());
           };
-          transaction.objectStore = () => store;
+          transaction.objectStore = (storeName) => {
+            assert.ok(list.includes(storeName), `store ${storeName} not in transaction`);
+            const map = stores.get(storeName);
+            assert.ok(map, `missing objectStore ${storeName}`);
+            return {
+              get(key) { const r = {}; later(r, map.get(key)); finish(); return r; },
+              put(v, key) { map.set(key, v); finish(); const r = {}; later(r, key); return r; },
+              delete(key) { map.delete(key); finish(); const r = {}; later(r, undefined); return r; }
+            };
+          };
           return transaction;
         }
       };
       opened.push(db);
-      const request = {};
-      later(request, db);
+      const request = { result: db };
+      queueMicrotask(() => {
+        request.onupgradeneeded?.({ target: request });
+        request.onsuccess?.();
+      });
       return request;
     }
   };
 }
 
-test('a database the browser closed is opened again', async (t) => {
+const samplePairing = (deviceId = 'd1') => ({
+  schemaVersion: 2,
+  routeId: 'route_12345678',
+  desktopPublicKey: 'A'.repeat(43),
+  deviceId,
+  channelId: `ch-${deviceId}`,
+  devicePublicKey: 'B'.repeat(43),
+  deviceSecretKey: 'C'.repeat(43),
+  renewalToken: 'renew-token-123',
+  pairedAt: 1000,
+  pwaOrigin: 'https://phone.officespecies.com'
+});
+
+test('a database the browser closed is opened again and uses v2 schema', async (t) => {
   const indexed = fakeIndexedDB();
   globalThis.indexedDB = indexed;
   t.after(() => { delete globalThis.indexedDB; });
   const storage = loadTs('src/phone/storage.ts').createStorage();
-  await storage.save({ device: 'd1' });
+  const pairing = samplePairing('d1');
+  await storage.save(pairing);
+  assert.equal(indexed.opened[0].name, 'office-species-phone');
+  assert.equal(indexed.opened[0].version, 2);
+  assert.deepEqual(indexed.stores.get('pairing').get('current'), pairing);
   indexed.opened[0].onclose();
   indexed.opened[0].close();
-  assert.deepEqual(await storage.load(), { device: 'd1' });
+  assert.deepEqual((await storage.load()).pairing, pairing);
   // Closed without saying so.
   indexed.opened[1].close();
-  assert.deepEqual(await storage.load(), { device: 'd1' });
+  assert.deepEqual((await storage.load()).pairing, pairing);
   assert.equal(indexed.opened.length, 3);
   assert.equal(await storage.forget('other'), false);
   assert.equal(await storage.forget(), true);
   assert.equal(await storage.load(), null);
 });
 
-test('open commands are kept with their own device only', async (t) => {
+test('open commands and sanitized view are kept with their own device only', async (t) => {
+  const indexed = fakeIndexedDB();
+  globalThis.indexedDB = indexed;
+  t.after(() => { delete globalThis.indexedDB; });
+  const storage = loadTs('src/phone/storage.ts').createStorage();
+  const pairing = samplePairing('d1');
+  await storage.save(pairing);
+  await storage.keepOpen('d2', [{ id: 'other' }]);
+  assert.equal((await storage.load()).open, undefined);
+  await storage.keepOpen('d1', [{ id: 'mine' }]);
+  const approval = { id: 'ap-1', agent: 'pig', engine: 'claude', tool: 'Bash', at: 1, until: 2, action: { digest: 'd', cwd: '/', input: { command: 'secret' } } };
+  await storage.keep('d1', { snapshot: { ...snapshot, approvals: [approval] }, can: ['command'], lang: 'en', at: 123 });
+  const loaded = await storage.load();
+  assert.deepEqual(loaded.open, [{ id: 'mine' }]);
+  assert.equal(loaded.view.at, 123);
+  assert.equal(loaded.view.snapshot.approvals[0].action, undefined);
+  assert.equal(JSON.stringify(indexed.stores.get('view').get('last')).includes('secret'), false);
+  assert.equal(indexed.stores.get('view').get('last').savedAt, 123);
+  // Replacing pairing clears previous view and open commands.
+  await storage.save(samplePairing('d2'));
+  const replaced = await storage.load();
+  assert.equal(replaced.pairing.deviceId, 'd2');
+  assert.equal(replaced.view, undefined);
+  assert.equal(replaced.open, undefined);
+});
+
+test('prefs store saves minimal UI preferences without pairing', async (t) => {
   globalThis.indexedDB = fakeIndexedDB();
   t.after(() => { delete globalThis.indexedDB; });
   const storage = loadTs('src/phone/storage.ts').createStorage();
-  await storage.save({ device: 'd1' });
-  await storage.keepOpen('d2', [{ id: 'other' }]);
-  assert.deepEqual(await storage.load(), { device: 'd1' });
-  await storage.keepOpen('d1', [{ id: 'mine' }]);
-  await storage.keep('d1', { at: 1 });
-  assert.deepEqual(await storage.load(), { device: 'd1', open: [{ id: 'mine' }], view: { at: 1 } });
+  await storage.savePrefs({ lang: 'ja', alertsOptIn: true });
+  assert.deepEqual(await storage.loadPrefs(), { lang: 'ja', alertsOptIn: true });
 });
 
-// ── The service worker ───────────────────────────────────────────────────────
+// ── The service worker & Pages build ─────────────────────────────────────────
 
 /** The worker's answer to a request for "/", and the delays it asked for. */
 function worker({ fetch, copy }) {
@@ -271,7 +384,7 @@ function worker({ fetch, copy }) {
     fetch, { origin: 'https://x' }, (cb, ms) => timers.push({ cb, ms }), () => {}, { error: () => 'error' });
   let answer;
   on.fetch({ request: { url: 'https://x/', method: 'GET' }, respondWith: (p) => { answer = p; } });
-  return { answer, timers };
+  return { answer, timers, on };
 }
 const soon = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -292,6 +405,76 @@ test('the worker with no copy waits for the office, and takes its answer when th
   assert.equal(await slow.answer, page);
   assert.equal(await worker({ fetch: async () => page, copy: 'saved page' }).answer, page);
   assert.equal(await worker({ fetch: async () => { throw new Error('no'); }, copy: 'saved page' }).answer, 'saved page');
+});
+
+test('the worker caches only static files and supports clean rollback via skipWaiting + cache wipe', async () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/phone/sw.js'), 'utf8')
+    .replace('__CACHE__', '"app-rollback1"')
+    .replace('__FILES__', '["/", "/assets/app.js"]');
+  const on = {};
+  const added = [];
+  const deleted = [];
+  let cacheKeys = ['app-newer2', 'app-rollback1', 'other-stale'];
+  let skipped = false;
+  let claimed = false;
+  new Function('self', 'caches', 'fetch', 'location', 'setTimeout', 'clearTimeout', 'Response', src)(
+    {
+      addEventListener: (name, cb) => { on[name] = cb; },
+      skipWaiting: () => { skipped = true; },
+      clients: { claim: async () => { claimed = true; } }
+    },
+    {
+      keys: async () => cacheKeys,
+      delete: async (k) => { deleted.push(k); },
+      open: async (name) => ({ addAll: async (files) => { added.push({ name, files }); }, put: async () => {} }),
+      match: async () => undefined
+    },
+    async () => ({ ok: true, clone: () => ({}) }),
+    { origin: 'https://phone.officespecies.com' },
+    setTimeout,
+    clearTimeout,
+    { error: () => 'error' }
+  );
+
+  for (const [url, method] of [
+    ['https://phone.officespecies.com/v1/tickets', 'POST'],
+    ['https://phone.officespecies.com/v1/tickets', 'GET'],
+    ['https://relay.officespecies.com/v1/health', 'GET'],
+    ['https://phone.officespecies.com/office', 'GET'],
+    ['https://phone.officespecies.com/', 'POST']
+  ]) {
+    let intercepted = false;
+    on.fetch({ request: { url, method }, respondWith: () => { intercepted = true; } });
+    assert.equal(intercepted, false, `must not intercept ${method} ${url}`);
+  }
+
+  let installDone;
+  on.install({ waitUntil: (p) => { installDone = p; } });
+  await installDone;
+  assert.deepEqual(added, [{ name: 'app-rollback1', files: ['/', '/assets/app.js'] }]);
+  assert.equal(skipped, true);
+
+  let activateDone;
+  on.activate({ waitUntil: (p) => { activateDone = p; } });
+  await activateDone;
+  assert.deepEqual(deleted, ['app-newer2', 'other-stale']);
+  assert.equal(claimed, true);
+});
+
+test('Pages _headers enforces strict CSP, Referrer-Policy, wasm-unsafe-eval, and VITE_RELAY_ORIGIN', () => {
+  const { buildPhoneHeaders } = loadTs('vite.phone.config.ts');
+  const prod = buildPhoneHeaders();
+  assert.match(prod, /Content-Security-Policy:[^\n]*default-src 'none'/);
+  assert.match(prod, /script-src 'self' 'wasm-unsafe-eval'/);
+  assert.match(prod, /connect-src 'self' https:\/\/relay\.officespecies\.com wss:\/\/relay\.officespecies\.com/);
+  assert.match(prod, /Referrer-Policy:\s*no-referrer/);
+  assert.doesNotMatch(prod, /'unsafe-inline'|'unsafe-eval'/);
+
+  const staging = buildPhoneHeaders('https://relay-staging.officespecies.com');
+  assert.match(staging, /connect-src 'self' https:\/\/relay-staging\.officespecies\.com wss:\/\/relay-staging\.officespecies\.com/);
+
+  const local = buildPhoneHeaders('http://127.0.0.1:8787');
+  assert.match(local, /connect-src 'self' http:\/\/127\.0\.0\.1:8787 ws:\/\/127\.0\.0\.1:8787/);
 });
 
 // ── Somebody waits: said wherever the person is ──────────────────────────────

@@ -64,6 +64,7 @@ function Page({ route, view, connection, alerts }: { route: Route; view: PhoneVi
 
 export function App({ connection, commands, alerts }: { connection: PhoneConnection; commands?: PhoneCommands; alerts?: AlertSwitches }) {
   const { t } = useTranslation();
+  const time = useTime();
   const view = useSyncExternalStore((cb) => connection.subscribe(cb), () => connection.view(), () => connection.view());
   const hash = useSyncExternalStore(onHash, () => location.hash, () => location.hash);
   const route = routeOf(hash);
@@ -76,10 +77,11 @@ export function App({ connection, commands, alerts }: { connection: PhoneConnect
   useEffect(() => (stays && header.current ? keepClear(header.current, document.documentElement) : undefined), [stays]);
   setBear(view.snapshot?.agents.find((a) => a.bear)?.name);
 
-  // A code typed, scanned or opened takes over from whatever is shown.
+  // A QR invitation or pairing flow takes over from whatever is shown.
   const pairing = view.pairing !== null || view.device === null;
   const home = route.page === 'home';
   const install = platform.install();
+  const staleTime = view.lastContact !== null ? time(view.lastContact) : '';
   return (
     <>
       {/* It stays in sight for the banner's sake. */}
@@ -101,12 +103,26 @@ export function App({ connection, commands, alerts }: { connection: PhoneConnect
       {view.link === 'outdated' && <p className="notice" role="alert">{t('phone.link.outdated')}</p>}
       <main className={!pairing && view.link !== 'connected' ? 'old' : undefined}>
         {pairing ? (
-          view.link === 'outdated' ? null
-            : <PairingScreen pairing={view.pairing} paired={view.device !== null} platform={platform} pair={(code) => void connection.pair(code)} cancel={() => connection.cancelPairing()} />
+          view.link === 'outdated' ? null : (
+            <PairingScreen
+              pairing={view.pairing}
+              paired={view.device !== null}
+              platform={platform}
+              connect={() => connection.confirmConnect()}
+              scanned={(inv) => connection.stageInvitation(inv)}
+              scanError={() => connection.stageInvitation(null, 'invalid-qr')}
+              cancel={() => connection.cancelPairing()}
+            />
+          )
         ) : (
           <>
             {view.link === 'replaced' && <button type="button" onClick={() => connection.front(true)}>{t('phone.link.openHere')}</button>}
-            {!!view.snapshot && view.link !== 'connected' && <p className="quiet">{t('phone.old')}</p>}
+            {!!view.snapshot && view.link !== 'connected' && (
+              <p className="quiet">
+                {t('phone.old')}
+                {staleTime && view.link !== 'offline' ? ` (${t('phone.link.lastContact', { time: staleTime })})` : ''}
+              </p>
+            )}
             <CommandsContext.Provider value={{ commands, view }}>
               <Page route={route} view={view} connection={connection} alerts={alerts} />
             </CommandsContext.Provider>

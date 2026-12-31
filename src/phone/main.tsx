@@ -1,26 +1,52 @@
-/** Starts the phone app: the connection, then the screens, then the service worker. */
+/** Starts the hosted phone PWA: strips any QR fragment first, then starts connection, UI, and static SW. */
 import { createRoot } from 'react-dom/client';
 import { PhoneAlerts } from './alerts';
 import { App } from './App';
 import { PhoneCommands } from './commands';
-import { PhoneConnection, type SocketLike } from './connection';
+import {
+  captureAndStripInvitation,
+  deriveRelayOrigin,
+  PhoneConnection,
+  type SocketLike
+} from './connection';
 import { speak, startI18n } from './i18n';
 import { platform } from './platform';
 import { dropSubscription } from './platform/browser';
 import { badgeFor, mayPair } from './model';
-import { pairCodeIn } from './routes';
 import { createStorage } from './storage';
 import './phone.css';
 
+declare const __RELAY_ORIGIN__: string | undefined;
+
 const RELOADED = 'phone-reloaded';
 
+const isLocalhost =
+  location.protocol === 'http:' &&
+  (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
+
+// Strip any QR invitation fragment from browser history BEFORE any network request (`X1`, `C-LOGGING`).
+const captured = captureAndStripInvitation(
+  location.href,
+  (cleanPath) => history.replaceState(null, '', cleanPath),
+  { allowInsecureLocalhost: isLocalhost }
+);
+
+const relayOrigin = deriveRelayOrigin(
+  location.origin,
+  typeof __RELAY_ORIGIN__ === 'string' ? __RELAY_ORIGIN__ : undefined
+);
+
 const connection = new PhoneConnection({
-  socket: (url) => new WebSocket(url) as unknown as SocketLike,
+  socket: (url, protocols) => new WebSocket(url, protocols) as unknown as SocketLike,
+  fetch: (input, init) => fetch(input, init),
   clock: { now: Date.now, setTimeout: (cb, ms) => window.setTimeout(cb, ms), clearTimeout: (id) => window.clearTimeout(id as number) },
   storage: createStorage(),
   origin: location.origin,
+  relayOrigin,
   kind: platform.kind,
-  subtle: crypto.subtle,
+  defaultLang: navigator.language,
+  allowInsecureLocalhost: isLocalhost,
+  isOnline: () => navigator.onLine,
   reload: {
     once() {
       // Without a place to note it, reloading could go on for ever.
@@ -66,35 +92,33 @@ const alerts = new PhoneAlerts({
   unsubscribe: dropSubscription
 });
 
-/** The code leaves the address and the history as soon as it is read. */
-function takeCode(): string | null {
-  if (!location.hash.startsWith('#/pair')) return null;
-  const code = pairCodeIn(location.hash);
-  history.replaceState(null, '', `${location.pathname}#/`);
-  return mayPair(platform.install()) ? code : null;
-}
-
 async function start(): Promise<void> {
-  const code = takeCode();
   await startI18n();
+  const canPair = mayPair(platform.install());
   // Before it connects, so that the first thing the office hears is right.
   connection.front(document.visibilityState === 'visible');
-  await connection.start();
-  // With nothing saved there's no office to say which language: the default.
+  await connection.start({
+    invitation: canPair ? captured.invitation : null,
+    invitationError: canPair ? captured.error : null
+  });
   await speak(connection.view().lang);
   createRoot(document.getElementById('root')!).render(<App connection={connection} commands={commands} alerts={alerts} />);
   platform.onFront((visible) => { connection.front(visible); alerts.front(visible); });
   window.addEventListener('online', () => connection.online());
   window.addEventListener('offline', () => connection.offline());
   window.addEventListener('hashchange', () => {
-    const next = takeCode();
-    if (next) void connection.pair(next);
+    const next = captureAndStripInvitation(
+      location.href,
+      (cleanPath) => history.replaceState(null, '', cleanPath),
+      { allowInsecureLocalhost: isLocalhost }
+    );
+    if (!next.hadFragment || !mayPair(platform.install())) return;
+    connection.stageInvitation(next.invitation, next.error);
   });
   connection.subscribe(() => {
     const count = badgeFor(connection.view());
     if (count !== null) platform.setBadge(count);
   });
-  if (code) await connection.pair(code);
 }
 
 void start();
