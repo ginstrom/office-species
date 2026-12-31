@@ -120,7 +120,7 @@ See what the office is doing from a phone, and answer from there, over your own 
 
 From the home page to a working office and a connected phone, without reading a guide ([scope and order](features/launch-0.2.0.md)).
 
-- [ ] Try alerts on a real iPhone, before the phone setup's last step is built
+- [ ] Try the phone setup and its test alert on a real iPhone, once the setup is built
 - [ ] Keep our data in a folder of its own ([#54](https://github.com/ginstrom/office-species/issues/54))
 - [ ] A phone button and a guided setup, with NetBird ([#84](https://github.com/ginstrom/office-species/issues/84), [design](designs/phone-setup.md))
 - [ ] Several providers at once ([#78](https://github.com/ginstrom/office-species/issues/78)), and an express setup ([#79](https://github.com/ginstrom/office-species/issues/79))

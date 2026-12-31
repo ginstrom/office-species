@@ -5,7 +5,7 @@
 **Request (2026-12-31):** plan a substantial set of features and improvements before the home page is updated with the release, with the phone connection prominent.
 
 **Phase:** scope agreed. The [phone setup design](../designs/phone-setup.md) is written and waits for review.
-**Next:** publish 0.1.1, try alerts on a real iPhone, then the groundwork.
+**Next:** publish 0.1.1, the groundwork and the phone setup, then try that setup on a real iPhone.
 
 ## Goal
 
@@ -28,7 +28,7 @@ Someone who finds the home page can download the app, pick the accounts they alr
 
 ## Order
 
-1. **Before anything else.** Publish 0.1.1. Try the iPhone test page (S1 in [real-phones.md](../implementation-plans/phone/real-phones.md)), because its answer decides the last step of the phone setup.
+1. **Before anything else.** Publish 0.1.1. The real iPhone comes after the phone setup is built, and is tried with it (S1 in [real-phones.md](../implementation-plans/phone/real-phones.md)). The setup has a test alert, so it answers S1 too. If alerts need more on an iPhone, that step changes.
 2. **#54, then the phone setup.**
 3. **The rest.** #83, #80 and #60, which are small. Then #81, #78, #79 and #82. The phone setup, #79 and #82 all change `App.tsx` and the locale files, so they take turns there.
 4. **0.2.0,** with no announcement. Someone new goes through the setup, the simple panel and a phone of each kind without the guide. The rest of #57 and [#55](https://github.com/ginstrom/office-species/issues/55) is done too.
