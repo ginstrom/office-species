@@ -94,8 +94,12 @@
 
 - `office-species-relay-staging` is deployed at `relay-staging.officespecies.com`.
 - **Reconnect test:** 5 desktops with 2 phones each, all dropped at once. All 15 came back, the last after 5.2 s, and the limits held.
-- **Idle cost:** `mobile/phase1/idle.cjs` holds one desktop and two phones for six hours, with one message an hour. Read the usage in the Cloudflare dashboard afterwards.
-- **Open:** the result, and what a phone in use costs.
+- **Idle cost: next to nothing.** `mobile/phase1/idle.cjs` kept one desktop and two phones connected for 5 h 36 min, with one message an hour. Cloudflare's totals for that whole UTC day, with the reconnect test included, were 0.545 GB-s, 273 Durable Object requests and 172 rows written. An object awake all that time would have used about 2,600 GB-s, so the relay does sleep. The free plan allows 13,000 GB-s a day.
+- **It wakes quickly.** After an hour's quiet, a message went to the desktop and back in 63 to 93 ms (six times).
+- **Connections do drop.** Four times in those hours one or more sockets closed without warning (1006). All came back in about 5 s, which is the script's own wait. The cause is unknown: it could be the Wi-Fi, the provider or Cloudflare. The app has to treat this as normal and reconnect quietly.
+- **Errors in the dashboard** are all disconnected clients. No exceptions, no CPU or memory limits reached.
+- **Strangers' requests:** 390 of the Worker's 541 requests got a 404. They are probably scanners, which wasn't checked. They count towards the free plan's 100,000 requests a day.
+- **Open:** what a phone in use costs, whether `bufferedAmount` exists on Cloudflare, and whether a socket whose client never answers Close is dropped.
 
 ## What the relay branch hands to phase 2
 
