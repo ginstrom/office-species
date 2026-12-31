@@ -920,6 +920,95 @@ for (const access of ['off', 'on']) {
   });
 }
 
+const second = (env) => {
+  const window = fakeWindow(2);
+  env.windows.push(window);
+  return window;
+};
+
+test('a keychain that refuses is asked once at a start and once per wake, whatever two windows, ticks and approvals look at', async (t) => {
+  const { env } = await enabledEnv(t);
+  const other = second(env);
+  await env.phone.stop('quit');
+  const keychain = refusable(env);
+  keychain.refuses = true;
+  const looks = async () => {
+    for (const window of env.windows) assert.equal((await env.call('phone:glance', undefined, window)).problem, true);
+    for (let i = 0; i < 5; i++) await env.phone.tick();
+    env.phone.approvals.paired();
+    env.phone.approvals.reach();
+  };
+  await env.make().start();
+  await looks();
+  assert.equal(keychain.asked, 1, 'at the start');
+  for (const window of env.windows) assert.equal(window.last()?.error, 'no-sealing');
+
+  for (const wake of [1, 2]) {
+    env.phone.suspend();
+    await env.phone.resume();
+    await looks();
+    assert.equal(keychain.asked, 1 + wake, `wake ${wake}`);
+  }
+
+  assert.equal((await env.state(other)).sealing, 'no-sealing');
+  await env.call('phone:record');
+  await looks();
+  assert.equal(keychain.asked, 4, 'phone settings are opened');
+  assert.equal((await env.call('phone:enable')).error, 'no-sealing');
+  await looks();
+  assert.equal(keychain.asked, 5, 'phone access is turned on');
+
+  keychain.refuses = false;
+  await env.state(other);
+  await until('both windows are told', () => env.windows.every((w) => w.last()?.relayStatus === 'connected' && !w.last().error));
+});
+
+test('a wake that the keychain refuses tells both windows after one ask, with a relay that ran before', async (t) => {
+  const { env } = await enabledEnv(t);
+  const other = second(env);
+  await env.phone.stop('quit');
+  const keychain = refusable(env);
+  await env.make().start();
+  await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  env.phone.suspend();
+  keychain.refuses = true;
+  await env.phone.resume();
+  for (let i = 0; i < 5; i++) await env.phone.tick();
+  for (const window of env.windows) {
+    assert.equal(window.last()?.error, 'no-sealing');
+    assert.equal((await env.call('phone:glance', undefined, window)).problem, true);
+  }
+  assert.equal(keychain.asked, 1);
+
+  keychain.refuses = false;
+  await env.state(other);
+  await until('connected again', () => env.windows.every((w) => w.last()?.relayStatus === 'connected' && !w.last().error));
+});
+
+test('a keychain that refuses while phone access runs is asked once, and opening phone settings connects again', async (t) => {
+  const { env } = await enabledEnv(t);
+  second(env);
+  await env.phone.stop('quit');
+  const keychain = refusable(env);
+  const sockets = [];
+  env.host.connectSocket = (...args) => { sockets.push(connectRelaySocket(...args)); return sockets.at(-1); };
+  await env.make().start();
+  await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  keychain.refuses = true;
+  for (let i = 0; i < 5; i++) await env.phone.tick();
+  for (const window of env.windows) assert.equal((await env.call('phone:glance', undefined, window)).problem, true);
+  assert.equal(keychain.asked, 1);
+  // The relay's connection is lost meanwhile, and coming back needs the store.
+  sockets[0].terminate();
+  await wait(3_000);
+  assert.deepEqual([keychain.asked, sockets.length], [1, 1]);
+
+  keychain.refuses = false;
+  await env.state();
+  await until('connected again', () => sockets.length === 2 && env.window.last()?.relayStatus === 'connected');
+  assert.equal(env.window.last().error, undefined);
+});
+
 test('a keychain that locks while the relay is still owed a reset is asked once more, not every minute', async (t) => {
   const { env, net } = await resettable(t);
   net.answer = status(500);
@@ -1101,6 +1190,29 @@ for (const [why, options, block] of [
     assert.equal((await env.state()).error, undefined);
   });
 }
+
+test('unreadable: a title bar, a tick and telling the windows leave the store alone', held, async (t) => {
+  const { env } = await enabledEnv(t);
+  second(env);
+  await env.phone.stop('quit');
+  fs.chmodSync(path.join(env.dir, 'secrets.json'), 0);
+  const { cipher } = env.host;
+  let used = 0;
+  env.host.cipher = () => { used++; return cipher(); };
+  await env.make().start();
+  const atStart = used;
+  const looks = async () => {
+    for (const window of env.windows) assert.equal((await env.call('phone:glance', undefined, window)).problem, true);
+    await env.phone.tick();
+    for (const window of env.windows) assert.equal(window.last()?.error, 'unreadable');
+  };
+  await looks();
+  assert.equal(used, atStart);
+  env.phone.suspend();
+  await env.phone.resume();
+  await looks();
+  assert.ok(used <= 2 * atStart, 'a wake looks no more often than a start');
+});
 
 test('phone.forget removes everything locally even if sealing is unavailable', async (t) => {
   const { env } = await enabledEnv(t);

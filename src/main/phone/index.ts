@@ -186,11 +186,51 @@ export function createPhone(host: PhoneHost): Phone {
   let test: (NonNullable<PhoneState['test']> & { id: string; to?: string | null }) | null = null;
   /** What each window was last sent. */
   const sent = new Map<number, string>();
+  /** The keychain has refused. Each ask can put a question to the person, so it isn't asked again until the computer
+   *  wakes or the person does something here. */
+  let denied = false;
+
+  function refuse(): void {
+    denied = true;
+    // So that opening phone settings starts the relay again (`retry`).
+    if (file.on) error ??= 'no-sealing';
+  }
+
+  /** The host's cipher, for as long as it hasn't refused. Whoever reads the store goes through this. */
+  function cipher(): SecretCipher {
+    const keychain = host.cipher();
+    return {
+      ...(keychain.sealed ? { sealed: true as const } : {}),
+      available: () => {
+        if (denied) return false;
+        const can = keychain.available();
+        if (!can) refuse();
+        return can;
+      },
+      encrypt: (text) => {
+        if (denied) throw new Error('the keychain refused before');
+        try {
+          return keychain.encrypt(text);
+        } catch (e) {
+          refuse();
+          throw e;
+        }
+      },
+      // Not a refusal: a damaged file can't be decrypted either, and the store asks again to tell which it was.
+      decrypt: (bytes) => {
+        if (denied) throw new Error('the keychain refused before');
+        return keychain.decrypt(bytes);
+      }
+    };
+  }
+
+  /** The store couldn't be opened the last time it was tried. */
+  const locked = (): 'no-sealing' | 'unreadable' | null => (error === 'no-sealing' || error === 'unreadable' ? error : null);
 
   function devices(): DeviceStore {
     if (store) return store;
     store = createDeviceStore({
-      dir: host.dir, cipher: host.cipher, backend: host.backend, remoteApprovals, now, log,
+      dir: host.dir, cipher, backend: host.backend, remoteApprovals, now, log,
       ...(host.builtIn ? { only: { relayOrigin: host.relayOrigin, pwaOrigin: host.pwaOrigin } } : {})
     });
     store.onChange((e) => {
@@ -238,7 +278,8 @@ export function createPhone(host: PhoneHost): Phone {
     }
   }
 
-  function state(window?: PhoneWindow): PhoneState {
+  /** `asked`: the person did, so a store that couldn't be opened is tried again. Otherwise it is left alone. */
+  function state(window?: PhoneWindow, asked = false): PhoneState {
     if (host.floor) {
       return {
         floor: true,
@@ -254,8 +295,8 @@ export function createPhone(host: PhoneHost): Phone {
       };
     }
     const mine = window !== undefined && window.id === owner?.id;
-    const sealed = sealing();
-    const list = sealed === 'no-sealing' ? [] : devices().list();
+    const sealed = (asked ? null : locked()) ?? sealing();
+    const list = sealed === 'no-sealing' || sealed === 'unreadable' ? [] : devices().list();
     const registered = sealed === 'ready' && Boolean(devices().keys().relay);
     const waitingRaw = sealed === 'no-sealing' ? null : devices().waiting();
     const waiting = waitingRaw ? { ...waitingRaw, suggestedName: suggestPhoneName(waitingRaw.kind, list) } : null;
@@ -263,7 +304,7 @@ export function createPhone(host: PhoneHost): Phone {
     const on = file.on && !host.floor;
     const relayStatus: RelayStatus = !on
       ? 'off'
-      : error === 'no-sealing' || error === 'unreadable' || error === 'damaged'
+      : locked() || error === 'damaged'
         ? 'error'
         : relay?.status() ?? 'off';
     const untold = sealed === 'ready' && lastReset !== 'not-saved' && devices().pendingResets().length > 0;
@@ -452,6 +493,8 @@ export function createPhone(host: PhoneHost): Phone {
     timer.unref();
     // It can be opened now, and reaching the relay can take a while.
     error = undefined;
+    // It gave up when it was refused the store, and still counts as started.
+    if (madeRelay.status() === 'error') madeRelay.reconnectNow();
     await madeRelay.start();
     // Turned off meanwhile.
     if (relay !== madeRelay) {
@@ -670,6 +713,7 @@ export function createPhone(host: PhoneHost): Phone {
     // Never set up: nothing to remove, and nothing to ask the keychain about.
     if (!existsSync(host.dir)) return;
     let failed: PhoneError | undefined = 'failed';
+    denied = false;
     try {
       failed = await resetAll();
     } catch {
@@ -747,9 +791,7 @@ export function createPhone(host: PhoneHost): Phone {
         return;
       }
       await open();
-      // Telling the windows would ask the keychain once more.
-      if (error) return;
-      if (devices().pendingResets().length > 0) void tellAgain();
+      if (!error && devices().pendingResets().length > 0) void tellAgain();
     } catch {
       log('[phone] phone access could not be started');
       error = 'failed';
@@ -758,7 +800,7 @@ export function createPhone(host: PhoneHost): Phone {
   }
 
   /** The store could not be opened before. */
-  const blocked = (): boolean => !closed && !asleep && file.on && !host.floor && (error === 'no-sealing' || error === 'unreadable');
+  const blocked = (): boolean => !closed && !asleep && file.on && !host.floor && locked() !== null;
   let retrying = false;
 
   /** Only when the person looks, never on a timer: the keychain can ask them to unlock it. */
@@ -776,6 +818,13 @@ export function createPhone(host: PhoneHost): Phone {
       }
       push();
     }).finally(() => { retrying = false; }));
+  }
+
+  /** What a window is answered when the person asked. */
+  function answer(window: PhoneWindow): PhoneState {
+    const next = state(window, true);
+    if (blocked() && (next.sealing === 'ready' || next.sealing === 'damaged')) retry();
+    return next;
   }
 
   // ── The settings page IPC ─────────────────────────────────────────────────
@@ -802,6 +851,7 @@ export function createPhone(host: PhoneHost): Phone {
       const pressed = turnedOff;
       return order(async (): Promise<PhoneAnswer> => {
         let failed: PhoneError | undefined;
+        denied = false;
         try {
           failed = await work(arg, window, pressed);
         } catch {
@@ -809,18 +859,19 @@ export function createPhone(host: PhoneHost): Phone {
           failed = 'failed';
         }
         push();
-        return { state: state(window), ...(failed ? { error: failed } : {}) };
+        return { state: answer(window), ...(failed ? { error: failed } : {}) };
       });
     });
   }
   /** The order of what takes access away: at once, whatever waits for the relay. */
   const atOnce = <T>(run: () => Promise<T>): Promise<T> => run();
 
-  /** From what is known already: with phone access off, nothing is asked of the keychain. So the count is 0 then,
-   *  even with phones paired, as after a restart. Pressing the button reads the whole state and lists them. */
+  /** From what is known already: with phone access off, or a store that couldn't be opened, nothing is asked of the
+   *  keychain. So the count is 0 then, even with phones paired, as after a restart. Pressing the button reads the whole
+   *  state and lists them. */
   function glance(): PhoneGlance {
     const on = file.on && !host.floor;
-    const known = on ? state() : null;
+    const known = on && !locked() ? state() : null;
     return {
       floor: host.floor, on, problem: known ? hasProblem(known) : error !== undefined,
       phones: known?.phones.length ?? 0, connected: known?.phones.filter((p) => p.connected).length ?? 0
@@ -855,11 +906,11 @@ export function createPhone(host: PhoneHost): Phone {
 
   // Asked when the person opens phone settings or presses the phone button.
   handle('phone:state', (window) => {
-    const answer = state(window);
-    if (blocked() && (answer.sealing === 'ready' || answer.sealing === 'damaged')) retry();
+    denied = false;
+    const next = answer(window);
     // Owed, and nothing under way: the store couldn't be opened before.
-    if (answer.reset === 'untold' && !resetTimer && !telling) setImmediate(() => void tellAgain());
-    return answer;
+    if (next.reset === 'untold' && !resetTimer && !telling) setImmediate(() => void tellAgain());
+    return next;
   });
   handle('phone:glance', () => glance());
   handle('phone:record', (): RecordRow[] => (host.floor ? [] : commands().record()));
@@ -974,6 +1025,7 @@ export function createPhone(host: PhoneHost): Phone {
       asleep = false;
       return serial(async () => {
         if (closed || !file.on || host.floor) return;
+        denied = false;
         try {
           const sealed = devices().state();
           if (sealed === 'no-sealing' || sealed === 'unreadable') error = sealed;
