@@ -29,7 +29,7 @@ Required before sign-off: protect `main` (review and the `App` check), and deplo
 
 - [ ] **GitHub environments: none exist.** Required: a `production` environment with a required reviewer that holds the production credentials.
 - [ ] **Scoped tokens: not verified.** Required: separate least-privilege tokens for staging and production, for Pages and for the Workers `office-species-relay-staging` and `office-species-relay`. No Pages project is named in the repository. The Cloudflare account was not inspected.
-- [ ] **No production deploys from a laptop: not enforced.** Nothing in the repository prevents one. In `relay/wrangler.toml` the top-level name equals the production Worker's, so `wrangler deploy` without `--env` would target that name with the staging PWA origin.
+- [ ] **No production deploys from a laptop: not enforced.** Nothing in the repository prevents one. `wrangler deploy` without `--env` only reaches a separate, harmless Worker name (`4f0e8e1`), but `--env production` still works from any laptop that is logged in.
 - [x] **Secret isolation by design:** the PWA build reads only `VITE_RELAY_ORIGIN`. Confirm the Pages project's settings hold no secrets when it is created.
 
 ## 3. Restrictive Content Security Policy (`vite.phone.config.ts`)
