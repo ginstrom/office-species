@@ -313,7 +313,7 @@ test('turning phone access on opens no port: not to connect, to pair or with a p
   assert.deepEqual(opened, []);
 });
 
-test('OFFICE_SPECIES_RELAY_ORIGIN and OFFICE_SPECIES_PWA_ORIGIN env overrides are honored when host omits them', async (t) => {
+test('the environment never says which relay or phone app is used: only the host does', async (t) => {
   const relay = await startRelay(t, { allowedPwaOrigin: 'http://127.0.0.1:8788' });
   const prevRelay = process.env.OFFICE_SPECIES_RELAY_ORIGIN;
   const prevPwa = process.env.OFFICE_SPECIES_PWA_ORIGIN;
@@ -326,12 +326,19 @@ test('OFFICE_SPECIES_RELAY_ORIGIN and OFFICE_SPECIES_PWA_ORIGIN env overrides ar
     else process.env.OFFICE_SPECIES_PWA_ORIGIN = prevPwa;
   });
 
-  const env = setup(t, { relayOrigin: undefined, pwaOrigin: undefined });
+  const without = setup(t);
+  delete without.host.relayOrigin;
+  delete without.host.pwaOrigin;
+  await without.make().start();
+  assert.notEqual((await without.call('phone:enable')).error, undefined);
+  assert.equal(without.phone.store().keys().relay, undefined);
+
+  const own = await startRelay(t);
+  const env = setup(t, { relayOrigin: own.relayOrigin });
   await env.make().start();
-  const res = await env.call('phone:enable');
-  assert.equal(res.error, undefined);
-  assert.equal(env.phone.store().keys().relay.relayOrigin, relay.relayOrigin);
-  assert.equal(env.phone.store().keys().relay.pwaOrigin, 'http://127.0.0.1:8788');
+  assert.equal((await env.call('phone:enable')).error, undefined);
+  assert.equal(env.phone.store().keys().relay.relayOrigin, own.relayOrigin);
+  assert.equal(env.phone.store().keys().relay.pwaOrigin, PWA_ORIGIN);
 });
 
 test('a relay that limits new registrations leaves phone access off and writes nothing', async (t) => {
