@@ -130,23 +130,6 @@ function toUint8Array(data) {
   return new Uint8Array(Buffer.from(data));
 }
 
-function buildInviteHashSet(inviteCodes) {
-  if (!inviteCodes) return null;
-  const rawList = Array.isArray(inviteCodes) ? inviteCodes : String(inviteCodes).split(',');
-  const hashes = new Set();
-  for (const raw of rawList) {
-    const entry = String(raw).trim();
-    if (!entry) continue;
-    if (entry.startsWith('sha256:')) {
-      const hex = entry.slice('sha256:'.length).toLowerCase();
-      if (SHA256_HEX_RE.test(hex)) hashes.add(hex);
-    } else {
-      hashes.add(sha256Hex(entry));
-    }
-  }
-  return hashes.size > 0 ? hashes : null;
-}
-
 function sendJson(res, status, body, extraHeaders = {}) {
   const json = JSON.stringify(body);
   res.writeHead(status, {
@@ -209,16 +192,12 @@ async function readJsonBody(req) {
  *
  * It admits by the Worker's own policy (../src/admission.ts), but counts every request instead of
  * sampling, and believes a CF-Connecting-IP header, so that one machine can stand for many addresses.
- * `inviteCodes` is the pilot's gate, which the Worker no longer has: only for tests of a desktop that
- * still sends a code.
  */
 export async function startStandinRelay(options = {}) {
   const host = options.host ?? '127.0.0.1';
   const port = options.port ?? 0;
   const allowedPwaOrigin = options.allowedPwaOrigin ?? 'http://127.0.0.1:8788';
   const signingKey = options.signingKey ?? randomBytes(32).toString('hex');
-  const configuredInviteHashes = buildInviteHashSet(options.inviteCodes);
-  const usedInviteHashes = new Set();
   const onLog = options.onLog ?? null;
   const limits = { ...readLimits({}), ...options.limits };
   const emptyDay = (day) => ({ day, registrations: 0, byAddress: new Map(), byNetwork: new Map(), worker: 0, object: 0, rows: 0, warned: 0 });
@@ -586,34 +565,6 @@ export async function startStandinRelay(options = {}) {
       emitMetric('kill_switch_blocked', { outcome: 'rejected', reason: 'kill_switch', status: PAIRING_DISABLED.status });
       sendRefusal(res, PAIRING_DISABLED);
       return;
-    }
-
-    if (configuredInviteHashes) {
-      const inviteHeader = req.headers['x-invite-code'];
-      const provided = typeof inviteHeader === 'string' ? inviteHeader.trim() : '';
-      if (provided.length < 4 || provided.length > 128) {
-        emitMetric('register', { outcome: 'rejected', reason: 'invalid_invite', status: 403 });
-        sendJson(res, 403, { error: 'invalid_invite' });
-        return;
-      }
-      const providedHash = sha256Hex(provided);
-      let matched = false;
-      for (const candidate of configuredInviteHashes) {
-        if (constantTimeEqual(providedHash, candidate)) {
-          matched = true;
-        }
-      }
-      if (!matched) {
-        emitMetric('register', { outcome: 'rejected', reason: 'invalid_invite', status: 403 });
-        sendJson(res, 403, { error: 'invalid_invite' });
-        return;
-      }
-      if (usedInviteHashes.has(providedHash)) {
-        emitMetric('register', { outcome: 'rejected', reason: 'invite_used', status: 403 });
-        sendJson(res, 403, { error: 'invite_used' });
-        return;
-      }
-      usedInviteHashes.add(providedHash);
     }
 
     const refusal = admitRegistration(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress);
@@ -1400,15 +1351,13 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     options: {
       host: { type: 'string', default: '127.0.0.1' },
       port: { type: 'string', default: '8787' },
-      'pwa-origin': { type: 'string', default: 'http://127.0.0.1:8788' },
-      invite: { type: 'string' }
+      'pwa-origin': { type: 'string', default: 'http://127.0.0.1:8788' }
     }
   });
   startStandinRelay({
     host: values.host,
     port: Number(values.port),
-    allowedPwaOrigin: values['pwa-origin'],
-    inviteCodes: values.invite
+    allowedPwaOrigin: values['pwa-origin']
   })
     .then((relay) => {
       console.log(`[standin] Listening at ${relay.relayOrigin} (allowed PWA origin: ${values['pwa-origin']})`);

@@ -167,10 +167,9 @@ function createOriginWebSocketFactory(origin) {
     });
 }
 
-test('standin.mjs implements X3 registration, single-use invites, CORS, Origin/Cookie rejection, and ticket minting', async () => {
+test('standin.mjs implements X3 registration without an invite code, CORS, Origin/Cookie rejection, and ticket minting', async () => {
   const relay = await startStandinRelay({
-    allowedPwaOrigin: ALLOWED_PWA_ORIGIN,
-    inviteCodes: ['standin-invite-1', 'standin-invite-2']
+    allowedPwaOrigin: ALLOWED_PWA_ORIGIN
   });
 
   try {
@@ -178,32 +177,18 @@ test('standin.mjs implements X3 registration, single-use invites, CORS, Origin/C
     assert.equal(health.status, 200);
     assert.deepEqual(await health.json(), { ok: true });
 
-    // Invite enforcement when inviteCodes configured
-    const noInvite = await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' });
-    assert.equal(noInvite.status, 403);
-
     const cookieReg = await fetch(`${relay.relayOrigin}/v1/register`, {
       method: 'POST',
-      headers: { 'X-Invite-Code': 'standin-invite-1', Cookie: 'foo=bar' }
+      headers: { Cookie: 'foo=bar' }
     });
     assert.equal(cookieReg.status, 403);
 
-    const regRes = await fetch(`${relay.relayOrigin}/v1/register`, {
-      method: 'POST',
-      headers: { 'X-Invite-Code': 'standin-invite-1' }
-    });
+    const regRes = await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' });
     assert.equal(regRes.status, 201);
     const { routeId, desktopToken, expiresAt } = await regRes.json();
     assert.ok(routeId);
     assert.ok(desktopToken);
     assert.ok(expiresAt > Date.now());
-
-    // Single-use invite cannot be reused
-    const reuseRes = await fetch(`${relay.relayOrigin}/v1/register`, {
-      method: 'POST',
-      headers: { 'X-Invite-Code': 'standin-invite-1' }
-    });
-    assert.equal(reuseRes.status, 403);
 
     // CORS preflight on /v1/tickets
     const badCors = await fetch(`${relay.relayOrigin}/v1/tickets`, {

@@ -1,5 +1,7 @@
 # Hosted-Code Deployment Security Review & Stage 5 Sign-Off
 
+> **The hosted page is being replaced.** On 31 December 2026 Ryan decided that native iOS and Android apps replace it, so that a compromise of our hosting can't compromise a computer. This review is kept as a record, and its open items are stopped. The page was never deployed, the sign-off is still PENDING, and `REMOTE_APPROVALS` stays `false`.
+
 - **Step ID:** `relay-10` (Stage 5 Security Gate — `C-GATES`, `R9`)
 - **Hosted PWA Origins:**
   - **Production:** `https://phone.officespecies.com` (Cloudflare Pages, paired with `https://relay.officespecies.com`)

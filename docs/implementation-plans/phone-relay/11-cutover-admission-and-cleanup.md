@@ -5,6 +5,8 @@
 - **Plan goal:** Replace NetBird and the desktop-hosted phone website with a hosted HTTPS PWA (`phone.<domain>`) and an encrypted Cloudflare Worker + SQLite Durable Object WebSocket relay (`relay.<domain>`) where desktop and phone connect outbound and the desktop remains the authority for every action.
 - **Intended result:** Pilot beta-invite gating replaced with public admission controls and budget warnings, versioned desktop upgrade migration disabling legacy phone access, complete removal of NetBird/LAN/certificate modules and `@peculiar/*` dependencies, `out/phone` removed from Electron packaging (deployed via Cloudflare Pages), updated EN/JA docs & README, and Stage 6 cutover verification complete.
 
+> **Changed on 31 December 2026:** native iOS and Android apps replace the hosted phone web page. What that stops, and what is done, is in [Where this step stands](#where-this-step-stands). It wins over the text below.
+
 ## Requirements & Context
 
 Covers `R3` (public admission controls: per-IP registration rate limits, strict per-route caps, daily global registration circuit breaker), `R10` (50%/75%/90% budget warnings, reconnect-storm load test, kill switch, disclosure of infrastructure metadata), `R11` (versioned upgrade migration, legacy code & `@peculiar/*` deletion, ports 47820/47821 closed, `out/phone` unbundled from Electron, updated README/website/EN+JA guides + old cert/profile removal instructions without uninstalling user VPN), `R12` (macOS & Linux full verification, 1-version-old PWA compatibility, desktop usability during relay outage).
@@ -81,15 +83,96 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 
 ## Completion Criteria
 
-- [ ] Public admission controls, circuit breaker, and 50/75/90% budget warnings active and load-tested.
-- [ ] Versioned upgrade migration verified; legacy modules, ports 47820/47821, `out/phone` Electron bundling, and `@peculiar/*` deps removed.
-- [ ] README, phone guides (EN/JA), and old-certificate removal instructions updated.
-- [ ] All macOS, Linux, and `relay/` checks pass.
-- [ ] Status and commit hash updated in `index.md`; evidence recorded below.
+- [ ] Public admission controls, circuit breaker, and 50/75/90% budget warnings active and load-tested. *Open: built, and load-tested against the local stand-in only. Nothing is deployed, so nothing is active.*
+- [x] Versioned upgrade migration verified; legacy modules, ports 47820/47821, `out/phone` Electron bundling, and `@peculiar/*` deps removed. *Agreed deviation: there is no migration, because 0.2.0 starts afresh. The removals are done.*
+- [ ] README, phone guides (EN/JA), and old-certificate removal instructions updated. *Waits for the native apps.*
+- [ ] All macOS, Linux, and `relay/` checks pass. *Open: Linux was not run, nor the whole `test:focused` on this step's code.*
+- [ ] Status and commit hash updated in `index.md`; evidence recorded below. *Status and evidence are there. The hash is left out until the final review.*
 
 ## Execution record
 
-### Desktop half (in progress)
+### Where this step stands
+
+31 December 2026. Done for the relay and the desktop. This is newer than the lists of what is left further down.
+
+**Ryan's decision:** native iOS and Android apps replace the hosted phone web page, so that a compromise of our hosting can't compromise a computer. The relay stays. 0.2.0 waits for the native apps. Nothing was ever deployed.
+
+**Done:**
+- The Worker's admission controls: see [Worker half](#worker-half).
+- The desktop goes through the relay only. The local server, its certificates, setup page and ports, the pairing code, the invite code and the `@peculiar/*` packages are gone. `out/phone` is no longer in the package.
+- `demo-phone.cjs` runs over the stand-in relay (#2539).
+- `check-package.cjs` passed on a packaged macOS app for Apple silicon (#2598, at `adba3ec`).
+- The stand-in relay no longer has invite codes. No test or tool outside its own test used them.
+
+**Stopped, because the hosted page is being replaced:**
+- Deploying the page on Cloudflare Pages.
+- The service worker rollback drill.
+- The hosted docs and guides.
+- The sign-off of the hosted code. It was never given, and still says PENDING.
+
+**Waits for the native apps:**
+- `docs/phone.md`, `docs/phone-iphone.md`, `docs/phone-android.md`, the README and the changelog. **They still describe the old phone access over your own network, which this branch has removed.** How to remove the old certificates and profiles goes in with them.
+- `tools/live-approval.cjs`. It still uses the deleted pairing messages, so it now stops at once with a message (#2615, exit 1 as intended), before an engine starts or money is spent.
+- Approvals from a phone. `REMOTE_APPROVALS` stays `false`. So the check of approvals from a phone in `docs/releasing.md` can't be done yet.
+- The checks on real phones, and the check of an app one version old.
+
+**Still open for the relay and the desktop:**
+- A deploy to staging, and `load:reconnect` against it.
+- Linux: the tests, and `check-package.cjs` on the packages.
+- The desktop with the real relay blocked.
+
+### Worker half
+
+Commits `fd95294` to `3f35410`. [relay/README.md](../../../relay/README.md) has every limit, the deploy steps and the kill switch.
+
+**Built:**
+- Anyone can register. There are no invite codes.
+- A deploy without `--env` uses a name of its own, so it can't reach the production Worker.
+- The stand-in decides by the same policy (`relay/src/admission.ts`).
+- `npm run load:reconnect` drops every desktop and phone at once and checks their return, the caps, the warnings and the throttling.
+
+**Limits set by vars in `relay/wrangler.toml`,** each per UTC day unless it says otherwise:
+
+| Var | Default |
+| --- | --- |
+| `REGISTRATION_DAILY_LIMIT` | 200 for everyone |
+| `REGISTRATION_HOURLY_LIMIT_PER_ADDRESS` | 5 an hour |
+| `REGISTRATION_DAILY_LIMIT_PER_ADDRESS` | 20 |
+| `REGISTRATION_DAILY_LIMIT_PER_IPV6_48` | 40 |
+| `ROUTE_DAILY_FRAME_LIMIT` | 20,000 for a desktop and its phones |
+| `PHONE_DAILY_FRAME_LIMIT` | 3,500 for each phone |
+| `PAIRING_DAILY_FRAME_LIMIT` | 500 |
+| `DAILY_REQUEST_ALLOWANCE` | 100,000, for the warnings only |
+| `DAILY_ROWS_WRITTEN_ALLOWANCE` | 100,000, for the warnings only |
+
+`PAIRING_KILL_SWITCH` stops new registrations and pairing. `ALLOWED_PWA_ORIGIN` is the one web origin phones may connect from.
+
+**Limits in code:** handshakes per minute and day, 6 sockets for each phone and for pairing, and 50 changes a day per route. Warnings are logged at 50, 75 and 90% of the day's allowance. Registration is cut to a quarter at 75% and closes at 90%.
+
+**Two security reviews, and the fixes that followed them:**
+
+| Fix | Commit |
+| --- | --- |
+| Handshakes and sockets are capped per channel, and the rows one route can write in a day are capped | `3f3a11a` |
+| Rows written count toward the warnings and the throttle | `7b5f63f` |
+| A desktop's token is extended while it's in use, and a registration is deleted a day after it expires | `fd333a8`, `23609f3` |
+| Registrations are capped per IPv6 `/48` | `bdb6c02` |
+| A route's frames are capped per day, and a closed socket forwards nothing after a sleep | `a215dd5` |
+| A desktop's phones are closed when its socket goes | `16c3ec4` |
+| Each phone's and pairing's frames are capped, so that one can't lock out the others | `ea69b99` |
+| A reset voids tickets and requests made before it | `bf1e651` |
+| The desktop hears of a phone that closed while the object slept | `207ee51` |
+| A ticket request without a valid token gets the same answer, whatever exists | `ce1e9ac` |
+| The README says that `bufferedAmount` is only an extra, and that the frame and socket caps limit memory | `3f35410` |
+
+**Accepted limits:**
+- **Requests can't be capped in code,** because a refused request counts too. On the Free plan, one address can use up the day's 100,000 requests and stop phones for everyone until 00:00 UTC. Cloudflare's rate-limiting rule slows that down but doesn't prevent it. **A paid Workers plan is recommended before launch:** it has no daily stop, but bills the extra use.
+- The warnings are estimates from samples, only for this Worker, and only in its logs. Nobody is told.
+- Anyone with a valid pairing invitation can use up that desktop's pairing for the day. Paired phones keep working.
+
+**Checks at `3f35410`:** relay typecheck #2610, relay tests #2608, `load:reconnect` #2609, root typecheck #2606. The root phone tests failed there with one failure (#2607), in a late-frame test in `phone-relay-client.test.cjs`. `a0a9106` changes those tests to lose the desktop's connection as a network does. The runs on this step's last commit are in the worker's report.
+
+### Desktop half
 
 **Done: the invite code is gone** from Settings, the title bar's list, IPC and `register()`.
 - Any 429 or 503 from `/v1/register` is the error `try-later`, whatever its code. Other failures are still `unavailable`.
