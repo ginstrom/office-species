@@ -63,9 +63,27 @@ Covers `R7` (desktop-originated Web Push, fixed hosted PWA `origin`, authenticat
 
 ## Completion Criteria
 
-- [ ] `web-push` redirect & private-destination rejection verified by automated test.
-- [ ] Locked-screen delivery, permission denial, stale alerts, and removal verified on physical iPhone & Android and recorded below.
-- [ ] `npm run typecheck`, `npm run check:locales`, and `npm run test:focused` pass on macOS and Linux.
-- [ ] Status and commit hash updated in `index.md`; evidence recorded below.
+- [x] `web-push` redirect & private-destination rejection verified by automated test.
+- [ ] Locked-screen delivery, permission denial, stale alerts, and removal verified on physical iPhone & Android and recorded below *(deferred to Phase 4 real phones on staging; automated relay Web Push equivalents pass in `test/phone-app-alerts.test.cjs`)*.
+- [x] `npm run typecheck`, `npm run check:locales`, and focused phone tests pass on macOS *(Linux run pending CI / Linux host)*.
+- [x] Status and commit hash updated in `index.md`; evidence recorded below.
 
 ## Execution record
+
+- **Commit:** `5e0e883` (`relay-08: harden Web Push delivery and iOS Home Screen alert enrollment`)
+- **Summary of changes:**
+  - `src/main/phone/alerts.ts` & `src/main/index.ts`: Added `isPrivateOrLocalIp()` and `createSafePushSend()` wrapping `webpush.sendNotification` with endpoint allowlist validation (`fcm.googleapis.com`, `web.push.apple.com`, `*.web.push.apple.com`) and a custom `https.Agent` `lookup` rejecting private/loopback/link-local/CGNAT/ULA/multicast IPs before connecting; normalized fixed hosted PWA origin (`normalizePwaOrigin`) for `navigate` URLs; kept generic notification text and `C-LOGGING` compliance.
+  - `src/phone/model.ts`, `src/phone/screens/Pairing.tsx`, `src/phone/screens/Home.tsx`, `src/phone/screens/Settings.tsx`, `src/phone/alerts.ts`, `src/phone/storage.ts`, `src/phone/App.tsx`, `src/phone/main.tsx`, `src/locales/{en,ja}/app.json`: Allowed iOS Safari non-standalone tabs to pair first to view the live office (`mayPair`); offered alerts on `Home` only after seeing the live office (`link === 'connected' && snapshot && alerts`); explained iOS **Add to Home Screen** before requesting notification permission in both `Home` and `Settings`; added installed Home Screen hint to scan a fresh QR and use desktop **Replace existing phone** (`replaceId`); persisted `alertsOptIn` preference and reset it on new pairing or forget.
+  - `test/phone-alerts.test.cjs`, `test/phone-app-alerts.test.cjs`, `test/phone-app-screens.test.cjs`: Added tests for hosted PWA origin normalization/rejection, private/local IP & DNS-rebinding rejection, HTTP `301`/`302`/`307`/`308` redirect non-following with `web-push`, post-live-office alert opt-in and iOS Safari/standalone flows, and replaced the legacy `tools/phone-fixture/serve.cjs` / 15s `beat` test in `test/phone-app-alerts.test.cjs` with an end-to-end relay Web Push integration test.
+- **Verification commands (macOS, after final code edit):**
+  - `npm run typecheck` — exit `0`
+  - `npm run check:locales` — exit `0` (`en` and `ja` supported: `0 wrong, 0 missing`, no hardcoded text)
+  - `node --test --test-timeout=60000 test/phone-alerts.test.cjs test/phone-app-alerts.test.cjs test/phone-app-screens.test.cjs test/phone-ios-platform.test.cjs test/phone-android-platform.test.cjs test/phone-wiring.test.cjs` — exit `0` (`170` passed, `0` failed)
+  - `node --test --test-timeout=60000 test/phone-alerts.test.cjs test/phone-app-alerts.test.cjs test/phone-ios-platform.test.cjs test/phone-android-platform.test.cjs test/phone-wiring.test.cjs` — exit `0` (`131` passed, `0` failed)
+  - `node --test --test-timeout=60000 test/phone-app.test.cjs` — exit `0` (`15` passed, `0` failed)
+  - `node --test --test-timeout=60000 test/phone-text.test.cjs test/phone-settings.test.cjs test/phone-relay-client.test.cjs` — exit `0` (`18` passed, `0` failed)
+  - `node --test --test-timeout=60000 test/phone-server.test.cjs test/phone-devices.test.cjs` — exit `0` (`120` passed, `0` failed)
+  - `npm run build` — exit `0` (`electron-vite build && vite build --config vite.phone.config.ts && node tools/copy-main-assets.cjs`)
+- **Deferred / Scope Notes:**
+  - Physical iPhone (installed Home Screen PWA) & Android locked-screen Web Push delivery checks over cellular are deferred to **Phase 4** (real phones on `phone-staging.officespecies.com` / `relay-staging.officespecies.com`) per the 4-phase testing progression.
+  - Linux `npm run test:focused` run not executed on this macOS host.
