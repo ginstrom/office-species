@@ -44,6 +44,14 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
     - Publish service status message and support/recovery instructions.
 - **Create:** `test/phone-migration.test.cjs` — verifies v1 → v2 upgrade migration disables legacy phone access, clears old credentials, stops old alerts, and preserves unrelated settings.
 
+- **Added after the reviews of relay-10 and the merge of `main` (`a4ec84a`):**
+  - `tools/demo-phone.cjs` (run in CI) still clicks the old address step (`data-phone-address`, `data-phone-use`), and `tools/check-package.cjs` waits for a phone on a local port. Both go through the relay stand-in instead.
+  - `tools/live-approval.cjs` needs a build with remote approvals on: say so where it's documented and when it's run.
+  - `docs/phone.md` and the launch plan say that approvals from a phone are off in the relay version until the sign-off, although 0.1.x has them, and that 0.2.0 waits for the relay (user, 31 December 2026).
+  - `relay/wrangler.toml`: a deploy without `--env` uses the production Worker's name with the staging origin. Make that impossible.
+  - The Worker and the desktop have to be released together (envelope version `0x02`, relay-10b). Say so in the deploy instructions.
+  - `REMOTE_APPROVALS` stays `false`. Nothing in this step deploys, signs off or changes GitHub or Cloudflare settings: the checks that need staging or real phones are recorded as open.
+
 ### Exclusions
 - Never automatically uninstall or modify a user's NetBird/VPN client.
 - Never silently reopen local listening ports on error or recovery.
