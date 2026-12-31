@@ -1634,10 +1634,7 @@ test('relay-09 review: initial welcome snapshot includes approval.action when pe
   t.after(() => removeHive(sDir));
   const key = createKeyCipher(randomBytes(32));
   const store = createDeviceStore({ dir: sDir, cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }), log: () => {}, remoteApprovals: true });
-  const { generateKeyPairSync, sign } = require('node:crypto');
-  const kp = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const pub = kp.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
-  const dev = pairPhone(store, 'Approver', { publicKey: pub });
+  const dev = pairPhone(store, 'Approver');
   store.permit(dev.id, ['command', 'approve']);
 
   let readyDuringSnapshot = null;
@@ -1654,10 +1651,13 @@ test('relay-09 review: initial welcome snapshot includes approval.action when pe
     },
     log: () => {}
   });
+  const { computeHandshakeProof, readyNoise } = loadTs('src/shared/phone/noise.ts');
+  await readyNoise();
+  const handshakeHash = new Uint8Array(randomBytes(64));
   const out = [];
-  const conn = sessions.connect('127.0.0.1', { send: (txt) => out.push(JSON.parse(txt)), end() {}, drop() {}, buffered: () => 0 });
+  const conn = sessions.connect('127.0.0.1', { send: (txt) => out.push(JSON.parse(txt)), end() {}, drop() {}, buffered: () => 0 }, { handshakeHash, expectedDeviceId: dev.id });
   const hello = out[0];
-  const sig = sign('sha256', Buffer.from(signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: dev.id, origin: 'https://phone.example' })), { key: kp.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+  const sig = Buffer.from(computeHandshakeProof(handshakeHash, signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: dev.id, origin: 'https://phone.example' }))).toString('base64url');
   conn.receive(JSON.stringify({ t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: dev.id, sig }));
   assert.equal(readyDuringSnapshot, false, 'session must not be ready before welcome finishes');
   assert.deepEqual(canDuringSnapshot, ['command', 'approve'], 'welcome snapshot receives stored device grants');

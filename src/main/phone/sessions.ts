@@ -1,10 +1,10 @@
 /**
- * THE RULES OF A PHONE'S CONNECTION: hello, then a signature, then a session. It takes messages and sends messages through a `Link`, and
- * knows nothing of sockets.
+ * THE RULES OF A PHONE'S CONNECTION: hello, then a signature, then a session.
+ * It takes messages and sends messages through a `Link`, and knows nothing of sockets.
  *
  * Electron free: the store, the clock and the snapshot are handed in.
  */
-import { createPublicKey, randomBytes, verify, type KeyObject } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { PHONE_LIMITS } from '../../shared/phone/limits';
 import { verifyHandshakeProof } from '../../shared/phone/noise';
 import {
@@ -62,7 +62,7 @@ export interface SessionsDeps {
 export interface Sessions {
   /** May this address open another connection? Counts it if so. */
   admit(address: string): boolean;
-  connect(address: string, link: Link, authContext?: ConnectAuthContext): Connection;
+  connect(address: string, link: Link, authContext: ConnectAuthContext): Connection;
   /** Deadlines. Call about once a second. */
   tick(): void;
   list(): PhoneSession[];
@@ -86,20 +86,10 @@ interface Conn {
   office: string;
   openedAt: number;
   version: number;
-  authContext?: ConnectAuthContext;
+  authContext: ConnectAuthContext;
   publicKey?: string;
   session?: PhoneSession;
   front: boolean;
-}
-
-/** The key, if it is a P-256 public key; nothing else could ever sign. */
-function readKey(publicKey: string): KeyObject | null {
-  try {
-    const key = createPublicKey({ key: Buffer.from(publicKey, 'base64url'), format: 'der', type: 'spki' });
-    return key.asymmetricKeyDetails?.namedCurve === 'prime256v1' ? key : null;
-  } catch {
-    return null;
-  }
 }
 
 export function createSessions(deps: SessionsDeps): Sessions {
@@ -216,18 +206,13 @@ export function createSessions(deps: SessionsDeps): Sessions {
   }
 
   function auth(c: Conn, m: Extract<FromPhone, { t: 'auth' }>): void {
-    if (m.v !== undefined) {
-      const negotiated = negotiatePhoneVersion({ v: m.v, minV: m.minV }, SUPPORTED_PHONE_PROTOCOL);
-      if (negotiated === null) {
-        failed(c.address);
-        return end(c, { t: 'bye', why: 'version' });
-      }
-      c.version = negotiated;
-    } else if (c.authContext) {
+    const negotiated = m.v === undefined ? null : negotiatePhoneVersion({ v: m.v, minV: m.minV }, SUPPORTED_PHONE_PROTOCOL);
+    if (negotiated === null) {
       failed(c.address);
       return end(c, { t: 'bye', why: 'version' });
     }
-    if (c.authContext && m.device !== c.authContext.expectedDeviceId) {
+    c.version = negotiated;
+    if (m.device !== c.authContext.expectedDeviceId) {
       return refuse(c, 'auth');
     }
     const device = store.get(m.device);
@@ -239,16 +224,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     }
     const text = signedText({ office: c.office, run: deps.run, nonce: c.nonce, device: m.device, origin: deps.origin() });
     const withinTime = now() - c.openedAt <= PHONE_LIMITS.nonceMs && c.office === deps.office();
-    let good = false;
-    if (withinTime) {
-      if (c.authContext) {
-        good = verifyHandshakeProof(c.authContext.handshakeHash, text, m.sig);
-      } else {
-        const key = readKey(device.publicKey);
-        good = key !== null &&
-          verify('sha256', Buffer.from(text), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(m.sig, 'base64url'));
-      }
-    }
+    const good = withinTime && verifyHandshakeProof(c.authContext.handshakeHash, text, m.sig);
     if (!good) return refuse(c, 'auth');
     begin(c, m.device);
   }

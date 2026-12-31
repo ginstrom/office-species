@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { generateKeyPairSync, randomBytes, sign } = require('node:crypto');
+const { randomBytes } = require('node:crypto');
 const loadTs = require('./load-ts.cjs');
 const { pairPhone } = require('./phone-pairing.cjs');
 
@@ -14,7 +14,10 @@ const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
 const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL, signedText, readFromOffice } = loadTs('src/shared/phone/protocol.ts');
+const { computeHandshakeProof, readyNoise } = loadTs('src/shared/phone/noise.ts');
 const { createSessions } = loadTs('src/main/phone/sessions.ts');
+
+test.before(() => readyNoise());
 
 const ORIGIN = 'https://phone.example';
 const snapshot = () => ({
@@ -31,23 +34,18 @@ function makeStore(t, env) {
   return createDeviceStore({ dir, cipher: () => cipher, now: () => env.time, log: (line) => env.lines.push(line) });
 }
 
-/** A phone's key, and what it signs with it. */
-function phoneKey() {
-  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  return {
-    publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
-    signature: (o) => sign('sha256', Buffer.from(signedText(o)), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')
-  };
-}
-
 /** A phone already let in. */
-function pairDirect(store, key = phoneKey()) {
-  return { ...key, id: pairPhone(store, 'Phone', key).id };
-}
+const pairDirect = (store, phone) => {
+  const { id, publicKey } = pairPhone(store, 'Phone', phone);
+  return { id, publicKey };
+};
 
-const authFor = (phone, hello, over = {}) => ({
-  t: 'auth', device: phone.id,
-  sig: phone.signature({ office: hello.office, run: hello.run, nonce: hello.nonce, device: phone.id, origin: ORIGIN, ...over })
+/** What a phone answers on its connection: a proof bound to that connection's handshake. */
+const authFor = (who, { hello, handshakeHash }, over = {}) => ({
+  t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: who.id,
+  sig: Buffer.from(computeHandshakeProof(handshakeHash, signedText({
+    office: hello.office, run: hello.run, nonce: hello.nonce, device: who.id, origin: ORIGIN, ...over
+  }))).toString('base64url')
 });
 
 // ── The session's rules ──────────────────────────────────────────────────────
@@ -63,16 +61,18 @@ function room(t) {
   t.after(env.sessions.attach());
   env.sessions.onMessage((s, m) => env.messages.push([s.device, m]));
   env.sessions.onSessions(() => env.changes++);
-  env.connect = (address = '10.0.0.2') => {
+  /** The relay has already said which phone it is. */
+  env.connect = (who = { id: 'device-01' }, address = '10.0.0.2') => {
+    const handshakeHash = new Uint8Array(randomBytes(64));
     const link = { out: [], ended: false, dropped: false, waiting: 0,
       send: (text) => link.out.push(JSON.parse(text)), end: () => { link.ended = true; }, drop: () => { link.dropped = true; }, buffered: () => link.waiting };
-    const conn = env.sessions.connect(address, link);
-    const phone = { link, conn, hello: link.out[0], say: (m) => conn.receive(JSON.stringify(m)), types: () => link.out.map((m) => m.t), last: () => link.out.at(-1) };
+    const conn = env.sessions.connect(address, link, { handshakeHash, expectedDeviceId: who.id });
+    const phone = { link, conn, handshakeHash, hello: link.out[0], say: (m) => conn.receive(JSON.stringify(m)), types: () => link.out.map((m) => m.t), last: () => link.out.at(-1) };
     return phone;
   };
   env.signIn = (who, address) => {
-    const phone = env.connect(address);
-    phone.say(authFor(who, phone.hello));
+    const phone = env.connect(who, address);
+    phone.say(authFor(who, phone));
     return phone;
   };
   return env;
@@ -107,19 +107,19 @@ for (const [what, over] of [
   test(`a signature for ${what} is refused`, (t) => {
     const env = room(t);
     const who = pairDirect(env.store);
-    const phone = env.connect();
-    phone.say(authFor(who, phone.hello, over));
+    const phone = env.connect(who);
+    phone.say(authFor(who, phone, over));
     assert.deepEqual(phone.last(), { t: 'no', why: 'auth' });
     assert.ok(phone.link.ended);
     assert.deepEqual(env.sessions.list(), []);
   });
 }
 
-test('a signature by another key is refused', (t) => {
+test('a signature from another handshake is refused', (t) => {
   const env = room(t);
   const who = pairDirect(env.store);
-  const phone = env.connect();
-  phone.say(authFor({ ...phoneKey(), id: who.id }, phone.hello));
+  const phone = env.connect(who);
+  phone.say(authFor(who, { ...phone, handshakeHash: randomBytes(64) }));
   assert.deepEqual(phone.last(), { t: 'no', why: 'auth' });
 });
 
@@ -127,16 +127,16 @@ test('a nonce answers once, and not after 30 seconds', (t) => {
   const env = room(t);
   const who = pairDirect(env.store);
   const first = env.signIn(who);
-  const sent = authFor(who, first.hello);
-  const again = env.connect();
+  const sent = authFor(who, first);
+  const again = env.connect(who);
   again.say(sent);
   assert.deepEqual(again.last(), { t: 'no', why: 'auth' }, 'a signature used again');
   first.say(sent);
   assert.ok(first.link.ended, 'a second answer on the same connection');
 
-  const late = env.connect();
+  const late = env.connect(who);
   env.time += PHONE_LIMITS.nonceMs + 1;
-  late.say(authFor(who, late.hello));
+  late.say(authFor(who, late));
   assert.deepEqual(late.last(), { t: 'no', why: 'auth' });
 });
 
@@ -244,18 +244,18 @@ test('protocol version negotiation rejects downgraded or disjoint auth versions 
   const env = room(t);
   const who = pairDirect(env.store);
 
-  const downgraded = env.connect();
-  downgraded.say({ ...authFor(who, downgraded.hello), v: MIN_PHONE_PROTOCOL - 1 });
+  const downgraded = env.connect(who);
+  downgraded.say({ ...authFor(who, downgraded), v: MIN_PHONE_PROTOCOL - 1 });
   assert.deepEqual(downgraded.last(), { t: 'bye', why: 'version' });
   assert.ok(downgraded.link.ended);
 
-  const futureOnly = env.connect();
-  futureOnly.say({ ...authFor(who, futureOnly.hello), v: PHONE_PROTOCOL + 2, minV: PHONE_PROTOCOL + 1 });
+  const futureOnly = env.connect(who);
+  futureOnly.say({ ...authFor(who, futureOnly), v: PHONE_PROTOCOL + 2, minV: PHONE_PROTOCOL + 1 });
   assert.deepEqual(futureOnly.last(), { t: 'bye', why: 'version' });
   assert.ok(futureOnly.link.ended);
 
-  const compatible = env.connect();
-  compatible.say({ ...authFor(who, compatible.hello), v: PHONE_PROTOCOL + 1, minV: MIN_PHONE_PROTOCOL });
+  const compatible = env.connect(who);
+  compatible.say({ ...authFor(who, compatible), v: PHONE_PROTOCOL + 1, minV: MIN_PHONE_PROTOCOL });
   assert.equal(compatible.last().t, 'welcome');
   assert.equal(compatible.last().v, PHONE_PROTOCOL);
 });
@@ -297,7 +297,7 @@ test('a removed phone is closed at once, and hears only that when it comes back'
 test('when nothing can be opened an unknown phone is not told it was removed', (t) => {
   const env = room(t);
   env.sealing = false;
-  const phone = env.signIn({ ...phoneKey(), id: 'unknown-device' });
+  const phone = env.signIn({ id: 'unknown-device' });
   assert.deepEqual(phone.last(), { t: 'no', why: 'auth' });
 });
 
@@ -315,14 +315,14 @@ test('an address gets 20 new connections a minute', (t) => {
 test('after 5 failed tries an address waits a minute', (t) => {
   const env = room(t);
   const who = pairDirect(env.store);
-  const held = env.connect();
+  const held = env.connect(who);
   for (let i = 0; i < PHONE_LIMITS.failedTries; i++) {
     assert.equal(env.sessions.admit('10.0.0.2'), true);
-    const phone = env.connect();
-    phone.say(authFor({ ...phoneKey(), id: who.id }, phone.hello));
+    const phone = env.connect(who);
+    phone.say(authFor(who, { ...phone, handshakeHash: randomBytes(64) }));
   }
   assert.equal(env.sessions.admit('10.0.0.2'), false);
-  held.say(authFor(who, held.hello));
+  held.say(authFor(who, held));
   assert.deepEqual(held.types(), ['hello'], 'a connection opened before the wait gets no try either');
   assert.ok(held.link.ended);
   assert.equal(env.sessions.admit('10.0.0.3'), true);
@@ -352,9 +352,6 @@ test('a phone that pairs again with its key replaces its old connection, not rem
   pairDirect(env.store, who);
   assert.deepEqual(old.last(), { t: 'bye', why: 'replaced' });
   assert.ok(old.link.ended);
-});
-  assert.ok(old.link.ended);
-  assert.equal(next.last().t, 'welcome');
 });
 
 test('ending says why to every phone that signed in', (t) => {
