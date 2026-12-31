@@ -25,6 +25,9 @@ export const ADMISSION = {
   registrationsPerAddressPerDay: 20,
   registrationsPerNetworkPerDay: 40,
   framesPerRoutePerDay: 20_000,
+  /** Frames both ways. Five phones and pairing together stay under the route's, so none locks out the others. */
+  framesPerPhonePerDay: 3_500,
+  framesPerPairingPerDay: 500,
   requestsPerDay: 100_000,
   rowsPerDay: 100_000,
   warnAtPercent: [50, 75, 90],
@@ -35,7 +38,9 @@ export const ADMISSION = {
   /** Cloudflare counts this many incoming WebSocket messages as one object request. */
   messagesPerRequest: 20,
   /** A route writes down its frames in steps of so many, one row each. */
-  framesPerCount: 500
+  framesPerCount: 500,
+  /** The same for the frames of one channel. */
+  channelFramesPerCount: 100
 } as const;
 
 const SECOND_MS = 1_000;
@@ -71,6 +76,8 @@ export interface AdmissionLimits {
   /** Per IPv6 /48. */
   registrationsPerNetworkPerDay: number;
   framesPerRoutePerDay: number;
+  framesPerPhonePerDay: number;
+  framesPerPairingPerDay: number;
   requestsPerDay: number;
   rowsPerDay: number;
 }
@@ -89,6 +96,8 @@ interface ChannelCounts {
   startedAt: number;
   minute: number;
   today: number;
+  /** Frames today, both ways. Absent in counts stored before there was a cap. */
+  frames?: number;
 }
 
 /** What one route has used. Kept as a single row, so that counting a handshake writes one. */
@@ -129,6 +138,8 @@ export function readLimits(vars: {
   REGISTRATION_DAILY_LIMIT_PER_ADDRESS?: string;
   REGISTRATION_DAILY_LIMIT_PER_IPV6_48?: string;
   ROUTE_DAILY_FRAME_LIMIT?: string;
+  PHONE_DAILY_FRAME_LIMIT?: string;
+  PAIRING_DAILY_FRAME_LIMIT?: string;
   DAILY_REQUEST_ALLOWANCE?: string;
   DAILY_ROWS_WRITTEN_ALLOWANCE?: string;
 }): AdmissionLimits {
@@ -142,6 +153,8 @@ export function readLimits(vars: {
       vars.REGISTRATION_DAILY_LIMIT_PER_IPV6_48, 1, ADMISSION.registrationsPerNetworkPerDay
     ),
     framesPerRoutePerDay: wholeNumber(vars.ROUTE_DAILY_FRAME_LIMIT, 1, ADMISSION.framesPerRoutePerDay),
+    framesPerPhonePerDay: wholeNumber(vars.PHONE_DAILY_FRAME_LIMIT, 1, ADMISSION.framesPerPhonePerDay),
+    framesPerPairingPerDay: wholeNumber(vars.PAIRING_DAILY_FRAME_LIMIT, 1, ADMISSION.framesPerPairingPerDay),
     requestsPerDay: wholeNumber(vars.DAILY_REQUEST_ALLOWANCE, 1, ADMISSION.requestsPerDay),
     rowsPerDay: wholeNumber(vars.DAILY_ROWS_WRITTEN_ALLOWANCE, 1, ADMISSION.rowsPerDay)
   };
@@ -203,7 +216,7 @@ function countsAt(counts: RouteCounts, now: number): RouteCounts {
   const day = utcDay(now);
   if (counts.day === day) return counts;
   const running = counts.channels.filter((c) => now >= c.startedAt && now < c.startedAt + MINUTE_MS);
-  return { day, changes: 0, frames: 0, channels: running.map((c) => ({ ...c, today: 0 })) };
+  return { day, changes: 0, frames: 0, channels: running.map((c) => ({ ...c, today: 0, frames: 0 })) };
 }
 
 /** Counts a handshake of a channel, or refuses it and counts nothing. */
@@ -227,8 +240,7 @@ export function takeHandshake(
   const running = now >= own.startedAt && now < own.startedAt + MINUTE_MS;
   if (running && own.minute >= limit.perMinute) return refuse(secondsUntil(own.startedAt + MINUTE_MS, now));
   const taken: ChannelCounts = {
-    role,
-    channelId,
+    ...own,
     startedAt: running ? own.startedAt : now,
     minute: running ? own.minute + 1 : 1,
     today: own.today + 1
@@ -253,6 +265,34 @@ export function takeFrames(before: RouteCounts, frames: number, now: number): Ro
 /** Once a route has used its frames, nothing of it may connect until the next UTC day. */
 export function frameRefusal(counts: RouteCounts, limits: AdmissionLimits, now: number): Refusal | null {
   if (countsAt(counts, now).frames < limits.framesPerRoutePerDay) return null;
+  return { status: 429, error: 'route_frame_limit', retryAfterSec: secondsToNextDay(now) };
+}
+
+/** Counts frames of one phone or of pairing, whichever end sent them. */
+export function takeChannelFrames(
+  before: RouteCounts,
+  role: 'pair' | 'phone',
+  channelId: string,
+  frames: number,
+  now: number
+): RouteCounts {
+  const counts = countsAt(before, now);
+  const own = counts.channels.find((c) => c.channelId === channelId) ?? { role, channelId, startedAt: now, minute: 0, today: 0 };
+  const taken: ChannelCounts = { ...own, frames: (own.frames ?? 0) + frames };
+  return { ...counts, channels: [...counts.channels.filter((c) => c !== own), taken] };
+}
+
+/** Once a phone, or pairing, has used its frames, it alone gets no ticket or connection until the next UTC day. */
+export function channelFrameRefusal(
+  counts: RouteCounts,
+  limits: AdmissionLimits,
+  role: 'desktop' | 'pair' | 'phone',
+  channelId: string,
+  now: number
+): Refusal | null {
+  if (role === 'desktop') return null;
+  const used = countsAt(counts, now).channels.find((c) => c.channelId === channelId)?.frames ?? 0;
+  if (used < (role === 'pair' ? limits.framesPerPairingPerDay : limits.framesPerPhonePerDay)) return null;
   return { status: 429, error: 'route_frame_limit', retryAfterSec: secondsToNextDay(now) };
 }
 

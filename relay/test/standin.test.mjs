@@ -867,6 +867,54 @@ test('standin.mjs caps the frames of a route per day like the Worker', async (t)
   }
 });
 
+test('standin.mjs caps the frames of a channel per day, both ways, and leaves the others alone, like the Worker', async () => {
+  const relay = await startStandinRelay({ allowedPwaOrigin: ALLOWED_PWA_ORIGIN, limits: { framesPerPhonePerDay: 20, framesPerPairingPerDay: 10 } });
+  const sockets = [];
+  const reg = await (await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' })).json();
+  const mint = (role, channelId, token = reg.desktopToken) => fetch(`${relay.relayOrigin}/v1/tickets`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ routeId: reg.routeId, role, channelId })
+  });
+  const connect = async (role, ticket) => {
+    const url = `${relay.relayOrigin.replace('http', 'ws')}/v1/ws/${role === 'desktop' ? 'desktop' : 'phone'}?route=${reg.routeId}`;
+    const client = await openRawWs(url, role === 'desktop'
+      ? { headers: { Authorization: `Bearer ${ticket}` } }
+      : { protocols: [RELAY_SUBPROTOCOL, `ticket.${ticket}`], headers: { Origin: ALLOWED_PWA_ORIGIN } });
+    sockets.push(client);
+    return client;
+  };
+  try {
+    const desktop = await connect('desktop', (await (await mint('desktop')).json()).ticket);
+    const other = await connect('phone', (await (await mint('phone', 'p2')).json()).ticket);
+    const { connection: otherConnection } = nextIs(await desktop.nextMessage(), 'p2', 'open');
+    for (const [role, channelId, cap] of [['phone', 'p1', 20], ['pair', 'pair', 10]]) {
+      const { ticket, renewalToken } = await (await mint(role, channelId)).json();
+      const own = await connect(role, ticket);
+      const { connection } = nextIs(await desktop.nextMessage(), channelId, 'open');
+      for (let i = 0; i < cap / 2; i++) {
+        own.send(Buffer.from([1]));
+        assert.equal(decodeRelayFrame(await desktop.nextMessage()).kind, 'data');
+        desktop.send(encodeRelayFrame({ channelId, connection, kind: 'data', payload: new Uint8Array([2]) }));
+      }
+      assert.equal((await own.waitForClose()).code, 4029);
+      nextIs(await desktop.nextMessage(), channelId, 'close');
+      await assert.rejects(connect(role, ticket), { statusCode: 429 });
+      for (const token of [reg.desktopToken, renewalToken].filter(Boolean)) {
+        const refused = await mint(role, channelId, token);
+        assert.deepEqual([refused.status, (await refused.json()).error], [429, 'route_frame_limit']);
+        assert.ok(Number(refused.headers.get('retry-after')) > 0);
+      }
+    }
+    desktop.send(encodeRelayFrame({ channelId: 'p2', connection: otherConnection, kind: 'data', payload: new Uint8Array([3]) }));
+    assert.deepEqual(Array.from(await other.nextMessage()), [3]);
+    assert.equal(desktop.closedInfo, null);
+  } finally {
+    for (const { ws } of sockets) ws.terminate();
+    await relay.close();
+  }
+});
+
 test('standin.mjs closes the phones of a desktop that went away, but not of one that reconnected, like the Worker', async () => {
   const relay = await startStandinRelay({ allowedPwaOrigin: ALLOWED_PWA_ORIGIN });
   const sockets = [];

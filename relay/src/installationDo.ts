@@ -15,12 +15,14 @@ import {
   NO_COUNTS,
   type Refusal,
   type RouteCounts,
+  channelFrameRefusal,
   extendedExpiry,
   frameRefusal,
   nextExpiryCheck,
   readLimits,
   socketRefusal,
   takeChange,
+  takeChannelFrames,
   takeFrames,
   takeHandshake
 } from './admission';
@@ -113,6 +115,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
    * on average every frame then counts for one, however short the wakes.
    */
   private framesToCount = 1 + Math.floor(Math.random() * ADMISSION.framesPerCount);
+  /** The same for each phone and for pairing, 100 at a time. */
+  private channelFramesToCount = new Map<string, number>();
   private rateWindows = new Map<WebSocket, { sec: number; count: number }>();
 
   constructor(ctx: DurableObjectState, env: RelayEnv) {
@@ -362,6 +366,11 @@ export class InstallationDO extends DurableObject<RelayEnv> {
           emitMetric('kill_switch_blocked', { role: 'pair', outcome: 'rejected', reason: 'kill_switch' });
           return jsonResponse({ error: 'pairing_disabled' }, 503);
         }
+        const capped = channelFrameRefusal(this.readCounts(), readLimits(this.env), 'pair', PAIR_CHANNEL_ID, now);
+        if (capped) {
+          emitMetric('ticket_mint', { role: 'pair', outcome: 'rejected', reason: capped.error });
+          return refusalResponse(capped);
+        }
         const signed = await signTicket(this.env.TICKET_SIGNING_KEY, {
           routeId,
           role: 'pair',
@@ -394,6 +403,11 @@ export class InstallationDO extends DurableObject<RelayEnv> {
         if (existing.revoked !== 0) {
           emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_revoked' });
           return jsonResponse({ error: 'channel_revoked' }, 403);
+        }
+        const capped = channelFrameRefusal(this.readCounts(), readLimits(this.env), 'phone', channelId, now);
+        if (capped) {
+          emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: capped.error });
+          return refusalResponse(capped);
         }
         if (body.renewalTokenHash && body.renewalTokenHash !== existing.renewal_token_hash) {
           const refusal = this.refuseChange();
@@ -471,7 +485,9 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     }
 
     // A browser can't read why a handshake was refused, but it can read this.
-    const refusal = frameRefusal(this.readCounts(), readLimits(this.env), now);
+    const counts = this.readCounts();
+    const limits = readLimits(this.env);
+    const refusal = frameRefusal(counts, limits, now) ?? channelFrameRefusal(counts, limits, 'phone', channelId, now);
     if (refusal) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
       return refusalResponse(refusal);
@@ -674,8 +690,10 @@ export class InstallationDO extends DurableObject<RelayEnv> {
   private refuseConnection(role: TicketRole, channelId: string): Refusal | null {
     const counts = this.readCounts();
     const now = Date.now();
+    const limits = readLimits(this.env);
     const refusal =
-      frameRefusal(counts, readLimits(this.env), now) ??
+      frameRefusal(counts, limits, now) ??
+      channelFrameRefusal(counts, limits, role, channelId, now) ??
       socketRefusal(role, this.ctx.getWebSockets(`ch:${channelId}`).length);
     if (refusal) return refusal;
     const taken = takeHandshake(counts, role, channelId, now);
@@ -701,6 +719,21 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     return false;
   }
 
+  /** Counts a frame from or to a phone or pairing. False when it used up that channel's day, and closed it alone. */
+  private countChannelFrame(ws: WebSocket, role: 'pair' | 'phone', channelId: string): boolean {
+    const step = ADMISSION.channelFramesPerCount;
+    const left = (this.channelFramesToCount.get(channelId) ?? 1 + Math.floor(Math.random() * step)) - 1;
+    this.channelFramesToCount.set(channelId, left > 0 ? left : step);
+    if (left > 0) return true;
+    const now = Date.now();
+    const counts = takeChannelFrames(this.readCounts(), role, channelId, step, now);
+    this.writeCounts(counts);
+    if (!channelFrameRefusal(counts, readLimits(this.env), role, channelId, now)) return true;
+    emitMetric('channel_frame_limit', { role, outcome: 'rejected' });
+    this.dropSocket(ws, channelId, role, 4029, 'daily frame limit');
+    return false;
+  }
+
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (sampled(MESSAGES_PER_SAMPLE)) {
       reportSample(this.env, this.ctx, 'object');
@@ -714,6 +747,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     // Superseded, dropped or revoked, with frames still on their way.
     if (this.socketsByChannel.get(att.channelId) !== ws) return;
     if (!this.countFrame()) return;
+    if (att.role !== 'desktop' && !this.countChannelFrame(ws, att.role, att.channelId)) return;
 
     if (typeof message === 'string') {
       this.dropSocket(ws, att.channelId, att.role, 1003, 'binary frames required');
@@ -770,6 +804,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     }
 
     const targetRole = targetAtt.role;
+    if (targetRole === 'desktop' || !this.countChannelFrame(targetWs, targetRole, frame.channelId)) return;
 
     if (frame.kind === 'data') {
       this.safeSend(targetWs, frame.channelId, targetRole, frame.payload ?? new Uint8Array(0));

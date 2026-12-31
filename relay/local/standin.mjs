@@ -30,6 +30,7 @@ const {
   NO_COUNTS,
   PAIRING_DISABLED,
   addressBucket,
+  channelFrameRefusal,
   decideRegistration,
   extendedExpiry,
   frameRefusal,
@@ -38,6 +39,7 @@ const {
   readLimits,
   socketRefusal,
   takeChange,
+  takeChannelFrames,
   takeFrames,
   takeHandshake,
   usedPercent,
@@ -290,7 +292,10 @@ export async function startStandinRelay(options = {}) {
   /** The refusal for one socket too many on this channel, or null with the handshake counted. */
   function refuseConnection(inst, role, channelId) {
     const ownSockets = [...inst.sockets].filter((ws) => socketMeta.get(ws).channelId === channelId).length;
-    const refusal = frameRefusal(inst.counts, limits, Date.now()) ?? socketRefusal(role, ownSockets);
+    const refusal =
+      frameRefusal(inst.counts, limits, Date.now()) ??
+      channelFrameRefusal(inst.counts, limits, role, channelId, Date.now()) ??
+      socketRefusal(role, ownSockets);
     if (refusal) return refusal;
     const taken = takeHandshake(inst.counts, role, channelId, Date.now());
     if (!taken.ok) return taken.refusal;
@@ -308,6 +313,16 @@ export async function startStandinRelay(options = {}) {
     for (const ws of inst.socketsByChannel.values()) closeSocketSafely(ws, 4029, 'daily frame limit');
     inst.socketsByChannel.clear();
     emitMetric('route_frame_limit', { outcome: 'rejected', closedCount });
+    return false;
+  }
+
+  /** Counts a frame from or to a phone or pairing, by itself too. False when it used up that channel's day, and closed it alone. */
+  function countChannelFrame(inst, ws, role, channelId) {
+    noteUse(0, 0, 1 / ADMISSION.channelFramesPerCount);
+    inst.counts = takeChannelFrames(inst.counts, role, channelId, 1, Date.now());
+    if (!channelFrameRefusal(inst.counts, limits, role, channelId, Date.now())) return true;
+    emitMetric('channel_frame_limit', { role, outcome: 'rejected' });
+    dropSocket(inst, ws, channelId, role, 4029, 'daily frame limit');
     return false;
   }
 
@@ -738,6 +753,12 @@ export async function startStandinRelay(options = {}) {
       }
 
       if (role === 'pair') {
+        const capped = channelFrameRefusal(inst.counts, limits, 'pair', PAIR_CHANNEL_ID, now);
+        if (capped) {
+          emitMetric('ticket_mint', { role: 'pair', outcome: 'rejected', reason: capped.error });
+          sendRefusal(res, capped, cors);
+          return;
+        }
         const signed = signTicket({
           routeId,
           role: 'pair',
@@ -766,6 +787,12 @@ export async function startStandinRelay(options = {}) {
         if (existing.revoked) {
           emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_revoked' });
           sendJson(res, 403, { error: 'channel_revoked' }, cors);
+          return;
+        }
+        const capped = channelFrameRefusal(inst.counts, limits, 'phone', channelId, now);
+        if (capped) {
+          emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: capped.error });
+          sendRefusal(res, capped, cors);
           return;
         }
         if (typeof body.renewalTokenHash === 'string' && body.renewalTokenHash !== existing.renewalTokenHash) {
@@ -854,7 +881,8 @@ export async function startStandinRelay(options = {}) {
       return;
     }
 
-    const refusal = frameRefusal(inst.counts, limits, now);
+    const refusal =
+      frameRefusal(inst.counts, limits, now) ?? channelFrameRefusal(inst.counts, limits, 'phone', channelId, now);
     if (refusal) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
       sendRefusal(res, refusal, cors);
@@ -1021,6 +1049,7 @@ export async function startStandinRelay(options = {}) {
         return;
       }
       if (!countFrame(inst)) return;
+      if (role !== 'desktop' && !countChannelFrame(inst, ws, role, channelId)) return;
 
       const bytes = toUint8Array(raw);
       if (bytes.byteLength === 0 || bytes.byteLength > PHONE_LIMITS.relayFrameBytes) {
@@ -1068,6 +1097,7 @@ export async function startStandinRelay(options = {}) {
         return;
       }
       const targetRole = targetMeta.role;
+      if (!countChannelFrame(inst, targetWs, targetRole, frame.channelId)) return;
 
       if (frame.kind === 'data') {
         const payload = frame.payload ?? new Uint8Array(0);

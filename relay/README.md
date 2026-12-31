@@ -61,6 +61,8 @@ The vars are in `wrangler.toml`. Change them under `[env.<name>.vars]`, then dep
 | `REGISTRATION_DAILY_LIMIT_PER_ADDRESS` | 20 | New desktops per UTC day from one address. |
 | `REGISTRATION_DAILY_LIMIT_PER_IPV6_48` | 40 | New desktops per UTC day from one IPv6 `/48`, all its addresses together. |
 | `ROUTE_DAILY_FRAME_LIMIT` | 20000 | Frames per UTC day of one desktop and its phones together. About 500 is an ordinary day. |
+| `PHONE_DAILY_FRAME_LIMIT` | 3500 | Frames per UTC day of one phone, to and from it. |
+| `PAIRING_DAILY_FRAME_LIMIT` | 500 | Frames per UTC day of a desktop's pairing, to and from it. |
 | `DAILY_REQUEST_ALLOWANCE` | 100000 | The day's requests the warnings are measured against. |
 | `DAILY_ROWS_WRITTEN_ALLOWANCE` | 100000 | The day's rows written the warnings are measured against. |
 | `PAIRING_KILL_SWITCH` | `false` | See [Kill switch](#kill-switch). |
@@ -78,6 +80,10 @@ The other limits are in `src/admission.ts`:
 - 6 sockets for pairing and for each phone, closing ones included. The desktop has no socket cap, so it can always replace its own.
 - A registration lasts 180 days from the last time its desktop asked for a ticket, which it does each time it connects. The relay writes that down at most once a day. A paired phone has no expiry of its own. A day after a registration expires, the relay deletes all it stored for it. While a socket is open it waits, and looks again each week.
 - Frames are counted 500 at a time from a random start, so the limit is approximate. At the limit, that desktop's and its phones' sockets close with code 4029. Until 00:00 UTC, new connections and phone tickets get `route_frame_limit` (429). Revoking a phone and resetting still work. Other desktops are not affected.
+- Frames of each phone and of pairing are counted too, 100 at a time. At its limit, only that phone's or pairing's socket closes with code 4029. Only its connections and tickets get `route_frame_limit`, until 00:00 UTC. The desktop and the others stay connected.
+- Keep five times `PHONE_DAILY_FRAME_LIMIT` plus `PAIRING_DAILY_FRAME_LIMIT` below `ROUTE_DAILY_FRAME_LIMIT`. Otherwise phones can use up the route's day for everyone on it.
+- Removing a phone or resetting does not give its channel new frames. A phone paired anew is a new channel with its own 3500. Only the desktop can make one, at most 50 a day, so a phone can't do it alone. Someone who keeps pairing an abusive phone again can still reach the route's limit.
+- Anyone with a valid invitation can use up pairing's 500. Then nobody can pair until 00:00 UTC. Paired phones keep working.
 - When a desktop's socket goes, its phones' and pairing sockets close with code 4005. Phones then show that they can't reach the computer, and try again after a wait. A desktop that replaces its own socket keeps its phones.
 - 50 changes a day per route: new phones, new renewal hashes and resets. Revoking a phone always works.
 
