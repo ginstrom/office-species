@@ -5,6 +5,7 @@ on:
     paths:
       - 'relay/**'
       - 'src/shared/phone/relayProtocol.ts'
+      - 'src/shared/phone/noise.ts'
       - 'src/shared/phone/limits.ts'
       - '.github/workflows/relay-ci.yml'
   push:
@@ -12,6 +13,7 @@ on:
     paths:
       - 'relay/**'
       - 'src/shared/phone/relayProtocol.ts'
+      - 'src/shared/phone/noise.ts'
       - 'src/shared/phone/limits.ts'
       - '.github/workflows/relay-ci.yml'
   workflow_dispatch:
@@ -37,7 +39,13 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: relay/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            relay/package-lock.json
+      - name: Install root shared dependencies
+        working-directory: .
+        run: npm ci --ignore-scripts
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run build:feasibility
       - run: npm test

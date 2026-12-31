@@ -97,9 +97,7 @@ async function main(): Promise<void> {
     appendLog('QR invitation ready; tap Connect to pair');
   } else if (existingPairing) {
     appendLog('Restored paired device from IndexedDB; reconnecting with Noise KK');
-    void client.connectPaired().catch((err) => {
-      appendLog(`Auto-reconnect failed: ${err instanceof Error ? err.message : 'unknown'}`);
-    });
+    void client.startAutoConnect();
   }
 
   btnConnectInvite.addEventListener('click', async () => {

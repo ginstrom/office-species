@@ -293,6 +293,7 @@ export class FeasibilityPhoneClient {
   private activeTicket: { ticket: string; expiresAt: number } | null = null;
   private autoReconnect = false;
   private manualDisconnect = false;
+  private connecting = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private echoSeq = 0;
 
@@ -569,163 +570,177 @@ export class FeasibilityPhoneClient {
 
     await this.disconnect(false);
     this.manualDisconnect = false;
+    this.connecting = true;
     this.updateState({ phase: 'connecting', lastError: null, nextRetryMs: null });
 
-    const pairing = this.pairing;
-    const desktopPub = decodeBase64UrlExact(pairing.desktopPublicKeyB64u, 32);
-    const devicePub = decodeBase64UrlExact(pairing.devicePublicKeyB64u, 32);
-    const deviceSec = decodeBase64UrlExact(pairing.deviceSecretKeyB64u, 32);
-    if (!desktopPub || !devicePub || !deviceSec) {
-      throw new Error('Corrupt stored device keys');
-    }
-    const localStatic: NoiseKeyPair = { publicKey: devicePub, secretKey: deviceSec };
-
-    let ticket = initialTicket;
-    let expiresAt = initialExpiresAt;
-    if (!ticket || !expiresAt || expiresAt - Date.now() < 10_000) {
-      if (this.activeTicket && this.activeTicket.expiresAt - Date.now() >= 10_000) {
-        ticket = this.activeTicket.ticket;
-        expiresAt = this.activeTicket.expiresAt;
-      } else {
-        const renewed = await this.renewPhoneTicket(pairing);
-        ticket = renewed.ticket;
-        expiresAt = renewed.expiresAt;
+    try {
+      const pairing = this.pairing;
+      const desktopPub = decodeBase64UrlExact(pairing.desktopPublicKeyB64u, 32);
+      const devicePub = decodeBase64UrlExact(pairing.devicePublicKeyB64u, 32);
+      const deviceSec = decodeBase64UrlExact(pairing.deviceSecretKeyB64u, 32);
+      if (!desktopPub || !devicePub || !deviceSec) {
+        throw new Error('Corrupt stored device keys');
       }
-    }
-    this.activeTicket = { ticket, expiresAt };
+      const localStatic: NoiseKeyPair = { publicKey: devicePub, secretKey: deviceSec };
 
-    const hs = createSessionHandshake({
-      role: 'phone',
-      protocolVersion: RELAY_PROTOCOL_VERSION,
-      routeId: pairing.routeId,
-      channelId: pairing.channelId,
-      localStatic,
-      remoteStaticPublicKey: desktopPub
-    });
-
-    const wsUrl = `${toWsOrigin(this.relayOrigin)}/v1/ws/phone?route=${encodeURIComponent(pairing.routeId)}`;
-    const ws = this.createWebSocket(wsUrl, [RELAY_SUBPROTOCOL, `ticket.${ticket}`]);
-    ws.binaryType = 'arraybuffer';
-    this.ws = ws;
-
-    return new Promise((resolve, reject) => {
-      let handshakeDone = false;
-      const timer = setTimeout(() => {
-        if (!handshakeDone) {
-          hs.destroy();
-          try {
-            ws.close(1000, 'kk handshake timeout');
-          } catch {
-            // ignore
-          }
-          reject(new Error('Noise KK handshake timed out'));
+      let ticket = initialTicket;
+      let expiresAt = initialExpiresAt;
+      if (!ticket || !expiresAt || expiresAt - Date.now() < 10_000) {
+        if (this.activeTicket && this.activeTicket.expiresAt - Date.now() >= 10_000) {
+          ticket = this.activeTicket.ticket;
+          expiresAt = this.activeTicket.expiresAt;
+        } else {
+          const renewed = await this.renewPhoneTicket(pairing);
+          ticket = renewed.ticket;
+          expiresAt = renewed.expiresAt;
         }
-      }, 15_000);
+      }
+      if (this.manualDisconnect) {
+        throw new Error('Disconnected');
+      }
+      this.activeTicket = { ticket, expiresAt };
 
-      const failHandshake = (err: Error) => {
-        if (handshakeDone) return;
-        handshakeDone = true;
-        clearTimeout(timer);
-        hs.destroy();
-        this.updateState({ phase: 'error', lastError: err.message });
-        reject(err);
-      };
-
-      ws.addEventListener('open', () => {
-        if (this.ws !== ws) return;
-        try {
-          if (ws.protocol && ws.protocol !== RELAY_SUBPROTOCOL) {
-            failHandshake(new Error(`Unexpected subprotocol: ${ws.protocol}`));
-            return;
-          }
-          const hello = textEncoder.encode(
-            JSON.stringify({ type: 'hello', protocolVersion: RELAY_PROTOCOL_VERSION })
-          );
-          ws.send(hs.writeMessage(hello));
-          this.log('WebSocket open; sent Noise KK message 1');
-        } catch (err) {
-          failHandshake(err instanceof Error ? err : new Error('Failed to send KK msg1'));
-        }
+      const hs = createSessionHandshake({
+        role: 'phone',
+        protocolVersion: RELAY_PROTOCOL_VERSION,
+        routeId: pairing.routeId,
+        channelId: pairing.channelId,
+        localStatic,
+        remoteStaticPublicKey: desktopPub
       });
 
-      ws.addEventListener('message', async (ev) => {
-        if (this.ws !== ws) return;
-        if (typeof ev.data === 'string') {
-          if (ev.data === RELAY_HEARTBEAT_PONG) {
-            const pending = this.pendingPings.shift();
-            if (pending) {
-              clearTimeout(pending.timer);
-              const rttMs = Math.max(0, Math.round((perfNow() - pending.sentAtPerf) * 10) / 10);
-              const pongCount = this.state.pongCount + 1;
-              this.updateState({ pongCount, lastPingRttMs: rttMs });
-              this.log(`Edge pong received (rtt=${rttMs}ms)`);
-              pending.resolve({ rttMs, pongCount });
+      const wsUrl = `${toWsOrigin(this.relayOrigin)}/v1/ws/phone?route=${encodeURIComponent(pairing.routeId)}`;
+      const ws = this.createWebSocket(wsUrl, [RELAY_SUBPROTOCOL, `ticket.${ticket}`]);
+      ws.binaryType = 'arraybuffer';
+      this.ws = ws;
+
+      return await new Promise<{ verificationCode: string }>((resolve, reject) => {
+        let handshakeDone = false;
+        const timer = setTimeout(() => {
+          if (!handshakeDone) {
+            hs.destroy();
+            try {
+              ws.close(1000, 'kk handshake timeout');
+            } catch {
+              // ignore
             }
+            reject(new Error('Noise KK handshake timed out'));
           }
-          return;
-        }
+        }, 15_000);
 
-        const bytes = await toUint8Array(ev.data);
-        if (!bytes) return;
+        const failHandshake = (err: Error) => {
+          if (handshakeDone) return;
+          handshakeDone = true;
+          clearTimeout(timer);
+          hs.destroy();
+          this.updateState({ phase: 'error', lastError: err.message });
+          reject(err);
+        };
 
-        if (!handshakeDone) {
+        ws.addEventListener('open', () => {
+          if (this.ws !== ws) return;
           try {
-            const payload = hs.readMessage(bytes);
-            if (payload.byteLength > 0) {
-              const welcome = JSON.parse(textDecoder.decode(payload)) as { protocolVersion?: number };
-              if (welcome.protocolVersion !== undefined && welcome.protocolVersion !== RELAY_PROTOCOL_VERSION) {
-                throw new Error('Incompatible desktop protocol version');
+            if (ws.protocol && ws.protocol !== RELAY_SUBPROTOCOL) {
+              failHandshake(new Error(`Unexpected subprotocol: ${ws.protocol}`));
+              return;
+            }
+            const hello = textEncoder.encode(
+              JSON.stringify({ type: 'hello', protocolVersion: RELAY_PROTOCOL_VERSION })
+            );
+            ws.send(hs.writeMessage(hello));
+            this.log('WebSocket open; sent Noise KK message 1');
+          } catch (err) {
+            failHandshake(err instanceof Error ? err : new Error('Failed to send KK msg1'));
+          }
+        });
+
+        ws.addEventListener('message', async (ev) => {
+          if (this.ws !== ws) return;
+          if (typeof ev.data === 'string') {
+            if (ev.data === RELAY_HEARTBEAT_PONG) {
+              const pending = this.pendingPings.shift();
+              if (pending) {
+                clearTimeout(pending.timer);
+                const rttMs = Math.max(0, Math.round((perfNow() - pending.sentAtPerf) * 10) / 10);
+                const pongCount = this.state.pongCount + 1;
+                this.updateState({ pongCount, lastPingRttMs: rttMs });
+                this.log(`Edge pong received (rtt=${rttMs}ms)`);
+                pending.resolve({ rttMs, pongCount });
               }
             }
-            const session = hs.split();
-            this.session = session;
-            handshakeDone = true;
-            clearTimeout(timer);
-            const code = session.verificationCode();
-            this.updateState({
-              phase: 'connected',
-              paired: true,
-              sessionVerificationCode: code,
-              reconnectAttempt: 0,
-              nextRetryMs: null,
-              lastError: null
-            });
-            this.log(`Noise KK session established (code=${code})`);
-            resolve({ verificationCode: code });
-          } catch (err) {
-            failHandshake(err instanceof Error ? err : new Error('Noise KK handshake failed'));
+            return;
           }
-          return;
-        }
 
-        this.handleSessionMessage(bytes);
-      });
+          const bytes = await toUint8Array(ev.data);
+          if (!bytes) return;
 
-      ws.addEventListener('close', (ev) => {
-        if (this.ws !== ws) return;
-        this.ws = null;
-        this.clearSessionAndPending('Socket closed');
-        const code = ev.code ?? 1006;
-        if (!handshakeDone) {
-          failHandshake(new Error(`WebSocket closed during handshake (${code})`));
+          if (!handshakeDone) {
+            try {
+              const payload = hs.readMessage(bytes);
+              if (payload.byteLength > 0) {
+                const welcome = JSON.parse(textDecoder.decode(payload)) as { protocolVersion?: number };
+                if (welcome.protocolVersion !== undefined && welcome.protocolVersion !== RELAY_PROTOCOL_VERSION) {
+                  throw new Error('Incompatible desktop protocol version');
+                }
+              }
+              const session = hs.split();
+              this.session = session;
+              handshakeDone = true;
+              clearTimeout(timer);
+              const code = session.verificationCode();
+              this.updateState({
+                phase: 'connected',
+                paired: true,
+                sessionVerificationCode: code,
+                reconnectAttempt: 0,
+                nextRetryMs: null,
+                lastError: null
+              });
+              this.log(`Noise KK session established (code=${code})`);
+              resolve({ verificationCode: code });
+            } catch (err) {
+              failHandshake(err instanceof Error ? err : new Error('Noise KK handshake failed'));
+            }
+            return;
+          }
+
+          this.handleSessionMessage(bytes);
+        });
+
+        ws.addEventListener('close', (ev) => {
+          if (this.ws !== ws) return;
+          this.ws = null;
+          this.clearSessionAndPending('Socket closed');
+          const code = ev.code ?? 1006;
+          if (!handshakeDone) {
+            failHandshake(new Error(`WebSocket closed during handshake (${code})`));
+            if (!this.manualDisconnect && this.autoReconnect) {
+              this.scheduleReconnect();
+            }
+            return;
+          }
+          this.log(`WebSocket closed (code=${code})`);
           if (!this.manualDisconnect && this.autoReconnect) {
             this.scheduleReconnect();
+          } else {
+            this.updateState({ phase: 'disconnected' });
           }
-          return;
-        }
-        this.log(`WebSocket closed (code=${code})`);
-        if (!this.manualDisconnect && this.autoReconnect) {
-          this.scheduleReconnect();
-        } else {
-          this.updateState({ phase: 'disconnected' });
-        }
-      });
+        });
 
-      ws.addEventListener('error', () => {
-        if (this.ws !== ws) return;
-        this.log('WebSocket transport error');
+        ws.addEventListener('error', () => {
+          if (this.ws !== ws) return;
+          this.log('WebSocket transport error');
+        });
       });
-    });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Connection failed';
+      if (!this.manualDisconnect) {
+        this.updateState({ phase: 'error', lastError: msg });
+      }
+      throw err;
+    } finally {
+      this.connecting = false;
+    }
   }
 
   private async renewPhoneTicket(
@@ -841,18 +856,30 @@ export class FeasibilityPhoneClient {
     this.log(`Visibility transition sent (visible=${visible})`);
   }
 
+  async startAutoConnect(): Promise<void> {
+    if (this.connecting) return;
+    try {
+      await this.connectPaired();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Reconnect failed';
+      if (!this.manualDisconnect) {
+        this.updateState({ phase: 'error', lastError: msg });
+        if (this.autoReconnect) {
+          this.scheduleReconnect();
+        }
+      }
+    }
+  }
+
   triggerImmediateReconnectIfNeeded(): void {
     if (this.manualDisconnect || !this.pairing) return;
-    if (this.ws && this.ws.readyState === 1) return;
+    if (this.connecting) return;
+    if (this.ws && (this.ws.readyState === 0 || this.ws.readyState === 1)) return;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    void this.connectPaired().catch(() => {
-      if (!this.manualDisconnect && this.autoReconnect) {
-        this.scheduleReconnect();
-      }
-    });
+    void this.startAutoConnect();
   }
 
   private scheduleReconnect(): void {

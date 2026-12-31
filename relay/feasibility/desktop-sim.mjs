@@ -384,6 +384,9 @@ export class DesktopSim {
         pairSession = hs.split();
         const phonePub = pairSession.remoteStaticPublicKey;
         if (!phonePub) throw new Error('Missing remote static public key');
+        if (!this.pairingSecret) throw new Error('Pairing invitation already consumed');
+        // Consume pairing secret before async mintTicket so duplicate msg1 frames cannot mint two channels.
+        this.pairingSecret = null;
 
         const code = pairSession.verificationCode();
         this.lastPairingVerificationCode = code;
@@ -409,7 +412,6 @@ export class DesktopSim {
           kind: 'data',
           payload: encryptedPaired
         });
-        this.pairingSecret = null;
         this.log('Issued encrypted phone channel credentials');
       } catch (err) {
         hs.destroy();

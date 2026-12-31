@@ -287,3 +287,179 @@ test('desktop-sim.mjs CLI runs cleanly with --help', async () => {
   assert.match(stdout, /--pwa/);
   assert.match(stdout, /--invite/);
 });
+
+test('FeasibilityPhoneClient guards in-flight connect/renew against rapid online+visibility triggers and schedules retry on renewal failure', async () => {
+  const store = new MemoryFeasibilityStore();
+  const validPub = encodeBase64Url(new Uint8Array(32).fill(3));
+  const validDevPub = encodeBase64Url(new Uint8Array(32).fill(4));
+  const validDevSec = encodeBase64Url(new Uint8Array(32).fill(5));
+  await store.savePairing({
+    schemaVersion: 1,
+    routeId: 'route_test_handoff_01',
+    desktopPublicKeyB64u: validPub,
+    channelId: 'ch_test_01',
+    devicePublicKeyB64u: validDevPub,
+    deviceSecretKeyB64u: validDevSec,
+    renewalToken: 'renew_tok_test_01',
+    relayOrigin: 'https://relay-staging.example.test',
+    pairedAt: Date.now()
+  });
+
+  let fetchCalls = 0;
+  let releaseSecondFetch = null;
+  let wsCreatedCount = 0;
+  const phases = [];
+
+  const mockFetch = async () => {
+    fetchCalls += 1;
+    if (fetchCalls === 1) {
+      return new Response(JSON.stringify({ error: 'temporary_outage' }), { status: 503 });
+    }
+    await new Promise((resolve) => {
+      releaseSecondFetch = resolve;
+    });
+    return new Response(JSON.stringify({ ticket: 'ticket.abcdefgh', expiresAt: Date.now() + 60_000 }), {
+      status: 200
+    });
+  };
+
+  const client = new FeasibilityPhoneClient({
+    relayOrigin: 'https://relay-staging.example.test',
+    store,
+    fetchFn: mockFetch,
+    createWebSocket: () => {
+      wsCreatedCount += 1;
+      const listeners = new Map();
+      return {
+        binaryType: 'arraybuffer',
+        readyState: 0, // CONNECTING
+        protocol: 'officespecies-v1',
+        send() {},
+        close() {},
+        addEventListener(type, fn) {
+          const list = listeners.get(type) ?? [];
+          list.push(fn);
+          listeners.set(type, list);
+        }
+      };
+    },
+    randomFn: () => 0,
+    onStateChange: (st) => phases.push(st.phase)
+  });
+
+  client.enableAutoReconnect(true);
+  await client.init();
+
+  // 1. Initial auto-connect fails during renewPhoneTicket -> sets error, then schedules reconnect
+  await client.startAutoConnect();
+  assert.ok(phases.includes('error'), `expected error phase, got: ${phases.join(',')}`);
+  assert.equal(client.getState().phase, 'reconnecting');
+
+  // 2. Wait for the scheduled retry (1000ms) to enter fetch #2 (in-flight renewPhoneTicket)
+  await new Promise((resolve, reject) => {
+    const deadline = setTimeout(() => reject(new Error('Timed out waiting for retry fetch')), 2500);
+    const iv = setInterval(() => {
+      if (fetchCalls >= 2) {
+        clearInterval(iv);
+        clearTimeout(deadline);
+        resolve();
+      }
+    }, 20);
+  });
+
+  // Rapid online + visibilitychange during in-flight renewal must NOT duplicate fetch
+  client.triggerImmediateReconnectIfNeeded();
+  client.triggerImmediateReconnectIfNeeded();
+  assert.equal(fetchCalls, 2);
+
+  // Release fetch #2 -> socket enters CONNECTING (readyState = 0)
+  releaseSecondFetch();
+  await new Promise((resolve, reject) => {
+    const deadline = setTimeout(() => reject(new Error('Timed out waiting for WS create')), 1000);
+    const iv = setInterval(() => {
+      if (wsCreatedCount >= 1) {
+        clearInterval(iv);
+        clearTimeout(deadline);
+        resolve();
+      }
+    }, 10);
+  });
+
+  // Rapid trigger while WS is CONNECTING (readyState === 0) must NOT duplicate socket or fetch
+  client.triggerImmediateReconnectIfNeeded();
+  assert.equal(wsCreatedCount, 1);
+  assert.equal(fetchCalls, 2);
+
+  await client.disconnect(true);
+});
+
+test('DesktopSim consumes pairingSecret before async mintTicket so duplicate msg1 cannot mint two channels', async () => {
+  const { createPairingHandshake, generateStaticKeyPair, generatePairingSecret, readyNoise } = loadTs(
+    'src/shared/phone/noise.ts'
+  );
+  const { PAIR_CHANNEL_ID, RELAY_PROTOCOL_VERSION } = loadTs('src/shared/phone/relayProtocol.ts');
+  await readyNoise();
+
+  const sim = new DesktopSim({
+    relayOrigin: 'https://relay-staging.example.test',
+    pwaOrigin: 'https://phone-staging.example.test',
+    routeId: 'route_test_pair_once',
+    desktopToken: 'desktop_tok_test_01',
+    onLog: () => {}
+  });
+  await sim.ensureInitialized();
+  sim.pairingSecret = generatePairingSecret();
+
+  let mintCalls = 0;
+  let releaseMint = null;
+  sim.mintTicket = async () => {
+    mintCalls += 1;
+    await new Promise((resolve) => {
+      releaseMint = resolve;
+    });
+    return {
+      ticket: 'ticket.phone0001',
+      expiresAt: Date.now() + 60_000,
+      renewalToken: 'renew_tok_01',
+      channelId: 'ch_single_01'
+    };
+  };
+  const outerFrames = [];
+  sim.sendOuterFrame = (frame) => {
+    outerFrames.push(frame);
+    return true;
+  };
+
+  const phoneKeys = generateStaticKeyPair();
+  const hs1 = createPairingHandshake({
+    role: 'phone',
+    protocolVersion: RELAY_PROTOCOL_VERSION,
+    routeId: sim.routeId,
+    localStatic: phoneKeys,
+    remoteStaticPublicKey: sim.desktopKeys.publicKey,
+    pairingSecret: sim.pairingSecret
+  });
+  const msg1a = hs1.writeMessage(new Uint8Array(0));
+
+  const hs2 = createPairingHandshake({
+    role: 'phone',
+    protocolVersion: RELAY_PROTOCOL_VERSION,
+    routeId: sim.routeId,
+    localStatic: phoneKeys,
+    remoteStaticPublicKey: sim.desktopKeys.publicKey,
+    pairingSecret: sim.pairingSecret
+  });
+  const msg1b = hs2.writeMessage(new Uint8Array(0));
+
+  // Fire two IKpsk1 msg1 frames back-to-back while mintTicket is suspended
+  const p1 = sim.handlePairFrame({ channelId: PAIR_CHANNEL_ID, kind: 'data', payload: msg1a });
+  const p2 = sim.handlePairFrame({ channelId: PAIR_CHANNEL_ID, kind: 'data', payload: msg1b });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(mintCalls, 1);
+  releaseMint();
+  await Promise.all([p1, p2]);
+  assert.equal(mintCalls, 1);
+  assert.equal(sim.pairedChannels.size, 1);
+  assert.ok(outerFrames.some((f) => f.kind === 'close'));
+});
+
