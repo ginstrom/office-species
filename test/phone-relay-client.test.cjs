@@ -624,6 +624,9 @@ function lateDesktopFrame({ renumber = false } = {}) {
       const ws = new WebSocket(url, { headers, perMessageDeflate: false, autoPong: false });
       ws.binaryType = 'arraybuffer';
       const send = ws.send.bind(ws);
+      // As when the network drops: the relay doesn't hear of it, and keeps the phones until a new socket
+      // replaces this one. Closing it would send them away before the late frame.
+      ws.terminate = () => {};
       ws.send = (data) => {
         if (holding && typeof data !== 'string') {
           holding = false;
