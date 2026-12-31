@@ -260,7 +260,7 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
       {state.phones.length > 0 && (
         <div style={{ ...column, alignSelf: 'stretch' }}>
           <div style={settingsKit.sectionHeadTight}>{t('settings.phone.phones')}</div>
-          {state.phones.map((phone) => <Phone key={phone.id} phone={phone} floor={state.floor} act={act} busy={busy} lang={i18n.language} />)}
+          {state.phones.map((phone) => <Phone key={phone.id} phone={phone} floor={state.floor} remoteApprovals={state.remoteApprovals === true} act={act} busy={busy} lang={i18n.language} />)}
         </div>
       )}
 
@@ -371,7 +371,7 @@ function ConfirmStep({ waiting, phones, busy, onPair, onDecline }: {
   );
 }
 
-function Phone({ phone, floor, act, busy, lang }: { phone: PhoneRow; floor: boolean; act: Act; busy: boolean; lang: string }) {
+function Phone({ phone, floor, remoteApprovals, act, busy, lang }: { phone: PhoneRow; floor: boolean; remoteApprovals: boolean; act: Act; busy: boolean; lang: string }) {
   const { t } = useTranslation();
   const [asking, setAsking] = useState<'remove' | 'command' | 'approve' | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -437,27 +437,29 @@ function Phone({ phone, floor, act, busy, lang }: { phone: PhoneRow; floor: bool
               </PixelButton>
             </span>
           </div>
-          <div style={{ ...row, justifyContent: 'space-between', alignSelf: 'stretch' }}>
-            <span style={body}>{t('settings.phone.permission.approve')}</span>
-            <span data-phone-approve-switch>
-              <PixelButton
-                variant={canApprove ? 'primary' : 'secondary'}
-                size="sm"
-                disabled={busy || !canCommand}
-                onClick={() => {
-                  if (!canCommand) return;
-                  if (canApprove) {
-                    setAsking(null);
-                    void act(window.cth.phonePermit(phone.id, nextApprovalGrant(false, phone.can)));
-                  } else {
-                    setAsking('approve');
-                  }
-                }}
-              >
-                {canApprove ? t('common.on') : t('common.off')}
-              </PixelButton>
-            </span>
-          </div>
+          {remoteApprovals && (
+            <div style={{ ...row, justifyContent: 'space-between', alignSelf: 'stretch' }}>
+              <span style={body}>{t('settings.phone.permission.approve')}</span>
+              <span data-phone-approve-switch>
+                <PixelButton
+                  variant={canApprove ? 'primary' : 'secondary'}
+                  size="sm"
+                  disabled={busy || !canCommand}
+                  onClick={() => {
+                    if (!canCommand) return;
+                    if (canApprove) {
+                      setAsking(null);
+                      void act(window.cth.phonePermit(phone.id, nextApprovalGrant(false, phone.can)));
+                    } else {
+                      setAsking('approve');
+                    }
+                  }}
+                >
+                  {canApprove ? t('common.on') : t('common.off')}
+                </PixelButton>
+              </span>
+            </div>
+          )}
         </>
       )}
       {(asking === 'command' || asking === 'approve') && (

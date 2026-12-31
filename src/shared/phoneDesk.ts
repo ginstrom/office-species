@@ -62,6 +62,8 @@ export interface PhoneState {
   always: boolean;
   /** This computer can't tell when nobody is there. */
   approvalsAtDesk?: true;
+  /** This build lets phones answer permission requests. Without it, Settings doesn't offer the switch. */
+  remoteApprovals?: true;
   phones: PhoneRow[];
   waiting: { request: string; check: string; kind: PhoneKind; suggestedName: string } | null;
   /** Only for the window that has pairing open: 2-minute QR invitation (`qr` is an SVG). */

@@ -35,6 +35,7 @@ import type { Registry } from '../hive';
 import type { answerAsPerson } from '../humanAnswers';
 import { createCommandRecord, type CommandRow } from './commandRecord';
 import type { RecordRow } from '../../shared/phoneDesk';
+import { REMOTE_APPROVALS } from './remoteApprovals';
 import type { PhoneSession } from './sessions';
 import { startOf } from './view';
 
@@ -91,6 +92,8 @@ export interface GateDeps {
   /** `<userData>/phone/commands.jsonl`. */
   file: string;
   office: GateOffice;
+  /** False: every approval is refused, whatever the phone may do. */
+  remoteApprovals?: boolean;
   /** The paired phone as it is now. */
   phone(device: string): { name: string; can: readonly Permission[] } | undefined;
   /** To the phone's connection as it is now, if it has one. */
@@ -169,6 +172,7 @@ function shownAs(qa: Entry[], e: Entry, ref: HumanQARef): boolean {
 
 export function createCommandGate(deps: GateDeps): CommandGate {
   const { office } = deps;
+  const remoteApprovals = deps.remoteApprovals ?? REMOTE_APPROVALS;
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((line: string) => console.log(line));
   const record = createCommandRecord({ file: deps.file, now, log });
@@ -264,6 +268,7 @@ export function createCommandGate(deps: GateDeps): CommandGate {
   function barred(device: string, command: Command, s?: PhoneSession): Refusal | undefined {
     if (s?.ready?.() === false) return refused('not-permitted');
     const need: Permission = command.a === 'approve' ? 'approve' : 'command';
+    if (need === 'approve' && !remoteApprovals) return refused('not-permitted');
     if (s && !s.can().includes(need)) return refused('not-permitted');
     return deps.phone(device)?.can.includes(need) ? undefined : refused('not-permitted');
   }

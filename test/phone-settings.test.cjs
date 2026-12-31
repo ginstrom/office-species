@@ -109,7 +109,7 @@ test('relay-10: PhoneSection exposes separate Approvals switch requiring Instruc
       };
       const state = {
         floor: false, on: true, registered: true, sealing: 'ready', relayStatus: 'connected',
-        always: false, phones: [phoneRow], waiting: null, pairing: null, ...extra
+        always: false, remoteApprovals: true, phones: [phoneRow], waiting: null, pairing: null, ...extra
       };
       let stateCall = 0;
       const ReactStub = {
@@ -160,6 +160,12 @@ test('relay-10: PhoneSection exposes separate Approvals switch requiring Instruc
     assert.match(approveHtml, new RegExp(dict.settings.phone.permission.approve), lang);
     assert.match(approveHtml, /data-phone-always/, lang);
     assert.match(approveHtml, /data-phone-at-desk/, lang);
+
+    // A build without remote approvals offers instructions only
+    const offHtml = renderWith(['command'], { remoteApprovals: undefined });
+    assert.match(offHtml, /data-phone-command-switch/, lang);
+    assert.doesNotMatch(offHtml, /data-phone-approve-switch/, lang);
+    assert.doesNotMatch(offHtml, new RegExp(dict.settings.phone.permission.approve), lang);
 
     // Floor process hides both switches
     const floorHtml = renderWith(['command', 'approve'], { floor: true });

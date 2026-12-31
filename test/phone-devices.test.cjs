@@ -25,7 +25,7 @@ function office(t, over = {}) {
   if (!over.root) t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const env = { root, dir: path.join(root, 'phone'), time: 1_000_000, lines: [], cipher: over.cipher ?? hostCipher() };
   env.open = (more = {}) => createDeviceStore({
-    dir: env.dir, cipher: () => env.cipher, now: () => env.time, log: (line) => env.lines.push(line), ...more
+    dir: env.dir, cipher: () => env.cipher, now: () => env.time, log: (line) => env.lines.push(line), remoteApprovals: true, ...more
   });
   env.store = env.open(over.deps);
   env.file = path.join(env.dir, 'secrets.json');
@@ -153,6 +153,19 @@ test('command and approve start off, approve needs command, and taking command t
   assert.deepEqual(env.store.get(id).can, []);
   assert.equal(env.store.permit(id, ['command', 'root']), false);
   assert.equal(env.store.permit('nobody-here', ['command']), false);
+});
+
+test('relay-10: a build without remote approvals neither gives the approve grant nor honours one on file', (t) => {
+  assert.equal(loadTs('src/main/phone/remoteApprovals.ts').REMOTE_APPROVALS, false, 'on only after the Stage 5 sign-off');
+  const env = office(t);
+  const { id } = pair(env.store);
+  assert.equal(env.store.permit(id, ['command', 'approve']), true);
+  const off = env.open({ remoteApprovals: undefined });
+  assert.deepEqual([off.get(id).can, off.list()[0].can], [['command'], ['command']]);
+  assert.equal(off.permit(id, ['command', 'approve']), false);
+  assert.deepEqual(off.get(id).can, ['command']);
+  assert.equal(off.permit(id, ['command']), true);
+  assert.deepEqual(env.open().get(id).can, ['command'], 'what was taken away is off the file too');
 });
 
 test('phones and keys survive a restart, and a removed phone is not in the file', (t) => {

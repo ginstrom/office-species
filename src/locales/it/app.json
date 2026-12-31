@@ -1049,7 +1049,7 @@
         "approve": "Può rispondere alle autorizzazioni",
         "allow": "Consenti",
         "commandAsk": "{{name}} potrà affidare lavoro all’orso, rispondere alle domande, dare indicazioni agli agenti, metterli in pausa e fermarli.",
-        "approveAsk": "{{name}} potrà consentire o negare quando un agente chiede per esempio di eseguire un comando. Ciò che consenti viene eseguito su questo computer."
+        "approveAsk": "{{name}} potrà consentire o negare quando un agente chiede per esempio di eseguire un comando. Ciò che consenti viene eseguito su questo computer con i permessi del tuo utente."
       },
       "removeAll": "Rimuovi tutto",
       "removeAllAsk": "Elimina tutti i telefoni abbinati, le chiavi, i certificati e il registro dei comandi dai telefoni e disattiva l’accesso.",

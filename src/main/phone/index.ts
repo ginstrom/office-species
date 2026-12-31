@@ -17,6 +17,7 @@ import { createCommandGate, type CommandGate, type GateDeps, type GateOffice } f
 import { createDeviceStore, type DeviceStore } from './devices';
 import { readOfficeFile, removeOfficeFile, writeOfficeFile, type OfficeFile } from './officeFile';
 import { createRelayClient, type RelayClient, type RelayClientDeps, type RelayClientError } from './relayClient';
+import { REMOTE_APPROVALS } from './remoteApprovals';
 import { createSessions, type Sessions } from './sessions';
 import { createOfficeView, type OfficeView, type OfficeViewDeps } from './view';
 
@@ -62,6 +63,8 @@ export interface PhoneHost {
   visible?: (window: PhoneWindow) => boolean;
   /** An extra floor never connects to the relay or pairs phones. */
   floor: boolean;
+  /** May phones answer permission requests? Only tests say; the app goes by its build (./remoteApprovals). */
+  remoteApprovals?: boolean;
   /** Active office ID for execution-time rechecks (`R8`). Defaults to `office.json`'s `officeId`. */
   officeId?: () => string;
   relayOrigin?: string;
@@ -146,6 +149,7 @@ function suggestPhoneName(kind: PhoneKind, existing: readonly { name: string }[]
 export function createPhone(host: PhoneHost): Phone {
   const now = host.now ?? Date.now;
   const log = host.log ?? ((line: string) => console.log(line));
+  const remoteApprovals = host.remoteApprovals ?? REMOTE_APPROVALS;
   const runId = randomBytes(16).toString('base64url');
   let store: DeviceStore | null = null;
   let sessions: Sessions | null = null;
@@ -175,7 +179,7 @@ export function createPhone(host: PhoneHost): Phone {
 
   function devices(): DeviceStore {
     if (store) return store;
-    store = createDeviceStore({ dir: host.dir, cipher: host.cipher, backend: host.backend, now, log });
+    store = createDeviceStore({ dir: host.dir, cipher: host.cipher, backend: host.backend, remoteApprovals, now, log });
     store.onChange((e) => {
       // Paired: clear QR panel for the owning window.
       if (e.what === 'added') endPanels();
@@ -244,6 +248,7 @@ export function createPhone(host: PhoneHost): Phone {
       relayStatus,
       ...(problem ? { error: problem } : {}),
       ...(host.tellsAway?.() === false ? { approvalsAtDesk: true as const } : {}),
+      ...(remoteApprovals ? { remoteApprovals: true as const } : {}),
       always: file.always === true,
       phones: list.map((d) => ({
         id: d.id, name: d.name, kind: d.kind, can: d.can, pairedAt: d.pairedAt,
@@ -324,7 +329,7 @@ export function createPhone(host: PhoneHost): Phone {
 
   function commands(): CommandGate {
     gate ??= createCommandGate({
-      file: join(host.dir, 'commands.jsonl'), now, log, at: host.at,
+      file: join(host.dir, 'commands.jsonl'), now, log, at: host.at, remoteApprovals,
       officeId: activeOfficeId,
       phone: (id) => devices().get(id),
       send: (device, m) => sessions?.list().find((s) => s.device === device)?.send(m),
@@ -688,6 +693,7 @@ export function createPhone(host: PhoneHost): Phone {
     const id = field(arg, 'id');
     const can = field(arg, 'can');
     if (!isString(id) || !Array.isArray(can) || !can.every((p): p is Permission => p === 'command' || p === 'approve')) return 'failed';
+    if (!remoteApprovals && can.includes('approve')) return 'failed';
     return saved(devices().permit(id, can));
   });
   action('phone:always', (arg) => {

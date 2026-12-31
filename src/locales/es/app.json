@@ -1049,7 +1049,7 @@
         "approve": "Puede responder autorizaciones",
         "allow": "Permitir",
         "commandAsk": "{{name}} podrá encargar trabajo al oso, responder preguntas, dar indicaciones a los agentes, pausarlos y detenerlos.",
-        "approveAsk": "{{name}} podrá permitir o denegar cuando un agente pida, por ejemplo, ejecutar un comando. Lo que permitas se ejecuta en este ordenador."
+        "approveAsk": "{{name}} podrá permitir o denegar cuando un agente pida, por ejemplo, ejecutar un comando. Lo que permitas se ejecuta en este ordenador con los permisos de tu usuario."
       },
       "removeAll": "Eliminar todo",
       "removeAllAsk": "Esto borra todos los teléfonos emparejados, las claves, los certificados y el registro de órdenes desde teléfonos, y desactiva el acceso.",

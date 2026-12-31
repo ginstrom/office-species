@@ -30,6 +30,7 @@ import { PHONE_LIMITS } from '../../shared/phone/limits';
 import type { AlertKind, Permission, PhoneKind } from '../../shared/phone/protocol';
 import { decodeBase64UrlExact, encodeRelayInvitation } from '../../shared/phone/relayProtocol';
 import { createSealedStore } from '../sealedStore';
+import { REMOTE_APPROVALS } from './remoteApprovals';
 
 export interface PhoneDevice {
   id: string; name: string; kind: PhoneKind; publicKey: string; can: Permission[]; pairedAt: number; lastSeen?: number;
@@ -89,6 +90,8 @@ export interface DeviceStoreDeps {
   cipher: () => SecretCipher;
   /** `safeStorage.getSelectedStorageBackend()` on Linux; nothing elsewhere. */
   backend?: () => string | undefined;
+  /** False: 'approve' can't be given, and one on file isn't shown to anything that asks. */
+  remoteApprovals?: boolean;
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -170,6 +173,7 @@ function ownSealOnly(host: SecretCipher): SecretCipher {
 export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((line: string) => console.log(line));
+  const remoteApprovals = deps.remoteApprovals ?? REMOTE_APPROVALS;
   const file = join(deps.dir, 'secrets.json');
   const cipher = (): SecretCipher => (deps.backend?.() === undefined ? deps.cipher() : ownSealOnly(deps.cipher()));
   const sealed = createSealedStore({ secretsFile: file, keyFile: join(deps.dir, 'secret-store.key'), cipher, now });
@@ -304,6 +308,11 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     ready();
     return devices.find((d) => d.id === id);
   };
+  /** A copy of the phone, with the permissions that count in this build. */
+  const shown = (device: PhoneDevice): PhoneDevice => {
+    const copy = structuredClone(device);
+    return remoteApprovals ? copy : { ...copy, can: copy.can.filter((p) => p !== 'approve') };
+  };
   const replaced = (next: PhoneDevice): PhoneDevice[] => devices.map((d) => (d.id === next.id ? next : d));
 
   function endCode(): void {
@@ -322,9 +331,12 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     state: () => (!ready() ? 'no-sealing' : damaged ? 'damaged' : 'ready'),
     list: () => {
       ready();
-      return structuredClone(devices);
+      return devices.map(shown);
     },
-    get: (id) => structuredClone(find(id)),
+    get: (id) => {
+      const device = find(id);
+      return device && shown(device);
+    },
 
     endCode,
 
@@ -434,6 +446,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     permit(id, can) {
       const device = find(id);
       if (!device || !can.every((p) => p === 'command' || p === 'approve')) return false;
+      if (!remoteApprovals && can.includes('approve')) return false;
       // Approving needs commanding. Taking 'command' away takes both; asking for 'approve' alone gives nothing.
       if (!can.includes('command') && can.includes('approve') && !device.can.includes('command')) return false;
       const want: Permission[] = !can.includes('command') ? [] : can.includes('approve') ? ['command', 'approve'] : ['command'];

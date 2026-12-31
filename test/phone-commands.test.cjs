@@ -55,6 +55,7 @@ async function office(t, over = {}) {
 
   o.deps = {
     file: o.file,
+    remoteApprovals: true,
     now: () => o.time,
     log: (line) => o.lines.push(line),
     phone: (id) => o.phones.get(id),
@@ -961,7 +962,7 @@ async function until(what, check, ms = 15_000) {
 }
 
 /** The app's phone parts around the office, wired to the stand-in relay, with one paired phone over Noise KK. */
-async function app(t, can = ['command']) {
+async function app(t, can = ['command'], over = {}) {
   const o = await office(t);
   o.gate.close();
   const { startStandinRelay } = await import('../relay/local/standin.mjs');
@@ -990,10 +991,10 @@ async function app(t, can = ['command']) {
     });
     return { held, replies };
   };
-  o.phone = createPhone({
+  const host = {
     accessChanged: () => o.desk.tick(Date.now()),
     tellsAway: () => o.tells !== false,
-    dir, lang: () => 'en', text: (k) => k, floor: false,
+    dir, lang: () => 'en', text: (k) => k, floor: false, remoteApprovals: true,
     relayOrigin: relay.relayOrigin,
     pwaOrigin: PWA_ORIGIN,
     pingIntervalMs: 0,
@@ -1026,8 +1027,17 @@ async function app(t, can = ['command']) {
       onLanded: o.deps.office.onLanded,
       goOn: o.deps.office.goOn,
       approvals: o.desk
-    }
-  });
+    },
+    ...over
+  };
+  o.phone = createPhone(host);
+  /** The app starts again on the same files, perhaps as another build. */
+  o.restart = async (more = {}) => {
+    await o.phone.stop('quit');
+    o.phone = createPhone({ ...host, ...more });
+    await o.phone.start();
+    await until('relay connected again', async () => (await o.call('phone:state')).relayStatus === 'connected');
+  };
   t.after(() => o.phone.stop('quit'));
   await o.phone.start();
   o.call = (channel, arg) => handlers.get(channel)({ sender: window }, arg);
@@ -1048,6 +1058,7 @@ async function app(t, can = ['command']) {
   o.device = paired.id;
   o.channelId = paired.channelId;
   assert.equal(store.permit(o.device, can), true);
+  o.cipher = host.cipher;
 
   o.connect = async () => {
     const cfg = store.keys().relay;
@@ -1450,7 +1461,7 @@ test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero dupli
     await phoneInstance?.stop('quit');
     handlers.clear();
     phoneInstance = createPhone({
-      dir, lang: () => 'en', text: (k) => k, floor: false,
+      dir, lang: () => 'en', text: (k) => k, floor: false, remoteApprovals: true,
       relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN, pingIntervalMs: 0,
       cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }),
       send: async () => {}, log: () => {},
@@ -1620,7 +1631,7 @@ test('relay-09 review: initial welcome snapshot includes approval.action when pe
   const sDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sessions-ready-'));
   t.after(() => removeHive(sDir));
   const key = createKeyCipher(randomBytes(32));
-  const store = createDeviceStore({ dir: sDir, cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }), log: () => {} });
+  const store = createDeviceStore({ dir: sDir, cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }), log: () => {}, remoteApprovals: true });
   const { code } = store.newCode();
   const { generateKeyPairSync, sign } = require('node:crypto');
   const kp = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -1682,6 +1693,57 @@ test('relay-10: approval binds to deadline (until) and rejects expired or mismat
   assert.deepEqual(mismatchReq.replies, []);
 });
 
+test('relay-10: one command ID sent again with another deadline is invalid, not the saved outcome', async (t) => {
+  const o = await approving(t);
+  const a = o.ask();
+  const m = o.message({ ...a.command('allow'), until: a.held.until });
+  await o.gate.take(o.session(), m);
+  assert.equal(a.replies.length, 1);
+  const before = o.last(m.id);
+  await o.gate.take(o.session(), { ...m, do: { ...m.do, until: a.held.until + 1000 } });
+  assert.deepEqual(o.last(m.id), { stage: 'refused', reason: 'invalid' });
+  await o.gate.take(o.session(), m);
+  assert.deepEqual(o.last(m.id), before, 'the same command still gets its saved state');
+  assert.equal(a.replies.length, 1);
+});
+
+test('relay-10: the gate refuses an approval in a build without remote approvals, whatever the phone may do', async (t) => {
+  const o = await approving(t);
+  const a = o.ask();
+  o.open({ remoteApprovals: undefined });
+  assert.deepEqual(await o.take(a.command('allow')), { stage: 'refused', reason: 'not-permitted' });
+  assert.deepEqual(await o.take(a.command('deny')), { stage: 'refused', reason: 'not-permitted' });
+  assert.deepEqual(a.replies, []);
+  assert.deepEqual(await o.take(tell()), { stage: 'applied' }, 'instructions go on working');
+});
+
+test('relay-10: the app has no phone approvals by default: no grant, no switch, nothing held or answered', async (t) => {
+  const o = await app(t, ['command'], { remoteApprovals: undefined });
+  const got = await o.call('phone:permit', { id: o.device, can: ['command', 'approve'] });
+  assert.equal(got.error, 'failed');
+  assert.deepEqual([got.state.phones[0].can, got.state.remoteApprovals], [['command'], undefined]);
+
+  // A grant that an earlier build saved.
+  const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
+  await o.phone.stop('quit');
+  const dir = path.join(o.home, 'userData', 'phone');
+  assert.equal(createDeviceStore({ dir, cipher: o.cipher, log: () => {}, remoteApprovals: true }).permit(o.device, ['command', 'approve']), true);
+  for (const [remoteApprovals, can] of [[undefined, ['command']], [true, ['command', 'approve']]]) {
+    await o.restart({ remoteApprovals });
+    const state = await o.call('phone:state');
+    assert.deepEqual([state.phones[0].can, state.remoteApprovals], [can, remoteApprovals]);
+    const phone = await o.connect();
+    assert.deepEqual(phone.heard.find((m) => m.t === 'welcome').can, can);
+    await until('the engines are asked', () => o.phone.approvals.available('claude'));
+    assert.equal(o.phone.approvals.paired(), remoteApprovals === true);
+    assert.equal(Boolean(o.request().held), remoteApprovals === true);
+    if (!remoteApprovals) {
+      const id = phone.send({ a: 'approve', approval: 'approval-1', digest: 'abc', decision: 'allow' });
+      assert.equal((await phone.outcome(id, 'refused')).reason, 'not-permitted');
+    }
+  }
+});
+
 test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, changed digest, expiry, desktop race, revocation cascade, malicious relay, zero cached contents)', async (t) => {
   const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
   const { PhoneCommands } = loadTs('src/phone/commands.ts');
@@ -1728,7 +1790,7 @@ test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, cha
   });
 
   phoneInstance = createPhone({
-    dir, lang: () => 'en', text: (k) => k, floor: false,
+    dir, lang: () => 'en', text: (k) => k, floor: false, remoteApprovals: true,
     relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN, pingIntervalMs: 0,
     now: () => nowTime,
     cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }),

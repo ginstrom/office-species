@@ -1049,7 +1049,7 @@
         "approve": "Onaylara yanıt verebilir",
         "allow": "İzin ver",
         "commandAsk": "{{name}} ayıya iş verebilecek, soruları yanıtlayabilecek, ajanları yönlendirebilecek, duraklatıp durdurabilecek.",
-        "approveAsk": "Bir ajan örneğin komut çalıştırmak istediğinde {{name}} izin verebilecek veya reddedebilecek. İzin verdikleriniz bu bilgisayarda çalışır."
+        "approveAsk": "Bir ajan örneğin komut çalıştırmak istediğinde {{name}} izin verebilecek veya reddedebilecek. İzin verdikleriniz bu bilgisayarda sizin kullanıcı yetkilerinizle çalışır."
       },
       "removeAll": "Her şeyi kaldır",
       "removeAllAsk": "Eşleşmiş tüm telefonları, anahtarları, sertifikaları ve telefonlardan gelen komutların kaydını siler ve telefon erişimini kapatır.",

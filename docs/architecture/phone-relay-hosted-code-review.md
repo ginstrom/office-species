@@ -74,7 +74,7 @@ Audited all files under `src/phone/` and [src/shared/showAction.ts](../../src/sh
 
 ## 6. Stage 5 Security Sign-Off Gate (`C-GATES`)
 
-Each phone starts without approvals. The desktop user turns on `Can give instructions`, then the separate `Can answer approvals`, and confirms a warning that approved commands run as the desktop user. **Nothing in the code checks this sign-off:** a build with this step shows the switch. Do not release one, or cut production over, before the sign-off below.
+Each phone starts without approvals. The desktop user turns on `Can give instructions`, then the separate `Can answer approvals`, and confirms a warning that approved commands run as the desktop user. **That is only in a build with remote approvals on. They are off by default:** `REMOTE_APPROVALS` in [src/main/phone/remoteApprovals.ts](../../src/main/phone/remoteApprovals.ts) is `false`. The desktop's main process then refuses to give the grant, doesn't honour one saved earlier, refuses every approval from a phone and holds no request for one. Settings doesn't show the switch. No setting or environment variable turns it on.
 
 - **Automated verification (macOS):** run IDs are in the Execution record of `10-approvals-and-security-signoff.md`.
 - **Linux CI verification:** Pending CI run on `ubuntu-latest`.
@@ -84,3 +84,11 @@ Each phone starts without approvals. The desktop user turns on `Can give instruc
   - Date: _Pending_
   - Staging rollback deployment ID: _Pending_
   - Production Pages / CI protection verified: _Pending_ (sections 1 and 2 are open)
+
+### Turning approvals on (only after the sign-off above is filled in)
+
+1. Set `REMOTE_APPROVALS` to `true` in `src/main/phone/remoteApprovals.ts`, and change the assertion that it is `false` in `test/phone-devices.test.cjs`, in one reviewed pull request that links this sign-off.
+2. Build and release the desktop app from that commit. The value is compiled in, so apps already installed stay off until they are updated.
+3. On the desktop, turn on `Can answer approvals` for a phone. A grant saved by an earlier build with approvals on counts again without asking.
+
+To turn approvals off again, set it back to `false` and release. For the staging checks that come before the sign-off, use an unreleased build with the value changed, and don't merge or publish it.

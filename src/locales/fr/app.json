@@ -1049,7 +1049,7 @@
         "approve": "Peut répondre aux autorisations",
         "allow": "Autoriser",
         "commandAsk": "{{name}} pourra confier du travail à l’ours, répondre aux questions, donner des consignes aux agents, les mettre en pause et les arrêter.",
-        "approveAsk": "{{name}} pourra autoriser ou refuser quand un agent demande par exemple à exécuter une commande. Ce que vous autorisez s’exécute sur cet ordinateur."
+        "approveAsk": "{{name}} pourra autoriser ou refuser quand un agent demande par exemple à exécuter une commande. Ce que vous autorisez s’exécute sur cet ordinateur avec les droits de votre compte."
       },
       "removeAll": "Tout supprimer",
       "removeAllAsk": "Supprime tous les téléphones associés, les clés, les certificats et l’historique des commandes depuis les téléphones, et désactive l’accès.",

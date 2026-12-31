@@ -76,7 +76,7 @@ Covers `R9` (separate desktop-only Approvals switch requiring Instructions + war
   - `npm run typecheck` #2167, `npm run check:locales` #2171, `npm run build` #2173: exit 0.
   - Eight phone test files (commands, approvals, app-approval, app-screens, settings, desktop-approval, protocol, app-commands): #2172, 368 pass.
   - `npm run test:focused`: #2175, **exit 1**, with two failures. `hive-cleanup` objected to a bare `rmSync` left in `phone-commands.test.cjs` by relay-09; fixed, #2178 passes. `phone-fixture` hit its 180 s limit while the machine's load average was over 500; alone it passes, #2177. **The whole suite has not been run again since the fix.**
-  - An earlier run, #2158, failed one countdown test in `phone-app-approval` on a slow machine; it passed in #2159 and #2172.
+  - An earlier run, #2158, had two failures on a slow machine: one countdown test in `phone-app-approval`, and the whole `phone-app-screens` file, which hit the run's 90 s limit. The countdown test passed in #2159 and #2172, and `phone-app-screens` in #2172.
 - **Guards removed one at a time, each caught by a relay-10 test:** #2160 (expiry, digest in both gate and desk, deadline, grant, stale view, `withoutActions`) and #2164 (command-gate replay, Noise replay, Noise tamper).
 - **Contract change:** `approve` has an optional `until`, the deadline the phone showed. The phone app sends it, the gate refuses another one as `changed`, and `payloadHash` covers it when present. An app that leaves it out still works.
 - **Still open:**
@@ -84,4 +84,10 @@ Covers `R9` (separate desktop-only Approvals switch requiring Instructions + war
   - `main` is unprotected, and there is no GitHub environment or Cloudflare deploy workflow. The Cloudflare account was not inspected.
   - The service worker rollback was simulated with stand-in caches only. No browser drill was done.
   - Linux was not run.
-- **For relay-11:** nothing in the code checks the sign-off, so a released build shows the Approvals switch. Running `wrangler deploy` without `--env` targets the production Worker's name with the staging PWA origin.
+- **For relay-11:** remote approvals are off in every build until `REMOTE_APPROVALS` is changed after the sign-off (section 6 of the checklist). `docs/phone.md` still describes "Can answer approvals" as if it were there. `tools/live-approval.cjs` gives the grant in the built app, so it needs a build with approvals on. Running `wrangler deploy` without `--env` targets the production Worker's name with the staging PWA origin.
+
+### Review
+
+| Round | Findings | Result | Checks |
+| --- | --- | --- | --- |
+| 1 | 1. Approvals weren't off before the sign-off. 2. `test:focused` unmet, but the step was `done`. 3. Nine draft languages lacked the desktop-user warning. 4. No test for a resent ID with another `until`. 5. #2158 was reported incompletely. | 1. `REMOTE_APPROVALS`, off by default, enforced in the device store, the command gate and `phone:permit`; Settings hides the switch. 2. The step is `in progress` until the coordinator's full run. 3. The warning was added to the nine drafts. The key wasn't dropped, because a missing key shows its name, never English (`docs/languages.md`). Nobody fluent has read them. 4. Added; #2194 shows it fail with `until` out of `payloadHash`. 5. Corrected above. | New tests before the change: #2192, failing. Ten phone test files: #2193, 517 pass and one failure, a wrong cipher in the new test itself; fixed, and `phone-commands` passes in #2198. Typecheck #2195, `check:locales` #2196, build #2197: exit 0, before that test-only fix. `test:focused` was not run. |

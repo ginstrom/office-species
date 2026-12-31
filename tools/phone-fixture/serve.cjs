@@ -186,7 +186,7 @@ async function main() {
     const text = textOf(o.lang);
     const rootFile = path.join(state, 'office-root.cer');
     const log = (line) => process.stderr.write(`${line}\n`);
-    const newStore = () => createDeviceStore({ dir: path.join(state, 'phone'), cipher: () => createKeyCipher(key), log });
+    const newStore = () => createDeviceStore({ dir: path.join(state, 'phone'), cipher: () => createKeyCipher(key), log, remoteApprovals: true });
 
     office = await createOffice({ home: path.join(temp, 'office'), lang: o.lang });
 
@@ -221,7 +221,7 @@ async function main() {
       // A new run of the gate on the same file, as after the app starts again.
       gate?.close();
       const taken = createCommandGate({
-        file: path.join(state, 'phone', 'commands.jsonl'), log,
+        file: path.join(state, 'phone', 'commands.jsonl'), log, remoteApprovals: true,
         office: { ...office.act(), canStop: (engine) => office.view.features()[engine]?.stop.state === 'available' },
         phone: (id) => phones.get(id),
         send: (device, m) => made.sessions().find((s) => s.device === device)?.send(m),

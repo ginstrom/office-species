@@ -1049,7 +1049,7 @@
         "approve": "Darf Freigaben beantworten",
         "allow": "Erlauben",
         "commandAsk": "{{name}} kann dann dem Bären Aufgaben geben, Fragen beantworten, Agenten anweisen sowie sie anhalten und stoppen.",
-        "approveAsk": "{{name}} kann dann erlauben oder ablehnen, wenn ein Agent etwa einen Befehl ausführen will. Was du erlaubst, läuft auf diesem Computer."
+        "approveAsk": "{{name}} kann dann erlauben oder ablehnen, wenn ein Agent etwa einen Befehl ausführen will. Was du erlaubst, läuft auf diesem Computer mit deinen Benutzerrechten."
       },
       "removeAll": "Alles entfernen",
       "removeAllAsk": "Dies löscht alle gekoppelten Smartphones, die Schlüssel und Zertifikate sowie das Protokoll der Befehle von Handys und schaltet den Zugriff aus.",

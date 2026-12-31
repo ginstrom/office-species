@@ -1049,7 +1049,7 @@
         "approve": "Pode responder a aprovações",
         "allow": "Permitir",
         "commandAsk": "{{name}} poderá passar trabalho ao urso, responder perguntas, orientar os agentes, pausá-los e pará-los.",
-        "approveAsk": "{{name}} poderá permitir ou negar quando um agente pedir, por exemplo, para rodar um comando. O que você permitir é executado neste computador."
+        "approveAsk": "{{name}} poderá permitir ou negar quando um agente pedir, por exemplo, para rodar um comando. O que você permitir é executado neste computador com as permissões do seu usuário."
       },
       "removeAll": "Remover tudo",
       "removeAllAsk": "Apaga todos os celulares pareados, as chaves, os certificados e o registro dos comandos dos celulares, e desliga o acesso.",
