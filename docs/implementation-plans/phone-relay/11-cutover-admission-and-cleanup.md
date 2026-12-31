@@ -276,3 +276,9 @@ Commits `fd95294` to `3f35410`. [relay/README.md](../../../relay/README.md) has 
 - `connection.ts`: when more than 15 s really passed at the end of the 10 s wait, the phone asks once more. A second silence is a lost connection.
 - `connection.ts`: `receive` no longer waits for the view to be saved. One write runs at a time, only the latest view waits, and a forgotten or removed phone's is dropped. For a write already running, `PhoneStorage.keep` saves only for the phone still paired; its end no longer changes `storage` for a phone that is gone.
 - Checks: `index.ts` red #2561, green #2568; `connection.ts` red #2579, green #2578; typecheck of `index.ts` #2564. The runs on the committed head are in the worker's report.
+
+**Done since: nothing on its way brings the phone folder back after `phone.forget()`.** With the relay unreachable the reset stops early, so the phones stayed in memory and a push answered with 404 or 410 later wrote `secrets.json` and `alerts.json` again.
+- Before the folder is deleted, whatever the reset returned, the device store and the alert outbox are closed (new `close()` on both): they drop what they hold and refuse every later read or write of their files. The old settings in memory go too, so a later quit can't write `office.json`.
+- Also fixed: a phone's command still being checked wrote `commands.jsonl` again in the same way. The command gate is now closed there too, and the command isn't run.
+- Phone access can be used again in the same run: the next use makes a new store, outbox and gate. Tested with a new pairing, whose phone and alerts are saved and which a late 410 for the old phone leaves alone.
+- Checks before the commit: red #2613 (6 failures), green #2614 (99 pass). The runs on the committed head are in the worker's report.

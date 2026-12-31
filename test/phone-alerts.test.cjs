@@ -293,6 +293,25 @@ for (const status of [404, 410]) {
   });
 }
 
+for (const status of [404, 410]) {
+  test(`${status} after the outbox and the store are closed: nothing is written, or kept`, async (t) => {
+    const env = setup(t);
+    let fail;
+    env.send = () => new Promise((_, reject) => { fail = () => reject(Object.assign(new Error('gone'), { statusCode: status })); });
+    env.ask();
+    const running = env.run();
+    assert.ok(fail);
+    env.outbox.close();
+    env.store.close();
+    fs.rmSync(env.dir, { recursive: true });
+    fail();
+    await running;
+    await env.run(HOUR);
+    assert.equal(fs.existsSync(env.dir), false);
+    assert.deepEqual([env.store.list(), env.store.keys()], [[], {}]);
+  });
+}
+
 test('answered at the desk before the try: none', async (t) => {
   const env = setup(t);
   env.ask();

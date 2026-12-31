@@ -932,3 +932,76 @@ test('a test alert tapped after its send timed out has arrived', async (t) => {
   await env.open();
   assert.equal(await env.state(), 'opened');
 });
+
+/** A paired phone's alert is on its way to the push service, and the relay can't be reached. */
+async function pushInFlight(t) {
+  const needs = [];
+  const net = { down: false };
+  const answers = [];
+  const { env, relay } = await enabledEnv(t, {
+    fetch: (...args) => (net.down ? Promise.reject(new Error('unreachable')) : fetch(...args)),
+    send: () => new Promise((resolve, reject) => answers.push((statusCode) => reject(Object.assign(new Error('gone'), { statusCode }))))
+  });
+  env.host.view.attention.now = () => ({ agents: {}, needs, people: needs.length });
+  const phone = await connectedPhone(t, env, relay, 'Old');
+  await phone.alerts(['decision']);
+  phone.conn.stop();
+  await until('the phone is gone', async () => !(await env.state()).phones[0].connected);
+  env.time += 60_000;
+  needs.push({ id: 'need-1', kind: 'question', job: 'job-1', since: env.time, reply: true });
+  const ticking = env.phone.tick();
+  await until('sent', () => answers.length > 0);
+  assert.ok(fs.existsSync(path.join(env.dir, 'alerts.json')));
+  net.down = true;
+  return { env, relay, net, answer: async (status) => { answers[0](status); await ticking; } };
+}
+
+for (const status of [404, 410]) {
+  test(`a push answered with ${status} after forget, with the relay unreachable, brings no phone file back`, async (t) => {
+    const { env, answer } = await pushInFlight(t);
+    await env.phone.forget();
+    assert.equal(fs.existsSync(env.dir), false);
+    await answer(status);
+    await env.phone.tick();
+    assert.equal(fs.existsSync(env.dir), false);
+    const state = await env.state();
+    assert.deepEqual([state.on, state.registered, state.phones], [false, false, []]);
+    assert.equal(fs.existsSync(env.dir), false);
+  });
+}
+
+test('after forget with the relay unreachable, phone access can be set up again, and a late push answer leaves it alone', async (t) => {
+  const { env, relay, net, answer } = await pushInFlight(t);
+  await env.phone.forget();
+  net.down = false;
+  assert.equal((await env.call('phone:enable')).error, undefined);
+  const phone = await connectedPhone(t, env, relay, 'New');
+  await phone.alerts(['decision']);
+  await answer(410);
+  const store = env.store();
+  assert.deepEqual(store.list().map((p) => [p.id, p.name, p.alerts]),
+    [[phone.id, 'New', { kinds: ['decision'], subscription: subscription(), stopped: false }]]);
+  assert.ok(store.keys().relay);
+  const box = JSON.parse(fs.readFileSync(path.join(env.dir, 'alerts.json'), 'utf8'));
+  assert.deepEqual(Object.keys(box.on), [phone.id]);
+});
+
+test('a command still being checked when forget runs, with the relay unreachable, brings no phone file back', async (t) => {
+  let release;
+  let reached = false;
+  const hold = new Promise((resolve) => { release = resolve; });
+  const net = { down: false };
+  const { env, relay } = await enabledEnv(t, {
+    fetch: (...args) => (net.down ? Promise.reject(new Error('unreachable')) : fetch(...args)),
+    at: (point) => { if (point === 'save') { reached = true; return hold; } }
+  });
+  const phone = await connectedPhone(t, env, relay, 'Old');
+  assert.equal((await env.call('phone:permit', { id: phone.id, can: ['command'] })).error, undefined);
+  phone.conn.send({ t: 'command', id: 'command-1', expires: env.time + 10_000, do: { a: 'tell-bear', text: 'hello' } });
+  await until('the command is held', () => reached);
+  net.down = true;
+  await env.phone.forget();
+  release();
+  await wait(30);
+  assert.equal(fs.existsSync(env.dir), false);
+});

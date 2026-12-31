@@ -559,6 +559,7 @@ export function createPhone(host: PhoneHost): Phone {
     removeOfficeFile(host.dir);
     rmSync(join(host.dir, 'alerts.json'), { force: true });
     rmSync(join(host.dir, 'commands.jsonl'), { force: true });
+    outbox?.close();
     outbox = null;
     gate?.close();
     gate = null;
@@ -590,6 +591,17 @@ export function createPhone(host: PhoneHost): Phone {
     }
     if (timer) clearInterval(timer);
     timer = null;
+    // A push or a command can still be on its way, and must not write the folder again. What is used next is made anew.
+    outbox?.close();
+    outbox = null;
+    gate?.close();
+    gate = null;
+    store?.close();
+    store = null;
+    file = { on: false };
+    unsavedOff = false;
+    unsavedAlways = false;
+    error = undefined;
     // The whole folder, whatever came of that: files that a full reset set aside still hold keys and phones.
     try {
       rmSync(host.dir, { recursive: true, force: true });
