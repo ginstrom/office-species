@@ -940,11 +940,10 @@ async function inside() {
     await run('answer-at-desk');
     await phone.until('the answer', `document.querySelectorAll('a[href^="#/question/"]').length === 1`);
 
-    // Nothing arrives, and nothing closes either. An open phone goes on saying that it's connected: it has no way to
-    // tell yet. Opened again, it says that nobody answers.
-    await run('silence', { ms: 90_000 });
-    await phone.reload();
-    await phone.says(link['desktop-unavailable'], 40_000);
+    // Nothing arrives, and nothing closes either. After 60 s an open phone asks, and 10 s later it says that nobody
+    // answers. It isn't opened again here: it has to notice by itself.
+    await run('silence', { ms: 150_000 });
+    await phone.says(link['desktop-unavailable'], 100_000);
     await phone.look('unreachable');
     // This ends the silence.
     await run('silence', { ms: 1 });
