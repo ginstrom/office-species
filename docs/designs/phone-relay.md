@@ -148,6 +148,8 @@ For the primitives, use `@noble/curves`, `@noble/ciphers` and `@noble/hashes`. C
 - The desktop shows a separate "Get the app" QR code first, for people who don't have it.
 - **Replay and reordering:** already refused by the Noise counters. Any failure closes the connection.
 - **Downgrade:** the version is bound into the handshake. The desktop refuses versions below its minimum.
+- **Update needed:** because the version is bound in, two ends with different versions only see a failed decryption. So each end also states its supported versions outside the encrypted part, before the handshake.
+  - The relay can forge or drop that statement. It may therefore only show "Update the app" or "Update Office Species on your computer". It never changes the version used, deletes a pairing or opens a link.
 - **After a disconnection** the app never resends. It asks what happened to each operation ID.
 - **Removal:** the desktop cuts the session first, then tells the relay and drops the push handle. The other phones keep working.
 - **Origin check:** the relay's exact-Origin rule protected a web page. Native clients can claim any Origin, and React Native may send one by itself. Drop the rule and rely on tickets.

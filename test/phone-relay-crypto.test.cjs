@@ -310,6 +310,22 @@ test('transport decrypt rejects bit-flipped ciphertext, replayed frames, reorder
   assert.equal(fromUtf8(chA.ds.decrypt(adBound, utf8('chan_A'))), 'secret');
 });
 
+test('a session carries messages up to the size of a relay frame, past the 65,535 bytes the Noise standard allows', () => {
+  const desktop = noise.generateStaticKeyPair();
+  const phone = noise.generateStaticKeyPair();
+  const both = { protocolVersion: 1, routeId: 'route_0123456789', channelId: 'chn_0123456789' };
+  const a = noise.createSessionHandshake({ ...both, role: 'phone', localStatic: phone, remoteStaticPublicKey: desktop.publicKey });
+  const b = noise.createSessionHandshake({ ...both, role: 'desktop', localStatic: desktop, remoteStaticPublicKey: phone.publicKey });
+  b.readMessage(a.writeMessage());
+  a.readMessage(b.writeMessage());
+  const [phoneSession, desktopSession] = [a.split(), b.split()];
+  for (const size of [65_519, 65_520, 100_000, PHONE_LIMITS.relayFrameBytes]) {
+    const view = new Uint8Array(crypto.randomBytes(size));
+    assert.ok(Buffer.from(phoneSession.decrypt(desktopSession.encrypt(view))).equals(view), `${size} bytes to the phone`);
+    assert.ok(Buffer.from(desktopSession.decrypt(phoneSession.encrypt(view))).equals(view), `${size} bytes to the desktop`);
+  }
+});
+
 test('Noise primitives and full IK transcript match independent node:crypto BLAKE2b-512, X25519, and ChaCha20-Poly1305', () => {
   // Independent Node OpenSSL reference helpers for Noise_IK_25519_ChaChaPoly_BLAKE2b
   const blake2b = (buf) => crypto.createHash('blake2b512').update(buf).digest();

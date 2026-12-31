@@ -1,5 +1,5 @@
 import {
-  BiometricStrength, createKeysWithOptions, InputEncoding, isSensorAvailable, signWithOptions
+  BiometricStrength, createKeysWithOptions, InputEncoding, isKeyValid, isSensorAvailable, signWithOptions
 } from '@sbaiahmed1/react-native-biometrics';
 import { requireNativeModule } from 'expo';
 import { useEffect, useRef, useState } from 'react';
@@ -144,6 +144,7 @@ export default function App() {
 
   const authorize = async (): Promise<void> => {
     const { session, send } = link.current!;
+    log(`Approval key usable: ${await isKeyValid(AUTHORIZE)}`);
     const start = now();
     const signed = await signWithOptions({
       keyAlias: AUTHORIZE, data: base64(statement('authorize', session.handshakeHash, `${challenge}\n${ACTION}`)), inputEncoding: InputEncoding.Base64,
@@ -157,7 +158,7 @@ export default function App() {
     <ScrollView contentContainerStyle={styles.page}>
       <Text style={styles.title}>Office Species: phase 1 test</Text>
       <View style={styles.command}><Text style={styles.code}>{ACTION}</Text></View>
-      <Pressable style={[styles.button, !challenge && styles.off]} disabled={!challenge} onPress={() => { void authorize(); }}>
+      <Pressable style={[styles.button, !challenge && styles.off]} disabled={!challenge} onPress={() => { authorize().catch((e: { code?: string; message?: string }) => log(`Not signed: ${e.code} ${e.message}`)); }}>
         <Text style={styles.buttonText}>Sign with biometrics</Text>
       </Pressable>
       {lines.map((line, i) => <Text key={i} style={styles.line}>{line}</Text>)}
