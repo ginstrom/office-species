@@ -244,6 +244,8 @@ export class PhoneConnection {
   private generation = 0;
   private saved: SavedPhone | null = null;
   private stored = false;
+  /** Admission tickets already used. Storage that refuses the change goes on returning them. */
+  private spentTickets = new Set<string>();
   private stagedInvitation: RelayInvitation | null = null;
   private pairingActive = false;
   private retryTimer: unknown = null;
@@ -598,14 +600,14 @@ export class PhoneConnection {
   > {
     if (
       pairing.channelTicket &&
+      !this.spentTickets.has(pairing.channelTicket) &&
       pairing.channelTicketExpiresAt &&
       pairing.channelTicketExpiresAt - this.deps.clock.now() >= 10_000
     ) {
       const ticket = pairing.channelTicket;
-      // One-shot: later connections fetch a fresh one. The copy in memory counts when storage refuses.
-      pairing.channelTicket = undefined;
-      pairing.channelTicketExpiresAt = undefined;
-      try { await this.deps.storage.spendTicket(pairing.deviceId); } catch { /* the copy in memory is spent */ }
+      // One-shot: later connections fetch a fresh one.
+      this.spentTickets.add(ticket);
+      try { await this.deps.storage.spendTicket(pairing.deviceId); } catch { /* remembered above */ }
       return { ok: true, ticket };
     }
 
@@ -846,9 +848,9 @@ export class PhoneConnection {
   }
 
   /**
-   * The desktop's side ended a new connection before its handshake. The relay addresses the phone by
-   * channel, so this may be a frame the desktop sent to the phone's previous connection, arriving
-   * late. Nothing is wrong then, and a second connection gets through: try once without waiting.
+   * A new connection ended before its handshake was done: the desktop closed it, or its first frame
+   * didn't fit. The relay drops a late frame meant for a connection that was replaced, so this one was
+   * meant for this connection. It can still be passing, so try once without waiting.
    */
   private cutOff(): void {
     if (this.retriedAtOnce) {
