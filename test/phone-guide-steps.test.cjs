@@ -60,6 +60,8 @@ test('coming back: what is true wins over what was saved', () => {
     assert.equal(at(step, paired(on), 'other'), 'certificate', step);
     assert.equal(at(step, paired(on), 'p'), step);
   }
+  assert.equal(at('network', off), 'network');
+  assert.equal(at('network', on), 'certificate', 'it waits for a network it has');
   assert.equal(at('certificate', on), 'certificate');
   assert.equal(at('certificate', own), 'pair');
   assert.equal(at('pair', on), 'pair');

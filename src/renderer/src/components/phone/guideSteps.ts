@@ -41,8 +41,10 @@ export function placeOf(guide: PhoneGuide | null, state: Known): PhoneGuide {
   if (!guide?.kind) return { step: 'phone' };
   const { kind } = guide;
   const at = (step: GuideStep): PhoneGuide => ({ step, kind });
-  if (guide.step === 'phone' || guide.step === 'network') return at(guide.step);
+  if (guide.step === 'phone') return at('phone');
   if (!state.on) return at('network');
+  // Turned on meanwhile, from the settings: there is an address already.
+  if (guide.step === 'network') return at(state.own ? 'pair' : 'certificate');
   if (AFTER_PAIRING.includes(guide.step)) {
     return state.phones.some((p) => p.id === guide.phone) ? guide : at(state.own ? 'pair' : 'certificate');
   }
