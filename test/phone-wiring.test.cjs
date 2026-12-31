@@ -7,13 +7,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { randomBytes } = require('node:crypto');
+const { generateKeyPairSync, randomBytes } = require('node:crypto');
+const dgram = require('node:dgram');
+const net = require('node:net');
 const { setTimeout: wait } = require('node:timers/promises');
 const { WebSocket } = require('ws');
 const loadTs = require('./load-ts.cjs');
 
 const { createPhone } = loadTs('src/main/phone/index.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
+const { createSealedStore } = loadTs('src/main/sealedStore.ts');
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
@@ -289,6 +292,26 @@ test('enable registers, persists sealed config and office.json, and connects out
   assert.equal(env.phone.store().keys().relay.pwaOrigin, PWA_ORIGIN);
 });
 
+test('turning phone access on opens no port: not to connect, to pair or with a phone connected', async (t) => {
+  const relay = await startRelay(t); // it listens in this process, so it starts before anything is counted
+  const opened = [];
+  const { listen } = net.Server.prototype;
+  t.after(() => { net.Server.prototype.listen = listen; });
+  net.Server.prototype.listen = function (...args) { opened.push(args); return listen.apply(this, args); };
+  const bind = dgram.Socket.prototype.bind;
+  t.after(() => { dgram.Socket.prototype.bind = bind; });
+  dgram.Socket.prototype.bind = function (...args) { opened.push(args); return bind.apply(this, args); };
+
+  const { env } = await enabledEnv(t, { relay });
+  const { state } = await env.call('phone:newCode');
+  const phone = createPhoneHarness(t, relay.relayOrigin);
+  await phone.pairFromUrl(state.pairing.url);
+  const { waiting } = await until('the phone waits', async () => { const s = await env.state(); return s.waiting && s; });
+  await env.call('phone:confirm', { request: waiting.request, name: 'Phone' });
+  await phone.waitConnected();
+  assert.deepEqual(opened, []);
+});
+
 test('OFFICE_SPECIES_RELAY_ORIGIN and OFFICE_SPECIES_PWA_ORIGIN env overrides are honored when host omits them', async (t) => {
   const relay = await startRelay(t, { allowedPwaOrigin: 'http://127.0.0.1:8788' });
   const prevRelay = process.env.OFFICE_SPECIES_RELAY_ORIGIN;
@@ -451,6 +474,34 @@ test('a damaged office.json is set aside and access stays off', async (t) => {
   await env.make().start();
   assert.equal((await env.state()).on, false);
   assert.ok(fs.readdirSync(env.dir).some((f) => f.startsWith('office.json.unreadable-')));
+});
+
+test('the files of a version that served phones itself leave access off, and its certificate keys go', async (t) => {
+  const relay = await startRelay(t);
+  const env = setup(t, { relayOrigin: relay.relayOrigin });
+  const old = env.store();
+  const { code } = old.newCode();
+  const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const { request } = old.tryCode(code, { publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'), kind: 'ios', nonce: randomBytes(32).toString('base64url') });
+  old.confirm(request, 'Old phone');
+  const push = { publicKey: 'push-public', privateKey: 'push-private' };
+  old.setKeys({ push, chain: { address: '192.168.1.20', root: 'cm9vdA==', intermediate: 'i', intermediateKey: 'ik', server: 's', serverKey: 'sk' } });
+  const officeFile = path.join(env.dir, 'office.json');
+  fs.writeFileSync(officeFile, JSON.stringify({
+    on: true, address: '192.168.1.20', port: 47820, officeId: 'old-office', own: { name: 'office.example', chainFile: '/c.pem', keyFile: '/k.pem' }
+  }));
+
+  await env.make().start();
+  const state = await env.state();
+  assert.deepEqual([state.on, state.relayStatus, state.registered, state.error], [false, 'off', false, 'not-registered']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(officeFile, 'utf8')), { on: false, officeId: 'old-office' });
+  // What is in the sealed file itself, not only what the store says of it.
+  const sealed = createSealedStore({ secretsFile: path.join(env.dir, 'secrets.json'), keyFile: path.join(env.dir, 'secret-store.key'), cipher: env.host.cipher });
+  assert.deepEqual(JSON.parse(sealed.get('phone:keys', { kind: 'phone' })).keys, { push });
+
+  const again = await env.call('phone:enable');
+  assert.equal(again.error, undefined);
+  assert.equal(again.state.on, true);
 });
 
 test('calls from anything but a window of the app are refused', async (t) => {

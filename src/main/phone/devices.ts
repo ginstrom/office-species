@@ -48,7 +48,6 @@ export interface PhoneRelayConfig {
   pwaOrigin: string;
 }
 export interface PhoneKeys {
-  chain?: { address: string; root: string /* base64 DER */; intermediate: string; intermediateKey: string; server: string; serverKey: string };
   push?: { publicKey: string; privateKey: string };
   relay?: PhoneRelayConfig;
 }
@@ -229,7 +228,10 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       if (!Array.isArray(list) || list.length > PHONE_LIMITS.phones || !list.every(isDevice) || !isRecord(office.keys)) return null;
       if (office.keys.relay !== undefined && !isRelayConfig(office.keys.relay)) return null;
       const normalized = list.map((d) => ({ ...d, channelId: typeof d.channelId === 'string' ? d.channelId : '' }));
-      return { devices: normalized, keys: office.keys as PhoneKeys };
+      const { push, relay } = office.keys as PhoneKeys;
+      // A version that served phones itself kept its certificate keys here too. They're of no use now, so they go.
+      if (Object.keys(office.keys).some((name) => name !== 'push' && name !== 'relay')) unsaved = true;
+      return { devices: normalized, keys: { ...(push ? { push } : {}), ...(relay ? { relay } : {}) } };
     } catch {
       return null;
     }

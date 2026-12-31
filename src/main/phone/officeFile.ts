@@ -1,28 +1,17 @@
 /**
- * `<userData>/phone/office.json`: whether phone access is on, and where. It is
- * not sealed, since nothing in it grants anything: a phone is let in only by the
+ * `<userData>/phone/office.json`: whether phone access is on. It is not
+ * sealed, since nothing in it grants anything: a phone is let in only by the
  * sealed list beside it (./devices). Folder 0700, file 0600.
  */
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 
-export interface OwnCertificateChoice { name: string; chainFile: string; keyFile: string }
-
 export interface OfficeFile {
   on: boolean;
-  address?: string;
-  /** Kept from the first time, since phones know the office by it. */
-  port?: number;
   officeId?: string;
-  own?: OwnCertificateChoice;
   /** Phones also answer Codex and helpers while somebody is at the computer. */
   always?: true;
 }
-
-export const isOwnChoice = (v: unknown): v is OwnCertificateChoice => {
-  const o = v as OwnCertificateChoice | null;
-  return typeof o === 'object' && o !== null && [o.name, o.chainFile, o.keyFile].every((s) => typeof s === 'string' && s.length > 0 && s.length <= 4096);
-};
 
 const nameOf = (dir: string): string => join(dir, 'office.json');
 
@@ -40,10 +29,7 @@ export function readOfficeFile(dir: string, now: number, log: (line: string) => 
     if (typeof v !== 'object' || v === null || typeof v.on !== 'boolean') throw new Error('not ours');
     return {
       on: v.on,
-      ...(typeof v.address === 'string' ? { address: v.address } : {}),
-      ...(Number.isInteger(v.port) && (v.port as number) > 0 && (v.port as number) < 65536 ? { port: v.port as number } : {}),
       ...(typeof v.officeId === 'string' ? { officeId: v.officeId } : {}),
-      ...(isOwnChoice(v.own) ? { own: { name: v.own.name, chainFile: v.own.chainFile, keyFile: v.own.keyFile } } : {}),
       ...(v.always === true ? { always: true as const } : {})
     };
   } catch {
@@ -74,4 +60,3 @@ export function writeOfficeFile(dir: string, file: OfficeFile): boolean {
   }
 }
 
-export const removeOfficeFile = (dir: string): void => rmSync(nameOf(dir), { force: true });
