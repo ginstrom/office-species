@@ -145,15 +145,11 @@
       "title": "Bilgisayarınıza bağlanın",
       "intro": "Bilgisayarda Ayarlar, sonra Telefon bölümünü açın ve QR kodunu okutun.",
       "scan": "QR kodunu okut",
-      "noCamera": "Kamera kullanılamıyor. Kodu aşağıya yazın.",
+      "noCamera": "Kamera kullanılamıyor.",
       "otherCode": "Bu, bu ofisin kodu değil.",
-      "code": "Kod (8 rakam)",
-      "go": "Bağlan",
       "connecting": "Bağlanıyor…",
       "compare": "Bu dört rakamın bilgisayardakiyle aynı olduğunu kontrol edip orada Eşleştir'e basın.",
       "unsupported": "Bu tarayıcı Office Species ile kullanılamaz. Bu sayfayı başka bir tarayıcıda açın.",
-      "installTitle": "Önce ana ekrana ekleyin",
-      "install": "Burada eşleştirirseniz ana ekrandaki uygulamanın haberi olmaz. Bu adımlarla ekleyin, sonra kodu uygulamanın içinde okutun.",
       "failed": {
         "code": "Kod yanlış ya da süresi dolmuş. Bilgisayarda yeni bir kod oluşturun.",
         "auth": "Bilgisayar bu telefonu doğrulayamadı. Yeniden deneyin.",
@@ -975,52 +971,11 @@
       "intro": "Eşleştirdiğiniz telefondan ofiste olanları görün. Yalnızca kendi ağınız kullanılır, dışarıda hiçbir şey barındırılmaz.",
       "asleep": "Bilgisayar uykudayken telefona hiçbir şey ulaşmaz.",
       "keepAwake": "Uykuyu engelleme ayarını aç",
-      "listening": "Dinlenen adres:",
-      "waitingForAddress": "{{address}} adresinin kullanılabilir olması bekleniyor.",
-      "stepsLabel": "Kurulum adımları",
-      "step": {
-        "address": "Adres",
-        "trust": "Güven",
-        "pair": "Eşleştir",
-        "confirm": "Onayla"
-      },
-      "noAddress": "Kullanılabilir özel adres yok. Bir ağa bağlanın.",
-      "vpn": "VPN (önerilir: evde de dışarıda da çalışır)",
-      "lan": "Yerel ağ",
-      "noVpn": "VPN ile dışarıdayken de çalışır.",
-      "guide": "NetBird adımlarını oku",
-      "own": {
-        "title": "Kendi sertifikamı kullan",
-        "note": "Telefonların kullanacağı adı, sertifika zincirini ve anahtar dosyasını verin.",
-        "name": "Ad",
-        "chain": "Sertifika zinciri dosyası",
-        "key": "Anahtar dosyası",
-        "using": "{{name}} için kendi sertifikanız kullanılıyor.",
-        "drop": "Kendi sertifikamı kullanmayı bırak",
-        "half": "Adı ve iki dosyayı da verin veya olduğu gibi bırakın."
-      },
-      "changeWarning": "Adresi değiştirirseniz her telefonun güveni yeniden kurması ve yeniden eşleşmesi gerekir. Listedeki telefonlar kaldırılır.",
-      "useAddress": "Bu adresi kullan",
-      "fingerprint": "Sertifika parmak izi (SHA-256)",
-      "trust": {
-        "own": "{{name}} için kendi sertifikanız kullanılıyor; telefonda ayar gerekmez.",
-        "scan": "Bu QR kodu telefonla okutun ve adımları izleyin. Parmak izinin buradakiyle aynı olduğunu kontrol edin.",
-        "qr": "Kurulum sayfasının QR kodu",
-        "show": "QR kodu yeniden göster",
-        "moved": "{{usual}} numaralı port doluydu, bu yüzden bu sayfa {{port}} numaralı portta. Ağınız yalnızca bazı portlara izin veriyorsa bunu da açın.",
-        "file": "Bu adres VPN üzerinde değil: sertifikayı dosyaya kaydedip AirDrop veya kabloyla telefona gönderin.",
-        "saveIos": "iPhone için kaydet",
-        "saveAndroid": "Android için kaydet"
-      },
       "pair": {
         "scan": "Bu QR kodu telefonla okutun. iPhone’da önce uygulamayı Ana Ekran’a ekleyip uygulamanın içinden okutun.",
-        "qr": "Eşleştirme QR kodu",
-        "digits": "Kamera kullanılamıyorsa bu rakamları yazın.",
-        "renews": "Kod kendiliğinden yenilenir.",
-        "newCode": "Yeni kod"
+        "qr": "Eşleştirme QR kodu"
       },
       "confirm": {
-        "waiting": "Bir telefonun kodu göndermesi bekleniyor.",
         "asks": "Bir telefon ({{kind}}) eşleşmek istiyor.",
         "match": "Bu dört rakamın telefondakiyle aynı olduğunu kontrol edin.",
         "name": "Telefonun adı",
@@ -1049,24 +1004,14 @@
         "approve": "Onaylara yanıt verebilir",
         "allow": "İzin ver",
         "commandAsk": "{{name}} ayıya iş verebilecek, soruları yanıtlayabilecek, ajanları yönlendirebilecek, duraklatıp durdurabilecek.",
-        "approveAsk": "Bir ajan örneğin komut çalıştırmak istediğinde {{name}} izin verebilecek veya reddedebilecek. İzin verdikleriniz bu bilgisayarda çalışır."
+        "approveAsk": "Bir ajan örneğin komut çalıştırmak istediğinde {{name}} izin verebilecek veya reddedebilecek. İzin verdikleriniz bu bilgisayarda sizin kullanıcı yetkilerinizle çalışır."
       },
-      "removeAll": "Her şeyi kaldır",
-      "removeAllAsk": "Eşleşmiş tüm telefonları, anahtarları, sertifikaları ve telefonlardan gelen komutların kaydını siler ve telefon erişimini kapatır.",
       "error": {
         "no-sealing": "Bu bilgisayar anahtarları şifreli saklayamıyor. Linux’ta gnome-keyring veya KWallet kurun, kilidini açın ve uygulamayı yeniden başlatın.",
         "damaged": "Telefon listesi bozuktu. Kenara alındı ve erişim kapatıldı. Açıp yeniden eşleştirin.",
-        "no-address": "Bu adres kullanılamıyor.",
-        "port": "Bağlantı noktası açılamadı. Başka bir uygulamanın kullanmadığını kontrol edin.",
-        "certificate": "Sertifika oluşturulamadı.",
-        "own-unreadable": "Sertifika veya anahtar dosyası okunamıyor.",
-        "own-mismatch": "Sertifika ile anahtar uyuşmuyor.",
-        "own-name": "Sertifika bu ada ait değil.",
-        "own-expired": "Sertifikanın süresi dolmuş.",
         "not-saved": "Kaydedilemedi. Yeniden deneyin.",
         "floor": "Ek katta telefon erişimi yoktur. İlk ofisin ayarlarını kullanın.",
-        "failed": "Telefon erişimi başlatılamadı.",
-        "not-confirmed": "Bu, eşleşmiş telefonları kaldıracağı için onayınız gerekir."
+        "failed": "Telefon erişimi başlatılamadı."
       },
       "record": {
         "title": "Telefonlardan gelen komutlar",
@@ -2914,38 +2859,24 @@
   "native": {
     "phone": {
       "setup": {
-        "title": "Telefonunuzu ayarlayın",
-        "download": "Sertifikayı indir",
-        "fingerprint": "Sertifika parmak izi (SHA-256). Bilgisayardakiyle aynı olduğunu kontrol edin.",
-        "other": {
-          "ios": "iPhone adımları",
-          "android": "Android adımları"
-        }
+        "title": "Telefonunuzu ayarlayın"
       },
       "steps": {
         "ios": {
-          "download": "\"Sertifikayı indir\"e, sonra \"İzin Ver\"e dokunun.",
-          "install": "Ayarlar uygulamasında \"Profil İndirildi\"yi açıp yükleyin. \"İmzalanmadı\" yazması normaldir.",
-          "trust": "Ayarlar, Genel, Hakkında, Sertifika Güven Ayarları bölümünde Office Species sertifikasını açın. Açmazsanız Safari \"Bu Bağlantı Gizli Değil\" der.",
           "home": "Safari'de Paylaş'a dokunun (yeni iOS'ta önce \"…\"), sonra \"Ana Ekrana Ekle\"yi seçin. Görmüyorsanız Daha Fazlasını Görüntüle'ye dokunun. \"Web Uygulaması Olarak Aç\" anahtarı varsa açık bırakın.",
           "open": "Office Species'i ana ekrandan açın.",
           "scan": "Uygulamanın içinde bilgisayardaki QR kodunu okutun.",
           "alerts": "Bildirimleri açarken \"İzin Ver\"i seçin. Sonradan değiştirmek için Ayarlar, Bildirimler, Office Species.",
           "alertsOff": "Ayarlar, Bildirimler, Office Species bölümünden bildirimleri kapatın.",
-          "removeApp": "Ana ekranda Office Species'e basılı tutup \"Yer İmini Sil\"e dokunun.",
-          "removeTrust": "Ayarlar, Genel, VPN ve Aygıt Yönetimi bölümünden Office Species profilini kaldırın."
+          "removeApp": "Ana ekranda Office Species'e basılı tutup \"Yer İmini Sil\"e dokunun."
         },
         "android": {
-          "download": "\"Sertifikayı indir\"e, sonra \"Sakla\"ya dokunun. Android Ayarlar ile ilgili bir ileti gösterirse kapatın.",
-          "install": "Ayarlar'da \"CA sertifikası\" arayın ve kaydettiğiniz dosyayı yükleyin. Sonra \"Güvenilen kimlik bilgileri\", \"Kullanıcı\" bölümünü açıp parmak izinin bilgisayardakiyle aynı olduğunu kontrol edin. Aynı değilse kaldırın.",
-          "warning": "Android verilerinizin gizli olmayacağı, sonra da ağın izlenebileceği konusunda uyarır. Kendi eklediğiniz bir sertifikada bu beklenen bir durumdur. Bu sertifika yalnızca bilgisayarınızın tek adresi için kullanılabilir.",
           "open": "Chrome'da bilgisayardaki QR kodunun sayfasını açın.",
           "app": "Chrome menüsünde \"Uygulamayı yükle\" varsa onu seçin.",
           "shortcut": "Tarayıcı menüsündeki \"Ana ekrana ekle\", telefonunuza bir Office Species simgesi koyar.",
           "alerts": "Bildirimleri açarken \"İzin ver\"i seçin. İzin vermediyseniz adresin yanındaki simgeye, ardından \"İzinler\"e ve \"İzinleri sıfırla\"ya dokunun. Yetmezse Android Ayarları'nda \"Uygulamalar\" altından Chrome bildirimlerini açın.",
           "alertsOff": "Uygulamanın bildirim ayarlarından bildirimleri kapatın.",
-          "removeApp": "Office Species'i ana ekrandan kaldırın.",
-          "removeTrust": "Ayarlar'da \"Güvenilen kimlik bilgileri\" arayın ve \"Kullanıcı\" altındaki Office Species sertifikasını kaldırın."
+          "removeApp": "Office Species'i ana ekrandan kaldırın."
         }
       },
       "alerts": {

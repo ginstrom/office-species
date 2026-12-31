@@ -1,21 +1,27 @@
 #!/usr/bin/env node
 'use strict';
-// THE PHONE FIXTURE (phone-08, contract P12): the real phone server, pairing, view and protocol around a made-up
-// office (office.cjs). See README.md. It needs no Electron, no agent and no model.
+// THE PHONE FIXTURE (phone-08, contract P12): the desktop's real relay client, pairing, view and protocol around a
+// made-up office (office.cjs), over the stand-in relay (relay/local/standin.mjs). See README.md. It needs no Electron, no agent and no model.
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const { createRequire } = require('node:module');
+const { pathToFileURL } = require('node:url');
+const { setTimeout: wait } = require('node:timers/promises');
 const { parseArgs } = require('node:util');
-const { WebSocketServer } = require('ws');
 const loadTs = require('../../test/load-ts.cjs');
 
 const ROOT = path.resolve(__dirname, '../..');
-const USAGE = 'node tools/phone-fixture/serve.cjs --address <ip> [--bind <ip>] [--port 47820] [--control 47900] ' +
-  '[--state <folder>] [--lang ja|en] [--vpn] [--auto-pair] [--push-to <url>]';
+const STANDIN = path.join(ROOT, 'relay/local/standin.mjs');
+const HOST = '127.0.0.1';
+/** Where the app looks for its relay when its own page is on loopback (`deriveRelayOrigin`). */
+const RELAY_PORT = 8787;
+const APP_PORT = 8788;
 const CONTROL_PORT = 47900;
+const CONNECT_MS = 10_000;
 const SILENCE_MS = 35_000;
 const BODY_MAX = 65536;
 /** The gate's seven points, which `delay` and `halt-at` name. */
@@ -25,7 +31,9 @@ const STAGES = ['known', 'check', 'target', 'save', 'ack', 'run', 'outcome'];
 console.log = console.error;
 
 // ── Dropping and silencing connections ──────────────────────────────────────
-// The server has no way to do either, so the sockets are held on to as it makes them.
+// The stand-in relay can't fall silent, so its sockets are held on to as it makes them. It may have a `ws` of its own.
+
+const { WebSocketServer } = createRequire(STANDIN)('ws');
 
 const links = new Set();
 let silence = null;
@@ -34,7 +42,7 @@ const upgrade = WebSocketServer.prototype.handleUpgrade;
 WebSocketServer.prototype.handleUpgrade = function (req, socket, head, cb) {
   upgrade.call(this, req, socket, head, (ws, ...rest) => {
     const link = { ws, held: [], send: ws.send.bind(ws) };
-    ws.send = (data) => (silence ? link.held.push(data) : link.send(data));
+    ws.send = (...args) => (silence ? link.held.push(args) : link.send(...args));
     links.add(link);
     ws.on('close', () => links.delete(link));
     if (silence) ws.pause();
@@ -48,7 +56,7 @@ function speak() {
   clearTimeout(silence);
   silence = null;
   for (const link of links) {
-    for (const data of link.held.splice(0)) if (link.ws.readyState === link.ws.OPEN) link.send(data);
+    for (const args of link.held.splice(0)) if (link.ws.readyState === link.ws.OPEN) link.send(...args);
     link.ws.resume();
   }
 }
@@ -71,34 +79,21 @@ class Refused extends Error {
 function options() {
   const { values } = parseArgs({
     options: {
-      address: { type: 'string' }, bind: { type: 'string' }, port: { type: 'string' }, control: { type: 'string' },
-      state: { type: 'string' }, lang: { type: 'string', default: 'ja' }, vpn: { type: 'boolean', default: false },
-      'auto-pair': { type: 'boolean', default: false }, 'push-to': { type: 'string' }
+      'relay-port': { type: 'string' }, 'app-port': { type: 'string' }, control: { type: 'string' },
+      lang: { type: 'string', default: 'ja' }, 'auto-pair': { type: 'boolean', default: false }, 'push-to': { type: 'string' }
     }
   });
-  const { canServeOn } = loadTs('src/main/phone/addresses.ts');
-  const port = (name) => {
-    if (values[name] === undefined) return undefined;
+  const port = (name, usual) => {
+    if (values[name] === undefined) return usual;
     const n = Number(values[name]);
     if (!/^\d+$/.test(values[name]) || n > 65535) throw new Error(`--${name} is not a port`);
     return n;
   };
-  if (!values.address) throw new Error(`--address is needed.\n${USAGE}`);
-  const bind = values.bind ?? values.address;
-  for (const address of [values.address, bind]) {
-    if (!canServeOn(address)) throw new Error(`refused the address ${address}: only one private or loopback address can be served`);
-  }
   if (values.lang !== 'ja' && values.lang !== 'en') throw new Error('--lang is ja or en');
   return {
-    address: values.address, bind, port: port('port'), control: port('control') ?? CONTROL_PORT, lang: values.lang,
-    vpn: values.vpn, autoPair: values['auto-pair'], pushTo: values['push-to'], state: values.state && path.resolve(values.state)
+    relayPort: port('relay-port', RELAY_PORT), appPort: port('app-port', APP_PORT), control: port('control', CONTROL_PORT),
+    lang: values.lang, autoPair: values['auto-pair'], pushTo: values['push-to']
   };
-}
-
-/** What the file holds, made first if it isn't there. */
-function kept(file, make) {
-  if (!fs.existsSync(file)) fs.writeFileSync(file, make(), { mode: 0o600 });
-  return fs.readFileSync(file);
 }
 
 /** `native.phone.<key>` of the app's text, or the key while there is none (phone-09 writes it). */
@@ -123,11 +118,55 @@ function appFiles(temp) {
   return folder;
 }
 
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.wasm': 'application/wasm', '.woff2': 'font/woff2'
+};
+
+/** The headers the app is deployed with (`_headers`), allowing this relay in place of the deployed one. */
+function appHeaders(files, relayOrigin) {
+  const file = path.join(files, '_headers');
+  if (!fs.existsSync(file)) return {};
+  const headers = Object.fromEntries([...fs.readFileSync(file, 'utf8').matchAll(/^ +([\w-]+): (.+)$/gm)].map(([, name, value]) => [name, value]));
+  const policy = headers['Content-Security-Policy'];
+  if (policy) {
+    headers['Content-Security-Policy'] = policy.replace(/connect-src [^;]*/, `connect-src 'self' ${relayOrigin} ${relayOrigin.replace(/^http/, 'ws')}`);
+  }
+  return headers;
+}
+
+/** Serves the app's files, and nothing outside their folder. */
+function serveApp(files, headers) {
+  const all = new Map(fs.readdirSync(files, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile() && e.name !== '_headers')
+    .map((e) => path.join(e.parentPath, e.name))
+    .map((file) => [`/${path.relative(files, file).split(path.sep).join('/')}`, file]));
+  return (req, res) => {
+    const { pathname } = new URL(req.url, 'http://app');
+    const file = all.get(pathname === '/' ? '/index.html' : pathname);
+    if (!file || (req.method !== 'GET' && req.method !== 'HEAD')) {
+      res.writeHead(file ? 405 : 404).end();
+      return;
+    }
+    res.writeHead(200, { ...headers(), 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
+    res.end(req.method === 'HEAD' ? undefined : fs.readFileSync(file));
+  };
+}
+
+/** Listens on loopback, and gives the origin. */
+async function listen(server, port) {
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen({ host: HOST, port }, resolve);
+  });
+  return `http://${HOST}:${server.address().port}`;
+}
+
 async function main() {
   const o = options();
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-fixture-office-'));
-  const state = o.state ?? path.join(temp, 'state');
-  fs.mkdirSync(state, { recursive: true, mode: 0o700 });
+  const phoneDir = path.join(temp, 'phone');
   // The hive reads and writes under the home folder. It gets one of its own.
   const home = path.join(temp, 'home');
   fs.mkdirSync(home);
@@ -135,15 +174,18 @@ async function main() {
   process.env.USERPROFILE = home;
 
   let office = null;
-  let server = null;
+  let relay = null;
+  let app = null;
+  let sessions = null;
+  let client = null;
+  let detach = null;
+  let run = null;
   let store = null;
   let gate = null;
   /** What the next command does before a stage. */
   let delayed = null;
   let haltStage = null;
   let control = null;
-  let port = o.port;
-  let setupUrl = null;
   /** Is the app running? `sleep` and `quit` stop it. */
   let serving = false;
   let stopping = null;
@@ -154,7 +196,13 @@ async function main() {
         speak();
         control?.close();
         control?.closeAllConnections();
-        await server?.stop('quit');
+        await client?.stop('quit');
+        // The relay still has the goodbye to hand on. A phone closes its connection when it has it.
+        for (const end = Date.now() + 1000; relay?.stats().phoneConnections && Date.now() < end;) await wait(10);
+        detach?.();
+        await relay?.close();
+        app?.close();
+        app?.closeAllConnections();
         await office?.close();
       } finally {
         fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
@@ -169,7 +217,9 @@ async function main() {
 
   try {
     const { createOffice } = require('./office.cjs');
-    const { createPhoneServer } = loadTs('src/main/phone/server.ts');
+    const { startStandinRelay } = await import(pathToFileURL(STANDIN).href);
+    const { createSessions } = loadTs('src/main/phone/sessions.ts');
+    const { createRelayClient } = loadTs('src/main/phone/relayClient.ts');
     const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
     const { createKeyCipher } = loadTs('src/core/secrets.ts');
     const { createAlertOutbox, makePushKeys, takeAlertMessage } = loadTs('src/main/phone/alerts.ts');
@@ -178,53 +228,61 @@ async function main() {
     // With --push-to, every push goes to a stand-in on this computer (push.cjs) instead of Apple or Google.
     const send = o.pushTo ? require('./push.cjs').toStandIn(o.pushTo, sendNotification) : sendNotification;
 
-    // FOR A FIXTURE ONLY: the key that seals the phones and the certificate is a plain file beside them, which
-    // protects nothing. The app seals with the system's key store.
-    const key = kept(path.join(state, 'fixture.key'), () => crypto.randomBytes(32));
-    const officeId = kept(path.join(state, 'office-id'), () => crypto.randomBytes(16).toString('base64url')).toString();
-    const files = appFiles(temp);
+    // The app seals with the system's key store. Nothing here outlives the run, so neither does this key.
+    const key = crypto.randomBytes(32);
+    const officeId = crypto.randomBytes(16).toString('base64url');
     const text = textOf(o.lang);
-    const rootFile = path.join(state, 'office-root.cer');
     const log = (line) => process.stderr.write(`${line}\n`);
-    const newStore = () => createDeviceStore({ dir: path.join(state, 'phone'), cipher: () => createKeyCipher(key), log });
+
+    const files = appFiles(temp);
+    // The relay lets in one app's origin, and the app's policy names one relay, so the app's port is taken first.
+    app = http.createServer(serveApp(files, () => appHeaders(files, relay.relayOrigin)));
+    const appOrigin = await listen(app, o.appPort);
+    relay = await startStandinRelay({ host: HOST, port: o.relayPort, allowedPwaOrigin: appOrigin });
 
     office = await createOffice({ home: path.join(temp, 'office'), lang: o.lang });
 
     /** Note what's new and send what's due, as the app does every second. */
     let alerts = async () => {};
-    const everySecond = setInterval(() => { void alerts().catch(() => log('[phone] the alerts failed')); }, 1000);
+    const everySecond = setInterval(() => {
+      if (serving) {
+        client.tick();
+        sessions.tick();
+      }
+      void alerts().catch(() => log('[phone] the alerts failed'));
+    }, 1000);
     everySecond.unref();
 
-    /** A run of the app's server: it has a run ID of its own. */
-    function newServer() {
-      const phones = newStore();
-      const made = createPhoneServer({
-        store: phones, office: () => officeId, files, lang: () => o.lang, text, log,
-        snapshotFor: (s) => office.view.snapshotFor(s.device, s.can()),
-        // Stands for --vpn: the server offers the setup page only for a tunnel's address.
-        interfaces: () => ({ [o.vpn ? 'utun9' : 'en9']: [{ address: o.bind }] })
+    /** A run of the app: it has a run ID of its own, and reads the phones and the registration again. */
+    function newRun() {
+      const phones = createDeviceStore({ dir: phoneDir, cipher: () => createKeyCipher(key), log, remoteApprovals: true });
+      const madeRun = crypto.randomBytes(16).toString('base64url');
+      const made = createSessions({
+        store: phones, office: () => officeId, run: madeRun, origin: () => appOrigin, lang: () => o.lang, log,
+        snapshotFor: (s, can) => office.view.snapshotFor(s.device, can)
       });
+      const madeClient = createRelayClient({ store: phones, sessions: made, log });
       if (o.autoPair) {
-        made.onPairing(() => setImmediate(() => {
+        madeClient.onPairing(() => setImmediate(() => {
           const waiting = phones.waiting();
           if (waiting) phones.confirm(waiting.request, 'Phone');
         }));
       }
       if (phones.state() === 'ready' && !phones.keys().push) phones.setKeys({ ...phones.keys(), push: makePushKeys() });
       const outbox = createAlertOutbox({
-        dir: path.join(state, 'phone'), store: phones, send, text, log, lang: () => o.lang,
+        dir: phoneDir, store: phones, send, text, log, lang: () => o.lang,
         needs: () => office.now().needs, people: () => office.now().people, jobs: () => office.jobs(),
         approvals: () => office.approvals.list(),
-        front: (device) => made.sessions().some((s) => s.device === device && s.front()),
-        origin: () => made.status().url
+        front: (device) => made.list().some((s) => s.device === device && s.front()),
+        origin: () => appOrigin
       });
       // A new run of the gate on the same file, as after the app starts again.
       gate?.close();
       const taken = createCommandGate({
-        file: path.join(state, 'phone', 'commands.jsonl'), log,
+        file: path.join(phoneDir, 'commands.jsonl'), log, remoteApprovals: true, officeId: () => officeId,
         office: { ...office.act(), canStop: (engine) => office.view.features()[engine]?.stop.state === 'available' },
         phone: (id) => phones.get(id),
-        send: (device, m) => made.sessions().find((s) => s.device === device)?.send(m),
+        send: (device, m) => made.list().find((s) => s.device === device)?.send(m),
         at: (stage) => {
           if (stage === haltStage) {
             haltStage = null;
@@ -255,32 +313,45 @@ async function main() {
         outbox.check();
         await outbox.tick(Date.now());
       };
+      detach?.();
+      detach = made.attach();
       store = phones;
-      server = made;
+      sessions = made;
+      client = madeClient;
+      run = madeRun;
     }
 
     function follow() {
       office.view.onChange((changesFor) => {
-        for (const s of server.sessions()) {
+        for (const s of sessions.list()) {
           for (const { n, change } of changesFor(s.device, s.can())) s.send({ t: 'update', n, change });
         }
       });
     }
 
     async function start() {
-      const started = await server.start({ address: o.address, bind: o.bind, port });
-      if ('error' in started) throw new Refused(`could not listen on the address ${o.bind} (${started.error})`);
-      port = started.port;
+      if (!store.keys().relay) {
+        const registered = await client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: appOrigin });
+        if (!registered.ok) throw new Refused(`could not register with the relay (${registered.error})`);
+      }
+      await client.start();
+      for (const end = Date.now() + CONNECT_MS; client.status() !== 'connected'; await wait(10)) {
+        if (Date.now() >= end) throw new Refused(`could not connect to the relay (${client.status()})`);
+      }
       serving = true;
-      fs.writeFileSync(rootFile, Buffer.from(store.keys().chain.root, 'base64'));
-      setupUrl = (await server.setup(o.vpn))?.url ?? null;
     }
 
     async function halt(why) {
       speak();
       serving = false;
-      setupUrl = null;
-      await server.stop(why);
+      await client.stop(why);
+    }
+
+    /** What the desktop shows as a QR code. */
+    async function invite() {
+      const made = await client.createInvitation(o.lang);
+      if (!made.ok) throw new Refused(`no invitation (${made.error})`);
+      return { pairingUrl: made.url, until: made.until };
     }
 
     const must = (got, why) => {
@@ -289,12 +360,11 @@ async function main() {
     };
 
     function stateNow() {
-      const connected = server.sessions();
+      const connected = sessions.list();
       const holds = (id, can) => office.mirror.snapshotFor(id, can).snapshot;
       return {
-        url: server.status().url ?? null,
-        setupUrl,
-        server: server.status().state,
+        relay: client.status(),
+        run,
         waiting: store.waiting(),
         snapshot: holds('state', []),
         commands: gate.record(),
@@ -307,7 +377,10 @@ async function main() {
     }
 
     const COMMANDS = {
-      code: () => store.newCode(),
+      invite: () => {
+        must(serving, 'the app is not running');
+        return invite();
+      },
       confirm: ({ name = 'Phone' }) => {
         const waiting = must(store.waiting(), 'no phone is waiting');
         return { device: must(store.confirm(waiting.request, String(name)), 'the phone could not be saved').id };
@@ -318,7 +391,7 @@ async function main() {
         const ids = device === undefined ? store.list().map((d) => d.id) : [device];
         must(ids.length && ids.every((id) => store.permit(id, can)), 'not permitted');
       },
-      drop: () => { for (const link of links) link.ws.terminate(); },
+      drop: () => { for (const role of ['phone', 'pair']) relay.forceClose(role); },
       silence: ({ ms = SILENCE_MS }) => {
         if (!(ms > 0 && ms <= 600_000)) throw new Refused('"ms" is from 1 to 600000', 400);
         quiet(ms);
@@ -330,7 +403,7 @@ async function main() {
         await halt('quit');
         office.restart();
         follow();
-        newServer();
+        newRun();
         await start();
       },
       question: () => office.question(),
@@ -412,15 +485,12 @@ async function main() {
     }
 
     follow();
-    newServer();
+    newRun();
     await start();
     control = http.createServer((req, res) => { handle(req, res).catch(() => res.destroy()); });
-    await new Promise((resolve, reject) => {
-      control.once('error', reject);
-      control.listen({ host: '127.0.0.1', port: o.control }, resolve);
-    });
+    const controlOrigin = await listen(control, o.control);
     process.stdout.write(`${JSON.stringify({
-      url: server.status().url, setupUrl, rootFile, code: store.newCode().code, control: `http://127.0.0.1:${control.address().port}/`
+      ...(await invite()), appOrigin, relayOrigin: relay.relayOrigin, control: `${controlOrigin}/`, stop: { pid: process.pid, signal: 'SIGTERM' }
     })}\n`);
   } catch (e) {
     console.error(`phone fixture: ${e.message}`);

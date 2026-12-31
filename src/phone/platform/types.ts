@@ -1,5 +1,5 @@
 /** What differs between phones. `browser.ts` is the plain one; `ios.ts` and `android.ts` belong to their tracks. */
-import type { StepId } from '../../shared/phone/trust';
+import type { StepId } from '../steps';
 
 export interface PhonePlatform {
   kind: 'ios' | 'android' | 'other';

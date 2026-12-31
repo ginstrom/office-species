@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Office Species · Stage 1 Relay Feasibility</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="container">
+      <header class="card">
+        <h1>Office Species · Stage 1 Feasibility</h1>
+        <p class="subtitle">Zero-trust Noise + Cloudflare Hibernation test harness</p>
+        <div class="status-row">
+          <span class="label">Status:</span>
+          <strong id="status-phase" class="badge">idle</strong>
+        </div>
+        <div class="status-row">
+          <span class="label">Verification Code:</span>
+          <strong id="verify-code" class="code">—</strong>
+        </div>
+        <div class="metrics">
+          <div><span>Edge Ping RTT:</span> <strong id="ping-rtt">—</strong></div>
+          <div><span>Edge Pongs:</span> <strong id="pong-count">0</strong></div>
+          <div><span>Encrypted Echo RTT:</span> <strong id="echo-rtt">—</strong></div>
+          <div><span>Reconnect:</span> <strong id="reconnect-info">—</strong></div>
+        </div>
+        <p id="error-box" class="error hidden"></p>
+      </header>
+
+      <section id="invite-card" class="card hidden">
+        <h2>Pairing Invitation Ready</h2>
+        <p class="hint">URL fragment stripped from browser history. Tap Connect to start Noise IKpsk1.</p>
+        <button id="btn-connect-invite" class="primary" type="button">Connect</button>
+      </section>
+
+      <section class="card">
+        <h2>Relay Endpoint</h2>
+        <div class="row">
+          <input id="relay-origin-input" type="url" autocomplete="off" spellcheck="false" />
+          <button id="btn-save-relay" type="button">Save</button>
+        </div>
+        <div class="actions">
+          <button id="btn-reconnect" type="button">Reconnect</button>
+          <button id="btn-forget" class="danger" type="button">Reset Pairing</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Liveness &amp; Encrypted Round-Trip</h2>
+        <div class="actions">
+          <button id="btn-ping" type="button">Send Edge Ping</button>
+          <label class="toggle">
+            <input id="chk-auto-ping" type="checkbox" />
+            <span>Auto-ping every 30s</span>
+          </label>
+        </div>
+        <div class="row">
+          <input id="echo-text-input" type="text" value="Stage 1 cellular frame" maxlength="200" />
+          <button id="btn-echo" class="primary" type="button">Send Encrypted Echo</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Non-Secret Event Log</h2>
+        <ul id="event-log" class="log"></ul>
+      </section>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

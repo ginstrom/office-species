@@ -9,9 +9,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const loadTs = require('./load-ts.cjs');
+const { pairPhone } = require('./phone-pairing.cjs');
 const { createPushService, toStandIn } = require('../tools/phone-fixture/push.cjs');
 
-const { createAlertOutbox, makePushKeys, pushEndpointAllowed } = loadTs('src/main/phone/alerts.ts');
+const { createAlertOutbox, createSafePushSend, isPrivateOrLocalIp, makePushKeys, pushEndpointAllowed, takeAlertMessage } = loadTs('src/main/phone/alerts.ts');
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
 
@@ -45,10 +46,7 @@ function setup(t, { kinds = ALL, phones = 1, host = 'fcm.googleapis.com' } = {})
   env.store = createDeviceStore({ dir, cipher: () => createKeyCipher(key), now: () => env.at, log: () => {} });
   env.store.setKeys({ push: makePushKeys() });
   env.phones = Array.from({ length: phones }, () => {
-    const { code } = env.store.newCode();
-    const publicKey = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey.export({ format: 'der', type: 'spki' }).toString('base64url');
-    const asked = env.store.tryCode(code, { publicKey, kind: 'android', nonce: crypto.randomBytes(32).toString('base64url') });
-    const { id } = env.store.confirm(asked.request, 'Phone');
+    const { id } = pairPhone(env.store, 'Phone', { kind: 'android' });
     return { id, subscription: service.subscription(host) };
   });
   env.turnOn = (phone = env.phones[0], wanted = kinds) => env.store.setAlerts(phone.id, { kinds: wanted, subscription: phone.subscription, stopped: false });
@@ -56,7 +54,7 @@ function setup(t, { kinds = ALL, phones = 1, host = 'fcm.googleapis.com' } = {})
     dir, store: env.store, needs: () => env.needs, jobs: () => env.jobs, approvals: () => env.approvals,
     people: () => env.needs.length, front: (device) => env.front.has(device),
     desk: () => ({ locked: env.locked, idleMs: env.at - env.lastInput }),
-    origin: () => 'https://10.0.0.2:47820', lang: () => 'en', text: (k) => `text:${k}`,
+    origin: () => 'https://phone.officespecies.com', lang: () => 'en', text: (k) => `text:${k}`,
     send: (...args) => (env.send ?? send)(...args), now: () => env.at, log: (line) => env.logs.push(line)
   });
   env.outbox = env.make();
@@ -121,7 +119,7 @@ test('a question makes one alert for each phone, with general text and nothing e
   assert.match(id, /^[A-Za-z0-9_-]{8,32}$/);
   assert.deepEqual(first.message, {
     web_push: 8030,
-    notification: { title: 'Office Species', body: 'text:alerts.decision', tag: id, navigate: `https://10.0.0.2:47820/#/open/${id}`, lang: 'en' },
+    notification: { title: 'Office Species', body: 'text:alerts.decision', tag: id, navigate: `https://phone.officespecies.com/#/open/${id}`, lang: 'en' },
     app_badge: 1
   });
   assert.equal(first.headers.urgency, 'high');
@@ -292,6 +290,25 @@ for (const status of [404, 410]) {
     assert.equal(env.outbox.canReach(env.phones[0].id), false);
     await env.run(HOUR);
     assert.equal(service.received.length, 1);
+  });
+}
+
+for (const status of [404, 410]) {
+  test(`${status} after the outbox and the store are closed: nothing is written, or kept`, async (t) => {
+    const env = setup(t);
+    let fail;
+    env.send = () => new Promise((_, reject) => { fail = () => reject(Object.assign(new Error('gone'), { statusCode: status })); });
+    env.ask();
+    const running = env.run();
+    assert.ok(fail);
+    env.outbox.close();
+    env.store.close();
+    fs.rmSync(env.dir, { recursive: true });
+    fail();
+    await running;
+    await env.run(HOUR);
+    assert.equal(fs.existsSync(env.dir), false);
+    assert.deepEqual([env.store.list(), env.store.keys()], [[], {}]);
   });
 }
 
@@ -619,6 +636,14 @@ test('opening an alert says what it was about, to the phone it was sent to', asy
   assert.deepEqual(env.outbox.opened(a.id, mine), { need: 'need-b-1', job: 'job-1' });
 });
 
+// The phone app asks whether the desktop is still there with an ID nobody gave out (`STILL_THERE` in connection.ts).
+test('an alert ID nobody gave out is said back, and nothing more', (t) => {
+  const env = setup(t);
+  const said = [];
+  takeAlertMessage({ store: env.store, outbox: env.outbox }, { device: env.phones[0].id, send: (m) => said.push(m) }, { t: 'opened', alert: 'still-there' });
+  assert.deepEqual(said, [{ t: 'open', alert: 'still-there' }]);
+});
+
 test('canReach: decision alerts on, a subscription, and not stopped', (t) => {
   const env = setup(t);
   const { id } = env.phones[0];
@@ -828,4 +853,111 @@ test('a request made with the office not open is told once, and not taken after 
   env.needs = need('need-a-3', 'not-taken');
   await env.run(MINUTE);
   assert.equal(service.received.length, 2);
+});
+
+test('hosted PWA origin is normalized and insecure non-localhost origins are rejected', async (t) => {
+  const env = setup(t);
+  let origin = 'https://phone.officespecies.com/some/path/';
+  env.make = () => createAlertOutbox({
+    dir: env.dir, store: env.store, needs: () => env.needs, jobs: () => env.jobs, approvals: () => env.approvals,
+    people: () => env.needs.length, front: (device) => env.front.has(device),
+    desk: () => ({ locked: env.locked, idleMs: env.at - env.lastInput }),
+    origin: () => origin, lang: () => 'en', text: (k) => `text:${k}`,
+    send: (...args) => send(...args), now: () => env.at, log: (line) => env.logs.push(line)
+  });
+  env.restart();
+  env.ask();
+  await env.run();
+  assert.equal(service.received.length, 1);
+  assert.ok(service.received[0].message.notification.navigate.startsWith('https://phone.officespecies.com/#/open/'));
+
+  service.received.length = 0;
+  origin = 'http://10.0.0.2:47820';
+  env.ask('need-a-2', { question: { taskId: 'task-2', ref: { q: 'two', askedAt: '', labels: [], nth: 0 } } });
+  await env.run();
+  assert.equal(service.received.length, 0);
+});
+
+test('private and local IP addresses are classified and rejected before connecting', async () => {
+  for (const priv of [
+    '127.0.0.1', '127.255.0.1', '10.0.0.1', '172.16.0.1', '172.31.255.254', '192.168.1.1',
+    '169.254.169.254', '100.64.0.1', '0.0.0.0', '224.0.0.1', '255.255.255.255',
+    '::1', '::', 'fe80::1', 'fc00::1', 'fd12:3456::1', 'ff02::1',
+    '::ffff:127.0.0.1', '::ffff:10.0.0.1', '::ffff:169.254.169.254', '::ffff:7f00:1'
+  ]) assert.equal(isPrivateOrLocalIp(priv), true, priv);
+
+  for (const pub of ['142.250.190.46', '17.57.144.1', '2607:f8b0:4005:80b::200e']) {
+    assert.equal(isPrivateOrLocalIp(pub), false, pub);
+  }
+
+  let called = 0;
+  const keys = makePushKeys();
+  const safeSend = createSafePushSend(async () => { called++; });
+  for (const endpoint of [
+    'https://127.0.0.1/push',
+    'https://10.0.0.1/push',
+    'https://169.254.169.254/latest/meta-data',
+    'https://192.168.1.1/push',
+    'https://[::1]/push',
+    'https://[fd00::1]/push',
+    'https://localhost/push',
+    'http://fcm.googleapis.com/fcm/send/x'
+  ]) {
+    await assert.rejects(
+      () => safeSend(
+        { endpoint, keys: { p256dh: 'p', auth: 'a' } },
+        '{}',
+        { vapidDetails: { subject: 'https://example.invalid', ...keys }, TTL: 60, urgency: 'normal', topic: 't', timeout: 1000 }
+      ),
+      /not allowed/i,
+      endpoint
+    );
+  }
+  assert.equal(called, 0);
+
+  // Even for an allowlisted hostname, DNS resolution to a private/local IP must fail before connecting.
+  const webpush = await import('web-push');
+  const dnsBlockedSend = createSafePushSend(webpush.sendNotification, {
+    lookup: (_host, opts, cb) => {
+      const done = typeof opts === 'function' ? opts : cb;
+      if (typeof opts === 'object' && opts?.all) return done(null, [{ address: '169.254.169.254', family: 4 }]);
+      return done(null, '169.254.169.254', 4);
+    }
+  });
+  const sub = service.subscription('fcm.googleapis.com');
+  await assert.rejects(
+    () => dnsBlockedSend(sub, '{}', {
+      vapidDetails: { subject: 'https://example.invalid', ...keys },
+      TTL: 60,
+      urgency: 'normal',
+      topic: 't',
+      timeout: 2000
+    }),
+    /disallowed IP/i
+  );
+});
+
+test('web-push rejects HTTP 3xx redirects without following them, and outbox stops retrying', async (t) => {
+  const https = require('node:https');
+  let targetHits = 0;
+  const target = https.createServer(require('../tools/phone-fixture/loopback-cert.cjs'), (_req, res) => {
+    targetHits++;
+    res.writeHead(201);
+    res.end();
+  });
+  await new Promise((resolve) => target.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => { target.closeAllConnections(); target.close(resolve); }));
+  const targetUrl = `https://127.0.0.1:${target.address().port}/stolen`;
+
+  for (const status of [301, 302, 307, 308]) {
+    const env = setup(t);
+    service.answer({ status, headers: { Location: targetUrl } });
+    env.ask(`need-redir-${status}`, { question: { taskId: `task-${status}`, ref: { q: 'q', askedAt: '', labels: [], nth: 0 } } });
+    await env.run();
+    await env.run(HOUR);
+    assert.equal(service.received.length, 1, `status ${status} must not retry`);
+    assert.equal(service.received[0].status, status);
+    assert.equal(targetHits, 0, `status ${status} must never follow Location redirect`);
+    assert.equal(env.store.get(env.phones[0].id).alerts.stopped, false);
+  }
 });

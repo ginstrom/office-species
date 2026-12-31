@@ -5,10 +5,6 @@ import assetsLicense from '../../../../LICENSE-ASSETS?raw';
 import upstreamLicense from '../../../../LICENSE-UPSTREAM?raw';
 import fontsLicense from '@/assets/fonts/LICENSE.txt?raw';
 import japaneseFontLicense from '../../../locales/ja/fonts/LICENSE.txt?raw';
-import x509License from '../../../../node_modules/@peculiar/x509/LICENSE?raw';
-import asn1X509License from '../../../../node_modules/@peculiar/asn1-x509/LICENSE?raw';
-import asn1SchemaLicense from '../../../../node_modules/@peculiar/asn1-schema/LICENSE?raw';
-import reflectLicense from '../../../../node_modules/reflect-metadata/LICENSE?raw';
 import webPushLicense from '../../../../node_modules/web-push/LICENSE?raw';
 import mplText from '../../../../LICENSE-MPL-2.0?raw';
 import qrcodeLicense from '../../../../node_modules/qrcode/license?raw';
@@ -25,10 +21,6 @@ const NOTICES = [
 ] as const;
 
 const PACKAGE_LICENSES: Record<(typeof PACKAGES)[number]['name'], string> = {
-  '@peculiar/x509': x509License,
-  '@peculiar/asn1-x509': asn1X509License,
-  '@peculiar/asn1-schema': asn1SchemaLicense,
-  'reflect-metadata': reflectLicense,
   'web-push': `${webPushLicense}\n${mplText}`,
   qrcode: qrcodeLicense,
   jsqr: jsqrLicense

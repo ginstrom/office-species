@@ -145,15 +145,11 @@
       "title": "Mit dem Computer verbinden",
       "intro": "Öffne am Computer die Einstellungen, dann Handy, und scanne den angezeigten QR-Code.",
       "scan": "QR-Code scannen",
-      "noCamera": "Die Kamera lässt sich nicht verwenden. Gib den Code unten ein.",
+      "noCamera": "Die Kamera lässt sich nicht verwenden.",
       "otherCode": "Das ist kein Code für dieses Büro.",
-      "code": "Code (8 Ziffern)",
-      "go": "Verbinden",
       "connecting": "Verbinde…",
       "compare": "Prüfe, ob diese vier Ziffern mit denen am Computer übereinstimmen, und drücke dort auf Koppeln.",
       "unsupported": "Dieser Browser kann nicht mit Office Species verwendet werden. Öffne diese Seite in einem anderen Browser.",
-      "installTitle": "Füge es zuerst zum Home-Bildschirm hinzu",
-      "install": "Wenn du hier koppelst, weiß die App auf dem Home-Bildschirm nichts davon. Füge sie so hinzu und scanne den Code dann in der App.",
       "failed": {
         "code": "Der Code ist falsch oder abgelaufen. Erzeuge am Computer einen neuen.",
         "auth": "Der Computer konnte dieses Handy nicht prüfen. Versuche es noch einmal.",
@@ -975,52 +971,11 @@
       "intro": "Sieh auf einem gekoppelten Smartphone, was im Büro passiert. Alles läuft über dein eigenes Netzwerk, nichts wird gehostet.",
       "asleep": "Während der Computer schläft, erreicht das Smartphone nichts.",
       "keepAwake": "Einstellung gegen den Ruhezustand öffnen",
-      "listening": "Erreichbar unter",
-      "waitingForAddress": "Warten, bis die Adresse {{address}} verfügbar ist.",
-      "stepsLabel": "Einrichtungsschritte",
-      "step": {
-        "address": "Adresse",
-        "trust": "Vertrauen",
-        "pair": "Koppeln",
-        "confirm": "Bestätigen"
-      },
-      "noAddress": "Es gibt keine private Adresse. Verbinde dich mit einem Netzwerk.",
-      "vpn": "VPN (empfohlen: funktioniert zu Hause und unterwegs)",
-      "lan": "Lokales Netzwerk",
-      "noVpn": "Mit einem VPN geht es auch unterwegs.",
-      "guide": "NetBird-Anleitung lesen",
-      "own": {
-        "title": "Eigenes Zertifikat verwenden",
-        "note": "Gib den Namen an, den die Smartphones verwenden, sowie die Zertifikatskette und die Schlüsseldatei.",
-        "name": "Name",
-        "chain": "Datei der Zertifikatskette",
-        "key": "Schlüsseldatei",
-        "using": "Dein Zertifikat für {{name}} wird verwendet.",
-        "drop": "Eigenes Zertifikat nicht mehr verwenden",
-        "half": "Gib den Namen und beide Dateien an oder lass alles unverändert."
-      },
-      "changeWarning": "Wird die Adresse geändert, muss jedes Smartphone das Vertrauen neu einrichten und neu gekoppelt werden. Die jetzt aufgeführten werden entfernt.",
-      "useAddress": "Diese Adresse verwenden",
-      "fingerprint": "Fingerabdruck des Zertifikats (SHA-256)",
-      "trust": {
-        "own": "Dein Zertifikat für {{name}} wird verwendet, am Smartphone ist nichts einzurichten.",
-        "scan": "Scanne diesen QR-Code mit dem Smartphone und folge den Schritten. Der Fingerabdruck muss mit diesem übereinstimmen.",
-        "qr": "QR-Code der Einrichtungsseite",
-        "show": "QR-Code erneut anzeigen",
-        "moved": "Port {{usual}} war belegt, daher liegt diese Seite auf Port {{port}}. Lässt dein Netzwerk nur bestimmte Ports durch, gib auch diesen frei.",
-        "file": "Diese Adresse ist in keinem VPN. Speichere das Zertifikat als Datei und sende es per AirDrop oder Kabel an das Smartphone.",
-        "saveIos": "Für iPhone speichern",
-        "saveAndroid": "Für Android speichern"
-      },
       "pair": {
         "scan": "Scanne diesen QR-Code mit dem Smartphone. Beim iPhone zuerst zum Home-Bildschirm hinzufügen und in der App scannen.",
-        "qr": "QR-Code zum Koppeln",
-        "digits": "Geht die Kamera nicht, gib diese Ziffern ein.",
-        "renews": "Der Code wird von selbst erneuert.",
-        "newCode": "Neuer Code"
+        "qr": "QR-Code zum Koppeln"
       },
       "confirm": {
-        "waiting": "Warten, bis ein Smartphone den Code sendet.",
         "asks": "Ein Smartphone ({{kind}}) möchte sich koppeln.",
         "match": "Prüfe, ob diese vier Ziffern mit denen auf dem Smartphone übereinstimmen.",
         "name": "Name des Smartphones",
@@ -1049,24 +1004,14 @@
         "approve": "Darf Freigaben beantworten",
         "allow": "Erlauben",
         "commandAsk": "{{name}} kann dann dem Bären Aufgaben geben, Fragen beantworten, Agenten anweisen sowie sie anhalten und stoppen.",
-        "approveAsk": "{{name}} kann dann erlauben oder ablehnen, wenn ein Agent etwa einen Befehl ausführen will. Was du erlaubst, läuft auf diesem Computer."
+        "approveAsk": "{{name}} kann dann erlauben oder ablehnen, wenn ein Agent etwa einen Befehl ausführen will. Was du erlaubst, läuft auf diesem Computer mit deinen Benutzerrechten."
       },
-      "removeAll": "Alles entfernen",
-      "removeAllAsk": "Dies löscht alle gekoppelten Smartphones, die Schlüssel und Zertifikate sowie das Protokoll der Befehle von Handys und schaltet den Zugriff aus.",
       "error": {
         "no-sealing": "Dieser Computer kann Schlüssel nicht verschlüsselt speichern. Installiere unter Linux gnome-keyring oder KWallet, entsperre ihn und starte die App neu.",
         "damaged": "Die Liste der Smartphones war beschädigt. Sie wurde beiseitegelegt und der Zugriff ausgeschaltet. Schalte ihn ein und kopple neu.",
-        "no-address": "Diese Adresse kann nicht verwendet werden.",
-        "port": "Der Port konnte nicht geöffnet werden. Prüfe, ob eine andere App ihn nutzt.",
-        "certificate": "Das Zertifikat konnte nicht erstellt werden.",
-        "own-unreadable": "Die Zertifikats- oder Schlüsseldatei ist nicht lesbar.",
-        "own-mismatch": "Zertifikat und Schlüssel passen nicht zusammen.",
-        "own-name": "Das Zertifikat gilt nicht für diesen Namen.",
-        "own-expired": "Das Zertifikat ist abgelaufen.",
         "not-saved": "Speichern fehlgeschlagen. Versuche es erneut.",
         "floor": "Eine zusätzliche Etage hat keinen Smartphone-Zugriff. Nutze die Einstellungen des ersten Büros.",
-        "failed": "Der Smartphone-Zugriff konnte nicht gestartet werden.",
-        "not-confirmed": "Dies würde die gekoppelten Smartphones entfernen und braucht deine Bestätigung."
+        "failed": "Der Smartphone-Zugriff konnte nicht gestartet werden."
       },
       "record": {
         "title": "Befehle von Handys",
@@ -2914,38 +2859,24 @@
   "native": {
     "phone": {
       "setup": {
-        "title": "Handy einrichten",
-        "download": "Zertifikat herunterladen",
-        "fingerprint": "Fingerabdruck des Zertifikats (SHA-256). Prüfe, ob er mit dem am Computer übereinstimmt.",
-        "other": {
-          "ios": "Schritte für iPhone",
-          "android": "Schritte für Android"
-        }
+        "title": "Handy einrichten"
       },
       "steps": {
         "ios": {
-          "download": "Tippe auf „Zertifikat herunterladen“ und dann auf „Zulassen“.",
-          "install": "Öffne in der App Einstellungen „Profil geladen“ und installiere es. Dass es als „Nicht signiert“ angezeigt wird, ist normal.",
-          "trust": "Aktiviere unter Einstellungen, Allgemein, Info, Zertifikatsvertrauenseinstellungen das Zertifikat von Office Species. Sonst meldet Safari „Diese Verbindung ist nicht privat“.",
           "home": "Tippe in Safari auf „Teilen“ (bei neuerem iOS zuerst auf „…“) und dann auf „Zum Home-Bildschirm“. Falls du das nicht siehst, tippe auf „Mehr anzeigen“. Gibt es den Schalter „Als Web-App öffnen“, lass ihn eingeschaltet.",
           "open": "Öffne Office Species vom Home-Bildschirm.",
           "scan": "Scanne in der App den QR-Code auf deinem Computer.",
           "alerts": "Wähle beim Einschalten der Mitteilungen „Erlauben“. Später änderst du das unter Einstellungen, Mitteilungen, Office Species.",
           "alertsOff": "Schalte unter Einstellungen, Mitteilungen, Office Species die Mitteilungen aus.",
-          "removeApp": "Halte Office Species auf dem Home-Bildschirm gedrückt und tippe auf „Lesezeichen löschen“.",
-          "removeTrust": "Entferne unter Einstellungen, Allgemein, VPN und Geräteverwaltung das Profil von Office Species."
+          "removeApp": "Halte Office Species auf dem Home-Bildschirm gedrückt und tippe auf „Lesezeichen löschen“."
         },
         "android": {
-          "download": "Tippe auf „Zertifikat herunterladen“ und dann auf „Behalten“. Zeigt Android eine Meldung zu den Einstellungen, schließe sie.",
-          "install": "Suche in den Einstellungen nach „CA-Zertifikat“ und installiere die gespeicherte Datei. Öffne dann „Vertrauenswürdige Anmeldedaten“, „Nutzer“, und prüfe, ob der Fingerabdruck mit dem am Computer übereinstimmt. Wenn nicht, entferne es.",
-          "warning": "Android warnt, dass deine Daten nicht privat sind, und später, dass das Netzwerk überwacht werden kann. Das ist bei einem selbst hinzugefügten Zertifikat normal. Dieses gilt nur für die eine Adresse deines Computers.",
           "open": "Öffne in Chrome die Seite aus dem QR-Code auf deinem Computer.",
           "app": "Wähle im Menü von Chrome „App installieren“, falls es angezeigt wird.",
           "shortcut": "Mit „Zum Startbildschirm hinzufügen“ im Menü des Browsers legst du ein Symbol für Office Species an.",
           "alerts": "Wähle beim Einschalten der Benachrichtigungen „Zulassen“. Hast du abgelehnt, tippe auf das Symbol neben der Adresse, dann auf „Berechtigungen“ und „Berechtigungen zurücksetzen“. Reicht das nicht, schalte in den Android-Einstellungen unter „Apps“ die Benachrichtigungen für Chrome ein.",
           "alertsOff": "Schalte die Benachrichtigungen in den Einstellungen der App aus.",
-          "removeApp": "Deinstalliere Office Species vom Startbildschirm.",
-          "removeTrust": "Suche in den Einstellungen nach „Vertrauenswürdige Anmeldedaten“ und entferne unter „Nutzer“ das Zertifikat von Office Species."
+          "removeApp": "Deinstalliere Office Species vom Startbildschirm."
         }
       },
       "alerts": {

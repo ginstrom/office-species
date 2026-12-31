@@ -1,24 +1,41 @@
 'use strict';
-// The phone app's connection (src/phone/connection.ts) against the real server, as the fixture runs it on
-// loopback, with a clock and a storage of the test's own. And what the scanner reads in a picture.
+// The phone app's relay connection (src/phone/connection.ts) against the local stand-in relay
+// (relay/local/standin.mjs) and a Noise-speaking desktop peer, plus QR scanner, routes, and model tests.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
-const { webcrypto, X509Certificate } = require('node:crypto');
 const { setTimeout: wait } = require('node:timers/promises');
 const WebSocket = require('ws');
 const QRCode = require('qrcode');
 const loadTs = require('./load-ts.cjs');
 
-const { PhoneConnection } = loadTs('src/phone/connection.ts');
-const { PHONE_PROTOCOL } = loadTs('src/shared/phone/protocol.ts');
-const SERVE = path.resolve(__dirname, '..', 'tools/phone-fixture/serve.cjs');
+const {
+  PhoneConnection,
+  captureAndStripInvitation,
+  computeJitteredBackoffMs,
+  deriveRelayOrigin
+} = loadTs('src/phone/connection.ts');
+const { PhoneCommands } = loadTs('src/phone/commands.ts');
+const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
+const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL, readFromPhone } = loadTs('src/shared/phone/protocol.ts');
+const noise = loadTs('src/shared/phone/noise.ts');
+const relayProto = loadTs('src/shared/phone/relayProtocol.ts');
 
-async function until(what, check, ms = 15_000) {
+async function startRelay(t, opts) {
+  const { startStandinRelay } = await import('../relay/local/standin.mjs');
+  const relay = await startStandinRelay(opts);
+  t.after(() => relay.close());
+  return relay;
+}
+
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder('utf-8', { fatal: true });
+
+const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
+
+async function until(what, check, ms = 10_000) {
   const end = Date.now() + ms;
   for (;;) {
     const got = check();
@@ -28,38 +45,7 @@ async function until(what, check, ms = 15_000) {
   }
 }
 
-// ── The fixture ──────────────────────────────────────────────────────────────
-
-async function fixture(t, more = []) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-app-'));
-  const env = { ...process.env, TMPDIR: dir, HOME: dir, USERPROFILE: dir };
-  const child = spawn(process.execPath, [SERVE, '--address', '127.0.0.1', '--port', '0', '--control', '0', ...more],
-    { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
-  let out = '';
-  let err = '';
-  child.stdout.on('data', (d) => { out += d; });
-  child.stderr.on('data', (d) => { err += d; });
-  const exit = new Promise((resolve) => child.on('exit', resolve));
-  t.after(async () => {
-    child.kill('SIGTERM');
-    await exit;
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
-  });
-  await until(`ready (${err})`, () => out.includes('\n'), 60_000);
-  const ready = JSON.parse(out.split('\n')[0]);
-  const run = async (what, args = {}) => {
-    const res = await fetch(ready.control, { method: 'POST', body: JSON.stringify({ do: what, ...args }) });
-    const body = await res.json();
-    assert.ok(body.ok, `${what}: ${body.error}`);
-    return body;
-  };
-  return { ready, ca: new X509Certificate(fs.readFileSync(ready.rootFile)).toString(), origin: new URL(ready.url).origin, do: run, auto: more.includes('--auto-pair') };
-}
-
-// ── A phone ──────────────────────────────────────────────────────────────────
-
-/** Time passes only when the test says. */
-function fakeClock(start = Date.now()) {
+function fakeClock(start = Date.UTC(2026, 11, 31, 12, 0, 0)) {
   let now = start;
   let next = 0;
   const timers = new Map();
@@ -68,7 +54,6 @@ function fakeClock(start = Date.now()) {
     setTimeout: (cb, ms) => { timers.set(++next, { cb, at: now + ms, ms }); return next; },
     clearTimeout: (id) => { timers.delete(id); },
     waits: () => [...timers.values()].map((x) => x.ms),
-    /** Time passes with the page frozen: no timer fires. */
     sleep(ms) { now += ms; },
     advance(ms) {
       now += ms;
@@ -77,309 +62,1276 @@ function fakeClock(start = Date.now()) {
   };
 }
 
-function memory() {
-  let saved = null;
-  const copy = (s) => s && { ...s };
+function memoryStorage() {
+  let pairing = null;
+  let view = null;
+  let open = null;
+  let prefs = {};
   return {
     refuse: false,
-    peek: () => saved,
-    async load() { if (this.refuse) throw new Error('refused'); return copy(saved); },
-    async save(s) { if (this.refuse) throw new Error('refused'); saved = { ...s }; },
-    async keep(device, view) { if (saved?.device === device) saved = { ...saved, view: structuredClone(view) }; },
-    async keepOpen(device, open) { if (saved?.device === device) saved = { ...saved, open: structuredClone(open) }; },
-    async forget(device) { if (device !== undefined && saved && saved.device !== device) return false; saved = null; return true; }
+    refuseForget: false,
+    peek: () => ({ pairing: pairing && structuredClone(pairing), view: view && structuredClone(view), open: open && structuredClone(open) }),
+    async load() {
+      if (this.refuse) throw new Error('refused');
+      if (!pairing) return null;
+      return {
+        pairing: structuredClone(pairing),
+        ...(view ? { view: structuredClone(view) } : {}),
+        ...(open ? { open: structuredClone(open) } : {})
+      };
+    },
+    async save(next) {
+      if (this.refuse) throw new Error('refused');
+      pairing = structuredClone(next);
+      view = null;
+      open = null;
+    },
+    async keep(deviceId, nextView) {
+      if (this.refuse) throw new Error('refused');
+      if (pairing?.deviceId === deviceId) {
+        const sanitized = {
+          ...nextView,
+          snapshot: { ...nextView.snapshot, approvals: nextView.snapshot.approvals.map(({ action: _, ...rest }) => rest) }
+        };
+        view = structuredClone(sanitized);
+      }
+    },
+    async spendTicket(deviceId) {
+      if (this.refuse) throw new Error('refused');
+      if (pairing?.deviceId !== deviceId) return;
+      delete pairing.channelTicket;
+      delete pairing.channelTicketExpiresAt;
+    },
+    async keepOpen(deviceId, nextOpen) {
+      if (this.refuse) throw new Error('refused');
+      if (pairing?.deviceId === deviceId) open = structuredClone(nextOpen);
+    },
+    async forget(deviceId) {
+      if (this.refuseForget) throw new Error('refused');
+      if (deviceId !== undefined && pairing && pairing.deviceId !== deviceId) return false;
+      pairing = null;
+      view = null;
+      open = null;
+      return true;
+    },
+    async loadPrefs() { return structuredClone(prefs); },
+    async savePrefs(patch) { prefs = { ...prefs, ...patch }; }
   };
 }
 
-function phone(t, f, { clock = fakeClock(), storage = memory(), seen = () => {}, hear = (m) => m } = {}) {
+const sampleSnapshot = (lang = 'en', overrides = {}) => ({
+  office: { name: 'Relay Office', lang },
+  people: 1,
+  needs: [],
+  questions: [],
+  approvals: [],
+  jobs: [{ id: 'job-1', title: 'Tidy docs', state: 'open', stage: 'working', openedAt: '2026-12-31T00:00:00Z', pieces: [], events: [] }],
+  agents: [{ id: 'bear', name: 'Bear', character: 'bear', title: 'Boss', engine: 'claude', state: 'working', bear: true, start: 's0' }],
+  controls: [],
+  features: { claude: null, codex: null },
+  ...overrides
+});
+
+/** Minimal Noise + inner-protocol desktop peer connected to the local stand-in relay. */
+async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', autoConfirm = true, maxPhones = PHONE_LIMITS.phones } = {}) {
+  await noise.readyNoise();
+  const keys = noise.generateStaticKeyPair();
+  const regRes = await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' });
+  assert.equal(regRes.status, 201);
+  const { routeId, desktopToken } = await regRes.json();
+
+  const peer = {
+    routeId,
+    desktopToken,
+    desktopKeys: keys,
+    lang,
+    name,
+    run: 'run-1',
+    n: 0,
+    snapshot: sampleSnapshot(lang, { office: { name, lang } }),
+    autoConfirm,
+    declineNext: false,
+    can: [],
+    /** Given to the phone as its device ID, instead of a new one. */
+    deviceId: null,
+    rejectVersion: false,
+    helloVersion: PHONE_PROTOCOL,
+    dropBeforeWelcome: false,
+    /** Gone without closing its socket: it takes nothing in and says nothing. */
+    vanished: false,
+    /** Hears the phone, and its answers get lost. */
+    unheard: false,
+    tamperExpected: false,
+    tampered: 0,
+    ws: null,
+    pairingSecret: null,
+    pairHs: null,
+    pairSession: null,
+    pendingConfirm: null,
+    connections: new Map(), // channelId -> its current connection number
+    devices: new Map(), // channelId -> { deviceId, publicKey, name }
+    handshakes: new Map(),
+    sessions: new Map(),
+    receivedFromPhone: [],
+    lastPairCode: null,
+    async mintTicket(role, channelId) {
+      const res = await fetch(`${relay.relayOrigin}/v1/tickets`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${peer.desktopToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ routeId: peer.routeId, role, ...(channelId ? { channelId } : {}) })
+      });
+      return { status: res.status, body: await res.json() };
+    },
+    async createInvitation(inviteLang = peer.lang) {
+      const { status, body } = await peer.mintTicket('pair');
+      assert.equal(status, 200);
+      peer.pairingSecret = noise.generatePairingSecret();
+      const url = relayProto.encodeRelayInvitation({
+        origin: PWA_ORIGIN,
+        version: relayProto.RELAY_PROTOCOL_VERSION,
+        routeId: peer.routeId,
+        pairingTicket: body.ticket,
+        desktopPublicKey: peer.desktopKeys.publicKey,
+        pairingSecret: peer.pairingSecret,
+        lang: inviteLang
+      });
+      return { url, parsed: relayProto.readRelayInvitation(url) };
+    },
+    async connect() {
+      if (peer.ws && peer.ws.readyState === WebSocket.OPEN) return;
+      const { status, body } = await peer.mintTicket('desktop');
+      assert.equal(status, 200);
+      const wsUrl = `${relay.relayOrigin.replace(/^http/, 'ws')}/v1/ws/desktop?route=${encodeURIComponent(peer.routeId)}`;
+      const ws = new WebSocket(wsUrl, { headers: { Authorization: `Bearer ${body.ticket}` } });
+      peer.ws = ws;
+      await new Promise((resolve, reject) => {
+        ws.once('open', resolve);
+        ws.once('error', reject);
+      });
+      ws.on('message', (raw, isBinary) => {
+        if (!isBinary) return;
+        const frame = relayProto.decodeRelayFrame(new Uint8Array(raw));
+        if (!frame) return;
+        void peer.onFrame(frame);
+      });
+    },
+    async disconnect() {
+      if (peer.ws) {
+        const ws = peer.ws;
+        peer.ws = null;
+        ws.close(1000, 'desktop offline');
+      }
+      for (const s of peer.sessions.values()) s.destroy();
+      peer.sessions.clear();
+      peer.handshakes.clear();
+    },
+    sendFrame(frame) {
+      if (!peer.ws || peer.ws.readyState !== WebSocket.OPEN) return;
+      peer.ws.send(relayProto.encodeRelayFrame({ connection: peer.connections.get(frame.channelId), ...frame }));
+    },
+    sendInner(channelId, msg) {
+      const session = peer.sessions.get(channelId);
+      if (!session) return;
+      const ct = session.encrypt(textEncoder.encode(JSON.stringify(msg)));
+      peer.sendFrame({ channelId, kind: 'data', payload: ct });
+    },
+    async confirmPending(deviceName = 'Test Phone') {
+      assert.ok(peer.pendingConfirm, 'no pending pairing candidate');
+      const { pairSession, phonePub } = peer.pendingConfirm;
+      peer.pendingConfirm = null;
+      const minted = await peer.mintTicket('phone');
+      assert.equal(minted.status, 200);
+      const deviceId = peer.deviceId ?? `dev-${minted.body.channelId}`;
+      peer.devices.set(minted.body.channelId, { deviceId, publicKey: new Uint8Array(phonePub), name: deviceName });
+      const payload = textEncoder.encode(JSON.stringify({
+        type: 'paired',
+        channelId: minted.body.channelId,
+        phoneTicket: minted.body.ticket,
+        expiresAt: minted.body.expiresAt,
+        renewalToken: minted.body.renewalToken,
+        deviceId,
+        deviceName,
+        protocolVersion: relayProto.RELAY_PROTOCOL_VERSION
+      }));
+      peer.sendFrame({ channelId: relayProto.PAIR_CHANNEL_ID, kind: 'data', payload: pairSession.encrypt(payload) });
+      pairSession.destroy();
+      peer.pairSession = null;
+      return { channelId: minted.body.channelId, deviceId };
+    },
+    async declinePending() {
+      assert.ok(peer.pendingConfirm, 'no pending pairing candidate');
+      const { pairSession } = peer.pendingConfirm;
+      peer.pendingConfirm = null;
+      const payload = textEncoder.encode(JSON.stringify({ t: 'no', why: 'declined' }));
+      peer.sendFrame({ channelId: relayProto.PAIR_CHANNEL_ID, kind: 'data', payload: pairSession.encrypt(payload) });
+      pairSession.destroy();
+      peer.pairSession = null;
+    },
+    async onFrame(frame) {
+      if (peer.vanished) return;
+      if (frame.kind === 'open') peer.connections.set(frame.channelId, frame.connection);
+      else if (peer.connections.get(frame.channelId) !== frame.connection) return;
+      if (frame.channelId === relayProto.PAIR_CHANNEL_ID) {
+        if (frame.kind === 'open') {
+          peer.pairHs?.destroy();
+          if (!peer.pairingSecret) return peer.sendFrame({ channelId: 'pair', kind: 'close' });
+          peer.pairHs = noise.createPairingHandshake({
+            role: 'desktop',
+            protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
+            routeId: peer.routeId,
+            localStatic: peer.desktopKeys,
+            pairingSecret: peer.pairingSecret
+          });
+          return;
+        }
+        if (frame.kind === 'close' || frame.kind === 'error') {
+          peer.pairHs?.destroy();
+          peer.pairHs = null;
+          return;
+        }
+        if (frame.kind === 'data' && frame.payload) {
+          const hs = peer.pairHs;
+          if (!hs || !peer.pairingSecret) return peer.sendFrame({ channelId: 'pair', kind: 'close' });
+          peer.pairHs = null;
+          hs.readMessage(frame.payload);
+          const msg2 = hs.writeMessage(new Uint8Array(0));
+          peer.sendFrame({ channelId: 'pair', kind: 'data', payload: msg2 });
+          const pairSession = hs.split();
+          peer.pairSession = pairSession;
+          peer.pairingSecret = null;
+          peer.lastPairCode = pairSession.verificationCode();
+          if (peer.devices.size >= maxPhones) {
+            peer.sendFrame({ channelId: 'pair', kind: 'data', payload: pairSession.encrypt(textEncoder.encode(JSON.stringify({ t: 'no', why: 'full' }))) });
+            pairSession.destroy();
+            return;
+          }
+          peer.pendingConfirm = { pairSession, phonePub: pairSession.remoteStaticPublicKey };
+          if (peer.declineNext) {
+            peer.declineNext = false;
+            await peer.declinePending();
+          } else if (peer.autoConfirm) {
+            await peer.confirmPending();
+          }
+        }
+        return;
+      }
+
+      const chId = frame.channelId;
+      const dev = peer.devices.get(chId);
+      if (!dev) return peer.sendFrame({ channelId: chId, kind: 'close' });
+
+      if (frame.kind === 'open') {
+        peer.sessions.get(chId)?.destroy();
+        peer.sessions.delete(chId);
+        peer.handshakes.set(chId, noise.createSessionHandshake({
+          role: 'desktop',
+          protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
+          routeId: peer.routeId,
+          channelId: chId,
+          localStatic: peer.desktopKeys,
+          remoteStaticPublicKey: dev.publicKey
+        }));
+        return;
+      }
+      if (frame.kind === 'close' || frame.kind === 'error') {
+        peer.handshakes.get(chId)?.destroy();
+        peer.handshakes.delete(chId);
+        peer.sessions.get(chId)?.destroy();
+        peer.sessions.delete(chId);
+        return;
+      }
+      if (frame.kind === 'data' && frame.payload) {
+        let session = peer.sessions.get(chId);
+        if (!session) {
+          const hs = peer.handshakes.get(chId);
+          if (!hs) return;
+          peer.handshakes.delete(chId);
+          hs.readMessage(frame.payload);
+          const msg2 = hs.writeMessage(textEncoder.encode(JSON.stringify({ type: 'welcome', protocolVersion: relayProto.RELAY_PROTOCOL_VERSION })));
+          peer.sendFrame({ channelId: chId, kind: 'data', payload: msg2 });
+          session = hs.split();
+          peer.sessions.set(chId, session);
+          if (peer.dropBeforeWelcome) {
+            peer.dropBeforeWelcome = false;
+            peer.sendFrame({ channelId: chId, kind: 'close' });
+            return;
+          }
+          peer.sendInner(chId, {
+            t: 'hello',
+            v: peer.helloVersion,
+            minV: MIN_PHONE_PROTOCOL,
+            office: peer.name,
+            run: peer.run,
+            nonce: 'A'.repeat(43),
+            lang: peer.lang
+          });
+          return;
+        }
+        let plain;
+        try {
+          plain = session.decrypt(frame.payload);
+        } catch (e) {
+          if (!peer.tamperExpected) throw e;
+          // As the real desktop does (relayClient.ts, handlePhoneData).
+          peer.tampered++;
+          session.destroy();
+          peer.sessions.delete(chId);
+          peer.sendFrame({ channelId: chId, kind: 'close' });
+          return;
+        }
+        const raw = JSON.parse(textDecoder.decode(plain));
+        const m = readFromPhone(raw);
+        if (!m) return;
+        peer.receivedFromPhone.push(m);
+        // As the real desktop does for any alert ID (takeAlertMessage in alerts.ts).
+        if (m.t === 'opened' && !peer.unheard) peer.sendInner(chId, { t: 'open', alert: m.alert });
+        if (m.t === 'auth') {
+          peer.sendInner(chId, {
+            t: 'welcome',
+            v: peer.helloVersion,
+            time: Date.now(),
+            can: peer.can,
+            n: peer.n,
+            snapshot: peer.snapshot,
+            alerts: { key: 'push-key', kinds: [], stopped: false }
+          });
+        }
+      }
+    }
+  };
+
+  await peer.connect();
+  t.after(async () => { await peer.disconnect(); });
+  return peer;
+}
+
+function createPhoneHarness(t, relay, { clock = fakeClock(), storage = memoryStorage(), origin = PWA_ORIGIN, defaultLang = 'en', random = () => 0.5, isOnline = () => true } = {}) {
   const sockets = [];
-  const sent = [];
+  const fetchCalls = [];
   let reloaded = false;
-  const reload = { count: 0, once() { if (reloaded) return false; reloaded = true; this.count++; return true; }, done() { reloaded = false; } };
-  const socket = (url) => {
-    const ws = new WebSocket(url, { ca: f.ca, origin: f.origin });
-    const link = { send: (s) => { sent.push(JSON.parse(s)); ws.send(s); }, close: () => ws.close(), onmessage: null, onclose: null };
-    ws.on('message', (data) => {
-      const m = hear(JSON.parse(data.toString()));
-      if (m) { seen(m); link.onmessage?.({ data: JSON.stringify(m) }); }
+  const reload = {
+    count: 0,
+    once() { if (reloaded) return false; reloaded = true; this.count++; return true; },
+    done() { reloaded = false; }
+  };
+
+  const trackedFetch = async (url, init = {}) => {
+    fetchCalls.push({ url, method: init.method ?? 'GET' });
+    const headers = new Headers(init.headers ?? {});
+    headers.set('Origin', origin);
+    return fetch(url, { ...init, headers });
+  };
+
+  const socket = (url, protocols) => {
+    const ws = new WebSocket(url, protocols, { headers: { Origin: origin } });
+    const link = {
+      binaryType: 'arraybuffer',
+      get protocol() { return ws.protocol; },
+      send(data) {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(data, { binary: typeof data !== 'string' });
+        }
+      },
+      close(code, reason) {
+        try {
+          if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+            ws.close(code, reason);
+          }
+        } catch { /* ignore */ }
+      },
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null
+    };
+    ws.on('open', () => link.onopen?.());
+    ws.on('message', (data, isBinary) => {
+      link.onmessage?.({ data: isBinary ? new Uint8Array(data) : data.toString('utf8') });
     });
-    ws.on('error', () => {});
-    ws.on('close', () => link.onclose?.());
+    ws.on('close', (code, reason) => link.onclose?.({ code, reason: reason?.toString('utf8') }));
+    ws.on('error', (err) => link.onerror?.(err));
     sockets.push(ws);
     return link;
   };
-  const connection = new PhoneConnection({ socket, clock, storage, reload, origin: f.origin, kind: 'other', subtle: webcrypto.subtle });
-  t.after(() => { connection.stop(); for (const ws of sockets) ws.terminate(); });
-  return { connection, clock, storage, sockets, sent, reload, view: () => connection.view() };
+
+  const connection = new PhoneConnection({
+    socket,
+    fetch: trackedFetch,
+    clock,
+    storage,
+    origin,
+    relayOrigin: relay.relayOrigin,
+    kind: 'other',
+    reload,
+    defaultLang,
+    random,
+    allowInsecureLocalhost: true,
+    isOnline
+  });
+
+  t.after(() => {
+    connection.stop();
+    for (const ws of sockets) ws.terminate();
+  });
+
+  return { connection, clock, storage, sockets, fetchCalls, reload, view: () => connection.view() };
 }
 
 const linked = (p, link) => until(`link ${link}, at ${p.view().link}`, () => p.view().link === link);
 
-async function paired(t, f, o) {
-  const p = phone(t, f, o);
-  await p.connection.start();
-  await p.connection.pair((await f.do('code')).code);
-  if (!f.auto) {
-    await until('the digits', () => p.view().pairing?.step === 'check');
-    await f.do('confirm', { name: 'Test phone' });
-  }
-  await linked(p, 'connected');
-  return p;
-}
+// ── Fragment stripping & QR invitation rules ─────────────────────────────────
 
-/** Let the retry timer run out. */
-function retry(p) {
-  const [ms] = p.clock.waits();
-  p.clock.advance(ms);
-  return ms;
-}
+test('opening a QR URL strips the fragment immediately and makes zero network requests until Connect is tapped', async (t) => {
+const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay, { lang: 'ja' });
+  const { url } = await peer.createInvitation('ja');
 
-// ── Pairing ──────────────────────────────────────────────────────────────────
+  const replaced = [];
+  const captured = captureAndStripInvitation(url, (clean) => replaced.push(clean));
+  assert.deepEqual(replaced, ['/']);
+  assert.equal(captured.hadFragment, true);
+  assert.equal(captured.error, null);
+  assert.ok(captured.invitation);
 
-test('it pairs with a code, shows the four digits, and saves the key and the view', async (t) => {
-  const f = await fixture(t);
-  const p = phone(t, f);
+  // Normal app hash routes are preserved untouched.
+  const routeReplaced = [];
+  const appRoute = captureAndStripInvitation(`${PWA_ORIGIN}/#/settings`, (clean) => routeReplaced.push(clean));
+  assert.deepEqual(routeReplaced, []);
+  assert.equal(appRoute.hadFragment, false);
+
+  const p = createPhoneHarness(t, relay, { defaultLang: 'en' });
+  await p.connection.start({ invitation: captured.invitation });
+  assert.equal(p.view().ready, true);
+  assert.equal(p.view().lang, 'ja', 'language comes from QR fragment without askLanguage probe');
+  assert.equal(p.view().pairing?.step, 'confirm-connect');
+  assert.equal(p.sockets.length, 0, 'zero WebSocket connections before tapping Connect');
+  assert.equal(p.fetchCalls.length, 0, 'zero HTTP requests before tapping Connect');
+});
+
+test('unpaired phone without QR makes zero network requests and uses navigator default language', async (t) => {
+const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const p = createPhoneHarness(t, relay, { defaultLang: 'ja' });
   await p.connection.start();
   assert.equal(p.view().device, null);
   assert.equal(p.view().link, 'idle');
-  await p.connection.pair(f.ready.code);
-  const check = await until('the digits', () => p.view().pairing?.check);
-  assert.match(check, /^\d{4}$/);
-  const { waiting } = await f.do('state');
-  assert.equal(waiting.check, check);
-  await f.do('confirm', { name: 'My phone' });
-  await linked(p, 'connected');
-  assert.equal(p.view().pairing, null);
-  assert.equal(p.view().name, 'My phone');
   assert.equal(p.view().lang, 'ja');
-  assert.ok(p.view().snapshot.jobs.length);
-  await until('saved', () => p.storage.peek().view);
-  assert.equal(p.storage.peek().device, p.view().device);
-  assert.equal(p.storage.peek().privateKey.extractable, false);
-  // The office hears that the app is in front.
-  await until('front', () => p.sent.some((m) => m.t === 'front' && m.visible));
+  assert.equal(p.sockets.length, 0);
+  assert.equal(p.fetchCalls.length, 0);
 });
 
-test('a phone that is not paired yet takes the office\'s language, and leaves no connection open', async (t) => {
-  const f = await fixture(t, ['--lang', 'en']);
-  const p = phone(t, f);
-  await p.connection.start();
-  await until('the language', () => p.view().lang === 'en');
-  assert.equal(p.view().link, 'idle');
-  await until('closed', () => p.sockets.every((ws) => ws.readyState === ws.CLOSED));
-  assert.deepEqual(p.clock.waits(), []);
-  assert.deepEqual(p.sent, []);
-});
+// ── Noise IKpsk1 Pairing, Verification Code, KK Session & SavedView ──────────
 
-test('a wrong code is refused and not tried again, and a lost connection says so', async (t) => {
-  const f = await fixture(t);
-  const p = phone(t, f);
-  await p.connection.start();
-  await p.connection.pair(f.ready.code === '00000000' ? '11111111' : '00000000');
-  await until('refused', () => p.view().pairing?.step === 'failed');
-  assert.equal(p.view().pairing.why, 'code');
-  assert.deepEqual(p.clock.waits(), []);
-  await p.connection.pair((await f.do('code')).code);
-  await until('the digits', () => p.view().pairing?.step === 'check');
-  await f.do('drop');
-  await until('lost', () => p.view().pairing?.why === 'lost');
-});
+test('tapping Connect pairs via Noise IKpsk1, shows verification code, switches to Noise KK, and stores v2 record + sanitized SavedView', async (t) => {
+const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay, { lang: 'en', autoConfirm: false });
+  const { parsed } = await peer.createInvitation('en');
 
-test('giving up on a new code goes back to the office that was paired', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const p = await paired(t, f);
-  await p.connection.pair('00000000' === f.ready.code ? '11111111' : '00000000');
-  await until('refused', () => p.view().pairing?.why === 'code');
-  p.connection.cancelPairing();
+  const p = createPhoneHarness(t, relay);
+  await p.connection.start({ invitation: parsed });
+  assert.equal(p.view().pairing?.step, 'confirm-connect');
+
+  p.connection.confirmConnect();
+  const check = await until('verification code', () => p.view().pairing?.step === 'check' && p.view().pairing.check);
+  assert.match(check, /^\d{6}$/);
+  assert.equal(check, peer.lastPairCode);
+
+  await peer.confirmPending('Pixel 9');
   await linked(p, 'connected');
   assert.equal(p.view().pairing, null);
+  assert.equal(p.view().name, 'Pixel 9');
+  assert.ok(p.view().snapshot.jobs.length > 0);
+  assert.deepEqual(p.view().can, [], 'read-only in Stage 2');
+
+  const peek = p.storage.peek();
+  assert.equal(peek.pairing.schemaVersion, 2);
+  assert.equal(peek.pairing.routeId, peer.routeId);
+  assert.ok(peek.pairing.deviceSecretKey);
+  assert.ok(peek.pairing.renewalToken);
+  await until('SavedView persisted', () => p.storage.peek().view);
+  assert.equal(p.storage.peek().view.snapshot.office.name, 'Relay Office');
+  // Initial front transition sent once upon welcome.
+  await until('front sent', () => peer.receivedFromPhone.some((m) => m.t === 'front' && m.visible === true));
 });
 
-test('storage that refuses is said, and the code is not used', async (t) => {
-  const f = await fixture(t);
-  const storage = memory();
-  storage.refuse = true;
-  const p = phone(t, f, { storage });
-  await p.connection.start();
-  assert.equal(p.view().storage, 'refused');
-  await p.connection.pair(f.ready.code);
-  assert.equal(p.view().pairing.why, 'storage');
-  assert.deepEqual(p.sent, []);
-});
+test('already-paired phone scanning a new QR prompts before replacing stored desktop credentials', async (t) => {
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peerA = await startDesktopPeer(t, relay, { name: 'Office A', lang: 'en' });
+  const peerB = await startDesktopPeer(t, relay, { name: 'Office B', lang: 'ja' });
 
-// ── Connection states ────────────────────────────────────────────────────────
-
-test('it tries again after 1, 2, 4, 8 and then every 15 seconds, and at once when in front or online', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const p = await paired(t, f);
-  await f.do('sleep');
-  await linked(p, 'closed');
-  assert.equal(p.view().closed.why, 'sleep');
-  assert.equal(p.view().closed.at, p.clock.now());
-  assert.ok(p.view().snapshot, 'the last view stays');
-  const delays = [];
-  for (let i = 0; i < 6; i++) {
-    await until('a retry is set', () => p.clock.waits().length === 1);
-    const before = p.sockets.length;
-    delays.push(retry(p));
-    await until('a try', () => p.sockets.length === before + 1);
-  }
-  assert.deepEqual(delays, [1000, 2000, 4000, 8000, 15000, 15000]);
-  for (const nudge of [() => p.connection.front(true), () => p.connection.online()]) {
-    await until('a retry is set', () => p.clock.waits().length === 1);
-    const before = p.sockets.length;
-    nudge();
-    await until('at once', () => p.sockets.length === before + 1);
-  }
-  await f.do('wake');
-  await until('a retry is set', () => p.clock.waits().length === 1);
-  retry(p);
+  const p = createPhoneHarness(t, relay);
+  await p.connection.start({ invitation: (await peerA.createInvitation('en')).parsed });
+  p.connection.confirmConnect();
   await linked(p, 'connected');
-  assert.equal(p.view().closed, null);
+  const deviceA = p.view().device;
+
+  const inviteB = (await peerB.createInvitation('ja')).parsed;
+  const socketsBefore = p.sockets.length;
+  p.connection.stageInvitation(inviteB);
+  assert.equal(p.view().pairing?.step, 'confirm-replace');
+  assert.equal(p.sockets.length, socketsBefore, 'no connection opened to Office B before confirmation');
+
+  // Canceling goes back to Office A cleanly.
+  p.connection.cancelPairing();
+  assert.equal(p.view().pairing, null);
+  await linked(p, 'connected');
+  assert.equal(p.view().device, deviceA);
+
+  // Confirming replaces Office A with Office B.
+  p.connection.stageInvitation((await peerB.createInvitation('ja')).parsed);
+  assert.equal(p.view().pairing?.step, 'confirm-replace');
+  p.connection.confirmConnect();
+  await until('connected to Office B', () => p.view().link === 'connected' && p.view().snapshot?.office.name === 'Office B');
+  assert.notEqual(p.view().device, deviceA);
+  assert.equal(p.view().lang, 'ja');
 });
 
-test('quit is said with its time, and a restart brings a new run and a new snapshot', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const runs = [];
-  const p = await paired(t, f, { seen: (m) => { if (m.t === 'hello') runs.push(m.run); } });
-  await f.do('quit');
-  await linked(p, 'closed');
-  assert.equal(p.view().closed.why, 'quit');
-  await f.do('restart');
+test('a command still being saved when another computer is paired goes to neither, also if that one reuses the device ID', async (t) => {
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peerA = await startDesktopPeer(t, relay, { name: 'Office A' });
+  const peerB = await startDesktopPeer(t, relay, { name: 'Office B' });
+  peerA.can = peerB.can = ['command'];
+  const p = createPhoneHarness(t, relay);
+  assert.equal(p.connection.pairing(), null);
+  await p.connection.start({ invitation: (await peerA.createInvitation()).parsed });
+  p.connection.confirmConnect();
+  await linked(p, 'connected');
+  const first = p.connection.pairing();
+  assert.deepEqual(first, { deviceId: p.view().device, devicePublicKey: p.storage.peek().pairing.devicePublicKey });
+  peerB.deviceId = first.deviceId;
+
+  const commands = new PhoneCommands({ connection: p.connection, now: p.clock.now, newId: () => 'phone-command-1' });
+  const keepOpen = p.storage.keepOpen.bind(p.storage);
+  let save;
+  const stalled = new Promise((resolve) => { save = resolve; });
+  let writes = 0;
+  p.storage.keepOpen = async (...args) => { if (++writes === 1) await stalled; await keepOpen(...args); };
+  assert.equal(commands.send({ a: 'tell-bear', text: 'For office A' }), true);
+
+  p.connection.stageInvitation((await peerB.createInvitation()).parsed);
+  p.connection.confirmConnect();
+  await until('connected to Office B', () => p.view().link === 'connected' && p.view().snapshot?.office.name === 'Office B');
+  assert.equal(p.connection.pairing().deviceId, first.deviceId);
+  assert.notEqual(p.connection.pairing().devicePublicKey, first.devicePublicKey);
+  save();
+  await until('nothing kept for Office B', () => writes > 1 && p.storage.peek().open?.length === 0);
+  // Whatever was sent before this has arrived by the time this has.
+  p.connection.openAlert('after-it');
+  await until('Office B heard the phone', () => peerB.receivedFromPhone.some((m) => m.t === 'opened' && m.alert === 'after-it'));
+  for (const peer of [peerA, peerB]) assert.deepEqual(peer.receivedFromPhone.filter((m) => m.t === 'command' || m.t === 'ask'), []);
+  assert.deepEqual(commands.list(), []);
+});
+
+test('pairing failure cases: invalid QR, expired/used ticket, storage refused, declined, and full', async (t) => {
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay, { autoConfirm: false });
+
+  // Invalid QR
+  const p = createPhoneHarness(t, relay);
+  await p.connection.start({ invitationError: 'Invalid invitation URL' });
+  assert.equal(p.view().pairing?.step, 'failed');
+  assert.equal(p.view().pairing.why, 'invalid-qr');
+  assert.equal(p.sockets.length, 0);
+
+  // Storage refused does not consume invitation
+  const badStorage = memoryStorage();
+  badStorage.refuse = true;
+  const pStorage = createPhoneHarness(t, relay, { storage: badStorage });
+  const inv = (await peer.createInvitation()).parsed;
+  await pStorage.connection.start({ invitation: inv });
+  pStorage.connection.confirmConnect();
+  assert.equal(pStorage.view().pairing?.why, 'storage');
+  assert.equal(pStorage.sockets.length, 0);
+
+  // Desktop declines
+  peer.declineNext = true;
+  p.connection.stageInvitation(inv);
+  p.connection.confirmConnect();
+  await until('declined', () => p.view().pairing?.step === 'failed' && p.view().pairing.why === 'declined');
+
+  // Expired / wrong ticket
+  const badInv = { ...inv, pairingTicket: 'tampered.ticket12345678' };
+  p.connection.stageInvitation(badInv);
+  p.connection.confirmConnect();
+  await until('code failed', () => p.view().pairing?.step === 'failed' && p.view().pairing.why === 'code');
+  assert.deepEqual(p.clock.waits(), []);
+
+  // Full (max phones reached)
+  const peerFull = await startDesktopPeer(t, relay, { maxPhones: 0 });
+  p.connection.stageInvitation((await peerFull.createInvitation()).parsed);
+  p.connection.confirmConnect();
+  await until('full', () => p.view().pairing?.step === 'failed' && p.view().pairing.why === 'full');
+});
+
+/** A phone that shows the digits, while nobody has confirmed them on the desktop yet. */
+async function comparing(t) {
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay, { autoConfirm: false });
+  const p = createPhoneHarness(t, relay);
+  await p.connection.start({ invitation: (await peer.createInvitation()).parsed });
+  p.connection.confirmConnect();
+  await showsDigits(p);
+  return { relay, peer, p };
+}
+const showsDigits = (p) => until('the digits', () => p.view().pairing?.step === 'check');
+const failedBy = (p, why) => until(`failed by ${why}`, () => p.view().pairing?.step === 'failed' && p.view().pairing.why === why);
+
+test('somebody may take almost the whole 2 minutes to compare the digits and type a name', async (t) => {
+  const { peer, p } = await comparing(t);
+  p.clock.advance(15_000);
+  assert.equal(p.view().pairing?.step, 'check', 'the handshake is over, and so is its limit');
+  p.clock.advance(PHONE_LIMITS.codeMs - 15_000);
+  assert.equal(p.view().pairing?.step, 'check', 'the desktop, whose limit it is, ends it first');
+  await peer.confirmPending('Slow phone');
+  await linked(p, 'connected');
+  assert.equal(p.view().name, 'Slow phone');
+});
+
+test('digits nobody confirms before the invitation ends ask for a new code', async (t) => {
+  const { p } = await comparing(t);
+  p.clock.advance(PHONE_LIMITS.codeMs + 10_000);
+  assert.deepEqual(p.view().pairing, { step: 'failed', why: 'code' });
+  assert.deepEqual(p.clock.waits(), []);
+  await until('the socket closed', () => p.sockets[0].readyState === WebSocket.CLOSED);
+});
+
+test('a handshake the desktop never answers is still lost after 15 s', async (t) => {
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay);
+  const { parsed } = await peer.createInvitation();
+  peer.vanished = true;
+  const p = createPhoneHarness(t, relay);
+  await p.connection.start({ invitation: parsed });
+  p.connection.confirmConnect();
+  await until('the socket opened', () => p.sockets[0]?.readyState === WebSocket.OPEN);
+  p.clock.advance(14_999);
+  assert.equal(p.view().pairing?.step, 'connecting');
+  p.clock.advance(1);
+  assert.deepEqual(p.view().pairing, { step: 'failed', why: 'lost' });
+});
+
+test('cancelling and a lost socket end the wait for the digits to be confirmed', async (t) => {
+  const { peer, p } = await comparing(t);
+  p.connection.cancelPairing();
+  assert.deepEqual(p.clock.waits(), []);
+  p.clock.advance(PHONE_LIMITS.codeMs * 2);
+  assert.equal(p.view().pairing, null);
+
+  p.connection.stageInvitation((await peer.createInvitation()).parsed);
+  p.connection.confirmConnect();
+  await showsDigits(p);
+  p.sockets.at(-1).terminate();
+  await failedBy(p, 'lost');
+  assert.deepEqual(p.clock.waits(), []);
+});
+
+test('another invitation ends the pairing before it, whose limit does not touch the new one', async (t) => {
+  const { peer, p } = await comparing(t);
+  p.clock.advance(100_000);
+  p.connection.stageInvitation((await peer.createInvitation()).parsed);
+  assert.deepEqual(p.clock.waits(), [], 'the first pairing is over once the second is asked about');
+  p.clock.advance(60_000);
+  assert.equal(p.view().pairing?.step, 'confirm-connect');
+  p.connection.confirmConnect();
+  await showsDigits(p);
+  p.clock.advance(100_000);
+  assert.equal(p.view().pairing?.step, 'check', 'it has the whole time to itself');
+  await peer.confirmPending('Second try');
+  await linked(p, 'connected');
+});
+
+// ── Hibernation-safe visibility-only `front`, backoff & error states ─────────
+
+test('front is never sent on a timer and idle connection stays connected without 30s drops', async (t) => {
+const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay);
+  const p = createPhoneHarness(t, relay);
+  await p.connection.start({ invitation: (await peer.createInvitation()).parsed });
+  p.connection.confirmConnect();
+  await linked(p, 'connected');
+  await until('initial front', () => peer.receivedFromPhone.filter((m) => m.t === 'front').length === 1);
+
+  // Advance 90s idle: zero extra front frames and connection stays open.
+  p.clock.advance(90_000);
+  await wait(50);
+  assert.equal(p.view().link, 'connected');
+  assert.equal(peer.receivedFromPhone.filter((m) => m.t === 'front').length, 1);
+
+  // Visibility transition false -> sends once; duplicate false sends nothing.
+  p.connection.front(false);
+  p.connection.front(false);
+  await until('front false', () => peer.receivedFromPhone.some((m) => m.t === 'front' && m.visible === false));
+  assert.equal(peer.receivedFromPhone.filter((m) => m.t === 'front').length, 2);
+
+  // Visibility transition true -> reconnects for a fresh snapshot and sends front true.
+  const socketsBefore = p.sockets.length;
   p.connection.front(true);
+  await until('reconnected', () => p.sockets.length === socketsBefore + 1 && p.view().link === 'connected');
+  await until('front true again', () => peer.receivedFromPhone.filter((m) => m.t === 'front' && m.visible === true).length === 2);
+});
+
+// ── A desktop that vanishes without closing ──────────────────────────────────
+
+/** A connected phone with something to decide, and what it has sent since `front`. */
+async function watching(t, options) {
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay);
+  const p = createPhoneHarness(t, relay, options);
+  await p.connection.start({ invitation: (await peer.createInvitation()).parsed });
+  p.connection.confirmConnect();
   await linked(p, 'connected');
-  assert.notEqual(runs.at(-1), runs[0]);
-  assert.deepEqual(p.view().snapshot.controls, []);
+  await until('front', () => peer.receivedFromPhone.some((m) => m.t === 'front'));
+  const before = peer.receivedFromPhone.length;
+  const [channelId] = peer.devices.keys();
+  return { peer, p, channelId, sent: () => peer.receivedFromPhone.slice(before) };
+}
+const approval = {
+  id: 'approval-1', agent: 'bear', engine: 'claude', tool: 'Bash', at: 0, until: 9_999_999_999_999,
+  action: { digest: 'DIGEST', cwd: '/work', input: { command: 'ls' } }
+};
+const answered = (p) => until('the answer', () => p.view().lastContact === p.clock.now());
+
+test('a quiet connection is checked once a minute, and the answer changes nothing the person sees', async (t) => {
+  const { p, sent } = await watching(t);
+  const outcomes = [];
+  p.connection.onOutcome((m) => outcomes.push(m));
+  const { snapshot, can, opened } = p.view();
+
+  p.clock.advance(59_999);
+  await wait(50);
+  assert.deepEqual(sent(), []);
+  for (let minute = 1; minute <= 3; minute++) {
+    p.clock.advance(minute === 1 ? 1 : 60_000);
+    await answered(p);
+    assert.equal(sent().length, minute);
+    p.clock.advance(0);
+  }
+  // Not `front` (the person's presence), nor `command` or `ask` (the command record).
+  assert.deepEqual([...new Set(sent().map((m) => m.t))], ['opened']);
+  assert.deepEqual(outcomes, []);
+  assert.equal(p.view().link, 'connected');
+  assert.deepEqual({ snapshot: p.view().snapshot, can: p.view().can, opened: p.view().opened }, { snapshot, can, opened });
+  assert.equal(p.sockets.length, 2, 'pairing, and one connection');
 });
 
-test('changes arrive, and a missed update means a new connection and snapshot', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  let swallow = 0;
-  const p = await paired(t, f, { hear: (m) => (m.t === 'update' && swallow-- > 0 ? null : m) });
-  const before = p.view().snapshot.questions.length;
-  await f.do('question');
-  await until('a question', () => p.view().snapshot.questions.length === before + 1);
-  const made = p.sockets.length;
-  swallow = 1;
-  await f.do('question');
-  await until('a new connection', () => p.sockets.length === made + 1);
-  await until('the snapshot', () => p.view().snapshot.questions.length === before + 2 && p.view().link === 'connected');
-  // A question goes back as it came, with the labels that were shown.
-  const [q] = p.view().snapshot.questions;
-  assert.deepEqual(q.ref.labels, q.options.map((o) => o.label));
+test('anything the desktop sends starts the minute again', async (t) => {
+  const { peer, p, channelId, sent } = await watching(t);
+  p.clock.advance(50_000);
+  peer.sendInner(channelId, { t: 'update', n: ++peer.n, change: { needs: [], people: 3 } });
+  await answered(p);
+  p.clock.advance(59_999);
+  await wait(50);
+  assert.deepEqual(sent(), []);
+  p.clock.advance(1);
+  await answered(p);
+  assert.equal(sent().length, 1);
 });
 
-test('with nothing for 30 seconds it is out of date, keeps the time, and connects again', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const p = await paired(t, f);
-  const heard = p.view().lastContact;
-  assert.equal(heard, p.clock.now());
-  await f.do('silence', { ms: 60_000 });
-  p.clock.advance(29_999);
+test('any message during a check is answer enough', async (t) => {
+  const { peer, p, channelId } = await watching(t);
+  peer.vanished = true;
+  p.clock.advance(60_000);
+  p.clock.advance(9_000);
+  peer.sendInner(channelId, { t: 'update', n: ++peer.n, change: { needs: [], people: 3 } });
+  await answered(p);
+  p.clock.advance(1_000);
+  await wait(50);
+  assert.equal(p.view().link, 'connected');
+});
+
+test('a desktop that vanished without closing is noticed: the saved view, no actions, then backoff', async (t) => {
+  const { peer, p, channelId } = await watching(t);
+  peer.sendInner(channelId, {
+    t: 'welcome', v: peer.helloVersion, time: Date.now(), can: ['command', 'approve'], n: peer.n,
+    snapshot: { ...peer.snapshot, approvals: [approval] },
+    alerts: { key: 'push-key', kinds: [], stopped: false }
+  });
+  await until('can decide', () => p.view().can.length === 2);
+  const heardAt = p.view().lastContact;
+  peer.vanished = true;
+
+  p.clock.advance(60_000);
+  p.clock.advance(9_999);
+  await wait(50);
   assert.equal(p.view().link, 'connected');
   p.clock.advance(1);
-  assert.equal(p.view().link, 'offline');
-  assert.equal(p.view().lastContact, heard);
-  assert.ok(p.view().snapshot);
-  assert.deepEqual(p.clock.waits(), [1000], 'it connects again');
+  assert.equal(p.view().link, 'desktop-unavailable');
+  assert.equal(p.view().lastContact, heardAt);
+  assert.deepEqual(p.view().can, []);
+  assert.equal(p.view().snapshot.office.name, 'Relay Office');
+  assert.equal(p.view().snapshot.approvals.length, 1);
+  assert.equal(p.view().snapshot.approvals[0].action, undefined);
+  assert.equal(p.connection.send({ t: 'ask', ids: ['command-1'] }), false);
+  assert.equal(p.clock.waits().length, 1, 'only the wait to try again');
+
+  peer.vanished = false;
+  p.clock.advance(p.clock.waits()[0]);
+  await linked(p, 'connected');
 });
 
-test('offline is shown when the network is gone', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const p = await paired(t, f);
+test('a hidden phone sends no check, and looks at once when it is visible again', async (t) => {
+  const { peer, p, sent } = await watching(t);
+  p.connection.front(false);
+  await until('hidden', () => sent().length === 1);
+  p.clock.advance(600_000);
+  await wait(50);
+  assert.deepEqual(sent(), [{ t: 'front', visible: false }]);
+  assert.equal(p.view().link, 'connected');
+
+  peer.vanished = true;
+  p.connection.front(true);
+  assert.notEqual(p.view().link, 'connected');
+  assert.deepEqual(p.view().can, []);
+  await until('a new connection', () => p.sockets.length === 3 && p.sockets[2].readyState === WebSocket.OPEN);
+  p.clock.advance(15_000);
+  await linked(p, 'desktop-unavailable');
+});
+
+test('a check under way when the phone is hidden is dropped', async (t) => {
+  const { peer, p } = await watching(t);
+  peer.vanished = true;
+  p.clock.advance(60_000);
+  p.connection.front(false);
+  p.clock.advance(10_000);
+  assert.equal(p.view().link, 'connected');
+  assert.deepEqual(p.clock.waits(), []);
+});
+
+test('a phone that froze after its check asks once more, and an answer to that keeps the connection', async (t) => {
+  const { peer, p, sent } = await watching(t);
+  peer.unheard = true;
+  p.clock.advance(60_000);
+  await until('the check', () => sent().length === 1);
+  peer.unheard = false;
+  p.clock.advance(600_000);
+  assert.equal(p.view().link, 'connected');
+  await answered(p);
+  assert.deepEqual(sent().map((m) => m.t), ['opened', 'opened']);
+  p.clock.advance(59_999);
+  await wait(50);
+  assert.equal(p.view().link, 'connected');
+  assert.equal(sent().length, 2, 'then a quiet minute again');
+  assert.equal(p.sockets.length, 2, 'pairing, and one connection');
+});
+
+test('a phone that froze after its check gives up at a second silence, however long that was', async (t) => {
+  for (const silence of [10_000, 600_000]) {
+    const { peer, p } = await watching(t);
+    peer.vanished = true;
+    p.clock.advance(60_000);
+    p.clock.advance(15_001);
+    assert.equal(p.view().link, 'connected');
+    p.clock.advance(9_999);
+    assert.equal(p.view().link, 'connected');
+    p.clock.advance(silence - 9_999);
+    assert.equal(p.view().link, 'desktop-unavailable');
+  }
+});
+
+test('a check timer that is only a little late is not a freeze', async (t) => {
+  const { peer, p } = await watching(t);
+  peer.vanished = true;
+  p.clock.advance(60_000);
+  p.clock.advance(15_000);
+  assert.equal(p.view().link, 'desktop-unavailable');
+});
+
+// ── A storage write that stalls ──────────────────────────────────────────────
+
+/** Storage whose writes of the view wait to be let through, once `stall` is set. */
+function stallingStorage() {
+  const storage = memoryStorage();
+  const { keep } = storage;
+  const held = [];
+  return Object.assign(storage, {
+    stall: false, held, asked: 0, running: 0, most: 0,
+    async keep(deviceId, view) {
+      this.asked++;
+      this.most = Math.max(this.most, ++this.running);
+      try {
+        if (this.stall) await new Promise((resolve, reject) => held.push({ resolve, reject }));
+        await keep.call(this, deviceId, view);
+      } finally {
+        this.running--;
+      }
+    }
+  });
+}
+
+/** A connected phone with one write that stalls and, behind it, newer views than that one has. */
+async function stalled(t) {
+  const storage = stallingStorage();
+  const env = await watching(t, { storage });
+  const people = (n) => env.peer.sendInner(env.channelId, { t: 'update', n: ++env.peer.n, change: { needs: [], people: n } });
+  await until('the first view is kept', () => storage.peek().view && storage.running === 0);
+  storage.stall = true;
+  storage.asked = 0;
+  for (const n of [1, 2, 3]) people(n);
+  await until('the last update is shown', () => env.p.view().snapshot.people === 3);
+  assert.equal(storage.asked, 1);
+  return { ...env, storage, people };
+}
+
+test('a stalled write holds nothing up: updates show in order, checks are answered, the latest view is written', async (t) => {
+  const { p, storage, people, sent } = await stalled(t);
+  p.clock.advance(60_000);
+  await answered(p);
+  p.clock.advance(10_000);
+  assert.equal(p.view().link, 'connected');
+  assert.equal(sent().filter((m) => m.t === 'opened').length, 1);
+  people(4);
+  await until('the next update', () => p.view().snapshot.people === 4);
+
+  storage.stall = false;
+  storage.held[0].resolve();
+  await until('the latest view is kept', () => storage.peek().view.snapshot.people === 4);
+  assert.deepEqual([storage.asked, storage.most], [2, 1], 'the views between are not written, and never two at once');
+});
+
+for (const [what, go] of [
+  ['forgotten', async ({ p }) => { await p.connection.forget(); }],
+  ['removed', async ({ p, peer, channelId }) => {
+    peer.sendInner(channelId, { t: 'bye', why: 'removed' });
+    await linked(p, 'removed');
+  }]
+]) {
+  test(`a phone ${what} during a stalled write leaves no view, whether the write then ends well or not`, async (t) => {
+    for (const end of ['resolve', 'reject']) {
+      const env = await stalled(t);
+      const { p, storage } = env;
+      await go(env);
+      storage.stall = false;
+      storage.held[0][end](new Error('refused'));
+      await until('the write is over', () => storage.running === 0);
+      await wait(20);
+      assert.equal(storage.asked, 1, 'the waiting view is dropped');
+      assert.deepEqual(storage.peek(), { pairing: null, view: null, open: null });
+      assert.deepEqual([p.view().device, p.view().snapshot, p.view().storage], [null, null, 'ok']);
+    }
+  });
+}
+
+test('jittered backoff stays within 1s..60s and foreground/online reconnects immediately', async (t) => {
+  for (let attempt = 0; attempt < 15; attempt++) {
+    for (const r of [0, 0.5, 1]) {
+      const ms = computeJitteredBackoffMs(attempt, () => r);
+      assert.ok(ms >= 1000 && ms <= 60_000, `attempt ${attempt}: ${ms}`);
+    }
+  }
+
+  // The first wait is spread, so that a relay deploy doesn't bring every client back at once.
+  assert.deepEqual([0, 0.25, 0.5, 1].map((r) => computeJitteredBackoffMs(0, () => r)), [1000, 2000, 3000, 5000]);
+  assert.deepEqual([0, 1].map((r) => computeJitteredBackoffMs(4, () => r)), [8000, 16_000]);
+  assert.deepEqual([0, 1].map((r) => computeJitteredBackoffMs(9, () => r)), [30_000, 60_000]);
+
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay);
+  const p = createPhoneHarness(t, relay, { random: () => 0.5 });
+  await p.connection.start({ invitation: (await peer.createInvitation()).parsed });
+  p.connection.confirmConnect();
+  await linked(p, 'connected');
+
+  await peer.disconnect();
+  // Trigger reconnect while desktop is absent -> relay opens, KK handshake times out -> desktop-unavailable + backoff, 1-5 s both times.
   p.connection.offline();
-  assert.equal(p.view().link, 'offline');
+  p.connection.online();
+  // The timer starts before the socket opens, and a timeout before that is `relay-unavailable`.
+  const opened = () => p.clock.waits().includes(15_000) && p.sockets.at(-1).readyState === WebSocket.OPEN;
+  await until('handshake timeout timer', opened);
+  p.clock.advance(15_000);
+  await linked(p, 'desktop-unavailable');
+  assert.deepEqual(p.clock.waits(), [3000]);
+  p.clock.advance(3000);
+  await until('second handshake timeout timer', opened);
+  p.clock.advance(15_000);
+  await linked(p, 'desktop-unavailable');
+  assert.deepEqual(p.clock.waits(), [3000]);
+
+  await peer.connect();
   p.connection.online();
   await linked(p, 'connected');
 });
 
-test('a phone whose clock is an hour off is not out of date, and knows the office time', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const p = await paired(t, f, { clock: fakeClock(Date.now() + 3_600_000) });
-  assert.ok(Math.abs(p.view().offset + 3_600_000) < 10_000, String(p.view().offset));
-  p.clock.advance(29_000);
-  assert.equal(p.view().link, 'connected');
-});
+test('all error states: desktop-unavailable, offline stale view without actions, relay-unavailable, quota-exceeded, revoked, closed, replaced, outdated', async (t) => {
+const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay);
+  const storage = memoryStorage();
+  const approvalWithAction = {
+    id: 'ap-1', agent: 'bear', engine: 'claude', tool: 'Bash', at: 1, until: 2,
+    action: { digest: 'd', cwd: '/secret', input: { command: 'top-secret' } }
+  };
+  peer.snapshot = sampleSnapshot('en', { approvals: [approvalWithAction] });
 
-test('a removed phone deletes its key and saved view and says so', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const p = await paired(t, f);
-  await f.do('remove');
-  await linked(p, 'removed');
-  assert.equal(p.storage.peek(), null);
-  assert.equal(p.view().snapshot, null);
-  assert.equal(p.view().device, null);
+  const p = createPhoneHarness(t, relay, { storage });
+  await p.connection.start({ invitation: (await peer.createInvitation()).parsed });
+  p.connection.confirmConnect();
+  await linked(p, 'connected');
+  await until('SavedView stored', () => storage.peek().view);
+  assert.equal(JSON.stringify(storage.peek().view).includes('top-secret'), false, 'approval actions stripped in SavedView');
+
+  // Offline keeps stale snapshot with timestamp and clears interactive permissions.
+  p.connection.offline();
+  assert.equal(p.view().link, 'offline');
+  assert.ok(p.view().snapshot);
+  assert.ok(p.view().lastContact);
+  assert.deepEqual(p.view().can, []);
+  p.connection.online();
+  await linked(p, 'connected');
+
+  // Closed by desktop (`sleep` / `quit` / `off`).
+  const chId = storage.peek().pairing.channelId;
+  peer.sendInner(chId, { t: 'bye', why: 'sleep' });
+  await linked(p, 'closed');
+  assert.equal(p.view().closed?.why, 'sleep');
+  p.connection.front(true);
+  await linked(p, 'connected');
+  assert.equal(p.view().closed, null);
+
+  // Replaced by another tab -> stops retrying until front(true).
+  peer.sendInner(chId, { t: 'bye', why: 'replaced' });
+  await linked(p, 'replaced');
   assert.deepEqual(p.clock.waits(), []);
-});
+  p.connection.front(true);
+  await linked(p, 'connected');
 
-test('a second tab that paired again keeps its key when the first is told it was removed', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const storage = memory();
-  const first = await paired(t, f, { storage });
-  const old = first.view().device;
-  // Another tab pairs while this one still holds the old connection.
-  const other = await paired(t, f);
-  await until('saved', () => other.storage.peek().view);
-  const anew = other.storage.peek();
-  other.connection.stop();
-  await storage.save(anew);
-  await f.do('remove', { device: old });
-  await until('it signs in as the new one', () => first.view().device === anew.device && first.view().link === 'connected');
-  assert.equal(storage.peek().device, anew.device);
-});
-
-test('the same phone open twice does not fight over the connection', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const storage = memory();
-  const first = await paired(t, f, { storage });
-  const second = phone(t, f, { storage });
-  await second.connection.start();
-  await linked(second, 'connected');
-  await linked(first, 'replaced');
-  assert.deepEqual(first.clock.waits(), []);
-  first.connection.front(true);
-  await linked(first, 'connected');
-});
-
-test('a version that differs reloads once, then asks for an update', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  let v = PHONE_PROTOCOL;
-  const p = await paired(t, f, { hear: (m) => (m.t === 'hello' ? { ...m, v } : m) });
-  v += 1;
+  // Version mismatch reloads once, then enters outdated.
+  peer.helloVersion = PHONE_PROTOCOL + 1;
   p.connection.offline();
   p.connection.online();
-  await until('a reload', () => p.reload.count === 1);
+  await until('reload once', () => p.reload.count === 1);
   p.connection.front(true);
   await linked(p, 'outdated');
   assert.equal(p.reload.count, 1);
   assert.deepEqual(p.clock.waits(), []);
+  peer.helloVersion = PHONE_PROTOCOL;
+
+  // Relay 503 / 429 on /v1/tickets -> relay-unavailable / quota-exceeded + auto-retry.
+  let mockStatus = 503;
+  const pErr = createPhoneHarness(t, { relayOrigin: relay.relayOrigin }, { storage });
+  const origFetch = globalThis.fetch;
+  pErr.connection.stop();
+  const pMock = new PhoneConnection({
+    socket: () => { throw new Error('should not open WS when /v1/tickets fails'); },
+    fetch: async () => new Response(JSON.stringify({ error: 'busy' }), { status: mockStatus }),
+    clock: fakeClock(),
+    storage: {
+      ...storage,
+      async load() {
+        const s = await storage.load();
+        if (!s) return null;
+        return { ...s, pairing: { ...s.pairing, channelTicket: undefined, channelTicketExpiresAt: undefined } };
+      }
+    },
+    origin: PWA_ORIGIN,
+    relayOrigin: relay.relayOrigin,
+    kind: 'other',
+    reload: { once: () => false, done() {} }
+  });
+  t.after(() => pMock.stop());
+  await pMock.start();
+  await until('relay-unavailable', () => pMock.view().link === 'relay-unavailable');
+  assert.deepEqual(pMock.view().can, [], 'stale restored view stays read-only');
+  mockStatus = 429;
+  pMock.online();
+  await until('quota-exceeded', () => pMock.view().link === 'quota-exceeded');
+  pMock.stop();
+  globalThis.fetch = origFetch;
 });
 
-test('the saved view has no approval contents, shows before connecting, and forgetting deletes it', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const approval = { id: 'approval-1', agent: 'pig', engine: 'claude', tool: 'Bash', at: 1, until: 2,
-    action: { digest: 'abc', cwd: '/x', input: { command: 'a secret thing' } } };
-  const storage = memory();
-  const p = await paired(t, f, { storage, hear: (m) => (m.t === 'welcome' ? { ...m, snapshot: { ...m.snapshot, approvals: [approval] } } : m) });
-  await until('saved', () => storage.peek().view);
-  assert.ok(p.view().snapshot.approvals[0].action);
-  assert.equal(JSON.stringify(storage.peek().view).includes('a secret thing'), false);
+/** The relay's word alone: the pairing and the saved view stay, nothing can be asked for, and it's tried again in a minute. */
+async function keptThoughRefused(p, saved) {
+  await linked(p, 'refused');
+  assert.deepEqual(p.storage.peek().pairing, saved.pairing);
+  assert.deepEqual(p.storage.peek().view, saved.view);
+  assert.equal(p.view().device, saved.pairing.deviceId);
+  assert.ok(p.view().snapshot);
+  assert.deepEqual(p.view().can, []);
+  assert.equal(p.connection.send({ t: 'ask', ids: ['refused-01'] }), false);
+  assert.deepEqual(p.clock.waits(), [60_000]);
+}
+
+/** A paired phone whose pairing ticket is spent, and what it has saved. */
+async function pairedPhone(t, relay, peer) {
+  const p = createPhoneHarness(t, relay);
+  await p.connection.start({ invitation: (await peer.createInvitation()).parsed });
+  p.connection.confirmConnect();
+  await linked(p, 'connected');
+  await until('the view is kept', () => p.storage.peek().view);
+  return { p, saved: p.storage.peek() };
+}
+
+for (const status of [401, 403, 404]) {
+  test(`a relay that answers ${status} deletes nothing: the phone tries again each minute, and connects once it is let in`, async (t) => {
+    const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+    const peer = await startDesktopPeer(t, relay);
+    const { p: before, saved } = await pairedPhone(t, relay, peer);
+    // What the computer said last doesn't hide what the relay says now.
+    peer.sendInner(saved.pairing.channelId, { t: 'bye', why: 'sleep' });
+    await linked(before, 'closed');
+
+    const realFetch = globalThis.fetch;
+    t.after(() => { globalThis.fetch = realFetch; });
+    let asked = 0;
+    globalThis.fetch = async () => { asked++; return new Response('{}', { status }); };
+    before.connection.front(false);
+    before.connection.front(true);
+    await keptThoughRefused(before, saved);
+    before.clock.advance(59_999);
+    assert.equal(asked, 1);
+    before.clock.advance(1);
+    await until('asked again', () => asked === 2);
+    assert.equal(before.view().link, 'refused', 'it goes on saying so while it tries');
+    await until('the next wait', () => before.clock.waits().length === 1);
+    await keptThoughRefused(before, saved);
+
+    globalThis.fetch = realFetch;
+    before.clock.advance(60_000);
+    await linked(before, 'connected');
+  });
+}
+
+for (const code of [4003, 4004]) {
+  test(`a relay that closes with ${code} deletes nothing`, async (t) => {
+    const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+    const peer = await startDesktopPeer(t, relay);
+    const { p, saved } = await pairedPhone(t, relay, peer);
+    p.sockets.at(-1).emit('close', code, Buffer.from(''));
+    await keptThoughRefused(p, saved);
+    p.clock.advance(60_000);
+    await linked(p, 'connected');
+  });
+}
+
+test('a phone removed while it was away keeps its pairing until the person forgets the office', async (t) => {
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay);
+  const { p, saved } = await pairedPhone(t, relay, peer);
+  p.connection.offline();
+  const { status } = await fetch(`${relay.relayOrigin}/v1/channels/${encodeURIComponent(saved.pairing.channelId)}/revoke?route=${encodeURIComponent(peer.routeId)}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${peer.desktopToken}` }
+  });
+  assert.equal(status, 200);
+  p.connection.online();
+  await keptThoughRefused(p, saved);
+  await p.connection.forget();
+  assert.deepEqual([p.view().link, p.view().device, p.storage.peek().pairing, p.clock.waits()], ['idle', null, null, []]);
+});
+
+test('a saved pairing that can no longer be used stays until the person forgets it', async (t) => {
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay);
+  const { p } = await pairedPhone(t, relay, peer);
   p.connection.stop();
-
-  await f.do('sleep');
-  const next = phone(t, f, { storage });
-  await next.connection.start();
-  assert.ok(next.view().snapshot.jobs.length);
-  assert.ok(next.view().lastContact);
-  await next.connection.forget();
-  assert.equal(storage.peek(), null);
-  assert.equal(next.view().snapshot, null);
+  for (const damage of [{ renewalToken: undefined }, { deviceSecretKey: 'damaged' }]) {
+    const storage = memoryStorage();
+    await storage.save({ ...p.storage.peek().pairing, ...damage });
+    const again = createPhoneHarness(t, relay, { storage });
+    await again.connection.start();
+    await linked(again, 'refused');
+    assert.ok(storage.peek().pairing);
+    assert.deepEqual(again.clock.waits(), [60_000]);
+  }
 });
 
-// ── The scanner ──────────────────────────────────────────────────────────────
+test('the admission ticket from pairing is used once, across restarts and when storage refuses the change', async () => {
+  const b64u = (n) => Buffer.alloc(32, n).toString('base64url');
+  const clock = { now: () => 1_000_000, setTimeout: () => 0, clearTimeout() {} };
+  const pairing = {
+    schemaVersion: 2, routeId: 'route_test_1234', desktopPublicKey: b64u(9), deviceId: 'd1', channelId: 'ch-d1',
+    devicePublicKey: b64u(8), deviceSecretKey: b64u(7), renewalToken: 'renewal-token-1', pairedAt: 1, pwaOrigin: PWA_ORIGIN,
+    channelTicket: 'cached-ticket', channelTicketExpiresAt: 1_060_000
+  };
+  const open = (storage) => {
+    const tickets = [];
+    const connection = new PhoneConnection({
+      socket: (_url, protocols) => {
+        tickets.push(protocols[1]);
+        return { send() {}, close() {}, onopen: null, onmessage: null, onclose: null, onerror: null };
+      },
+      fetch: async () => new Response(JSON.stringify({ ticket: 'fresh-ticket', expiresAt: 1_060_000 })),
+      clock, storage, origin: PWA_ORIGIN, relayOrigin: 'https://relay.example.test', kind: 'ios',
+      reload: { once: () => false, done() {} }, random: () => 0.5, isOnline: () => true
+    });
+    return { connection, tickets };
+  };
 
-/** A QR code as a camera would see it: pixels, with a quiet border. */
-function drawn(text, { turn = 0, scale = 6 } = {}) {
+  const storage = memoryStorage();
+  await storage.save(pairing);
+  for (const want of ['ticket.cached-ticket', 'ticket.fresh-ticket']) {
+    const app = open(storage);
+    await app.connection.start();
+    await until('socket opened', () => app.tickets.length > 0);
+    app.connection.stop();
+    assert.deepEqual(app.tickets, [want]);
+  }
+  assert.equal(storage.peek().pairing.channelTicket, undefined);
+  assert.equal(storage.peek().pairing.renewalToken, 'renewal-token-1');
+
+  // Storage that stops working after the start: the copy in memory is still spent.
+  const refusing = memoryStorage();
+  await refusing.save(pairing);
+  const load = refusing.load.bind(refusing);
+  refusing.load = async () => { const saved = await load(); refusing.refuse = true; return saved; };
+  const app = open(refusing);
+  await app.connection.start();
+  await until('socket opened', () => app.tickets.length === 1);
+  app.connection.front(false);
+  app.connection.front(true);
+  await until('second socket opened', () => app.tickets.length === 2);
+  app.connection.stop();
+  assert.deepEqual(app.tickets, ['ticket.cached-ticket', 'ticket.fresh-ticket']);
+
+  // Storage that can still be read but not written: every load brings the spent ticket back.
+  const readOnly = memoryStorage();
+  await readOnly.save(pairing);
+  readOnly.spendTicket = async () => { throw new Error('refused'); };
+  const again = open(readOnly);
+  await again.connection.start();
+  await until('socket opened', () => again.tickets.length === 1);
+  again.connection.front(false);
+  again.connection.front(true);
+  await until('second socket opened', () => again.tickets.length === 2);
+  again.connection.stop();
+  assert.equal(readOnly.peek().pairing.channelTicket, 'cached-ticket');
+  assert.deepEqual(again.tickets, ['ticket.cached-ticket', 'ticket.fresh-ticket']);
+});
+
+for (const to of ['phone', 'desktop']) {
+  test(`tampered ciphertext frame to the ${to} is rejected by Noise AEAD and drops the connection`, async (t) => {
+    const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+    const peer = await startDesktopPeer(t, relay);
+    const p = createPhoneHarness(t, relay);
+    await p.connection.start({ invitation: (await peer.createInvitation()).parsed });
+    p.connection.confirmConnect();
+    await linked(p, 'connected');
+    // The phone says `front` right after its welcome. The fault hits the next frame either way, so that has to be in first.
+    await until('front is in', () => peer.receivedFromPhone.some((m) => m.t === 'front'));
+
+    const received = peer.receivedFromPhone.length;
+    peer.tamperExpected = to === 'desktop';
+    relay.injectFault('tamper-next');
+    if (to === 'phone') {
+      peer.sendInner(p.storage.peek().pairing.channelId, { t: 'update', n: 1, change: { office: { name: 'Tampered', lang: 'en' } } });
+    } else {
+      p.connection.send({ t: 'ask', ids: ['tampered-01'] });
+    }
+    await until('connection dropped after tampered frame', () => p.view().link !== 'connected');
+    assert.equal(p.view().link, 'desktop-unavailable');
+    assert.notEqual(p.view().snapshot.office.name, 'Tampered');
+    assert.equal(peer.receivedFromPhone.length, received);
+    assert.equal(peer.tampered, to === 'desktop' ? 1 : 0);
+  });
+}
+
+test('deriveRelayOrigin maps staging, prod, and local dev origins accurately', () => {
+  assert.equal(deriveRelayOrigin('https://phone.officespecies.com'), 'https://relay.officespecies.com');
+  assert.equal(deriveRelayOrigin('https://phone-staging.officespecies.com'), 'https://relay-staging.officespecies.com');
+  assert.equal(deriveRelayOrigin('http://127.0.0.1:8788'), 'http://127.0.0.1:8787');
+  assert.equal(deriveRelayOrigin('https://phone-staging.officespecies.com', 'https://custom-relay.example.com/'), 'https://custom-relay.example.com');
+});
+
+// ── The scanner (`readPairInvitation`) ───────────────────────────────────────
+
+function drawn(text, { turn = 0, scale = 5 } = {}) {
   const { modules } = QRCode.create(text);
   const n = modules.size;
   const side = Math.ceil((n + 8) * scale * 1.5);
@@ -396,20 +1348,26 @@ function drawn(text, { turn = 0, scale = 6 } = {}) {
   return { data, width: side, height: side };
 }
 
-test('the scanner reads a pairing code for this office, turned too, and no other', () => {
-  const { readPairCode } = loadTs('src/phone/scan.ts');
-  const origin = 'https://192.168.1.5:47820';
-  const code = `${origin}/#/pair/01234567`;
-  assert.deepEqual(readPairCode(drawn(code), origin), { code: '01234567' });
-  assert.deepEqual(readPairCode(drawn(code, { turn: Math.PI / 2 }), origin), { code: '01234567' });
-  assert.deepEqual(readPairCode(drawn(code, { turn: 0.3 }), origin), { code: '01234567' });
-  assert.deepEqual(readPairCode(drawn('https://192.168.1.6:47820/#/pair/01234567'), origin), { other: true });
-  assert.deepEqual(readPairCode(drawn(`${origin}/#/pair/123`), origin), { other: true });
-  assert.deepEqual(readPairCode(drawn('hello'), origin), { other: true });
-  assert.equal(readPairCode({ data: new Uint8ClampedArray(400).fill(255), width: 10, height: 10 }, origin), null);
+test('the scanner reads a relay QR invitation for this origin, rotated too, and rejects others', () => {
+  const { readPairInvitation } = loadTs('src/phone/scan.ts');
+  const origin = 'https://phone.officespecies.com';
+  const k = relayProto.encodeBase64Url(new Uint8Array(32).fill(3));
+  const s = relayProto.encodeBase64Url(new Uint8Array(32).fill(4));
+  const url = `${origin}/#v=1&r=route_test_1234&t=ticket_12345678&k=${k}&s=${s}&l=ja`;
+
+  const direct = readPairInvitation(drawn(url), origin);
+  assert.equal(direct.invitation.routeId, 'route_test_1234');
+  assert.equal(direct.invitation.lang, 'ja');
+
+  const turned = readPairInvitation(drawn(url, { turn: Math.PI / 2 }), origin);
+  assert.equal(turned.invitation.routeId, 'route_test_1234');
+
+  assert.deepEqual(readPairInvitation(drawn(`https://evil.example/#v=1&r=route_test_1234&t=ticket_12345678&k=${k}&s=${s}&l=en`), origin), { other: true });
+  assert.deepEqual(readPairInvitation(drawn('hello'), origin), { other: true });
+  assert.equal(readPairInvitation({ data: new Uint8ClampedArray(400).fill(255), width: 10, height: 10 }, origin), null);
 });
 
-// ── What the screens show ────────────────────────────────────────────────────
+// ── What the screens show (`model.ts` & `routes.ts`) ─────────────────────────
 
 const job = (id, more) => ({ id, title: id, state: 'open', stage: 'working', openedAt: '2026-01-01T00:00:00Z', pieces: [], events: [], ...more });
 
@@ -444,234 +1402,16 @@ test('a job shows who has work on it, and names outlive a temp', () => {
   assert.equal(questionOf(questions, { id: 'n', kind: 'question', since: 1, question: { taskId: 't', ref } }), questions[1]);
 });
 
-test('a page has an address, and the pairing code is read only from its own', () => {
-  const { routeOf, hrefOf, pairCodeIn } = loadTs('src/phone/routes.ts');
+test('a page has an address', () => {
+  const { routeOf, hrefOf } = loadTs('src/phone/routes.ts');
   assert.deepEqual(routeOf(''), { page: 'home' });
   assert.deepEqual(routeOf('#/settings'), { page: 'settings' });
   assert.deepEqual(routeOf(hrefOf('job', 'job-1')), { page: 'job', id: 'job-1' });
   assert.deepEqual(routeOf(hrefOf('question', 'q/1 %')), { page: 'question', id: 'q/1 %' });
-  assert.deepEqual(routeOf('#/pair/01234567'), { page: 'pair', code: '01234567' });
-  assert.deepEqual(routeOf('#/pair/12'), { page: 'pair', code: null });
   assert.deepEqual(routeOf('#/job/%E0%A4%A'), { page: 'home' });
-  assert.equal(pairCodeIn('#/pair/123456789'), null);
-});
-
-// ── From the review ──────────────────────────────────────────────────────────
-
-test('waking with the office out of reach never shows the old picture as connected', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const p = await paired(t, f);
-  await f.do('silence', { ms: 60_000 });
-  p.clock.sleep(3_600_000);
-  p.connection.front(true);
-  assert.equal(p.view().link, 'offline');
-});
-
-test('coming back connects again at once, however lately the office was heard', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const p = await paired(t, f);
-  const made = p.sockets.length;
-  // In front all along: the connection is kept.
-  p.connection.front(true);
-  assert.equal(p.view().link, 'connected');
-  assert.equal(p.sockets.length, made);
-  p.connection.front(false);
-  // The phone may have dropped it without a word while it was away.
-  p.connection.front(true);
-  assert.equal(p.view().link, 'connecting');
-  assert.ok(p.view().snapshot, 'the last view stays');
-  await linked(p, 'connected');
-  assert.equal(p.sockets.length, made + 1);
 });
 
 test('the page asks the browser not to translate it', () => {
   const page = fs.readFileSync(path.resolve(__dirname, '..', 'src/phone/index.html'), 'utf8');
   assert.match(page, /<meta name="google" content="notranslate" \/>/);
-});
-
-test('a connection given up right after contact is connecting, not connected', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const p = await paired(t, f);
-  await p.connection.pair(f.ready.code === '00000000' ? '11111111' : '00000000');
-  await until('refused', () => p.view().pairing?.why === 'code');
-  await f.do('silence', { ms: 60_000 });
-  p.connection.cancelPairing();
-  assert.equal(p.view().link, 'connecting');
-  await wait(100);
-  assert.equal(p.view().link, 'connecting');
-});
-
-test('a tab that was replaced takes no notice of the network coming and going', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const storage = memory();
-  const first = await paired(t, f, { storage });
-  first.connection.front(false);
-  const second = phone(t, f, { storage });
-  await second.connection.start();
-  await linked(second, 'connected');
-  await linked(first, 'replaced');
-  const sockets = first.sockets.length;
-  first.connection.offline();
-  assert.equal(first.view().link, 'replaced');
-  first.connection.online();
-  await wait(200);
-  assert.equal(first.view().link, 'replaced');
-  assert.equal(first.sockets.length, sockets);
-});
-
-test('a person\'s Forget deletes what is saved, whichever device that is by now', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const storage = memory();
-  const p = await paired(t, f, { storage });
-  await storage.save({ ...storage.peek(), device: 'another-tabs-device' });
-  await p.connection.forget();
-  assert.equal(storage.peek(), null);
-  assert.equal(p.view().device, null);
-});
-
-test('a Forget that can\'t delete says so and doesn\'t claim to be forgotten', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const storage = memory();
-  const p = await paired(t, f, { storage });
-  const forget = storage.forget;
-  storage.forget = async () => { throw new Error('no'); };
-  await p.connection.forget();
-  assert.equal(p.view().storage, 'kept');
-  assert.ok(p.view().device);
-  await linked(p, 'connected');
-  assert.equal(p.view().storage, 'kept', 'a later save must not hide it');
-  storage.forget = forget;
-  await p.connection.forget();
-  assert.equal(p.view().storage, 'ok');
-  assert.equal(p.view().device, null);
-});
-
-test('a removed phone whose key can\'t be deleted says so', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const storage = memory();
-  const p = await paired(t, f, { storage });
-  storage.forget = async () => { throw new Error('no'); };
-  await f.do('remove');
-  await linked(p, 'removed');
-  assert.equal(p.view().storage, 'kept');
-});
-
-test('a good save after a refused one takes the warning away', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const storage = memory();
-  const p = await paired(t, f, { storage });
-  await until('saved', () => storage.peek().view);
-  const keep = storage.keep;
-  storage.keep = async () => { throw new Error('once'); };
-  await f.do('question');
-  await until('refused', () => p.view().storage === 'refused');
-  storage.keep = keep;
-  await f.do('question');
-  await until('saved again', () => p.view().storage === 'ok');
-});
-
-test('the note that the app was reloaded is cleared when the office speaks this version', async (t) => {
-  const f = await fixture(t, ['--auto-pair']);
-  const p = phone(t, f);
-  p.reload.once();
-  let done = 0;
-  const clear = p.reload.done;
-  p.reload.done = () => { done++; clear.call(p.reload); };
-  await p.connection.start();
-  await until('the note cleared', () => done > 0);
-});
-
-test('a fixture started for a test goes when the test run is killed', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-app-'));
-  const script = `const c = require('node:child_process').spawn(process.execPath, [${JSON.stringify(SERVE)}, '--address', '127.0.0.1', '--port', '0', '--control', '0'],
-    { stdio: ['ignore', 'pipe', 'inherit', 'ipc'] }); c.stdout.once('data', () => console.log(c.pid));`;
-  const env = { ...process.env, TMPDIR: dir, HOME: dir, USERPROFILE: dir };
-  const parent = spawn(process.execPath, ['-e', script], { env, stdio: ['ignore', 'pipe', 'ignore'] });
-  let out = '';
-  parent.stdout.on('data', (d) => { out += d; });
-  const pid = Number(await until('the fixture', () => out.includes('\n') && out.trim()));
-  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
-  t.after(() => { parent.kill('SIGKILL'); if (alive()) process.kill(pid, 'SIGKILL'); fs.rmSync(dir, { recursive: true, force: true }); });
-  parent.kill('SIGKILL');
-  await until('the fixture gone', () => !alive());
-});
-
-// ── Commands, through the fixture's real gate ────────────────────────────────
-
-const { PhoneCommands } = loadTs('src/phone/commands.ts');
-
-/** A paired phone that may give instructions, with its commands. */
-async function commanding(t, more = []) {
-  const f = await fixture(t, ['--auto-pair', ...more]);
-  const p = await paired(t, f);
-  await f.do('permit', { can: ['command'] });
-  await until('permitted', () => p.view().can.includes('command'));
-  let made = 0;
-  const commands = new PhoneCommands({ connection: p.connection, now: p.clock.now, newId: () => `from-the-phone-${++made}` });
-  const at = () => commands.list().at(-1);
-  const told = () => p.sent.filter((m) => m.t === 'command');
-  return { f, p, commands, at, told, agent: (id) => p.view().snapshot.agents.find((a) => a.id === id) };
-}
-
-test('each command reaches the office and says how it ended', async (t) => {
-  const { f, p, commands, at, agent } = await commanding(t);
-  const applied = (what) => until(`${what}, at ${JSON.stringify(at())}`, () => at()?.stage === 'applied');
-  commands.send({ a: 'tell-bear', text: 'Tidy the docs' });
-  await applied('tell');
-  await until('the job', () => p.view().snapshot.jobs.some((j) => j.sent === at().id));
-
-  const question = p.view().snapshot.questions[0];
-  commands.send({ a: 'answer', taskId: question.taskId, ref: question.ref, text: question.options[1].label, chosen: [1] });
-  await applied('answer');
-  await until('the question to close', () => p.view().snapshot.questions.every((q) => q.taskId !== question.taskId));
-
-  const { id, start } = agent('pig');
-  commands.send({ a: 'pause', agent: id, start });
-  await applied('pause');
-  await until('paused', () => p.view().snapshot.controls.find((c) => c.agent === 'pig')?.paused);
-  commands.send({ a: 'resume', agent: id, start });
-  await applied('resume');
-  commands.send({ a: 'stop', agent: id, start });
-  await until('the stop', () => at().stage === 'acknowledged');
-  await f.do('step', { agent: id });
-  await applied('stop');
-  commands.send({ a: 'steer', agent: id, start, text: 'Test it first' });
-  await until('the steer', () => at().stage === 'acknowledged');
-  // The fixture's own note was queued before it.
-  commands.send({ a: 'resume', agent: id, start });
-  await applied('resume again');
-  await f.do('step', { agent: id });
-  await f.do('step', { agent: id });
-  await until('the steer to land', () => commands.latest({ a: 'steer', agent: id }).stage === 'applied');
-
-  const job = p.view().snapshot.jobs.find((j) => j.stopped);
-  commands.send({ a: 'go-on', job: job.id, stoppedSeq: job.stopped.seq });
-  await applied('go on');
-  await until('going on', () => !p.view().snapshot.jobs.find((j) => j.id === job.id).stopped);
-});
-
-test('a connection lost in the middle of a command: the phone asks, and sends nothing again', async (t) => {
-  const { f, p, commands, at, told } = await commanding(t);
-  await f.do('delay', { stage: 'run', ms: 300 });
-  commands.send({ a: 'tell-bear', text: 'Once' });
-  await until('acknowledged', () => at().stage === 'acknowledged');
-  await f.do('drop');
-  await linked(p, 'offline');
-  await wait(400);
-  retry(p);
-  await until('applied', () => at().stage === 'applied');
-  assert.equal(told().length, 1);
-  assert.ok(p.sent.some((m) => m.t === 'ask' && m.ids.includes(at().id)));
-  assert.deepEqual(p.storage.peek().open, []);
-});
-
-test('the app dies before a step: after it starts again the phone hears it is unknown', async (t) => {
-  const { f, p, commands, at, told } = await commanding(t);
-  await f.do('halt-at', { stage: 'run' });
-  commands.send({ a: 'tell-bear', text: 'Once' });
-  await linked(p, 'closed');
-  await f.do('restart');
-  retry(p);
-  await until('unknown', () => at().stage === 'unknown');
-  assert.equal(told().length, 1);
 });

@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["DOM", "DOM.Iterable", "ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "esModuleInterop": true
+  },
+  "include": [
+    "./**/*.ts",
+    "../../../src/shared/phone/limits.ts",
+    "../../../src/shared/phone/noise.ts",
+    "../../../src/shared/phone/relayProtocol.ts"
+  ]
+}

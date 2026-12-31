@@ -9,13 +9,9 @@
 // its agents are given can't run a command, or the app contacts upstream (R6, R9,
 // R10).
 //
-// Phone access is tried twice, on a private address of this computer that isn't a VPN's if it has one (the Mac
-// this was written on didn't answer itself on its VPN's tunnel). Off, the
-// app must listen on no port that another computer could reach (its own parts talk
-// over loopback). Then it's turned on by its settings file, the
-// app is started again, and the check connects as a phone would: the phone app's
-// files and the office's first message. On Linux there's no keyring in the
-// temporary home, so nothing can be sealed, and no port may open there either.
+// The app must listen on no port that another computer could reach (its own parts
+// talk over loopback): not with phone access off, and not when it starts with the
+// settings file of a version that served phones itself, on an address of this computer.
 //
 // With WAYLAND_DISPLAY set, it runs on Wayland, and also fails if it doesn't connect
 // to the desktop's input method. Without that, nobody can type Japanese (R4).
@@ -27,15 +23,12 @@
 
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
-const https = require('node:https');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
-const WebSocket = require('ws');
 const loadTs = require('../test/load-ts.cjs');
 
 const { hiveSockPath, privateRootOf } = loadTs('src/main/hivePrivate.ts');
-const { listAddresses } = loadTs('src/main/phone/addresses.ts');
 const UPSTREAM = /munder|harnessmd|chaitanyagiri|posthog/i;
 const REAL_HOME = os.homedir();
 /** Where the app keeps its settings, in a home folder. Chromium's own files are in the folder above. */
@@ -72,36 +65,6 @@ function listening(app) {
   // It ends with 1 when there is nothing to list.
   if (run.error || (run.status !== 0 && run.status !== 1)) throw new Error(`lsof didn't run: ${run.error?.message ?? run.stderr}`);
   return run.stdout.split('\n').filter((l) => l.startsWith('n')).map((l) => l.slice(1)).filter((at) => !/^(127\.|\[::1\])/.test(at));
-}
-
-const freePort = (address) => new Promise((resolve, reject) => {
-  const server = net.createServer().on('error', reject).listen(0, address, () => { const { port } = server.address(); server.close(() => resolve(port)); });
-});
-
-/** A file of the phone app, over TLS. Its certificate is the app's own, which nothing here trusts. */
-const fetchPhone = (url) => new Promise((resolve, reject) => {
-  const request = https.get(url, { rejectUnauthorized: false, agent: false, timeout: 5000 }, (response) => {
-    const names = response.socket.getPeerCertificate().subjectaltname ?? '';
-    let body = '';
-    response.setEncoding('utf8').on('data', (chunk) => { body += chunk; }).on('end', () => resolve({ status: response.statusCode, names, body }));
-  });
-  request.on('timeout', () => request.destroy(new Error('no answer'))).on('error', reject);
-});
-
-const firstMessage = (origin) => new Promise((resolve, reject) => {
-  const socket = new WebSocket(`${origin.replace('https', 'wss')}/office`, { origin, rejectUnauthorized: false, handshakeTimeout: 5000 });
-  socket.once('message', (data) => { resolve(JSON.parse(String(data))); socket.close(); }).once('error', reject);
-});
-
-/** What a phone does before it pairs: gets the app, then hears from the office. */
-async function connectAsPhone(address, port) {
-  const origin = `https://${address}:${port}`;
-  const page = await fetchPhone(`${origin}/`);
-  if (page.status !== 200 || !page.names.includes(`IP Address:${address}`)) throw new Error(`the office answered ${page.status}, with a certificate for ${page.names}`);
-  const script = /<script[^>]+src="\.?(\/[^"]+)"/.exec(page.body)?.[1];
-  if (!script || (await fetchPhone(`${origin}${script}`)).status !== 200) throw new Error('the phone app is not inside the package');
-  const hello = await firstMessage(origin);
-  if (hello.t !== 'hello') throw new Error(`the office began with "${hello.t}"`);
 }
 
 async function main([program, ...before]) {
@@ -159,13 +122,10 @@ async function main([program, ...before]) {
     return { app, until, quit, connected: () => connected, log: () => log };
   }
 
-  const offered = listAddresses(os.networkInterfaces()).filter((a) => !a.address.includes(':'));
-  const address = (offered.find((a) => !a.vpn) ?? offered[0])?.address;
-  if (!address) throw new Error('no private address to try phone access on');
-  const port = await freePort(address);
+  const address = Object.values(os.networkInterfaces()).flat().find((i) => i.family === 'IPv4' && !i.internal)?.address ?? '127.0.0.1';
   const phone = (on) => {
     fs.mkdirSync(at(DATA, 'phone'), { recursive: true });
-    fs.writeFileSync(at(DATA, 'phone', 'office.json'), JSON.stringify({ on, address, port, officeId: 'package' }));
+    fs.writeFileSync(at(DATA, 'phone', 'office.json'), JSON.stringify({ on, address, port: 47820, officeId: 'package' }));
   };
   phone(false);
   let running = start();
@@ -204,18 +164,14 @@ async function main([program, ...before]) {
 
     phone(true);
     running = start();
-    if (process.platform === 'darwin') {
-      let why;
-      await running.until('a phone can connect', () => connectAsPhone(address, port).then(() => true, (error) => { why = error; return false; }))
-        .catch((error) => { throw new Error(`${error.message}: ${why?.message}; it listens on ${listening(running.app).join(', ') || 'nothing'}; phone files: ${fs.readdirSync(at(DATA, 'phone')).join(', ')}`); });
-    } else {
-      fs.rmSync(at('terminal'), { force: true });
-      await running.until('the bear is back', async () => fs.existsSync(at('terminal')));
-      await sleep(8000);
-      const open = listening(running.app);
-      if (open.length) throw new Error(`with nothing to seal keys with, it listens on ${open.join(', ')}`);
-      console.log('ok  with nothing to seal keys with, phone access opens no port');
-    }
+    fs.rmSync(at('terminal'), { force: true });
+    await running.until('the bear is back', async () => fs.existsSync(at('terminal')));
+    await sleep(8000);
+    const served = listening(running.app);
+    if (served.length) throw new Error(`with an old phone settings file, it listens on ${served.join(', ')}`);
+    // Without a keyring (Linux here) it can't tell whether it is registered, and leaves the file as it is.
+    if (process.platform === 'darwin' && JSON.parse(fs.readFileSync(at(DATA, 'phone', 'office.json'), 'utf8')).on) throw new Error('an old phone settings file left phone access on');
+    console.log('ok  an old phone settings file opens no port');
     await running.quit();
   } catch (error) {
     console.error(`--- app log ---\n${running.log().slice(-2000)}`);

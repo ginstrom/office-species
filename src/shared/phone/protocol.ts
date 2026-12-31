@@ -21,17 +21,18 @@ import {
 export type { DeskReason } from '../attention';
 
 export const PHONE_PROTOCOL = 5;
+export const MIN_PHONE_PROTOCOL = 5;
+export interface ProtocolRange { min: number; max: number }
+export const SUPPORTED_PHONE_PROTOCOL: ProtocolRange = { min: MIN_PHONE_PROTOCOL, max: PHONE_PROTOCOL };
 export type PhoneKind = 'ios' | 'android' | 'other';
 /** Reading needs neither. 'approve' is only given together with 'command'. */
 export type Permission = 'command' | 'approve';
 export type AlertKind = 'decision' | 'failure' | 'delivery';
 
 export type FromOffice =
-  | { t: 'hello'; v: number; office: string; run: string; nonce: string; lang: string }
-  | { t: 'no'; why: 'code' | 'auth' | 'full' | 'declined' }
-  | { t: 'pairing'; check: string }
-  | { t: 'paired'; device: string; name: string }
-  | { t: 'welcome'; time: number; can: Permission[]; n: number; snapshot: PhoneSnapshot;
+  | { t: 'hello'; v: number; minV?: number; office: string; run: string; nonce: string; lang: string }
+  | { t: 'no'; why: 'auth' | 'full' | 'declined' }
+  | { t: 'welcome'; v?: number; time: number; can: Permission[]; n: number; snapshot: PhoneSnapshot;
       alerts: { key: string; kinds: AlertKind[]; stopped: boolean } }
   | { t: 'update'; n: number; change: Change }
   | { t: 'beat'; time: number }
@@ -40,8 +41,7 @@ export type FromOffice =
   | { t: 'bye'; why: 'quit' | 'sleep' | 'off' | 'removed' | 'replaced' | 'version' };
 
 export type FromPhone =
-  | { t: 'auth'; device: string; sig: string }
-  | { t: 'pair'; code: string; publicKey: string; platform: PhoneKind }
+  | { t: 'auth'; v?: number; minV?: number; device: string; sig: string }
   | { t: 'command'; id: string; expires: number; do: Command }
   | { t: 'ask'; ids: string[] }
   | { t: 'alerts'; kinds: AlertKind[]; subscription: PushSubscriptionJSON | null }
@@ -56,7 +56,8 @@ export type Command =
   | { a: 'go-on'; job: string; stoppedSeq: number; fresh?: string[] }
   /** To a job that waits for one. `since` is when the question the phone showed was asked. */
   | { a: 'reply'; job: string; since: string; text: string }
-  | { a: 'approve'; approval: string; digest: string; decision: 'allow' | 'deny' };
+  /** `until` is the deadline the phone showed. An app from before it existed leaves it out. */
+  | { a: 'approve'; approval: string; digest: string; decision: 'allow' | 'deny'; until?: number };
 
 export type Stage = 'acknowledged' | 'applied' | 'refused' | 'unknown';
 /** `paused`: the agent is paused or stopped. `gated`: its tool is blocked. Both only for an approval's "allow". */
@@ -66,7 +67,8 @@ export type RefusedWhy = 'expired' | 'answered' | 'gone' | 'changed' | 'not-perm
 export interface OutcomeDetail { handed?: boolean; by?: 'desktop' | 'phone'; at?: string; problems?: GoOnProblem[] }
 
 export interface PhoneSnapshot {
-  office: { name: string; lang: string };
+  /** `left`: how many jobs were left out because the view was too large to send. Not there when none was. */
+  office: { name: string; lang: string; left?: number };
   people: number;
   needs: Need[]; questions: PhoneQuestion[]; approvals: PhoneApproval[];
   jobs: PhoneJob[]; agents: PhoneAgent[]; controls: PhoneControl[];
@@ -109,8 +111,6 @@ export type Change =
 const permission = oneOf<Permission>({ command: true, approve: true });
 const alertKind = oneOf<AlertKind>({ decision: true, failure: true, delivery: true });
 const alertKinds = list(alertKind, 3);
-const phoneKind = oneOf<PhoneKind>({ ios: true, android: true, other: true });
-const checkDigits = matching(/^\d{4}$/);
 
 /** A reader chosen by the text in one field. */
 function tagged<T>(key: string, readers: Record<string, Reader<T>>): Reader<T> {
@@ -155,7 +155,8 @@ const command: Reader<Command> = tagged<Command>('a', {
   'go-on': object<Extract<Command, { a: 'go-on' }>>({ a: exactly('go-on'), job: name, stoppedSeq: whole(), fresh: optional(list(name, 100)) }),
   approve: object<Extract<Command, { a: 'approve' }>>({
     a: exactly('approve'), approval: id, digest: matching(/^[A-Za-z0-9_-]{1,128}$/),
-    decision: oneOf<'allow' | 'deny'>({ allow: true, deny: true })
+    decision: oneOf<'allow' | 'deny'>({ allow: true, deny: true }),
+    until: optional(whole())
   })
 });
 
@@ -170,11 +171,21 @@ const usable: Reader<PushSubscriptionJSON> = (v) => {
   return read !== BAD && read.endpoint && read.keys ? read : BAD;
 };
 
+function withVersionBounds<T extends { v?: number; minV?: number }>(read: Reader<T>, minAllowed: number): Reader<T> {
+  return (v) => {
+    const out = read(v);
+    if (out === BAD) return BAD;
+    if (out.v !== undefined && out.v < minAllowed) return BAD;
+    if (out.minV !== undefined && (out.v === undefined || out.minV < 1 || out.minV > out.v)) return BAD;
+    return out;
+  };
+}
+
 const fromPhone: Reader<FromPhone> = tagged<FromPhone>('t', {
-  auth: object<Extract<FromPhone, { t: 'auth' }>>({ t: exactly('auth'), device: id, sig: base64url(86) }),
-  pair: object<Extract<FromPhone, { t: 'pair' }>>({
-    t: exactly('pair'), code: matching(new RegExp(`^\\d{${PHONE_LIMITS.codeDigits}}$`)), publicKey: base64url(122), platform: phoneKind
-  }),
+  auth: withVersionBounds(
+    object<Extract<FromPhone, { t: 'auth' }>>({ t: exactly('auth'), v: optional(whole()), minV: optional(whole()), device: id, sig: base64url(86) }),
+    MIN_PHONE_PROTOCOL
+  ),
   command: object<Extract<FromPhone, { t: 'command' }>>({ t: exactly('command'), id, expires: whole(), do: command }),
   ask: object<Extract<FromPhone, { t: 'ask' }>>({ t: exactly('ask'), ids: list(id, 100) }),
   alerts: object<Extract<FromPhone, { t: 'alerts' }>>({ t: exactly('alerts'), kinds: alertKinds, subscription: nullable(usable) }),
@@ -290,7 +301,7 @@ const engineAnswers = nullable(object<Record<EngineFeature, FeatureAnswer>>(
 ));
 const features = object<PhoneSnapshot['features']>({ claude: engineAnswers, codex: engineAnswers });
 
-const office = object<PhoneSnapshot['office']>({ name: str, lang: str });
+const office = object<PhoneSnapshot['office']>({ name: str, lang: str, left: optional(whole()) });
 const needs = list(need);
 const questions = list(phoneQuestion);
 const approvals = list(approval);
@@ -339,14 +350,18 @@ const outcomeDetail = object<OutcomeDetail>({
 
 type Office<T extends FromOffice['t']> = Extract<FromOffice, { t: T }>;
 const fromOffice: Reader<FromOffice> = tagged<FromOffice>('t', {
-  hello: object<Office<'hello'>>({ t: exactly('hello'), v: whole(), office: str, run: str, nonce: str, lang: str }),
-  no: object<Office<'no'>>({ t: exactly('no'), why: oneOf<Office<'no'>['why']>({ code: true, auth: true, full: true, declined: true }) }),
-  pairing: object<Office<'pairing'>>({ t: exactly('pairing'), check: checkDigits }),
-  paired: object<Office<'paired'>>({ t: exactly('paired'), device: str, name: str }),
-  welcome: object<Office<'welcome'>>({
-    t: exactly('welcome'), time: num, can: list(permission), n: whole(), snapshot,
-    alerts: object<Office<'welcome'>['alerts']>({ key: str, kinds: list(alertKind), stopped: bool })
-  }),
+  hello: withVersionBounds(
+    object<Office<'hello'>>({ t: exactly('hello'), v: whole(), minV: optional(whole()), office: str, run: str, nonce: str, lang: str }),
+    0
+  ),
+  no: object<Office<'no'>>({ t: exactly('no'), why: oneOf<Office<'no'>['why']>({ auth: true, full: true, declined: true }) }),
+  welcome: withVersionBounds(
+    object<Office<'welcome'>>({
+      t: exactly('welcome'), v: optional(whole()), time: num, can: list(permission), n: whole(), snapshot,
+      alerts: object<Office<'welcome'>['alerts']>({ key: str, kinds: list(alertKind), stopped: bool })
+    }),
+    MIN_PHONE_PROTOCOL
+  ),
   update: object<Office<'update'>>({ t: exactly('update'), n: whole(), change }),
   beat: object<Office<'beat'>>({ t: exactly('beat'), time: num }),
   outcome: object<Office<'outcome'>>({ t: exactly('outcome'), id: str, stage, reason: optional(refusedWhy), detail: optional(outcomeDetail) }),
@@ -367,6 +382,31 @@ export function readFromPhone(v: unknown): FromPhone | null {
 export function readFromOffice(v: unknown): FromOffice | null {
   const read = fromOffice(v);
   return read === BAD ? null : read;
+}
+
+/** Negotiate the highest mutually supported inner protocol version, rejecting downgrades and malformed ranges. */
+export function negotiatePhoneVersion(
+  offered: { v: number; minV?: number },
+  supported: ProtocolRange = SUPPORTED_PHONE_PROTOCOL
+): number | null {
+  if (!Number.isSafeInteger(offered.v) || offered.v < 1) return null;
+  const offeredMin = offered.minV ?? offered.v;
+  if (!Number.isSafeInteger(offeredMin) || offeredMin < 1 || offeredMin > offered.v) return null;
+  if (!Number.isSafeInteger(supported.min) || !Number.isSafeInteger(supported.max) || supported.min < 1 || supported.min > supported.max) return null;
+  const low = Math.max(offeredMin, supported.min);
+  const high = Math.min(offered.v, supported.max);
+  return low <= high ? high : null;
+}
+
+/** Verify that `welcome.v` (when present) matches the negotiated protocol version and is not downgraded. */
+export function verifyNegotiatedWelcome(
+  welcome: Extract<FromOffice, { t: 'welcome' }>,
+  expectedVersion: number,
+  supported: ProtocolRange = SUPPORTED_PHONE_PROTOCOL
+): boolean {
+  if (welcome.v === undefined) return true;
+  if (!Number.isSafeInteger(welcome.v)) return false;
+  return welcome.v >= supported.min && welcome.v <= supported.max && welcome.v === expectedVersion;
 }
 
 /** What a phone signs to show it holds its key. Text, so that nothing here has to hash. */

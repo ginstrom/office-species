@@ -10,6 +10,7 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { setImmediate: settled } = require('node:timers/promises');
 const loadTs = require('./load-ts.cjs');
+const { pairPhone } = require('./phone-pairing.cjs');
 const { removeHive } = require('./hive-cleanup.cjs');
 
 const { createCommandGate } = loadTs('src/main/phone/commands.ts');
@@ -55,6 +56,7 @@ async function office(t, over = {}) {
 
   o.deps = {
     file: o.file,
+    remoteApprovals: true,
     now: () => o.time,
     log: (line) => o.lines.push(line),
     phone: (id) => o.phones.get(id),
@@ -425,6 +427,48 @@ test('the record keeps 30 days and 1,000 rows, and IDs for a day however many th
   assert.equal(fs.readFileSync(o.file, 'utf8').trim().split('\n').length, 1000);
 });
 
+/** Rows older than a day, so only the limits keep them. The first is the newest. */
+const oldRows = (o, count, more, back = 0) => Array.from({ length: count }, (_, i) => ({
+  id: `${more.stage}-${String(i + back).padStart(5, '0')}`, device: PHONE, name: 'My phone', a: 'tell-bear', at: o.time - 2 * 86_400_000 - back - i, ...more
+}));
+const writeRows = (o, rows) => fs.writeFileSync(o.file, rows.map((r) => `${JSON.stringify(r)}\n`).join(''));
+const savedRows = (o) => fs.readFileSync(o.file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+const count = (rows, stage) => rows.filter((r) => r.stage === stage).length;
+
+test('refused commands cannot push the others out of the record, before or after a restart', async (t) => {
+  const o = await office(t);
+  // Refused today, so all of them are kept as IDs; and older than them, more that ran than is shown.
+  const today = oldRows(o, 1500, { stage: 'refused', reason: 'not-permitted' }).map((r, i) => ({ ...r, at: o.time - 1000 - i }));
+  writeRows(o, [...today, ...oldRows(o, 1005, { stage: 'applied' })]);
+  for (const _ of ['first start', 'second start']) {
+    o.open();
+    const shown = o.gate.record();
+    assert.equal(count(shown, 'applied'), 1000);
+    assert.equal(count(shown, 'refused'), 200);
+    assert.deepEqual(shown.filter((r) => r.stage === 'refused').map((r) => r.at), today.slice(0, 200).map((r) => r.at), 'the newest refused');
+    assert.deepEqual(shown.map((r) => r.at), shown.map((r) => r.at).sort((a, b) => b - a), 'newest first');
+    assert.equal(count(savedRows(o), 'refused'), 1500, 'every ID of the last day');
+    assert.equal(count(savedRows(o), 'applied'), 1000);
+  }
+});
+
+test('a restart keeps every row among the newest 1,000, refused or not', async (t) => {
+  const o = await office(t);
+  writeRows(o, [...oldRows(o, 600, { stage: 'refused', reason: 'gone' }), ...oldRows(o, 1005, { stage: 'applied' }, 600)]);
+  o.open();
+  assert.equal(count(savedRows(o), 'refused'), 600);
+  assert.equal(count(savedRows(o), 'applied'), 1000);
+  assert.equal(o.gate.record().length, 1200);
+});
+
+test('IDs that were only asked about take no place among the refused', async (t) => {
+  const o = await office(t);
+  const asked = oldRows(o, 1000, { stage: 'refused', reason: 'never-arrived' }).map(({ a: _, ...r }) => ({ ...r, id: `asked-${r.id}` }));
+  writeRows(o, [...asked, ...oldRows(o, 5, { stage: 'refused', reason: 'gone' }, 1000)]);
+  o.open();
+  assert.equal(o.gate.record().length, 5);
+});
+
 // ── Each command ─────────────────────────────────────────────────────────────
 
 const agentCommand = (o, a, agent = 'pig', more = {}) => ({ a, agent, start: o.start(agent), ...more });
@@ -693,7 +737,7 @@ async function effects(t) {
   const o = await office(t);
   let steers = 0;
   const steer = o.control.steer.bind(o.control);
-  o.control.steer = (...args) => { steers++; steer(...args); };
+  o.control.steer = (...args) => { steers++; return steer(...args); };
   return {
     o,
     each: {
@@ -905,6 +949,231 @@ test('two notes with the same words, the second sent while the first is being wr
   assert.equal(o.last(second.id).stage, 'applied');
 });
 
+/** A hook whose reply is on its way out, until `end`, which can say how it failed. */
+function hookOut(o, agent = 'pig', event = 'PostToolUse') {
+  const conn = new EventEmitter();
+  let written;
+  let said;
+  conn.destroyed = false;
+  conn.end = (data, cb) => { said = String(data ?? ''); written = cb; };
+  o.server.serve(conn);
+  conn.emit('data', Buffer.from(`${JSON.stringify({ agent_id: agent, hook_event_name: event })}\n`));
+  return { said, end: (err) => written(err) };
+}
+
+const failed = (syscall, code) => Object.assign(new Error(`${syscall} ${code}`), { syscall, code });
+
+test('a note whose reply could not be written waits for the next hook, and goes once', async (t) => {
+  const o = await office(t);
+  const m = o.message(steerPig(o, WORD));
+  await o.gate.take(o.session(), m);
+  hookOut(o).end(failed('write', 'EPIPE'));
+  assert.deepEqual(o.stages(m.id), ['acknowledged']);
+  const next = hookOut(o);
+  assert.match(next.said, new RegExp(WORD));
+  next.end();
+  assert.deepEqual(o.stages(m.id), ['acknowledged', 'applied']);
+  assert.doesNotMatch(hookOut(o).said, new RegExp(WORD));
+});
+
+test('a note whose reply could not be written is refused when it may not go any more', async (t) => {
+  const o = await office(t);
+  const m = o.message(steerPig(o, WORD));
+  await o.gate.take(o.session(), m);
+  const out = hookOut(o);
+  o.phones.set(PHONE, { name: 'My phone', can: [] });
+  out.end(failed('write', 'EPIPE'));
+  assert.deepEqual(o.last(m.id), { stage: 'refused', reason: 'not-permitted' });
+  assert.equal(o.control.snapshot('pig').pendingSteers, 0);
+});
+
+test('a note that may have arrived is unknown, and does not go again', async (t) => {
+  const o = await office(t);
+  const m = o.message(steerPig(o, WORD));
+  await o.gate.take(o.session(), m);
+  hookOut(o).end(failed('read', 'ECONNRESET'));
+  assert.deepEqual(o.stages(m.id), ['acknowledged', 'unknown']);
+  assert.doesNotMatch(hookOut(o).said, new RegExp(WORD));
+});
+
+test('a queued note is withdrawn with the permission, the phone, the office or the session, and says why', async (t) => {
+  for (const [what, take, reason] of [
+    ['permission', (o) => { o.phones.set(PHONE, { name: 'My phone', can: [] }); o.gate.recheckPermissions(PHONE); }, 'not-permitted'],
+    ['phone', (o) => { o.phones.delete(PHONE); o.gate.dropDevice(PHONE); }, 'not-permitted'],
+    ['office', (o) => { o.where = 'office-B'; o.gate.tick(); }, 'changed'],
+    ['session', (o) => { o.terminals.set('pig', START + 5000); o.gate.tick(); }, 'changed']
+  ]) {
+    const o = await office(t);
+    o.where = 'office-A';
+    o.open({ officeId: () => o.where });
+    o.control.steer('pig', 'from the desk');
+    await o.gate.take(o.session(), o.message(steerPig(o, `push it ${WORD}`)));
+    take(o);
+    assert.equal(o.control.snapshot('pig').pendingSteers, 1, `${what}: only the desk's own is left`);
+    assert.equal(o.control.takeSteer('pig'), 'from the desk', what);
+    assert.equal(o.control.takeSteer('pig'), undefined, what);
+    const [row] = o.gate.record();
+    assert.deepEqual([row.stage, row.reason], ['refused', reason], what);
+  }
+});
+
+test('a note is checked again as it would be delivered, before anybody noticed the change', async (t) => {
+  for (const [what, take, reason] of [
+    ['permission', (o) => o.phones.set(PHONE, { name: 'My phone', can: [] }), 'not-permitted'],
+    ['phone', (o) => o.phones.delete(PHONE), 'not-permitted'],
+    ['office', (o) => { o.where = 'office-B'; }, 'changed'],
+    ['session', (o) => o.terminals.set('pig', START + 5000), 'changed']
+  ]) {
+    const o = await office(t);
+    o.where = 'office-A';
+    o.open({ officeId: () => o.where });
+    const m = o.message(steerPig(o, WORD));
+    await o.gate.take(o.session(), m);
+    take(o);
+    const out = hookOut(o);
+    out.end();
+    assert.doesNotMatch(out.said, new RegExp(WORD), what);
+    assert.deepEqual([o.last(m.id).stage, o.last(m.id).reason], ['refused', reason], what);
+  }
+});
+
+test('a note already on its way out when the permission goes is recorded by whether it arrived', async (t) => {
+  for (const [arrives, end] of [[true, ['applied', undefined]], [false, ['refused', 'not-permitted']]]) {
+    for (const removed of [false, true]) {
+      const o = await office(t);
+      await o.gate.take(o.session(), o.message(steerPig(o, WORD)));
+      const out = arrives ? hookOut(o) : { said: WORD, taken: o.control.takeNote('pig') };
+      assert.match(out.said, new RegExp(WORD));
+      if (removed) { o.phones.delete(PHONE); o.gate.dropDevice(PHONE); } else {
+        o.phones.set(PHONE, { name: 'My phone', can: [] });
+        o.gate.recheckPermissions(PHONE);
+      }
+      assert.equal(o.gate.record()[0].stage, 'acknowledged', 'nobody knows yet');
+      if (arrives) out.end(); else o.control.returnSteer('pig', out.taken.text, out.taken.note);
+      o.gate.tick();
+      const [row] = o.gate.record();
+      assert.deepEqual([row.stage, row.reason], end);
+      assert.equal(o.control.takeNote('pig'), undefined, 'and it does not go out again');
+    }
+  }
+});
+
+const PULLED = [
+  ['permission', (o) => { o.phones.set(PHONE, { name: 'My phone', can: [] }); o.gate.recheckPermissions(PHONE); }],
+  ['office', (o) => { o.where = 'office-B'; o.gate.tick(); }]
+];
+
+test('an answer still being written when the permission or the office goes may arrive, so it is unknown', async (t) => {
+  for (const [what, pull] of PULLED) {
+    for (const decision of ['allow', 'deny']) {
+      for (const arrives of [true, false]) {
+        const o = await approving(t);
+        o.where = 'office-A';
+        o.open({ officeId: () => o.where });
+        let written;
+        const a = o.ask({ reply: () => new Promise((resolve) => { written = resolve; }) });
+        const m = o.message(a.command(decision));
+        const taken = o.gate.take(o.session(), m);
+        await settled();
+        assert.ok(written, 'it is on its way');
+        pull(o);
+        const say = `${what}, ${decision}, ${arrives ? 'arrives' : 'hangs up'}`;
+        assert.deepEqual(o.last(m.id), { stage: 'unknown' }, say);
+        written(arrives);
+        await taken;
+        o.ran();
+        assert.deepEqual(o.stages(m.id), ['acknowledged', 'unknown'], `${say}: said once, and it stays`);
+        assert.equal(o.gate.record()[0].stage, 'unknown', say);
+      }
+    }
+  }
+});
+
+test('a stop still being written when the permission or the office goes may arrive, so it is unknown', async (t) => {
+  for (const [what, pull] of PULLED) {
+    const o = await office(t);
+    o.where = 'office-A';
+    o.open({ officeId: () => o.where });
+    // Two for one agent: the reply carries both.
+    const both = [o.message(stopPig(o)), o.message(stopPig(o))];
+    for (const m of both) await o.gate.take(o.session(), m);
+    const out = hookOut(o);
+    assert.match(out.said, /"continue":false/);
+    pull(o);
+    out.end();
+    for (const m of both) assert.deepEqual(o.stages(m.id), ['acknowledged', 'unknown'], what);
+    assert.equal(o.control.snapshot('pig').halted, false, what);
+  }
+});
+
+test('a stop that lands before anybody noticed the permission was gone is unknown, and one no hook asked about is refused', async (t) => {
+  const o = await office(t);
+  const m = o.message(stopPig(o));
+  await o.gate.take(o.session(), m);
+  const out = hookOut(o);
+  o.phones.set(PHONE, { name: 'My phone', can: [] });
+  out.end();
+  assert.deepEqual(o.last(m.id), { stage: 'unknown' });
+
+  const p = await office(t);
+  const [first, second] = [p.message(stopPig(p)), p.message(stopPig(p))];
+  await p.gate.take(p.session(), first);
+  await p.gate.take(p.session(OTHER), second);
+  // The first is taken back while the second still holds, which is no hook asking.
+  for (const phone of [PHONE, OTHER]) {
+    p.phones.set(phone, { name: 'A phone', can: [] });
+    p.gate.recheckPermissions(phone);
+  }
+  for (const x of [first, second]) assert.deepEqual(p.last(x.id), { stage: 'refused', reason: 'not-permitted' });
+});
+
+const UNDONE = [
+  ['session noticed as it lands', (o, agent) => { o.terminals.set(agent, START + 5000); }, 'changed'],
+  ['session noticed by the clock', (o, agent) => { o.terminals.set(agent, START + 5000); o.gate.tick(); }, 'changed'],
+  ['resume', (o, agent) => o.control.resume(agent), 'changed'],
+  ['permission', (o) => { o.phones.set(PHONE, { name: 'My phone', can: [] }); o.gate.recheckPermissions(PHONE); }, 'not-permitted']
+];
+
+test('a stop taken back while the reply that ends the turn is being written is unknown', async (t) => {
+  for (const [agent, event] of [['pig', 'PreToolUse'], ['pig', 'PostToolUse'], ['frog', 'Stop'], ['frog', 'UserPromptSubmit']]) {
+    for (const [what, undo] of UNDONE) {
+      const o = await office(t);
+      const m = o.message(agentCommand(o, 'stop', agent));
+      await o.gate.take(o.session(), m);
+      const out = hookOut(o, agent, event);
+      assert.match(out.said, /"continue":false/);
+      undo(o, agent);
+      out.end();
+      assert.deepEqual(o.stages(m.id), ['acknowledged', 'unknown'], `${agent}, ${event}, ${what}`);
+      assert.equal(o.control.snapshot(agent).halted, false);
+    }
+  }
+});
+
+test('a stop taken back after a reply that could not end the turn is refused, and says why', async (t) => {
+  const helper = (o) => o.server.handle({ agent_id: 'helper-1', agent_type: 'helper', hive_agent: 'pig', hook_event_name: 'PreToolUse', tool_name: 'Bash' });
+  for (const [agent, hook] of [
+    ['frog', (o) => hookOut(o, 'frog', 'PreToolUse').end()], ['frog', (o) => hookOut(o, 'frog', 'PostToolUse').end()], ['pig', helper]
+  ]) {
+    for (const [what, undo, reason] of UNDONE) {
+      const o = await office(t);
+      const m = o.message(agentCommand(o, 'stop', agent));
+      await o.gate.take(o.session(), m);
+      hook(o);
+      undo(o, agent);
+      o.gate.tick();
+      assert.deepEqual(o.last(m.id), { stage: 'refused', reason }, `${agent}, ${what}`);
+    }
+  }
+});
+
+test('a closed gate lets none of its queued notes out', async (t) => {
+  const o = await office(t);
+  await o.gate.take(o.session(), o.message(steerPig(o, WORD)));
+  o.gate.close();
+  assert.equal(o.control.takeNote('pig'), undefined);
+});
+
 test('a closed gate writes nothing more', async (t) => {
   const o = await office(t);
   let done;
@@ -942,12 +1211,13 @@ test('an answer that does not say which options it saw is refused', async (t) =>
 // ── Over a real connection, in the app's own parts (A11, A12) ────────────────
 
 const WebSocket = require('ws');
-const { generateKeyPairSync, randomBytes, sign } = require('node:crypto');
+const { randomBytes } = require('node:crypto');
 const { setTimeout: wait } = require('node:timers/promises');
 const { createPhone } = loadTs('src/main/phone/index.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
-const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
-const { signedText } = loadTs('src/shared/phone/protocol.ts');
+const { signedText, PHONE_PROTOCOL, MIN_PHONE_PROTOCOL } = loadTs('src/shared/phone/protocol.ts');
+const noise = loadTs('src/shared/phone/noise.ts');
+const relayProto = loadTs('src/shared/phone/relayProtocol.ts');
 
 async function until(what, check, ms = 15_000) {
   const end = Date.now() + ms;
@@ -959,14 +1229,16 @@ async function until(what, check, ms = 15_000) {
   }
 }
 
-/** The app's phone parts around the office, turned on on loopback, with one paired phone on a socket. */
-async function app(t, can = ['command']) {
+/** The app's phone parts around the office, wired to the stand-in relay, with one paired phone over Noise KK. */
+async function app(t, can = ['command'], over = {}) {
   const o = await office(t);
   o.gate.close();
+  const { startStandinRelay } = await import('../relay/local/standin.mjs');
+  const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
+  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN });
+  t.after(() => relay.close());
+
   const dir = path.join(o.home, 'userData', 'phone');
-  const files = path.join(o.home, 'app');
-  fs.mkdirSync(files);
-  fs.writeFileSync(path.join(files, 'index.html'), '<!doctype html><title>phone</title>');
   const key = createKeyCipher(randomBytes(32));
   const handlers = new Map();
   const window = { id: 1, send() {}, isDestroyed: () => false, once() {}, removeListener() {} };
@@ -987,19 +1259,19 @@ async function app(t, can = ['command']) {
     });
     return { held, replies };
   };
-  o.phone = createPhone({
+  const host = {
     accessChanged: () => o.desk.tick(Date.now()),
     tellsAway: () => o.tells !== false,
-    dir, files, lang: () => 'en', text: (k) => k, floor: false, loopback: true, firstPort: 0, setupPort: 0,
+    dir, lang: () => 'en', text: (k) => k, floor: false, remoteApprovals: true,
+    relayOrigin: relay.relayOrigin,
+    pwaOrigin: PWA_ORIGIN,
+    pingIntervalMs: 0,
     cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }),
-    interfaces: () => ({ lo0: [{ address: '127.0.0.1' }] }),
     send: async () => {},
     log: (line) => o.lines.push(line),
     ipc: { handle: (channel, cb) => handlers.set(channel, cb) },
     allowed: () => true,
     windows: () => [window],
-    saveFile: async () => true,
-    pickFile: async () => null,
     view: {
       office: () => ({ name: 'Office', lang: 'en' }),
       jobs: () => o.book.data.jobs,
@@ -1023,43 +1295,104 @@ async function app(t, can = ['command']) {
       onLanded: o.deps.office.onLanded,
       goOn: o.deps.office.goOn,
       approvals: o.desk
-    }
-  });
+    },
+    ...over
+  };
+  o.phone = createPhone(host);
+  /** The app starts again on the same files, perhaps as another build. */
+  o.restart = async (more = {}) => {
+    await o.phone.stop('quit');
+    o.phone = createPhone({ ...host, ...more });
+    await o.phone.start();
+    await until('relay connected again', async () => (await o.call('phone:state')).relayStatus === 'connected');
+  };
   t.after(() => o.phone.stop('quit'));
   await o.phone.start();
   o.call = (channel, arg) => handlers.get(channel)({ sender: window }, arg);
-  const { state, error } = await o.call('phone:turnOn', { address: '127.0.0.1' });
+  const { error } = await o.call('phone:enable');
   assert.equal(error, undefined);
-  o.url = state.url;
+  await until('relay connected', async () => (await o.call('phone:state')).relayStatus === 'connected');
 
-  const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const publicKey = pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+  await noise.readyNoise();
+  const phoneKeys = noise.generateStaticKeyPair();
   const store = o.phone.store();
-  const got = store.tryCode(store.newCode().code, { publicKey, kind: 'ios', nonce: randomBytes(32).toString('base64url') });
-  o.device = store.confirm(got.request, 'My phone').id;
+  await o.call('phone:newCode');
+  const got = store.beginCandidate({
+    publicKey: relayProto.encodeBase64Url(phoneKeys.publicKey),
+    kind: 'ios',
+    verificationCode: '123456'
+  });
+  const paired = store.confirm(got.request, 'My phone');
+  o.device = paired.id;
+  o.channelId = paired.channelId;
   assert.equal(store.permit(o.device, can), true);
+  o.cipher = host.cipher;
 
   o.connect = async () => {
-    const socket = new WebSocket(`${o.url.replace('https', 'wss')}/office`, { rejectUnauthorized: false, origin: o.url });
-    const heard = [];
-    socket.on('message', (data) => heard.push(JSON.parse(String(data))));
-    socket.on('error', () => {});
+    const cfg = store.keys().relay;
+    const ticketRes = await fetch(`${cfg.relayOrigin}/v1/tickets`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${cfg.desktopToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ routeId: cfg.routeId, role: 'phone', channelId: o.channelId })
+    });
+    const { ticket } = await ticketRes.json();
+    const wsUrl = `${cfg.relayOrigin.replace(/^http/, 'ws')}/v1/ws/phone?route=${encodeURIComponent(cfg.routeId)}`;
+    const socket = new WebSocket(wsUrl, [relayProto.RELAY_SUBPROTOCOL, `ticket.${ticket}`], { headers: { Origin: PWA_ORIGIN } });
+    socket.binaryType = 'arraybuffer';
     t.after(() => socket.terminate());
+
+    const hs = noise.createSessionHandshake({
+      role: 'phone',
+      protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
+      routeId: cfg.routeId,
+      channelId: o.channelId,
+      localStatic: phoneKeys,
+      remoteStaticPublicKey: relayProto.decodeBase64UrlExact(cfg.desktopPublicKey, 32)
+    });
+    let session = null;
+    const heard = [];
+    const textEncoder = new TextEncoder();
+    const textDecoder = new TextDecoder('utf-8', { fatal: true });
+
+    socket.on('open', () => {
+      const msg1 = hs.writeMessage(textEncoder.encode(JSON.stringify({
+        protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
+        minProtocolVersion: relayProto.RELAY_MIN_PROTOCOL_VERSION,
+        innerProtocol: PHONE_PROTOCOL,
+        minInnerProtocol: MIN_PHONE_PROTOCOL
+      })));
+      socket.send(msg1, { binary: true });
+    });
+    socket.on('message', (data, isBinary) => {
+      if (!isBinary) return;
+      const bytes = new Uint8Array(data);
+      if (!session) {
+        hs.readMessage(bytes);
+        session = hs.split();
+        return;
+      }
+      heard.push(JSON.parse(textDecoder.decode(session.decrypt(bytes))));
+    });
+    socket.on('error', () => {});
+
+    const sendEncrypted = (obj) => {
+      socket.send(session.encrypt(textEncoder.encode(JSON.stringify(obj))), { binary: true });
+    };
     const hello = await until('hello', () => heard.find((m) => m.t === 'hello'));
-    const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: o.device, origin: new URL(o.url).origin });
-    const sig = sign('sha256', Buffer.from(text), { key: pair.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
-    socket.send(JSON.stringify({ t: 'auth', device: o.device, sig }));
+    const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: o.device, origin: PWA_ORIGIN });
+    const sig = relayProto.encodeBase64Url(noise.computeHandshakeProof(session.handshakeHash, text));
+    sendEncrypted({ t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: o.device, sig });
     const welcome = await until('welcome', () => heard.find((m) => m.t === 'welcome'));
     let made = 0;
     return {
       socket, heard, welcome,
       send(command) {
         const id = `real-command-${++made}-${randomBytes(4).toString('hex')}`;
-        socket.send(JSON.stringify({ t: 'command', id, expires: Date.now() + 25_000, do: command }));
+        sendEncrypted({ t: 'command', id, expires: Date.now() + 25_000, do: command });
         return id;
       },
       outcome: (id, stage) => until(`${stage} for ${id}`, () => heard.find((m) => m.t === 'outcome' && m.id === id && m.stage === stage)),
-      ask: (ids) => socket.send(JSON.stringify({ t: 'ask', ids }))
+      ask: (ids) => sendEncrypted({ t: 'ask', ids })
     };
   };
   return o;
@@ -1127,7 +1460,7 @@ test('removing a phone stops its waiting command, and removing everything remove
   await o.call('phone:remove', { id: o.device });
   o.hook('pig', 'PostToolUse');
   assert.equal((await o.call('phone:record'))[0].stage, 'unknown');
-  await o.call('phone:removeAll');
+  await o.call('phone:reset');
   assert.deepEqual(await o.call('phone:record'), []);
   assert.equal(fs.existsSync(path.join(o.home, 'userData', 'phone', 'commands.jsonl')), false);
 });
@@ -1163,8 +1496,8 @@ test('a phone without the permission sees that somebody asks, not what, and noth
 
 test('turning phone access off, taking the permission away or quitting lets go of everything at once', async (t) => {
   for (const [end, on] of [
-    [(o) => o.call('phone:turnOff'), false], [(o) => o.call('phone:permit', { id: o.device, can: ['command'] }), true],
-    [(o) => o.call('phone:remove', { id: o.device }), true], [(o) => o.call('phone:removeAll'), false], [(o) => o.phone.stop('quit'), false]
+    [(o) => o.call('phone:disable'), false], [(o) => o.call('phone:permit', { id: o.device, can: ['command'] }), true],
+    [(o) => o.call('phone:remove', { id: o.device }), true], [(o) => o.call('phone:reset'), false], [(o) => o.phone.stop('quit'), false]
   ]) {
     const o = await app(t, ['command', 'approve']);
     await o.connect();
@@ -1237,4 +1570,772 @@ test('a reply goes to the office for the job as the phone saw it waiting', async
   assert.equal(replies.length, 1);
   assert.equal(o.gate.record()[0].a, 'reply');
   assert.doesNotMatch(fs.readFileSync(o.file, 'utf8'), new RegExp(WORD));
+});
+
+// ── relay-09: CommandRow.payloadHash, grant/office rechecks & recovery ───────
+
+test('X8: duplicate (device, id) with altered content is refused as invalid and never dispatched, even across restart', async (t) => {
+  const o = await office(t);
+  const first = o.message(tell(`First ${WORD}`));
+  await o.gate.take(o.session(), first);
+  assert.equal(o.last(first.id).stage, 'applied');
+  assert.equal(o.inbox().length, 1);
+
+  const lines = fs.readFileSync(o.file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const savedRow = lines.at(-1);
+  assert.match(savedRow.payloadHash, /^[0-9a-f]{64}$/);
+  assert.doesNotMatch(fs.readFileSync(o.file, 'utf8'), new RegExp(WORD));
+
+  // Altered text with same (device, id)
+  await o.gate.take(o.session(), { ...first, do: tell(`Altered ${WORD}`) });
+  assert.deepEqual(o.last(first.id), { stage: 'refused', reason: 'invalid' });
+  assert.equal(o.inbox().length, 1);
+
+  // Altered command kind with same (device, id)
+  await o.gate.take(o.session(), { ...first, do: { a: 'pause', agent: 'pig', start: o.start('pig') } });
+  assert.deepEqual(o.last(first.id), { stage: 'refused', reason: 'invalid' });
+  assert.equal(o.control.snapshot('pig').paused, false);
+
+  // Across desktop restart: altered duplicate still refused, identical duplicate returns stored receipt
+  o.open();
+  await o.gate.take(o.session(), { ...first, do: tell(`After restart ${WORD}`) });
+  assert.deepEqual(o.last(first.id), { stage: 'refused', reason: 'invalid' });
+  await o.gate.take(o.session(), { ...first, expires: o.time + 25_000 });
+  assert.deepEqual(o.last(first.id), { stage: 'applied' });
+  assert.equal(o.inbox().length, 1);
+});
+
+test('X8: payloadHash covers answer choices, steer target, and approval decisions even after target settles', async (t) => {
+  const o = await approving(t);
+  const a = o.ask();
+  const cmd = o.message(a.command('allow'));
+  await o.gate.take(o.session(), cmd);
+  o.ran();
+  assert.equal(o.last(cmd.id).stage, 'applied');
+
+  // Target is now settled/gone, yet identical retry returns stored receipt while altered decision is refused as invalid
+  await o.gate.take(o.session(), cmd);
+  assert.equal(o.last(cmd.id).stage, 'applied');
+  await o.gate.take(o.session(), { ...cmd, do: a.command('deny') });
+  assert.deepEqual(o.last(cmd.id), { stage: 'refused', reason: 'invalid' });
+
+  // Answer with different chosen option on same ID is refused as invalid
+  const q = o.question();
+  const ans = o.message(q);
+  await o.gate.take(o.session(), ans);
+  assert.equal(o.last(ans.id).stage, 'applied');
+  await o.gate.take(o.session(), { ...ans, do: { ...q, chosen: [0] } });
+  assert.deepEqual(o.last(ans.id), { stage: 'refused', reason: 'invalid' });
+});
+
+test('X8: concurrent in-flight duplicate with altered payload is refused immediately', async (t) => {
+  const o = await office(t);
+  let release;
+  o.open({ at: (point) => (point === 'target' ? new Promise((r) => { release = r; }) : undefined) });
+  const m = o.message(tell(`First ${WORD}`));
+  const p1 = o.gate.take(o.session(), m);
+  await settled();
+  const p2 = o.gate.take(o.session(), { ...m, do: tell(`Tampered ${WORD}`) });
+  release();
+  await Promise.all([p1, p2]);
+  assert.equal(o.inbox().length, 1);
+  assert.equal(o.inbox()[0].body, `First ${WORD}`);
+  assert.equal(o.sent.some(([, msg]) => msg.id === m.id && msg.stage === 'refused' && msg.reason === 'invalid'), true);
+});
+
+test('C-SAFETY: session without completed auth and initial snapshot is read-only and refused', async (t) => {
+  const o = await office(t);
+  const unreadySession = { ...o.session(), ready: () => false, can: () => [] };
+  const m = o.message(tell());
+  await o.gate.take(unreadySession, m);
+  assert.deepEqual(o.last(m.id), { stage: 'refused', reason: 'not-permitted' });
+  assert.equal(o.inbox().length, 0);
+});
+
+test('C-SAFETY: active office ID change between ack and run refuses execution and invalidates waiting commands', async (t) => {
+  const o = await office(t);
+  let activeOffice = 'office-A';
+  o.deps.officeId = () => activeOffice;
+
+  // 1. Mid-flight office switch between ack and run
+  o.open({ at: (point) => { if (point === 'run') activeOffice = 'office-B'; } });
+  const m1 = o.message(tell());
+  await o.gate.take(o.session(), m1);
+  assert.deepEqual(o.stages(m1.id), ['acknowledged', 'refused']);
+  assert.equal(o.last(m1.id).reason, 'changed');
+  assert.equal(o.inbox().length, 0);
+
+  // 2. Waiting stop command invalidated immediately when office changes
+  activeOffice = 'office-B';
+  o.open();
+  const stopMsg = o.message(agentCommand(o, 'stop'));
+  await o.gate.take(o.session(), stopMsg);
+  assert.equal(o.last(stopMsg.id).stage, 'acknowledged');
+  assert.equal(o.control.snapshot('pig').halted, true);
+
+  activeOffice = 'office-C';
+  o.gate.tick();
+  assert.deepEqual(o.last(stopMsg.id), { stage: 'refused', reason: 'changed' });
+  assert.equal(o.control.snapshot('pig').halted, false);
+  // Late hook does not re-apply
+  o.hook('pig', 'PostToolUse');
+  assert.equal(o.last(stopMsg.id).stage, 'refused');
+});
+
+test('R8: grant downgrade immediately invalidates waiting instructions in app wiring and releases halt', async (t) => {
+  const o = await app(t, ['command']);
+  const phone = await o.connect();
+  const stopped = phone.send(agentCommand(o, 'stop'));
+  await phone.outcome(stopped, 'acknowledged');
+  assert.equal(o.control.snapshot('pig').halted, true);
+
+  // Downgrade phone from ['command'] to read-only []
+  await o.call('phone:permit', { id: o.device, can: [] });
+  await phone.outcome(stopped, 'refused');
+  const refused = phone.heard.find((m) => m.t === 'outcome' && m.id === stopped && m.stage === 'refused');
+  assert.equal(refused.reason, 'not-permitted');
+  assert.equal(o.control.snapshot('pig').halted, false);
+  assert.equal((await o.call('phone:record'))[0].stage, 'refused');
+  assert.equal((await o.call('phone:record'))[0].reason, 'not-permitted');
+});
+
+test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero duplicate jobs, and desktop restart transitions acknowledged to unknown', async (t) => {
+  const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
+  const { PhoneCommands } = loadTs('src/phone/commands.ts');
+
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-stage4-'));
+  const hive = new HiveManager(() => home);
+  t.after(() => removeHive(home, hive));
+  await hive.ensureAgent({ id: 'god', name: 'Michael', provider: 'claude', cwd: home, isGod: true });
+  bindHumanAnswers({ hive });
+
+  const { startStandinRelay } = await import('../relay/local/standin.mjs');
+  const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
+  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN });
+  t.after(() => relay.close());
+
+  const dir = path.join(home, 'userData', 'phone');
+  const key = createKeyCipher(randomBytes(32));
+  const book = new JobBook(undefined, Date.now);
+  const control = new ControlRegistry();
+  const server = new HookServer(hive, () => ({ send() {} }), () => ({ notifications: false }), control);
+  const handlers = new Map();
+  const window = { id: 1, send() {}, isDestroyed: () => false, once() {}, removeListener() {} };
+  const stopFeatures = Object.fromEntries(['resume', 'background', 'computer', 'approvals', 'stop'].map((f) => [f, { state: 'available' }]));
+
+  let holdGate = null;
+  let phoneInstance = null;
+  const startDesktop = async () => {
+    await phoneInstance?.stop('quit');
+    handlers.clear();
+    phoneInstance = createPhone({
+      dir, lang: () => 'en', text: (k) => k, floor: false, remoteApprovals: true,
+      relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN, pingIntervalMs: 0,
+      cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }),
+      send: async () => {}, log: () => {},
+      ipc: { handle: (ch, cb) => handlers.set(ch, cb) },
+      allowed: () => true, windows: () => [window],
+      at: (point) => holdGate?.(point),
+      view: {
+        office: () => ({ name: 'Stage4 Office', lang: 'en' }),
+        jobs: () => book.data.jobs, cards: () => hive.tasks().tasks, registry: () => hive.registry(),
+        terminal: () => undefined,
+        attention: { now: () => ({ agents: { god: 'idle' }, needs: [], people: 0 }), onChange: () => () => {} },
+        controls: control, probeFeatures: async () => ['claude', 'codex'].map((engine) => ({ engine, features: stopFeatures }))
+      },
+      act: {
+        enabled: () => hive.enabled(),
+        tellBear: (text) => {
+          const sent = hive.send({ to: 'god', act: 'request', subject: 'Task from the human', body: text }, 'human');
+          book.request(sent.body, sent.id);
+          return sent;
+        },
+        answer: answerAsPerson, control, onLanded: (cb) => server.onLanded(cb),
+        goOn: async () => ({ ok: true, problems: [] })
+      }
+    });
+    await phoneInstance.start();
+    return {
+      call: (ch, arg) => handlers.get(ch)({ sender: window }, arg)
+    };
+  };
+  t.after(() => phoneInstance?.stop('quit'));
+
+  const untilAsync = async (what, fn, ms = 15_000) => {
+    const end = Date.now() + ms;
+    for (;;) {
+      const got = await fn();
+      if (got) return got;
+      assert.ok(Date.now() < end, `never happened: ${what}`);
+      await wait(10);
+    }
+  };
+
+  let desktop = await startDesktop();
+  assert.equal((await desktop.call('phone:enable')).error, undefined);
+  await untilAsync('desktop connected', async () => (await desktop.call('phone:state')).relayStatus === 'connected');
+
+  // Pair real PhoneConnection + PhoneCommands
+  let pairing = null; let savedView = null; let savedOpen = null; let prefs = {};
+  const storage = {
+    async load() { return pairing ? { pairing: structuredClone(pairing), ...(savedView ? { view: structuredClone(savedView) } : {}), ...(savedOpen ? { open: structuredClone(savedOpen) } : {}) } : null; },
+    async save(next) { pairing = structuredClone(next); savedView = null; savedOpen = null; },
+    async keep(id, v) { if (pairing?.deviceId === id) savedView = structuredClone(v); },
+    async spendTicket(id) { if (pairing?.deviceId === id) { delete pairing.channelTicket; delete pairing.channelTicketExpiresAt; } },
+    async keepOpen(id, o) { if (pairing?.deviceId === id) savedOpen = structuredClone(o); },
+    async forget() { pairing = null; savedView = null; savedOpen = null; return true; },
+    async loadPrefs() { return structuredClone(prefs); },
+    async savePrefs(p) { prefs = { ...prefs, ...p }; }
+  };
+
+  const sockets = [];
+  let dropOnNextSend = false;
+  const conn = new PhoneConnection({
+    socket: (url, protocols) => {
+      const ws = new WebSocket(url, protocols, { headers: { Origin: PWA_ORIGIN } });
+      const link = {
+        binaryType: 'arraybuffer',
+        get protocol() { return ws.protocol; },
+        send(data) {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(data, { binary: typeof data !== 'string' });
+            if (dropOnNextSend && typeof data !== 'string') {
+              dropOnNextSend = false;
+              ws.terminate();
+            }
+          }
+        },
+        close(code, reason) { try { ws.close(code, reason); } catch {} },
+        onopen: null, onmessage: null, onclose: null, onerror: null
+      };
+      ws.on('open', () => link.onopen?.());
+      ws.on('message', (data, isBinary) => link.onmessage?.({ data: isBinary ? new Uint8Array(data) : data.toString('utf8') }));
+      ws.on('close', (code, reason) => link.onclose?.({ code, reason: reason?.toString('utf8') }));
+      ws.on('error', () => {});
+      sockets.push(ws);
+      return link;
+    },
+    fetch: (url, init = {}) => {
+      const headers = new Headers(init.headers ?? {});
+      headers.set('Origin', PWA_ORIGIN);
+      return fetch(url, { ...init, headers });
+    },
+    clock: { now: Date.now, setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; }, clearTimeout },
+    storage, origin: PWA_ORIGIN, relayOrigin: relay.relayOrigin, kind: 'ios',
+    reload: { once: () => false, done() {} }, allowInsecureLocalhost: true, isOnline: () => true
+  });
+  t.after(() => { conn.stop(); for (const ws of sockets) ws.terminate(); });
+
+  let cmdSeq = 0;
+  const phoneCommands = new PhoneCommands({
+    connection: conn, now: Date.now, newId: () => `stage4-cmd-${++cmdSeq}-${randomBytes(4).toString('hex')}`
+  });
+
+  const qr = await desktop.call('phone:newCode');
+  const cap = captureAndStripInvitation(qr.state.pairing.url, () => {}, { allowInsecureLocalhost: true });
+  await conn.start({ invitation: cap.invitation });
+  conn.confirmConnect();
+  const waiting = await untilAsync('waiting candidate', async () => (await desktop.call('phone:state')).waiting);
+  await desktop.call('phone:confirm', { request: waiting.request, name: 'Stage 4 Phone' });
+  await until('phone connected', () => conn.view().link === 'connected');
+  const devId = (await desktop.call('phone:state')).phones[0].id;
+  await desktop.call('phone:permit', { id: devId, can: ['command'] });
+  await until('phone granted command', () => conn.view().can.includes('command'));
+
+  // 1. Drop phone/relay connection immediately after command dispatch; reconnect and verify `ask` reconciles cleanly with 0 duplicates
+  dropOnNextSend = true;
+  assert.equal(phoneCommands.send({ a: 'tell-bear', text: 'Run Stage 4 check' }), true);
+  await until('phone dropped to reconnecting', () => conn.view().link !== 'connected');
+  assert.equal(phoneCommands.list()[0].checking, true);
+
+  await until('phone reconnected and reconciled', () => phoneCommands.list()[0].stage === 'applied');
+  assert.equal(phoneCommands.list()[0].checking, undefined);
+  assert.equal(hive.inbox('god').length, 1);
+  assert.equal(book.data.jobs.length, 1);
+
+  // 2. Desktop restart between dispatch (persisted acknowledged) and reconnect: transitions to `unknown`, requires human review, 0 duplicates
+  let releaseAck = null;
+  holdGate = (point) => (point === 'run' ? new Promise((r) => { releaseAck = r; }) : undefined);
+  assert.equal(phoneCommands.send({ a: 'tell-bear', text: 'Restart recovery check' }), true);
+  await until('desktop paused at run after saving acknowledged', () => releaseAck !== null);
+  conn.offline();
+  assert.equal(phoneCommands.list()[1].checking, true);
+
+  // Simulate desktop crash/restart before `run` executes
+  holdGate = null;
+  desktop = await startDesktop();
+  await untilAsync('desktop reconnected after restart', async () => (await desktop.call('phone:state')).relayStatus === 'connected');
+  conn.online();
+  await until('phone reconciled to unknown after desktop restart', () => phoneCommands.list()[1].stage === 'unknown');
+  assert.equal(phoneCommands.list()[1].checking, undefined);
+  assert.equal(phoneCommands.busy({ a: 'tell-bear' }), true, 'requires human review before sending again');
+  assert.equal(hive.inbox('god').length, 1, 'no duplicate job ran across restart');
+  assert.equal(book.data.jobs.length, 1);
+  assert.equal((await desktop.call('phone:record'))[0].stage, 'unknown');
+});
+
+test('relay-09 review: initial welcome snapshot includes approval.action when pending before connect, while pre-welcome commands are refused', async (t) => {
+  const o = await app(t, ['command', 'approve']);
+  await until('engines probed', () => o.phone.approvals.available('claude'));
+
+  // Hold an approval BEFORE the phone connects (on a second channel/device check or directly via desk with reach stubbed, or after first connect->disconnect)
+  // First connect once so reach() can see an enrolled/connected history or connect while desk holds a request:
+  const p1 = await o.connect();
+  const { held } = o.request();
+  assert.ok(held, 'approval held while approver phone reachable');
+  p1.socket.terminate();
+  await until('first socket dropped', () => true);
+
+  // Reconnect while approval is already pending: initial welcome snapshot must keep approval.action & tool
+  const p2 = await o.connect();
+  const pendingInWelcome = p2.welcome.snapshot.approvals.find((a) => a.id === held.id);
+  assert.ok(pendingInWelcome, 'pending approval present in initial welcome snapshot');
+  assert.equal(pendingInWelcome.tool, 'Bash');
+  assert.deepEqual(pendingInWelcome.action?.input, { command: 'ls' });
+  assert.equal(pendingInWelcome.action?.digest, held.digest);
+
+  // Verify createSessions keeps session.ready() false during snapshotFor (pre-welcome) and true after welcome
+  const { createSessions } = loadTs('src/main/phone/sessions.ts');
+  const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
+  const sDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sessions-ready-'));
+  t.after(() => removeHive(sDir));
+  const key = createKeyCipher(randomBytes(32));
+  const store = createDeviceStore({ dir: sDir, cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }), log: () => {}, remoteApprovals: true });
+  const dev = pairPhone(store, 'Approver');
+  store.permit(dev.id, ['command', 'approve']);
+
+  let readyDuringSnapshot = null;
+  let canDuringSnapshot = null;
+  const sessions = createSessions({
+    store, office: () => 'office-1', run: 'run-1', origin: () => 'https://phone.example', lang: () => 'en',
+    snapshotFor: (sess, can) => {
+      readyDuringSnapshot = sess.ready();
+      canDuringSnapshot = can ?? sess.can();
+      return {
+        n: 1,
+        snapshot: { office: { name: 'Office', lang: 'en' }, people: 0, needs: [], questions: [], approvals: [], jobs: [], agents: [], controls: [], features: { claude: null, codex: null } }
+      };
+    },
+    log: () => {}
+  });
+  const { computeHandshakeProof, readyNoise } = loadTs('src/shared/phone/noise.ts');
+  await readyNoise();
+  const handshakeHash = new Uint8Array(randomBytes(64));
+  const out = [];
+  const conn = sessions.connect('127.0.0.1', { send: (txt) => out.push(JSON.parse(txt)), end() {}, drop() {}, buffered: () => 0 }, { handshakeHash, expectedDeviceId: dev.id });
+  const hello = out[0];
+  const sig = Buffer.from(computeHandshakeProof(handshakeHash, signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: dev.id, origin: 'https://phone.example' }))).toString('base64url');
+  conn.receive(JSON.stringify({ t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: dev.id, sig }));
+  assert.equal(readyDuringSnapshot, false, 'session must not be ready before welcome finishes');
+  assert.deepEqual(canDuringSnapshot, ['command', 'approve'], 'welcome snapshot receives stored device grants');
+  assert.equal(sessions.list()[0].ready(), true, 'session is ready once welcome completes');
+});
+
+test('relay-10: approval binds to deadline (until) and rejects expired or mismatched deadlines before dispatch and mid-flight', async (t) => {
+  const o = await approving(t);
+
+  // 1. Expired past held.until before command reaches gate -> immediate refused:'expired', hook released
+  const expiredReq = o.ask();
+  o.time = expiredReq.held.until;
+  assert.deepEqual(await o.take(expiredReq.command('allow')), { stage: 'refused', reason: 'expired' });
+  assert.deepEqual(expiredReq.replies, [null]);
+  assert.deepEqual(o.stages(o.sent.at(-1)[1].id), ['refused']);
+
+  // 2. Expired between ack and run -> refused:'expired', never handed to engine
+  const midReq = o.ask();
+  o.open({ at: (point) => { if (point === 'run') o.time = midReq.held.until; } });
+  const midMsg = o.message(midReq.command('allow'));
+  await o.gate.take(o.session(), midMsg);
+  assert.deepEqual(o.stages(midMsg.id), ['acknowledged', 'refused']);
+  assert.equal(o.last(midMsg.id).reason, 'expired');
+  assert.deepEqual(midReq.replies, [null]);
+
+  // 3. Mismatched optional until field -> refused:'changed', hook stays intact
+  o.open();
+  const mismatchReq = o.ask();
+  assert.deepEqual(
+    await o.take({ ...mismatchReq.command('allow'), until: mismatchReq.held.until + 1000 }),
+    { stage: 'refused', reason: 'changed' }
+  );
+  assert.deepEqual(mismatchReq.replies, []);
+});
+
+test('relay-10: one command ID sent again with another deadline is invalid, not the saved outcome', async (t) => {
+  const o = await approving(t);
+  const a = o.ask();
+  const m = o.message({ ...a.command('allow'), until: a.held.until });
+  await o.gate.take(o.session(), m);
+  assert.equal(a.replies.length, 1);
+  const before = o.last(m.id);
+  await o.gate.take(o.session(), { ...m, do: { ...m.do, until: a.held.until + 1000 } });
+  assert.deepEqual(o.last(m.id), { stage: 'refused', reason: 'invalid' });
+  await o.gate.take(o.session(), m);
+  assert.deepEqual(o.last(m.id), before, 'the same command still gets its saved state');
+  assert.equal(a.replies.length, 1);
+});
+
+test('relay-10: the gate refuses an approval in a build without remote approvals, whatever the phone may do', async (t) => {
+  const o = await approving(t);
+  const a = o.ask();
+  o.open({ remoteApprovals: undefined });
+  assert.deepEqual(await o.take(a.command('allow')), { stage: 'refused', reason: 'not-permitted' });
+  assert.deepEqual(await o.take(a.command('deny')), { stage: 'refused', reason: 'not-permitted' });
+  assert.deepEqual(a.replies, []);
+  assert.deepEqual(await o.take(tell()), { stage: 'applied' }, 'instructions go on working');
+});
+
+test('relay-10: the app has no phone approvals by default: no grant, no switch, nothing held or answered', async (t) => {
+  const o = await app(t, ['command'], { remoteApprovals: undefined });
+  const got = await o.call('phone:permit', { id: o.device, can: ['command', 'approve'] });
+  assert.equal(got.error, 'failed');
+  assert.deepEqual([got.state.phones[0].can, got.state.remoteApprovals], [['command'], undefined]);
+
+  // A grant that an earlier build saved.
+  const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
+  await o.phone.stop('quit');
+  const dir = path.join(o.home, 'userData', 'phone');
+  assert.equal(createDeviceStore({ dir, cipher: o.cipher, log: () => {}, remoteApprovals: true }).permit(o.device, ['command', 'approve']), true);
+  for (const [remoteApprovals, can] of [[undefined, ['command']], [true, ['command', 'approve']]]) {
+    await o.restart({ remoteApprovals });
+    const state = await o.call('phone:state');
+    assert.deepEqual([state.phones[0].can, state.remoteApprovals], [can, remoteApprovals]);
+    const phone = await o.connect();
+    assert.deepEqual(phone.heard.find((m) => m.t === 'welcome').can, can);
+    await until('the engines are asked', () => o.phone.approvals.available('claude'));
+    assert.equal(o.phone.approvals.paired(), remoteApprovals === true);
+    assert.equal(Boolean(o.request().held), remoteApprovals === true);
+    if (!remoteApprovals) {
+      const id = phone.send({ a: 'approve', approval: 'approval-1', digest: 'abc', decision: 'allow' });
+      assert.equal((await phone.outcome(id, 'refused')).reason, 'not-permitted');
+    }
+  }
+});
+
+test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, changed digest, expiry, desktop race, revocation cascade, malicious relay, zero cached contents)', async (t) => {
+  const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
+  const { PhoneCommands } = loadTs('src/phone/commands.ts');
+  const { decide } = loadTs('src/phone/approval.ts');
+  const { createStorage } = loadTs('src/phone/storage.ts');
+  const fakeIndexedDB = require('./fake-indexeddb.cjs');
+  t.after(() => { delete globalThis.indexedDB; });
+
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-stage5-'));
+  const hive = new HiveManager(() => home);
+  t.after(() => removeHive(home, hive));
+  await hive.ensureAgent({ id: 'god', name: 'Michael', provider: 'claude', cwd: home, isGod: true });
+  await hive.ensureAgent({ id: 'pig', name: 'Pig', provider: 'claude', cwd: home });
+  bindHumanAnswers({ hive });
+
+  const { startStandinRelay } = await import('../relay/local/standin.mjs');
+  const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
+  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN });
+  t.after(() => relay.close());
+
+  const dir = path.join(home, 'userData', 'phone');
+  const key = createKeyCipher(randomBytes(32));
+  const control = new ControlRegistry();
+  const server = new HookServer(hive, () => ({ send() {} }), () => ({ notifications: false }), control);
+  const handlers = new Map();
+  const window = { id: 1, send() {}, isDestroyed: () => false, once() {}, removeListener() {} };
+  const allFeatures = Object.fromEntries(['resume', 'background', 'computer', 'approvals', 'stop'].map((f) => [f, { state: 'available' }]));
+  const desktopLogs = [];
+  let nowTime = Date.now();
+  let away = true;
+  let holdGate = null;
+
+  let phoneInstance = null;
+  const desk = createApprovalDesk({
+    now: () => nowTime,
+    on: () => phoneInstance?.approvals.on() === true,
+    away: () => away,
+    always: () => phoneInstance?.approvals.always() === true,
+    paired: () => phoneInstance?.approvals.paired() === true,
+    reach: () => phoneInstance?.approvals.reach() === true,
+    available: (engine) => phoneInstance?.approvals.available(engine) === true,
+    attention: { setHeld() {}, setDesk() {}, answered() {} },
+    log: (line) => desktopLogs.push(line)
+  });
+
+  phoneInstance = createPhone({
+    dir, lang: () => 'en', text: (k) => k, floor: false, remoteApprovals: true,
+    relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN, pingIntervalMs: 0,
+    now: () => nowTime,
+    cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }),
+    send: async () => {},
+    log: (line) => desktopLogs.push(line),
+    ipc: { handle: (ch, cb) => handlers.set(ch, cb) },
+    allowed: () => true, windows: () => [window],
+    accessChanged: () => desk.tick(nowTime),
+    at: (point, cmd) => holdGate?.(point, cmd),
+    view: {
+      office: () => ({ name: 'Stage5 Office', lang: 'en' }),
+      jobs: () => [], cards: () => hive.tasks().tasks, registry: () => hive.registry(),
+      terminal: () => undefined,
+      attention: { now: () => ({ agents: { pig: 'waiting' }, needs: [], people: 0 }), onChange: () => () => {} },
+      controls: control,
+      approvals: desk,
+      probeFeatures: async () => ['claude', 'codex'].map((engine) => ({ engine, features: allFeatures }))
+    },
+    act: {
+      enabled: () => hive.enabled(),
+      tellBear: (text) => hive.send({ to: 'god', act: 'request', subject: 'Task', body: text }, 'human'),
+      answer: answerAsPerson, control, onLanded: (cb) => server.onLanded(cb),
+      goOn: async () => ({ ok: true, problems: [] }),
+      approvals: desk,
+      awaitingApproval: (agent) => desk.list().some((h) => h.agent === agent)
+    }
+  });
+  t.after(() => phoneInstance.stop('quit'));
+  await phoneInstance.start();
+  const call = (ch, arg) => handlers.get(ch)({ sender: window }, arg);
+
+  const untilAsync = async (what, fn, ms = 15_000) => {
+    const end = Date.now() + ms;
+    for (;;) {
+      const got = await fn();
+      if (got) return got;
+      assert.ok(Date.now() < end, `never happened: ${what}`);
+      await wait(10);
+    }
+  };
+
+  assert.equal((await call('phone:enable')).error, undefined);
+  await untilAsync('desktop connected', async () => (await call('phone:state')).relayStatus === 'connected');
+  await untilAsync('engines probed', () => phoneInstance.approvals.available('claude'));
+
+  const fetched = [];
+  async function makePhoneClient(label) {
+    // The app's own storage over a stand-in database, so that what is searched below is what a phone would keep.
+    const indexed = fakeIndexedDB();
+    globalThis.indexedDB = indexed;
+    const storage = createStorage();
+    await storage.load();
+    const dump = () => JSON.stringify([...indexed.stores].map(([name, rows]) => [name, [...rows]]));
+    const frames = [];
+    const sockets = [];
+    const conn = new PhoneConnection({
+      socket: (url, protocols) => {
+        const ws = new WebSocket(url, protocols, { headers: { Origin: PWA_ORIGIN } });
+        const link = {
+          binaryType: 'arraybuffer',
+          get protocol() { return ws.protocol; },
+          send(data) { if (typeof data !== 'string') frames.push(Uint8Array.from(data)); if (ws.readyState === WebSocket.OPEN) ws.send(data, { binary: typeof data !== 'string' }); },
+          close(code, reason) { try { ws.close(code, reason); } catch {} },
+          onopen: null, onmessage: null, onclose: null, onerror: null
+        };
+        ws.on('open', () => link.onopen?.());
+        ws.on('message', (data, isBinary) => link.onmessage?.({ data: isBinary ? new Uint8Array(data) : data.toString('utf8') }));
+        ws.on('close', (code, reason) => link.onclose?.({ code, reason: reason?.toString('utf8') }));
+        ws.on('error', () => {});
+        sockets.push(ws);
+        return link;
+      },
+      fetch: (url, init = {}) => {
+        const headers = new Headers(init.headers ?? {});
+        headers.set('Origin', PWA_ORIGIN);
+        fetched.push([String(url), init.method ?? 'GET']);
+        return fetch(url, { ...init, headers });
+      },
+      clock: { now: () => nowTime, setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; }, clearTimeout },
+      storage, origin: PWA_ORIGIN, relayOrigin: relay.relayOrigin, kind: 'ios',
+      reload: { once: () => false, done() {} }, allowInsecureLocalhost: true, isOnline: () => true
+    });
+    t.after(() => { conn.stop(); for (const ws of sockets) ws.terminate(); });
+    let seq = 0;
+    const cmds = new PhoneCommands({ connection: conn, now: () => nowTime, newId: () => `${label}-cmd-${++seq}-${randomBytes(4).toString('hex')}` });
+    return { conn, cmds, sockets, frames, dump };
+  }
+
+  // Pair Approver phone and Observer phone (read/command only)
+  const approver = await makePhoneClient('approver');
+  const qr1 = await call('phone:newCode');
+  await approver.conn.start({ invitation: captureAndStripInvitation(qr1.state.pairing.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  approver.conn.confirmConnect();
+  const w1 = await untilAsync('waiting 1', async () => (await call('phone:state')).waiting);
+  await call('phone:confirm', { request: w1.request, name: 'Approver Phone' });
+  await untilAsync('approver connected', () => approver.conn.view().link === 'connected');
+  const approverId = (await call('phone:state')).phones.find((p) => p.name === 'Approver Phone').id;
+  await call('phone:permit', { id: approverId, can: ['command', 'approve'] });
+  await untilAsync('approver granted approve', () => approver.conn.view().can.includes('approve'));
+
+  const observer = await makePhoneClient('observer');
+  const qr2 = await call('phone:newCode');
+  await observer.conn.start({ invitation: captureAndStripInvitation(qr2.state.pairing.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  observer.conn.confirmConnect();
+  const w2 = await untilAsync('waiting 2', async () => (await call('phone:state')).waiting);
+  await call('phone:confirm', { request: w2.request, name: 'Observer Phone' });
+  await untilAsync('observer connected', () => observer.conn.view().link === 'connected');
+  await call('phone:permit', { id: (await call('phone:state')).phones.find((p) => p.name === 'Observer Phone').id, can: ['command'] });
+  await untilAsync('observer granted command only', () => observer.conn.view().can.includes('command'));
+
+  const SECRET_CMD = 'echo SECRET_APPROVAL_PAYLOAD_999';
+  const SECRET_CWD = '/tmp/secret-approval-workspace';
+  const askHeld = (extra = {}) => {
+    const replies = [];
+    const held = desk.request({
+      agent: 'pig', engine: 'claude', session: 's1', cwd: SECRET_CWD, tool: 'Bash',
+      input: { command: SECRET_CMD, description: 'Secret description' },
+      reply: async (body) => { replies.push(body); return true; },
+      onClosed() {},
+      ...extra
+    });
+    return { held, replies };
+  };
+
+  // 1. Changed digest & observer without approve permission
+  const req1 = askHeld();
+  assert.ok(req1.held);
+  await untilAsync('approver sees req1', () => approver.conn.view().snapshot?.approvals.some((a) => a.id === req1.held.id && a.action?.input.command === SECRET_CMD));
+  await untilAsync('the view with req1 is saved', () => approver.dump().includes(req1.held.id));
+  assert.equal(approver.dump().includes('SECRET_APPROVAL_PAYLOAD_999'), false, 'while it is being viewed');
+  assert.equal(observer.conn.view().snapshot?.approvals.find((a) => a.id === req1.held.id)?.action, undefined);
+
+  // Observer sends approve directly -> refused not-permitted
+  assert.equal(observer.conn.send({ t: 'command', id: 'obs-try-0001', expires: nowTime + 20_000, do: { a: 'approve', approval: req1.held.id, digest: req1.held.digest, decision: 'allow' } }), true);
+  await untilAsync('observer refused', async () => (await call('phone:record')).some((r) => r.a === 'approve' && r.reason === 'not-permitted'));
+  assert.equal(req1.replies.length, 0);
+
+  // Changed digest -> refused changed
+  assert.equal(approver.conn.send({ t: 'command', id: 'app-bad-digest', expires: nowTime + 20_000, do: { a: 'approve', approval: req1.held.id, digest: 'WRONG_DIGEST', decision: 'allow' } }), true);
+  await untilAsync('changed digest refused', async () => (await call('phone:record')).some((r) => r.digest === 'WRONG_DIGEST' && r.reason === 'changed'));
+  assert.equal(req1.replies.length, 0);
+
+  // The digest of another request, as if the command had changed after it was shown
+  const other = askHeld({ helper: 'h_other', input: { command: 'rm -rf build' } });
+  assert.ok(other.held);
+  assert.equal(approver.conn.send({ t: 'command', id: 'app-other-digest', expires: nowTime + 20_000, do: { a: 'approve', approval: req1.held.id, digest: other.held.digest, decision: 'allow' } }), true);
+  await untilAsync('swapped digest refused', async () => (await call('phone:record')).some((r) => r.digest === other.held.digest && r.reason === 'changed'));
+  assert.deepEqual([req1.replies, other.replies], [[], []]);
+  desk.release(other.held.id, 'over');
+
+  // 2. Simultaneous desktop decision race at 'run': desktop releases to terminal while phone submits
+  let holdDone = null;
+  holdGate = (point, cmd) => {
+    if (point === 'run' && cmd?.a === 'approve') {
+      desk.release(req1.held.id, 'terminal');
+      holdDone = true;
+    }
+  };
+  assert.equal(decide({ commands: approver.cmds, now: () => nowTime, id: req1.held.id, digest: req1.held.digest, decision: 'allow', ready: true }), true);
+  await untilAsync('race settled', () => holdDone && approver.cmds.latest({ a: 'approve', approval: req1.held.id })?.stage === 'refused');
+  holdGate = null;
+  assert.equal(approver.cmds.latest({ a: 'approve', approval: req1.held.id }).reason, 'gone');
+  assert.deepEqual(req1.replies, [null], 'desktop release wins cleanly; zero allow written');
+
+  // 3. Expired approval past deadline
+  const req2 = askHeld();
+  assert.ok(req2.held);
+  await untilAsync('approver sees req2', () => approver.conn.view().snapshot?.approvals.some((a) => a.id === req2.held.id));
+  nowTime = req2.held.until + 1;
+  // Bypass phone-side check to test desktop gate enforcement directly
+  assert.equal(approver.conn.send({ t: 'command', id: 'app-expired-01', expires: nowTime + 20_000, do: { a: 'approve', approval: req2.held.id, digest: req2.held.digest, decision: 'allow' } }), true);
+  await untilAsync('expired refused', async () => (await call('phone:record')).some((r) => r.a === 'approve' && r.reason === 'expired'));
+  assert.deepEqual(req2.replies, [null]);
+
+  // 4. Grant revocation cascade (turning off command revokes approve immediately and releases held hook)
+  const req3 = askHeld();
+  assert.ok(req3.held);
+  await untilAsync('approver sees req3', () => approver.conn.view().snapshot?.approvals.some((a) => a.id === req3.held.id));
+  // Turning off 'command' via phone:permit([]) cascades to remove 'approve' too
+  await call('phone:permit', { id: approverId, can: [] });
+  await untilAsync('approver downgraded to read-only', () => approver.conn.view().can.length === 0 && approver.conn.view().snapshot?.approvals.every((a) => !a.action));
+  assert.deepEqual(req3.replies, [null], 'held hook released immediately on grant revocation');
+  assert.equal(approver.cmds.send({ a: 'approve', approval: req3.held.id, digest: req3.held.digest, decision: 'allow' }), false);
+  // Even if a compromised client bypasses PhoneCommands and sends over the socket directly, desktop refuses not-permitted
+  assert.equal(approver.conn.send({ t: 'command', id: 'app-revoked-01', expires: nowTime + 20_000, do: { a: 'approve', approval: req3.held.id, digest: req3.held.digest, decision: 'allow' } }), true);
+  await untilAsync('raw revoked command refused on desktop', async () => (await call('phone:record')).some((r) => r.a === 'approve' && r.reason === 'not-permitted'));
+
+  // Re-grant command + approve, then test successful approval + command-gate replay + malicious relay tampering
+  await call('phone:permit', { id: approverId, can: ['command', 'approve'] });
+  await untilAsync('approver re-granted', () => approver.conn.view().can.includes('approve'));
+  const req4 = askHeld();
+  assert.ok(req4.held);
+  await untilAsync('approver sees req4', () => approver.conn.view().snapshot?.approvals.some((a) => a.id === req4.held.id));
+
+  // Replay / tamper at Noise transport level drops connection without affecting held approval
+  relay.injectFault('tamper-next');
+  approver.conn.send({ t: 'command', id: 'app-tampered-01', expires: nowTime + 20_000, do: { a: 'approve', approval: req4.held.id, digest: req4.held.digest, decision: 'allow' } });
+  await untilAsync('malicious tamper dropped connection', () => approver.conn.view().link !== 'connected');
+  assert.equal(approver.conn.view().snapshot?.approvals.every((a) => !a.action), true, 'offline/reconnecting strips approval actions from memory');
+  assert.equal(req4.replies.length, 0, 'tampered frame never reached approval desk');
+  assert.equal(decide({ commands: approver.cmds, now: () => nowTime, id: req4.held.id, digest: req4.held.digest, decision: 'allow', ready: true }), false, 'a stale view sends nothing');
+
+  // The relay keeps back a genuine approval and delivers it in the phone's next session. The gate has never seen
+  // its ID, so only the Noise session can refuse it.
+  const live = () => approver.conn.view().link === 'connected' && approver.conn.view().snapshot?.approvals.some((a) => a.id === req4.held.id && a.action?.digest === req4.held.digest);
+  approver.conn.online();
+  await untilAsync('approver back before the withheld frame', live);
+  await wait(100); // what the phone says on connecting has passed the relay, so the fault meets the approval
+  relay.injectFault('drop-next');
+  assert.equal(approver.conn.send({ t: 'command', id: 'app-withheld-01', expires: nowTime + 20_000, do: { a: 'approve', approval: req4.held.id, digest: req4.held.digest, decision: 'allow' } }), true);
+  const withheld = approver.frames.at(-1);
+  approver.sockets.at(-1).close();
+  await untilAsync('old session over', () => approver.conn.view().link !== 'connected');
+  approver.conn.online();
+  await untilAsync('next session', live);
+  approver.sockets.at(-1).send(withheld, { binary: true });
+  await untilAsync('frame of the old session dropped the channel', () => approver.conn.view().link !== 'connected');
+  assert.equal(req4.replies.length, 0, 'a withheld approval cannot be used later');
+
+  // Reconnect gets fresh live snapshot, test Noise-level duplicate replay rejection, then allow once
+  approver.conn.online();
+  await untilAsync('approver reconnected with live action', () =>
+    approver.conn.view().link === 'connected' && approver.conn.view().snapshot?.approvals.some((a) => a.id === req4.held.id && a.action?.digest === req4.held.digest)
+  );
+  // Duplicate-next replays the exact encrypted Noise command frame; Noise rejects the duplicate nonce and drops the channel, while the first copy executes at most once
+  const reqDup = askHeld({ helper: 'h_dup' });
+  assert.ok(reqDup.held);
+  await untilAsync('approver sees reqDup', () => approver.conn.view().snapshot?.approvals.some((a) => a.id === reqDup.held.id));
+  await wait(100);
+  relay.injectFault('duplicate-next');
+  assert.equal(approver.conn.send({ t: 'command', id: 'app-dup-noise-01', expires: nowTime + 20_000, do: { a: 'approve', approval: reqDup.held.id, digest: reqDup.held.digest, decision: 'deny' } }), true);
+  await untilAsync('Noise duplicate frame dropped channel after first execution', () => approver.conn.view().link !== 'connected' && reqDup.replies.length === 1);
+  assert.equal(reqDup.replies[0].hookSpecificOutput.decision.behavior, 'deny');
+  desk.noteHook('pig', 'SubagentStop', { helper: 'h_dup' });
+
+  approver.conn.online();
+  await untilAsync('approver reconnected for req4 allow', () =>
+    approver.conn.view().link === 'connected' && approver.conn.view().snapshot?.approvals.some((a) => a.id === req4.held.id && a.action?.digest === req4.held.digest)
+  );
+  const allowId = 'app-valid-0001';
+  const allowOutcomes = [];
+  const offOutcomes = approver.conn.onOutcome((m) => { if (m.id === allowId) allowOutcomes.push(m); });
+  assert.equal(approver.conn.send({ t: 'command', id: allowId, expires: nowTime + 20_000, do: { a: 'approve', approval: req4.held.id, digest: req4.held.digest, decision: 'allow' } }), true);
+  await untilAsync('valid approval handed', () => req4.replies.length === 1);
+  assert.equal(req4.replies[0].hookSpecificOutput.decision.behavior, 'allow');
+  desk.noteHook('pig', 'PostToolUse', { session: 's1', tool: 'Bash', input: { command: SECRET_CMD, description: 'Secret description' } });
+  await untilAsync('applied outcome', () => allowOutcomes.some((m) => m.stage === 'applied'));
+
+  // Command-gate replay with same ID returns stored receipt without calling desk again, and altered decision is refused invalid
+  const receipts = allowOutcomes.length;
+  approver.conn.send({ t: 'command', id: allowId, expires: nowTime + 20_000, do: { a: 'approve', approval: req4.held.id, digest: req4.held.digest, decision: 'allow' } });
+  await untilAsync('the replay is answered', () => allowOutcomes.length > receipts);
+  assert.equal(allowOutcomes.at(-1).stage, 'applied', 'the saved receipt, not a second run');
+  approver.conn.send({ t: 'command', id: allowId, expires: nowTime + 20_000, do: { a: 'approve', approval: req4.held.id, digest: req4.held.digest, decision: 'deny' } });
+  await untilAsync('altered replay refused invalid', () => allowOutcomes.some((m) => m.stage === 'refused' && m.reason === 'invalid'));
+  offOutcomes();
+  assert.equal(req4.replies.length, 1);
+
+  // 5. After viewing and deciding: nothing of the action in IndexedDB, Cache Storage, the command record or the logs
+  await untilAsync('the view is saved', () => approver.dump().includes('"savedAt"'));
+  assert.ok(approver.dump().includes('"approvals"'), 'the saved view has its approvals field');
+  const puts = [];
+  const on = {};
+  new Function('self', 'caches', 'fetch', 'location', 'setTimeout', 'clearTimeout', 'Response',
+    fs.readFileSync(path.join(__dirname, '..', 'src/phone/sw.js'), 'utf8').replace('__CACHE__', '"c"').replace('__FILES__', '["/"]'))(
+    { addEventListener: (name, cb) => { on[name] = cb; } },
+    { match: async () => undefined, open: async () => ({ put: async (key) => { puts.push(key); } }) },
+    async () => ({ ok: true, clone: () => ({}) }), { origin: PWA_ORIGIN }, () => 0, () => {}, { error: () => 'error' });
+  const caught = async (url, method) => {
+    let answer;
+    on.fetch({ request: { url, method }, respondWith: (p) => { answer = p; } });
+    await answer;
+    return answer !== undefined;
+  };
+  assert.ok(fetched.length, 'the phones asked the relay for tickets');
+  for (const [url, method] of fetched) assert.equal(await caught(url, method), false, url);
+  assert.equal(await caught(`${PWA_ORIGIN}/#/approval/${req4.held.id}`, 'GET'), true);
+  assert.deepEqual(puts, ['/'], 'the approval page is only the static shell to the worker');
+  const kept = approver.dump() + observer.dump() + fs.readFileSync(path.join(dir, 'commands.jsonl'), 'utf8') + desktopLogs.join('\n');
+  for (const leak of ['SECRET_APPROVAL_PAYLOAD_999', SECRET_CWD, 'Secret description']) assert.equal(kept.includes(leak), false, leak);
 });

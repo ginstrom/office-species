@@ -14,7 +14,7 @@ import { HeldBanner } from './screens/Held';
 import { Home } from './screens/Home';
 import { AgentPage, Gone, JobPage, QuestionPage } from './screens/Pages';
 import { PairingScreen } from './screens/Pairing';
-import { Settings, Steps, type AlertSwitches } from './screens/Settings';
+import { Forget, Settings, Steps, type AlertSwitches } from './screens/Settings';
 import { useTime } from './text';
 
 const onHash = (cb: () => void): (() => void) => {
@@ -45,13 +45,16 @@ function useOpened(route: Route, view: PhoneView, connection: PhoneConnection): 
   }, [alert, opened, snapshot, link]);
 }
 
-function Page({ route, view, connection, alerts }: { route: Route; view: PhoneView; connection: PhoneConnection; alerts?: AlertSwitches }) {
+function Page({ route, view, forget, alerts }: { route: Route; view: PhoneView; forget: () => void; alerts?: AlertSwitches }) {
   const { snapshot } = view;
-  if (route.page === 'settings') return <Settings view={view} kind={platform.kind} alerts={alerts} forget={() => { location.hash = '#/'; void alerts?.forget(); void connection.forget(); }} />;
+  const install = platform.install();
+  if (route.page === 'settings') {
+    return <Settings view={view} kind={platform.kind} install={install} alerts={alerts} forget={forget} />;
+  }
   if (!snapshot) return null;
   if (route.page === 'job') {
     const job = snapshot.jobs.find((j) => j.id === route.id);
-    return job ? <JobPage key={job.id} job={job} snapshot={snapshot} /> : <Gone />;
+    return job ? <JobPage key={job.id} job={job} snapshot={snapshot} /> : <Gone left={snapshot.office.left} />;
   }
   if (route.page === 'agent') {
     const agent = snapshot.agents.find((a) => a.id === route.id);
@@ -59,11 +62,13 @@ function Page({ route, view, connection, alerts }: { route: Route; view: PhoneVi
   }
   if (route.page === 'approval') return <ApprovalPage key={route.id} id={route.id} snapshot={snapshot} />;
   if (route.page === 'question') return <QuestionPage id={route.id} snapshot={snapshot} />;
-  return <Home snapshot={snapshot} />;
+  const alertsOffer = alerts && view.link === 'connected' && view.alerts ? { alerts, install, kind: platform.kind } : undefined;
+  return <Home snapshot={snapshot} alertsOffer={alertsOffer} />;
 }
 
 export function App({ connection, commands, alerts }: { connection: PhoneConnection; commands?: PhoneCommands; alerts?: AlertSwitches }) {
   const { t } = useTranslation();
+  const time = useTime();
   const view = useSyncExternalStore((cb) => connection.subscribe(cb), () => connection.view(), () => connection.view());
   const hash = useSyncExternalStore(onHash, () => location.hash, () => location.hash);
   const route = routeOf(hash);
@@ -76,10 +81,12 @@ export function App({ connection, commands, alerts }: { connection: PhoneConnect
   useEffect(() => (stays && header.current ? keepClear(header.current, document.documentElement) : undefined), [stays]);
   setBear(view.snapshot?.agents.find((a) => a.bear)?.name);
 
-  // A code typed, scanned or opened takes over from whatever is shown.
+  // A QR invitation or pairing flow takes over from whatever is shown.
   const pairing = view.pairing !== null || view.device === null;
   const home = route.page === 'home';
   const install = platform.install();
+  const forget = (): void => { location.hash = '#/'; void alerts?.forget(); void connection.forget(); };
+  const staleTime = view.lastContact !== null ? time(view.lastContact) : '';
   return (
     <>
       {/* It stays in sight for the banner's sake. */}
@@ -101,14 +108,29 @@ export function App({ connection, commands, alerts }: { connection: PhoneConnect
       {view.link === 'outdated' && <p className="notice" role="alert">{t('phone.link.outdated')}</p>}
       <main className={!pairing && view.link !== 'connected' ? 'old' : undefined}>
         {pairing ? (
-          view.link === 'outdated' ? null
-            : <PairingScreen pairing={view.pairing} paired={view.device !== null} platform={platform} pair={(code) => void connection.pair(code)} cancel={() => connection.cancelPairing()} />
+          view.link === 'outdated' ? null : (
+            <PairingScreen
+              pairing={view.pairing}
+              paired={view.device !== null}
+              platform={platform}
+              connect={() => connection.confirmConnect()}
+              scanned={(inv) => connection.stageInvitation(inv)}
+              scanError={() => connection.stageInvitation(null, 'invalid-qr')}
+              cancel={() => connection.cancelPairing()}
+            />
+          )
         ) : (
           <>
             {view.link === 'replaced' && <button type="button" onClick={() => connection.front(true)}>{t('phone.link.openHere')}</button>}
-            {!!view.snapshot && view.link !== 'connected' && <p className="quiet">{t('phone.old')}</p>}
+            {view.link === 'refused' && route.page !== 'settings' && <Forget forget={forget} />}
+            {!!view.snapshot && view.link !== 'connected' && (
+              <p className="quiet">
+                {t('phone.old')}
+                {staleTime && view.link !== 'offline' ? ` (${t('phone.link.lastContact', { time: staleTime })})` : ''}
+              </p>
+            )}
             <CommandsContext.Provider value={{ commands, view }}>
-              <Page route={route} view={view} connection={connection} alerts={alerts} />
+              <Page route={route} view={view} forget={forget} alerts={alerts} />
             </CommandsContext.Provider>
             {home && install.state === 'optional' && install.steps.length > 0 && (
               <section>

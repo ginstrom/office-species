@@ -1467,3 +1467,40 @@ test('Claude Code: the end of a turn still ends what is held, with nothing to sa
     assert.deepEqual([a.replies, o.waiting(), o.desk], [[null], [], {}]);
   }
 });
+
+test('relay-10: ApprovalDesk enforces replay, changed digest, expiry, simultaneous desktop race, and grant revocation', async () => {
+  // 1. Replay and changed digest
+  const o = office();
+  const a = o.ask();
+  assert.equal(await a.answer('allow', 'wrong-digest'), 'changed');
+  assert.deepEqual(a.replies, []);
+  assert.equal(await a.answer('allow'), 'handed');
+  assert.equal(await a.answer('allow'), 'gone');
+  assert.equal(a.replies.length, 1);
+
+  // 2. Expired past deadline without waiting for tick
+  const b = o.ask();
+  o.later(9 * MINUTE);
+  assert.equal(await b.answer('allow'), 'gone');
+  assert.deepEqual(b.replies, [null]);
+  assert.equal(o.desk.pig, 'timed-out');
+
+  // 3. Simultaneous desktop race (release / noteKeys)
+  const c = o.ask();
+  o.approvals.release(c.id, 'terminal');
+  assert.equal(await c.answer('allow'), 'gone');
+  assert.deepEqual(c.replies, [null]);
+
+  const d = o.ask();
+  o.approvals.noteKeys('pig', '1');
+  assert.equal(await d.answer('allow'), 'gone');
+  assert.deepEqual(d.replies, [null]);
+
+  // 4. Revoked grant (paired: false) releases held approval cleanly on tick
+  const e = o.ask();
+  o.paired = false;
+  o.approvals.tick(o.at);
+  assert.equal(await e.answer('allow'), 'gone');
+  assert.deepEqual(e.replies, [null]);
+  assert.equal(o.desk.pig, 'not-held');
+});

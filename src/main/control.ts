@@ -37,7 +37,7 @@ interface AgentControl {
   paused: boolean;
   halted: boolean;
   /** A stop that holds only while this says so: one aimed at a single session. */
-  haltWhile?: () => boolean;
+  haltWhile?: (ends: boolean) => boolean;
   autoDeliveryPaused: boolean;
   gatedTools: Set<string>;
   steerQueue: SteerNote[];
@@ -46,11 +46,24 @@ interface AgentControl {
 /** A queued note, numbered so that one can be told from another with the same words. */
 export interface SteerNote { note: number; text: string }
 
+/** What whoever queued a note can still do about it. */
+export interface QueuedSteer {
+  note: number;
+  /** The note goes out only if this holds at that moment, also after it came back. Otherwise it is dropped. */
+  onlyWhile(still: () => boolean): void;
+  /** Takes it out of the queue, which counts as dropped. False: it isn't there, so it is on its way or gone. */
+  withdraw(): boolean;
+  /** It arrived, so it can't come back. */
+  arrived(): void;
+}
+
 export class ControlRegistry {
   private readonly map = new Map<string, AgentControl>();
   private readonly listeners = new Set<(agentId: string) => void>();
   private readonly dropped = new Set<(note: number) => void>();
   private notes = 0;
+  /** By note. Kept while a note is on its way, as one that comes back is still tied. */
+  private readonly checks = new Map<number, () => boolean>();
 
   /** Hear of every change to an agent's controls, whoever made it, a hook
    *  taking a steer included. Returns the unsubscribe. */
@@ -67,6 +80,7 @@ export class ControlRegistry {
 
   private drop(notes: SteerNote[]): void {
     for (const { note } of notes) {
+      this.checks.delete(note);
       for (const cb of this.dropped) {
         try { cb(note); } catch (e) { console.error('[control] a dropped-note listener failed:', e); }
       }
@@ -116,13 +130,28 @@ export class ControlRegistry {
       if (on) c.gatedTools.add(tool); else c.gatedTools.delete(tool);
     });
   }
-  /** The note's number, or undefined when there was nothing to say. */
-  steer(id: string, text: string): number | undefined {
+  /** Undefined when there was nothing to say. */
+  steer(id: string, text: string): QueuedSteer | undefined {
     const t = text.trim();
     if (!t) return undefined;
     const note = ++this.notes;
     this.change(id, () => this.queueSteer(id, { note, text: t.slice(0, 10000) })); // hook additionalContext cap
-    return note;
+    return {
+      note,
+      onlyWhile: (still) => { this.checks.set(note, still); },
+      withdraw: () => this.change(id, () => {
+        const q = this.ensure(id).steerQueue;
+        const at = q.findIndex((n) => n.note === note);
+        if (at < 0) return false;
+        this.drop(q.splice(at, 1));
+        return true;
+      }),
+      arrived: () => { this.checks.delete(note); }
+    };
+  }
+  /** A check that fails to answer holds the note back: this is asked inside a hook. */
+  private mayGo(note: number): boolean {
+    try { return this.checks.get(note)?.() ?? true; } catch (e) { console.error('[control] a note\'s check failed:', e); return false; }
   }
   private queueSteer(id: string, added: SteerNote): void {
     const q = this.ensure(id).steerQueue;
@@ -142,8 +171,9 @@ export class ControlRegistry {
    *  touches ONLY the halt flag: pause, gated tools and queued steers stay
    *  exactly as they are (resume() is the broader clear). */
   unhalt(id: string): void { this.change(id, () => { const c = this.map.get(id); if (c) { c.halted = false; delete c.haltWhile; } }); }
-  /** A stop for as long as `still()` holds. It leaves the desktop's own stop as it is. */
-  haltWhile(id: string, still: () => boolean): void { this.change(id, () => { this.ensure(id).haltWhile = still; }); }
+  /** A stop for as long as `still()` holds. It leaves the desktop's own stop as it is. `ends`: a hook asks, and its
+   *  reply will end the turn. */
+  haltWhile(id: string, still: (ends: boolean) => boolean): void { this.change(id, () => { this.ensure(id).haltWhile = still; }); }
   /** Drop all queued-but-undelivered steer notes (e.g. a steer withdrawn
    *  before a busy agent's next hook boundary consumed the instruction). */
   clearSteers(id: string): void { this.change(id, () => { const c = this.map.get(id); if (c) this.drop(c.steerQueue.splice(0)); }); }
@@ -152,11 +182,12 @@ export class ControlRegistry {
 
   // ─── Reads (used by HookServer) ────────────────────────────────────────────
 
-  /** Asked as a hook arrives, so a stop whose session is over is dropped before it can reach the next. */
-  shouldHalt(id: string): boolean {
+  /** Asked as a hook arrives, so a stop whose session is over is dropped before it can reach the next. `ends`: can
+   *  the hook's reply end the agent's turn? Without it, no. */
+  shouldHalt(id: string, ends?: () => boolean): boolean {
     const c = this.map.get(id);
     if (!c) return false;
-    if (c.haltWhile && !c.haltWhile()) this.change(id, () => { delete c.haltWhile; });
+    if (c.haltWhile && !c.haltWhile(!!ends?.())) this.change(id, () => { delete c.haltWhile; });
     return c.halted || !!c.haltWhile;
   }
   isAutoDeliveryPaused(id: string): boolean {
@@ -172,11 +203,30 @@ export class ControlRegistry {
     return { deny: false };
   }
 
-  /** Put back a steer whose hook reply could not be written, first in line again. */
-  returnSteer(id: string, text: string, note = ++this.notes): void { this.change(id, () => { this.ensure(id).steerQueue.unshift({ note, text }); }); }
+  /** Put back a steer whose hook reply could not be written, ahead of the notes queued after it. One that is back
+   *  already stays as it is, and one that may not go any more is dropped. */
+  returnSteer(id: string, text: string, note?: number): void {
+    this.change(id, () => {
+      const q = this.ensure(id).steerQueue;
+      if (note === undefined) { q.unshift({ note: ++this.notes, text }); return; }
+      if (q.some((n) => n.note === note)) return;
+      if (!this.mayGo(note)) { this.drop([{ note, text }]); return; }
+      const later = q.findIndex((n) => n.note > note);
+      q.splice(later < 0 ? q.length : later, 0, { note, text });
+    });
+  }
 
-  /** Dequeue one pending steer note for delivery, or undefined. */
-  takeNote(id: string): SteerNote | undefined { return this.change(id, () => this.map.get(id)?.steerQueue.shift()); }
+  /** Dequeue one pending steer note for delivery, or undefined. Those that may not go any more are dropped. */
+  takeNote(id: string): SteerNote | undefined {
+    return this.change(id, () => {
+      const q = this.map.get(id)?.steerQueue;
+      for (let next = q?.shift(); next; next = q?.shift()) {
+        if (this.mayGo(next.note)) return next;
+        this.drop([next]);
+      }
+      return undefined;
+    });
+  }
   takeSteer(id: string): string | undefined { return this.takeNote(id)?.text; }
 
   snapshot(id: string): AgentControlSnapshot {

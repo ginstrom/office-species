@@ -43,7 +43,7 @@ function copyMainSidecars() {
 
 // ES modules that main uses. Electron 32's Node can't require() them, and main is
 // CommonJS, so they're bundled into it instead of left external.
-const BUNDLED = ['@peculiar/x509', '@peculiar/asn1-x509', '@peculiar/asn1-schema', 'web-push'];
+const BUNDLED = ['web-push'];
 
 export default defineConfig({
   main: {

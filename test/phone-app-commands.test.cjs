@@ -13,11 +13,12 @@ const { readFromPhone } = loadTs('src/shared/phone/protocol.ts');
 /** A connection made of plain data: what was sent, and what is saved. */
 function phone({ saved = [], link = 'connected', tab } = {}) {
   const env = {
-    now: 1_000_000, sent: [], saved: structuredClone(saved), state: { device: 'd1', link, can: ['command'], offset: 500 },
-    listeners: new Set(), outcomes: new Set(), made: 0, refuseStorage: false
+    now: 1_000_000, sent: [], saved: structuredClone(saved), state: { device: 'd1', key: 'key-1', link, can: ['command'], offset: 500 },
+    listeners: new Set(), outcomes: new Set(), made: 0, refuseStorage: false, stalled: null
   };
   env.connection = {
     view: () => env.state,
+    pairing: () => (env.state.device === null ? null : { deviceId: env.state.device, devicePublicKey: env.state.key }),
     subscribe: (cb) => { env.listeners.add(cb); return () => env.listeners.delete(cb); },
     onOutcome: (cb) => { env.outcomes.add(cb); return () => env.outcomes.delete(cb); },
     send(m) {
@@ -29,7 +30,11 @@ function phone({ saved = [], link = 'connected', tab } = {}) {
     kept: () => structuredClone(env.saved),
     async keepOpen(open) {
       if (env.refuseStorage) throw new Error('refused');
-      env.saved = structuredClone(open);
+      const { device } = env.state;
+      const asked = structuredClone(open);
+      if (env.stalled) await env.stalled;
+      // As the phone's own storage does: only if this device is still the one saved.
+      if (env.state.device === device) env.saved = asked;
     }
   };
   env.set = (patch) => { env.state = { ...env.state, ...patch }; for (const cb of env.listeners) cb(); };
@@ -178,7 +183,7 @@ test('typed text goes with the phone it was typed on, and a damaged or refused s
   env.commands.write(tell(), { text: 'typed' });
   env.set({ device: 'd2' });
   assert.equal(phone({ tab }).commands.draft(tell()).text, '', 'another pairing\'s');
-  for (const bad of ['not json', 'null', '{"device":"d1","drafts":[["tell",{"text":5,"chosen":[]}]]}', '{"device":"d1","drafts":{}}']) {
+  for (const bad of ['not json', 'null', '{"pairedAs":"key-1 d1","drafts":[["tell",{"text":5,"chosen":[]}]]}', '{"pairedAs":"key-1 d1","drafts":{}}']) {
     tab.getItem = () => bad;
     assert.equal(phone({ tab }).commands.draft(tell()).text, '', bad);
   }
@@ -247,10 +252,115 @@ test('another pairing forgets what the last one sent', async () => {
   assert.equal(env.sent.length, 1);
 });
 
+/** Saving takes until the returned function is called. */
+function stall(env) {
+  let go;
+  env.stalled = new Promise((resolve) => { go = resolve; });
+  return async () => { env.stalled = null; go(); await settled(); };
+}
+/** Paired with another computer, which names the device as it likes. The storage of the last pairing is emptied. */
+function pairAgain(env, device) {
+  env.saved = [];
+  env.set({ device, key: 'key-2', link: 'connecting', can: [] });
+  env.set({ link: 'connected', can: ['command', 'approve'] });
+}
+const approve = { a: 'approve', approval: 'approval-0001', digest: 'DIGEST', decision: 'allow' };
+
+for (const [what, device] of [['another device ID', 'd2'], ['the same device ID', 'd1']]) {
+  for (const command of [tell(), approve]) {
+    test(`${command.a}: a computer paired while the command was being saved never gets it, with ${what}`, async () => {
+      const env = phone();
+      env.set({ can: ['command', 'approve'] });
+      const saved = stall(env);
+      assert.equal(env.commands.send(command), true);
+      pairAgain(env, device);
+      await saved();
+      assert.deepEqual(env.sent, [], 'neither sent nor asked about');
+      assert.deepEqual(env.commands.list(), []);
+      assert.deepEqual(env.saved, []);
+      assert.equal(env.commands.busy(command), false);
+      env.set({ link: 'offline' });
+      env.set({ link: 'connected' });
+      assert.deepEqual(env.sent, []);
+    });
+  }
+
+  test(`a computer paired later is not asked about older commands, nor shown them or what was typed, with ${what}`, async () => {
+    const tab = tabStorage();
+    const env = phone({ tab });
+    env.commands.send(pause);
+    env.commands.write(tell(), { text: 'typed' });
+    await settled();
+    env.sent.length = 0;
+    pairAgain(env, device);
+    await settled();
+    assert.deepEqual([env.sent, env.commands.list(), env.saved], [[], [], []]);
+    assert.equal(env.commands.draft(tell()).text, '');
+    assert.equal(tab.kept.size, 0);
+  });
+}
+
+test('an outcome still being saved while another computer is paired leaves nothing for it', async () => {
+  const env = phone();
+  env.commands.send(tell());
+  env.commands.send(pause);
+  await settled();
+  const saved = stall(env);
+  env.hear('phone-command-1', 'applied');
+  pairAgain(env, 'd1');
+  await saved();
+  assert.deepEqual(env.saved, []);
+});
+
+test('a pairing made in another tab, told of by nothing but the connection, does not get the command either', async () => {
+  const env = phone();
+  const saved = stall(env);
+  env.commands.send(tell());
+  // The late write is read back as the new pairing's own.
+  env.state = { ...env.state, key: 'key-2' };
+  env.connection.kept = () => [{ id: 'phone-command-1', a: 'tell-bear', slot: 'tell', stage: 'sending', at: env.now }];
+  await saved();
+  assert.deepEqual([env.sent, env.commands.list(), env.saved], [[], [], []]);
+});
+
 test('a pick does not carry to options rewritten since', () => {
   const env = phone();
   const answer = (...labels) => ({ a: 'answer', taskId: 't', ref: { q: 'Which?', askedAt: 'then', labels } });
   env.commands.write(answer('Keep the data', 'Wait'), { chosen: [0] });
   assert.deepEqual(env.commands.draft(answer('Delete the data', 'Wait')).chosen, []);
   assert.deepEqual(env.commands.draft(answer('Keep the data', 'Wait')).chosen, [0]);
+});
+
+test('disconnect after sending marks open command checking, reconciles via ask on reconnect without resubmitting, and requires review on unknown', async () => {
+  const env = phone();
+  const ans = { a: 'answer', taskId: 't1', ref: { q: 'Which?', askedAt: 'then', labels: ['A', 'B'] }, text: 'A', chosen: [0] };
+  assert.equal(env.commands.send(ans, 'need-1'), true);
+  await settled();
+  assert.equal(env.sent.length, 1);
+  assert.equal(env.commands.latest(ans).checking, undefined);
+
+  // Connection drops (PhoneConnection clears can to [] and link to 'offline')
+  env.set({ link: 'offline', can: [] });
+  assert.equal(env.commands.latest(ans).checking, true);
+  assert.equal(env.commands.busy(ans), true);
+
+  // Reconnects: sends `ask` (never resubmits `command`), still checking until outcome arrives
+  env.set({ link: 'connected', can: ['command'] });
+  assert.deepEqual(env.sent.slice(1), [{ t: 'ask', ids: ['phone-command-1'] }]);
+  assert.equal(env.commands.latest(ans).checking, true);
+
+  // Outcome is `unknown`: checking clears, button stays blocked for human review
+  env.hear('phone-command-1', 'unknown');
+  assert.equal(env.commands.latest(ans).checking, undefined);
+  assert.equal(env.commands.latest(ans).stage, 'unknown');
+  assert.equal(env.commands.busy(ans), true);
+  assert.equal(env.commands.send(ans, 'need-1'), false);
+  // Kept across reload until reviewed
+  assert.equal(env.saved.some((c) => c.id === 'phone-command-1' && c.stage === 'unknown'), true);
+
+  // Human reviews: button unblocks and open storage clears
+  env.commands.review('phone-command-1');
+  await settled();
+  assert.equal(env.commands.busy(ans), false);
+  assert.deepEqual(env.saved, []);
 });

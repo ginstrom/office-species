@@ -24,10 +24,14 @@
       "connecting": "Connecting",
       "connected": "Connected",
       "offline": "Can't connect",
+      "desktop-unavailable": "Can't reach your computer. Check that it's awake and Office Species is open.",
+      "relay-unavailable": "The relay service is temporarily unavailable. Retrying automatically…",
+      "quota-exceeded": "The relay service is busy right now. Retrying automatically…",
       "lastContact": "Last contact {{time}}",
       "quit": "Closed at {{time}}",
       "sleep": "Went to sleep at {{time}}",
       "off": "Phone access was turned off at {{time}}",
+      "refused": "Can't reach this computer. If this phone was removed on the computer, pair it again.",
       "replaced": "Open somewhere else",
       "openHere": "Open here",
       "removed": "This phone has been removed",
@@ -37,6 +41,10 @@
     "forgetFailed": "The saved data couldn't be deleted. Clear this site's data in the browser's settings, or try again.",
     "storageRefused": "This browser can't save anything. In a private window, open the page in a normal one instead.",
     "gone": "This isn't here any more. It finished or was removed.",
+    "left": {
+      "job": "This office is too large to show everything on the phone. This job may still be on the computer.",
+      "count": "Jobs not shown on this phone: {{count}}. You can see them on the computer."
+    },
     "onComputer": "This file is on the computer",
     "atComputer": "Answer this at your computer",
     "held": {
@@ -145,18 +153,22 @@
     "pair": {
       "title": "Connect to your computer",
       "intro": "On your computer, open Settings, then Phone, and scan the QR code shown there.",
+      "iosInstalledHint": "Already paired in Safari? Scan a new QR code here and choose Replace existing phone on your computer so the old Safari pairing is removed.",
       "scan": "Scan the QR code",
-      "noCamera": "The camera can't be used. Type the code below.",
+      "noCamera": "The camera can't be used. Allow it in your phone's settings, then scan again.",
       "otherCode": "That isn't a code for this office.",
-      "code": "Code (8 digits)",
-      "go": "Connect",
+      "connect": "Connect",
+      "connectIntro": "Tap Connect to link this phone to your computer.",
+      "replaceTitle": "Replace your connected computer?",
+      "replaceBody": "This phone is already connected to {{name}}. Connecting to a new computer replaces the saved connection.",
+      "replaceConfirm": "Replace and connect",
       "connecting": "Connecting…",
-      "compare": "Check that these four digits match the ones on your computer, then press Pair there.",
+      "compare": "Check that these digits match the ones on your computer, then press Pair there.",
       "unsupported": "This browser can't be used with Office Species. Open this page in another browser.",
-      "installTitle": "Add it to the Home Screen first",
-      "install": "If you pair here, the Home Screen app won't know about it. Add it with these steps, then scan the code inside the app.",
       "failed": {
-        "code": "That code is wrong or has expired. Make a new one on the computer.",
+        "code": "Show a new code on your computer.",
+        "invalid-qr": "This QR code is not valid. Show a new code on your computer.",
+        "relay": "The relay service is unavailable right now. Try again shortly.",
         "auth": "The computer couldn't check this phone. Try again.",
         "full": "Five phones are already paired. Remove one on the computer.",
         "declined": "The computer declined, or made a new code.",
@@ -190,7 +202,13 @@
       "denied": "Notifications aren't allowed.",
       "unsupported": "This browser can't get alerts.",
       "stopped": "Alerts have stopped. Press a switch to turn them on again.",
-      "androidOff": "If nothing arrives, check Android's notification settings for Chrome. This app can't tell when they're turned off there."
+      "androidOff": "If nothing arrives, check Android's notification settings for Chrome. This app can't tell when they're turned off there.",
+      "offerTitle": "Get alerts on this phone",
+      "offerBody": "Office Species can notify you when someone needs an answer or a job finishes.",
+      "turnOn": "Turn on alerts",
+      "notNow": "Not now",
+      "iosInstallTitle": "Add to Home Screen for alerts",
+      "iosInstallBody": "On iPhone, alerts only work when Office Species is opened from the Home Screen. Add it first, then scan a fresh QR code inside the installed app and choose Replace existing phone on your computer."
     },
     "command": {
       "tell": {
@@ -219,6 +237,9 @@
         "applied": "Done",
         "unknown": "The app closed halfway, so we can't tell whether this was done"
       },
+      "checking": "Checking whether your answer arrived.",
+      "unknownReview": "Check at the computer before sending again.",
+      "reviewConfirm": "I've checked",
       "nextStep": "It takes effect at the next step",
       "nextTurn": "It arrives with their next turn",
       "answeredPhone": "Already answered from this phone ({{time}})",
@@ -983,60 +1004,42 @@
     },
     "phone": {
       "title": "Phone",
-      "intro": "See what the office is doing from a phone you have paired. It uses your own network, with nothing hosted.",
+      "intro": "See what the office is doing from a phone you have paired.",
+      "disclosure": "End-to-end encrypted traffic travels through the Cloudflare relay, and this computer must stay awake while you view it.",
       "asleep": "Nothing reaches a phone while the computer sleeps.",
       "keepAwake": "Open the keep-awake setting",
-      "listening": "Listening at",
-      "waitingForAddress": "Waiting for the address {{address}} to be available.",
-      "stepsLabel": "Setup steps",
-      "step": {
-        "address": "Address",
-        "trust": "Trust",
-        "pair": "Pair",
-        "confirm": "Confirm"
-      },
-      "noAddress": "There is no private address to use. Connect to a network.",
-      "vpn": "VPN (recommended: works at home and away)",
-      "lan": "Local network",
-      "noVpn": "With a VPN, it also works away from home.",
-      "guide": "Read the NetBird steps",
-      "own": {
-        "title": "Use my own certificate",
-        "note": "Give the name your phones will use, and the certificate chain and key files.",
-        "name": "Name",
-        "chain": "Certificate chain file",
-        "key": "Key file",
-        "using": "Your certificate for {{name}} is in use.",
-        "drop": "Stop using my own certificate",
-        "half": "Give the name and both files, or leave them as they are."
-      },
-      "changeWarning": "Changing the address means every phone has to set up trust and pair again. The phones listed now will be removed.",
-      "useAddress": "Use this address",
-      "fingerprint": "Certificate fingerprint (SHA-256)",
-      "trust": {
-        "own": "Your certificate for {{name}} is used, so there is nothing to set up on the phone.",
-        "scan": "Scan this QR code with the phone and follow the steps. Check that the fingerprint matches this one.",
-        "qr": "QR code of the setup page",
-        "show": "Show the QR code again",
-        "moved": "Port {{usual}} was taken, so this page is on port {{port}}. If your network only lets some ports through, allow this one too.",
-        "file": "This address is not on a VPN, so save the certificate to a file and send it to the phone with AirDrop or a cable.",
-        "saveIos": "Save for iPhone",
-        "saveAndroid": "Save for Android"
+      "connectPhone": "Connect a phone",
+      "enable": "Enable phone access",
+      "relayStatus": {
+        "off": "Off",
+        "connecting": "Connecting to relay…",
+        "connected": "Connected to relay",
+        "reconnecting": "Reconnecting to relay…",
+        "unavailable": "Relay unreachable — retrying…",
+        "quota-exceeded": "Relay quota exceeded",
+        "error": "Relay connection error"
       },
       "pair": {
-        "scan": "Scan this QR code with the phone. On an iPhone, add the app to the Home Screen first and scan from inside it.",
+        "scan": "Scan this QR code with your phone, or open it from the Office Species app on your Home Screen.",
         "qr": "QR code for pairing",
-        "digits": "If the camera cannot be used, type these digits.",
-        "renews": "The code is replaced by itself.",
-        "newCode": "New code"
+        "expiresIn": "Expires in {{seconds}}s",
+        "expired": "This QR code expired. Refresh to generate a new one.",
+        "refresh": "Refresh"
       },
       "confirm": {
-        "waiting": "Waiting for a phone to send the code.",
         "asks": "A phone ({{kind}}) is asking to pair.",
-        "match": "Check that these four digits match the ones on the phone.",
-        "name": "Name of the phone",
-        "pair": "Pair",
+        "match": "Does this code match the one on your phone?",
+        "name": "Device label",
+        "replace": "Replace existing phone",
+        "replaceNone": "Add as a new phone",
+        "replaceChoose": "Choose a phone",
+        "limitReached": "You have reached the limit of {{max}} paired phones. Choose one to replace.",
+        "pair": "Confirm & pair",
         "decline": "They differ, cancel"
+      },
+      "pairingFailed": {
+        "alone": "The new phone could not be paired. Try again.",
+        "replaced": "The new phone could not be paired. Try again. Already removed to make way for it: {{names}}."
       },
       "phones": "Paired phones",
       "kind": {
@@ -1048,6 +1051,7 @@
         "connected": "Connected",
         "lastSeen": "Last connected {{time}}",
         "never": "Not connected yet",
+        "viewOnly": "View only",
         "alertsOn": "Alerts on",
         "alertsOff": "Alerts off",
         "alertsStopped": "Alerts have stopped",
@@ -1060,8 +1064,15 @@
         "approve": "Can answer approvals",
         "allow": "Allow",
         "commandAsk": "{{name}} will be able to give the bear work, answer questions, send agents instructions, and pause and stop them.",
-        "approveAsk": "{{name}} will be able to allow or deny when an agent asks to run a command or the like. What you allow runs on this computer."
+        "approveAsk": "{{name}} will be able to allow or deny when an agent asks to run a command or the like. Approved commands run on this computer as your desktop user."
       },
+      "reset": "Full reset",
+      "resetAsk": "This revokes every paired phone on the relay, rotates your desktop keys, clears local data, and turns phone access off.",
+      "resetResult": {
+        "done": "The reset is done. Phones paired before can no longer connect.",
+        "untold": "The reset is done, and phones paired before can no longer connect. The relay has not been told yet. The app will tell it when it can be reached."
+      },
+      "resetAskUnreadable": "Phones paired with this computer can no longer connect to it. The relay is not told. The old phone files are kept under another name until you reset the whole app (General → “reset & start over”).",
       "test": {
         "send": "Send a test alert",
         "hint": "Press the button, then lock your phone. The alert comes 10 seconds later.",
@@ -1070,22 +1081,18 @@
         "opened": "It arrived. Alerts work.",
         "failed": "It couldn't be sent. Try again in a moment."
       },
-      "removeAll": "Remove everything",
-      "removeAllAsk": "This deletes every paired phone, the keys, the certificates and the record of commands from phones, and turns phone access off.",
       "error": {
         "no-sealing": "This computer cannot keep keys encrypted, so setup cannot go on. On Linux, install gnome-keyring or KWallet, unlock it, and start the app again.",
-        "damaged": "The list of phones was damaged. It was set aside and phone access was turned off. Turn it on and pair again.",
-        "no-address": "That address cannot be used.",
-        "port": "The port could not be opened. Check that no other app is using it.",
-        "certificate": "The certificate could not be made.",
-        "own-unreadable": "The certificate or key file cannot be read.",
-        "own-mismatch": "The certificate and the key do not match.",
-        "own-name": "The certificate is not for that name.",
-        "own-expired": "The certificate has expired.",
+        "unreadable": "The system won't let the app open its saved phone settings. Correct the file permissions, or use Full reset: the old files are kept under another name, and you set up your phones again.",
+        "damaged": "The list of phones was damaged. It was set aside and phone access was turned off. Enable it again to set up.",
+        "try-later": "New phone setups are limited right now. Try again later.",
+        "quota-exceeded": "The relay quota has been exceeded. Try again later.",
+        "unavailable": "Could not reach the relay. Check your connection and try again.",
+        "pairing-disabled": "Pairing is temporarily disabled on the relay.",
+        "not-registered": "Phone access is not set up on this computer yet. Turn it on to set it up.",
         "not-saved": "It could not be saved. Try again.",
         "floor": "An extra floor has no phone access. Use the settings of the first office.",
-        "failed": "Phone access could not be started.",
-        "not-confirmed": "This would remove the paired phones, so it needs your confirmation."
+        "failed": "Phone access could not be started."
       },
       "record": {
         "title": "Commands from phones",
@@ -3068,38 +3075,24 @@
   "native": {
     "phone": {
       "setup": {
-        "title": "Set up your phone",
-        "download": "Download the certificate",
-        "fingerprint": "Certificate fingerprint (SHA-256). Check that it matches the one on your computer.",
-        "other": {
-          "ios": "Steps for iPhone",
-          "android": "Steps for Android"
-        }
+        "title": "Set up your phone"
       },
       "steps": {
         "ios": {
-          "download": "Tap \"Download the certificate\", then \"Allow\".",
-          "install": "In the Settings app, open \"Profile Downloaded\" and install it. iOS calls it \"Not Signed\", which is expected.",
-          "trust": "In Settings, General, About, Certificate Trust Settings, turn on the Office Species certificate. Without this, Safari says \"This Connection Is Not Private\".",
           "home": "In Safari, tap Share (on newer iOS, \"…\" first), then \"Add to Home Screen\". If you don't see it, tap View More. If there's an \"Open as Web App\" switch, leave it on.",
           "open": "Open Office Species from the Home Screen.",
           "scan": "Inside the app, scan the QR code shown on your computer.",
           "alerts": "When you turn alerts on, choose \"Allow\". To change it later, go to Settings, Notifications, Office Species.",
           "alertsOff": "In Settings, Notifications, Office Species, turn notifications off.",
-          "removeApp": "Touch and hold Office Species on the Home Screen, then tap \"Delete Bookmark\".",
-          "removeTrust": "In Settings, General, VPN & Device Management, remove the Office Species profile."
+          "removeApp": "Touch and hold Office Species on the Home Screen, then tap \"Delete Bookmark\"."
         },
         "android": {
-          "download": "Tap \"Download the certificate\", then \"Keep\". If Android shows a message about Settings, close it.",
-          "install": "In Settings, search for \"CA certificate\" and install the file you saved. Then open \"Trusted credentials\", \"User\", and check that its fingerprint matches the one on your computer. If it doesn't, remove it.",
-          "warning": "Android will warn \"Your data won't be private\", and later that the network may be monitored. That's expected for a certificate you add yourself. This one can only be used for your computer's one address.",
           "open": "In Chrome, open the page from the QR code on your computer.",
           "app": "In Chrome's menu, choose \"Install app\" if it's there.",
           "shortcut": "\"Add to Home screen\" in your browser's menu puts an Office Species icon on your phone.",
           "alerts": "When you turn alerts on, choose \"Allow\". If you chose not to, tap the icon beside the address, then \"Permissions\", then \"Reset permissions\". If that isn't enough, turn on notifications for Chrome in Android's Settings, under \"Apps\".",
           "alertsOff": "Turn notifications off in the app's notification settings.",
-          "removeApp": "Uninstall Office Species from the Home screen.",
-          "removeTrust": "In Settings, search for \"Trusted credentials\" and remove the Office Species certificate under \"User\"."
+          "removeApp": "Uninstall Office Species from the Home screen."
         }
       },
       "alerts": {

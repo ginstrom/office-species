@@ -1,5 +1,5 @@
 /** Android: Chrome is the browser it's made for. A tab can pair and get alerts, so installing is optional. */
-import type { StepId } from '../../shared/phone/trust';
+import type { StepId } from '../steps';
 import { browser } from './browser';
 import type { PhonePlatform } from './types';
 import './android.css';

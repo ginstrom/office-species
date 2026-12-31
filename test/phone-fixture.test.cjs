@@ -1,44 +1,58 @@
 'use strict';
-// The fixture (tools/phone-fixture): the real server, pairing, view and protocol around a made-up office,
-// run as its own process on loopback and driven the way phone-09 and the tracks will drive it.
+// The fixture (tools/phone-fixture): the desktop's relay client, pairing, view and protocol around a made-up office,
+// over the stand-in relay. It runs as its own process on loopback, and the phone is the app's own PhoneConnection.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
-const https = require('node:https');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { generateKeyPairSync, randomBytes, sign, X509Certificate } = require('node:crypto');
 const { setTimeout: wait } = require('node:timers/promises');
-const WebSocket = require('ws');
+const { WebSocket } = require('ws');
 const loadTs = require('./load-ts.cjs');
 const { createPushService } = require('../tools/phone-fixture/push.cjs');
 
-const { signedText, readFromOffice } = loadTs('src/shared/phone/protocol.ts');
+const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
 const { redactSecrets } = loadTs('src/shared/redactSecrets.ts');
 
 const SERVE = path.resolve(__dirname, '..', 'tools/phone-fixture/serve.cjs');
+
+// Every test starts the fixture. The first start compiles its TypeScript, and the others use that.
+const COMPILED = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-fixture-compiled-'));
+test.after(() => fs.rmSync(COMPILED, { recursive: true, force: true }));
+/** For the fixture to stop by itself, on a busy machine. */
+const STOP_MS = 20_000;
 
 /** Its own temporary and home folders, so what it leaves behind can be seen. */
 function sandbox(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-fixture-'));
   const running = [];
-  // What still runs is stopped before its folders go.
+  // What still runs is stopped before its folders go. Asked first: the office's git runs in a process group of its own,
+  // so a killed fixture leaves it writing in there, and one that stops by itself waits for it.
   t.after(async () => {
     for (const { child, exit } of running) {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      await exit;
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGTERM');
+        const late = setTimeout(() => child.kill('SIGKILL'), STOP_MS);
+        await exit;
+        clearTimeout(late);
+      }
     }
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    // A hook that throws keeps the next ones from running: the phone would never be stopped, nor the test file end.
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    } catch (e) {
+      t.diagnostic(`left behind: ${e.message}`);
+    }
   });
   const tmp = path.join(dir, 'tmp');
   const home = path.join(dir, 'home');
   fs.mkdirSync(tmp);
   fs.mkdirSync(home);
-  return { dir, tmp, home, running, env: { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp, HOME: home, USERPROFILE: home } };
+  return { dir, tmp, home, running, env: { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp, HOME: home, USERPROFILE: home, LOAD_TS_CACHE: COMPILED } };
 }
 
 function run(box, args) {
@@ -53,14 +67,13 @@ function run(box, args) {
 
 /** Started on loopback and ready. */
 async function fixture(t, args = [], box = sandbox(t)) {
-  const f = run(box, ['--address', '127.0.0.1', '--port', '0', '--control', '0', ...args]);
+  const f = run(box, ['--relay-port', '0', '--app-port', '0', '--control', '0', ...args]);
   while (!f.stdout.includes('\n')) {
     assert.equal(f.child.exitCode, null, `it stopped: ${f.stderr}`);
     await wait(20);
   }
   f.box = box;
   f.ready = JSON.parse(f.stdout.split('\n')[0]);
-  f.ca = new X509Certificate(fs.readFileSync(f.ready.rootFile)).toString();
   f.control = async (name, more = {}, headers = {}) => {
     const res = await fetch(f.ready.control, { method: 'POST', headers, body: JSON.stringify({ do: name, ...more }) });
     return { status: res.status, ...(await res.json()) };
@@ -89,66 +102,94 @@ async function until(what, check, ms = 30_000) {
   }
 }
 
-// ── A small phone ────────────────────────────────────────────────────────────
+// ── The phone ────────────────────────────────────────────────────────────────
 
-function phoneKey() {
-  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+/** What the phone keeps, in memory. */
+function memoryStorage() {
+  let saved = null;
+  const mine = (id) => saved?.pairing.deviceId === id;
   return {
-    publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
-    sign: (o) => sign('sha256', Buffer.from(signedText(o)), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')
+    load: async () => structuredClone(saved),
+    save: async (pairing) => { saved = structuredClone({ pairing }); },
+    keep: async (id, view) => { if (mine(id)) saved.view = structuredClone(view); },
+    spendTicket: async (id) => {
+      if (!mine(id)) return;
+      delete saved.pairing.channelTicket;
+      delete saved.pairing.channelTicketExpiresAt;
+    },
+    keepOpen: async (id, open) => { if (mine(id)) saved.open = structuredClone(open); },
+    forget: async (id) => {
+      if (id !== undefined && saved && !mine(id)) return false;
+      saved = null;
+      return true;
+    },
+    loadPrefs: async () => ({}),
+    savePrefs: async () => {}
   };
 }
 
-function apply(snapshot, change) {
-  if (change.job) snapshot.jobs = [...snapshot.jobs.filter((j) => j.id !== change.job.id), change.job];
-  else if (change.dropJob) snapshot.jobs = snapshot.jobs.filter((j) => j.id !== change.dropJob);
-  else Object.assign(snapshot, change);
-}
-
-/** One connection. It keeps the office as a phone would: the welcome, then the updates in order. */
-function connect(t, f, key = phoneKey()) {
-  const url = new URL(f.ready.url);
-  const ws = new WebSocket(`wss://${url.host}/office`, { ca: f.ca, origin: url.origin });
-  t.after(() => ws.terminate());
-  const phone = { ws, key, got: [], snapshot: null, n: 0, closed: false, broken: null };
-  ws.on('message', (data) => {
-    const m = JSON.parse(data.toString());
-    if (!readFromOffice(m)) phone.broken = `not of the protocol: ${m.t}`;
-    phone.got.push(m);
-    if (m.t === 'welcome') { phone.snapshot = structuredClone(m.snapshot); phone.n = m.n; phone.can = m.can; }
-    if (m.t === 'update') {
-      if (m.n !== phone.n + 1) phone.broken = `update ${m.n} after ${phone.n}`;
-      phone.n = m.n;
-      apply(phone.snapshot, m.change);
-    }
-    if (m.t === 'paired') phone.device = m.device;
+/** The app's connection, with the Origin a browser would send. `heard` counts what arrives, and `links` its states. */
+function newPhone(t, f, storage = memoryStorage()) {
+  const origin = f.ready.appOrigin;
+  const sockets = [];
+  const phone = { storage, sockets, heard: 0, links: [], outcomes: [] };
+  phone.connection = new PhoneConnection({
+    socket: (url, protocols) => {
+      const ws = new WebSocket(url, protocols, { origin });
+      ws.binaryType = 'arraybuffer';
+      ws.addEventListener('message', () => { phone.heard++; });
+      sockets.push(ws);
+      return ws;
+    },
+    fetch: (url, init = {}) => fetch(url, { ...init, headers: { ...init.headers, Origin: origin } }),
+    clock: { now: Date.now, setTimeout, clearTimeout },
+    storage, origin, relayOrigin: f.ready.relayOrigin, kind: 'ios', defaultLang: 'en', allowInsecureLocalhost: true,
+    reload: { once: () => false, done() {} }
   });
-  ws.on('error', () => {});
-  ws.on('close', () => { phone.closed = true; });
-  phone.say = (m) => ws.send(JSON.stringify(m));
-  phone.first = (type) => until(type, () => phone.got.find((m) => m.t === type));
+  phone.connection.subscribe(() => {
+    const { link } = phone.view;
+    if (phone.links.at(-1) !== link) phone.links.push(link);
+  });
+  phone.connection.onOutcome((m) => phone.outcomes.push(m));
+  Object.defineProperties(phone, {
+    view: { get: () => phone.connection.view() },
+    snapshot: { get: () => phone.view.snapshot },
+    device: { get: () => phone.view.device }
+  });
+  t.after(() => {
+    phone.connection.stop();
+    for (const ws of sockets) ws.terminate();
+  });
   return phone;
 }
 
-async function pair(t, f, { code = f.ready.code, confirm = true, key } = {}) {
-  const phone = connect(t, f, key);
-  await phone.first('hello');
-  phone.say({ t: 'pair', code, publicKey: phone.key.publicKey, platform: 'ios' });
-  await phone.first('pairing');
-  if (confirm) await f.do('confirm', { name: 'Test phone' });
-  await phone.first('welcome');
+/** Connected, and from here any new connection of its own means that something was wrong with what arrived. */
+async function connected(phone) {
+  await until('connected', () => phone.view.link === 'connected');
+  phone.steady = phone.sockets.length;
   return phone;
 }
 
-/** A phone that paired before, coming back. */
+async function pair(t, f, { pairingUrl = f.ready.pairingUrl, confirm = true } = {}) {
+  const phone = newPhone(t, f);
+  const { invitation, error } = captureAndStripInvitation(pairingUrl, () => {}, { allowInsecureLocalhost: true });
+  assert.equal(error, null);
+  await phone.connection.start({ invitation });
+  phone.connection.confirmConnect();
+  if (confirm) {
+    const { check } = await until('the digits', () => phone.view.pairing?.step === 'check' && phone.view.pairing);
+    assert.equal((await f.do('state')).waiting.check, check);
+    await f.do('confirm', { name: 'Test phone' });
+  }
+  return connected(phone);
+}
+
+/** The app opened again on a phone that paired before. */
 async function signIn(t, f, before) {
-  const phone = connect(t, f, before.key);
-  const hello = await phone.first('hello');
-  const origin = new URL(f.ready.url).origin;
-  phone.say({ t: 'auth', device: before.device, sig: before.key.sign({ office: hello.office, run: hello.run, nonce: hello.nonce, device: before.device, origin }) });
-  phone.device = before.device;
-  await phone.first('welcome');
-  return phone;
+  before.connection.stop();
+  const phone = newPhone(t, f, before.storage);
+  await phone.connection.start();
+  return connected(phone);
 }
 
 const inOrder = (snapshot) => ({ ...snapshot, jobs: [...snapshot.jobs].sort((a, b) => a.id.localeCompare(b.id)) });
@@ -158,7 +199,7 @@ async function same(f, phone) {
   await until('the phone has what the office holds', async () => {
     const state = await f.do('state');
     const theirs = state.phones.find((p) => p.id === phone.device);
-    assert.equal(phone.broken, null);
+    assert.equal(phone.sockets.length, phone.steady, 'it had to connect again');
     assert.deepEqual(inOrder(phone.snapshot), inOrder(theirs.snapshot));
     return true;
   });
@@ -170,57 +211,50 @@ const listening = (port) => new Promise((resolve) => {
   s.on('error', () => resolve(false));
 });
 
-const get = (url, ca) => new Promise((resolve, reject) => {
-  (url.startsWith('https') ? https : http).get(url, { ca, agent: false }, (res) => {
+const get = (url) => new Promise((resolve, reject) => {
+  http.get(url, { agent: false }, (res) => {
     let body = '';
     res.on('data', (d) => { body += d; });
-    res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], body }));
+    res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
   }).on('error', reject);
 });
 
 // ── Starting and stopping ────────────────────────────────────────────────────
 
-for (const [what, args] of [
-  ['a public address', ['--address', '8.8.8.8']],
-  ['every address', ['--address', '127.0.0.1', '--bind', '0.0.0.0']],
-  ['a public address to bind', ['--address', '10.0.2.2', '--bind', '8.8.8.8']],
-  ['no address', []]
+for (const [what, args, says] of [
+  ['an address: it is only ever on loopback', ['--address', '10.0.2.2'], /--address/],
+  ['what is not a port', ['--relay-port', 'x'], /--relay-port is not a port/],
+  ['a language it does not have', ['--lang', 'fr'], /--lang/]
 ]) {
   test(`it refuses ${what}`, async (t) => {
     const f = run(sandbox(t), args);
     assert.equal((await f.exit).code, 1);
     assert.equal(f.stdout, '');
-    assert.match(f.stderr, /address/);
+    assert.match(f.stderr, says);
   });
 }
 
 test('one line says where it is, and it serves the app or says it is not built', async (t) => {
   const f = await fixture(t);
-  assert.deepEqual(Object.keys(f.ready).sort(), ['code', 'control', 'rootFile', 'setupUrl', 'url']);
-  assert.match(f.ready.url, /^https:\/\/127\.0\.0\.1:\d+$/);
+  assert.deepEqual(Object.keys(f.ready).sort(), ['appOrigin', 'control', 'pairingUrl', 'relayOrigin', 'stop', 'until']);
+  for (const origin of [f.ready.appOrigin, f.ready.relayOrigin]) assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
   assert.match(f.ready.control, /^http:\/\/127\.0\.0\.1:\d+\/$/);
-  assert.match(f.ready.code, /^\d{8}$/);
-  assert.equal(f.ready.setupUrl, null);
-  const page = await get(`${f.ready.url}/`, f.ca);
+  assert.ok(f.ready.pairingUrl.startsWith(`${f.ready.appOrigin}/#`));
+  assert.ok(f.ready.until > Date.now());
+  assert.deepEqual(f.ready.stop, { pid: f.child.pid, signal: 'SIGTERM' });
+  const page = await get(`${f.ready.appOrigin}/`);
   assert.equal(page.status, 200);
-  assert.match(page.type, /text\/html/);
-  if (!fs.existsSync(path.resolve(__dirname, '..', 'out/phone/index.html'))) assert.match(page.body, /not built yet/);
+  assert.match(page.headers['content-type'], /text\/html/);
+  if (fs.existsSync(path.resolve(__dirname, '..', 'out/phone/index.html'))) {
+    const relay = f.ready.relayOrigin;
+    assert.match(page.headers['content-security-policy'], new RegExp(`connect-src 'self' ${relay} ${relay.replace('http', 'ws')};`));
+    const script = await get(`${f.ready.appOrigin}${/src="([^"]+\.js)"/.exec(page.body)[1]}`);
+    assert.match(script.headers['content-type'], /javascript/);
+  } else assert.match(page.body, /not built yet/);
+  for (const none of ['/_headers', '/%2e%2e/package.json', '/..%2f..%2fpackage.json']) {
+    assert.equal((await get(`${f.ready.appOrigin}${none}`)).status, 404, none);
+  }
   assert.equal(f.stdout.trim().split('\n').length, 1);
-});
-
-test('--vpn offers the setup page, and --bind listens where it is told', async (t) => {
-  const box = sandbox(t);
-  const f = run(box, ['--address', '10.0.2.2', '--bind', '127.0.0.1', '--port', '0', '--control', '0', '--vpn']);
-  await until('ready', () => f.stdout.includes('\n'), 60_000);
-  const ready = JSON.parse(f.stdout.split('\n')[0]);
-  assert.match(ready.url, /^https:\/\/10\.0\.2\.2:\d+$/);
-  assert.match(ready.setupUrl, /^http:\/\/10\.0\.2\.2:\d+\/$/);
-  const res = await new Promise((resolve, reject) => {
-    http.get({ host: '127.0.0.1', port: new URL(ready.setupUrl).port, path: '/', headers: { host: new URL(ready.setupUrl).host }, agent: false }, resolve)
-      .on('error', reject);
-  });
-  assert.equal(res.statusCode, 200);
-  res.resume();
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
@@ -229,28 +263,12 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     const phone = await pair(t, f);
     f.child.kill(signal);
     assert.deepEqual(await f.exit, { code: 0, signal: null }, f.stderr);
-    assert.equal((await phone.first('bye')).why, 'quit');
-    assert.equal(await listening(Number(new URL(f.ready.url).port)), false);
-    assert.equal(await listening(Number(new URL(f.ready.control).port)), false);
+    assert.equal((await until('the goodbye', () => phone.view.closed)).why, 'quit');
+    for (const at of [f.ready.appOrigin, f.ready.relayOrigin, f.ready.control]) assert.equal(await listening(Number(new URL(at).port)), false, at);
     assert.deepEqual(fs.readdirSync(f.box.tmp), []);
     assert.deepEqual(fs.readdirSync(f.box.home), []);
   });
 }
-
-test('--state keeps the certificate and the phones for the next run', async (t) => {
-  const box = sandbox(t);
-  const state = path.join(box.dir, 'kept');
-  const first = await fixture(t, ['--state', state], box);
-  const phone = await pair(t, first);
-  const root = fs.readFileSync(first.ready.rootFile);
-  first.child.kill('SIGTERM');
-  await first.exit;
-
-  const next = await fixture(t, ['--state', state], box);
-  assert.deepEqual(fs.readFileSync(next.ready.rootFile), root);
-  const back = await signIn(t, next, phone);
-  await same(next, back);
-});
 
 // ── The office ───────────────────────────────────────────────────────────────
 
@@ -260,7 +278,7 @@ for (const lang of ['ja', 'en']) {
     const phone = await pair(t, f, { confirm: false });
     const office = await same(f, phone);
     assert.equal(office.office.lang, lang);
-    assert.equal(phone.got[0].lang, lang);
+    assert.equal(phone.view.lang, lang);
     assert.deepEqual(new Set(office.jobs.map((j) => j.stage)),
       new Set(['asked', 'waiting', 'working', 'blocked', 'question', 'finishing', 'delivered', 'failed', 'dismissed', 'joined', 'lapsed']));
     assert.ok(office.jobs.some((j) => [...j.title].length === 120), 'a title of 120 characters');
@@ -318,54 +336,69 @@ test('a request arrives, changes, is withdrawn, runs out or goes back to the des
   assert.equal((await f.control('change', { input: {} })).status, 409);
 });
 
+/** The phone asks for these alerts, and goes out of sight: one with the app in front gets none. */
+async function turnOn(f, phone, service, kinds) {
+  phone.connection.setAlerts(kinds, service.subscription('web.push.apple.com'));
+  await until('the alerts are on', () => phone.view.alerts.kinds.length === kinds.length);
+  phone.connection.front(false);
+  await until('the app is not in front', async () => !(await f.do('state')).phones[0].front);
+}
+
+/** Its owner taps the alert. */
+function tap(phone, push) {
+  const { tag } = push.message.notification;
+  phone.connection.openAlert(tag);
+  return until('where it leads', () => phone.view.opened?.alert === tag && phone.view.opened);
+}
+
 test('a phone that asked for alerts gets a push for a request it can answer', async (t) => {
   const service = await createPushService();
   t.after(() => service.close());
   const f = await fixture(t, ['--lang', 'en', '--push-to', service.url]);
-  const phone = await pair(t, f, { code: (await f.do('code')).code });
+  const phone = await pair(t, f, await f.do('invite'));
   await f.do('permit', { can: ['command', 'approve'] });
-  phone.say({ t: 'alerts', kinds: ['decision'], subscription: service.subscription('web.push.apple.com') });
-  await until('the alerts are on', () => phone.got.filter((m) => m.t === 'welcome').at(-1).alerts.kinds.length === 1);
+  await turnOn(f, phone, service, ['decision']);
   const { id } = await f.do('approval');
   const push = await until('the push', () => service.received[0], 10_000);
   assert.equal(push.message.notification.body, 'Someone needs an answer');
-  phone.say({ t: 'opened', alert: push.message.notification.tag });
-  const open = await until('where it leads', () => phone.got.find((m) => m.t === 'open' && m.alert === push.message.notification.tag));
+  const open = await tap(phone, push);
   const listed = (await f.do('state')).snapshot;
   assert.equal(listed.needs.find((n) => n.id === open.need)?.approval, id);
 });
 
 test('a phone answers, and settle says how it turned out', async (t) => {
   const f = await fixture(t);
-  const phone = await pair(t, f, { code: (await f.do('code')).code });
+  const phone = await pair(t, f, await f.do('invite'));
   await f.do('permit', { can: ['command', 'approve'] });
   for (const [how, stage, decision] of [['applied', 'applied', 'allow'], ['desk', 'refused', 'deny'], ['unconfirmed', 'unknown', 'allow']]) {
     const { id } = await f.do('approval');
     const held = await until('the request', async () => (await f.do('state')).phones[0].snapshot.approvals.find((a) => a.id === id));
     const command = `approve-command-${how}`;
-    phone.say({ t: 'command', id: command, expires: Date.now() + 20_000, do: { a: 'approve', approval: id, digest: held.action.digest, decision } });
-    await until('handed', () => phone.got.some((m) => m.id === command && m.detail?.handed));
+    assert.ok(phone.connection.send({ t: 'command', id: command, expires: Date.now() + 20_000, do: { a: 'approve', approval: id, digest: held.action.digest, decision } }));
+    await until('handed', () => phone.outcomes.some((m) => m.id === command && m.detail?.handed));
     await f.do('settle', { how });
-    await until(how, () => phone.got.some((m) => m.id === command && m.stage === stage));
+    await until(how, () => phone.outcomes.some((m) => m.id === command && m.stage === stage));
   }
   const { replies } = await f.do('state');
   assert.deepEqual(replies.map((r) => r.hookSpecificOutput.decision.behavior), ['allow', 'deny', 'allow']);
 });
 
-test('code, confirm, permit and remove do what the desktop does', async (t) => {
+test('invite, confirm, permit and remove do what the desktop does', async (t) => {
   const f = await fixture(t);
-  const { code } = await f.do('code');
-  assert.match(code, /^\d{8}$/);
-  const phone = await pair(t, f, { code });
-  assert.deepEqual(phone.can, []);
+  const { pairingUrl } = await f.do('invite');
+  assert.notEqual(pairingUrl, f.ready.pairingUrl);
+  const phone = await pair(t, f, { pairingUrl });
+  assert.deepEqual(phone.view.can, []);
   await same(f, phone);
 
   await f.do('permit', { can: ['command', 'approve'] });
-  await until('the new permissions', () => phone.can.join() === 'command,approve');
+  await until('the new permissions', () => phone.view.can.join() === 'command,approve');
   await same(f, phone);
 
   await f.do('remove');
-  assert.equal((await phone.first('bye')).why, 'removed');
+  await until('the phone is told', () => phone.view.link === 'removed');
+  assert.equal(phone.device, null);
+  assert.equal(await phone.storage.load(), null, 'nothing is kept');
   assert.deepEqual((await f.do('state')).phones, []);
   assert.equal((await f.control('confirm')).status, 409);
 });
@@ -403,50 +436,55 @@ test('drop closes the connection, and silence holds everything back for a while'
   const f = await fixture(t, ['--auto-pair']);
   const first = await pair(t, f, { confirm: false });
   await f.do('drop');
-  await until('the connection closed', () => first.closed);
-  assert.ok(!first.got.some((m) => m.t === 'bye'));
+  await until('the connection closed', () => first.links.includes('desktop-unavailable') || first.links.includes('relay-unavailable'));
+  assert.equal(first.view.closed, null, 'no goodbye');
 
   const phone = await signIn(t, f, first);
+  await same(f, phone);
   await f.do('silence', { ms: 1500 });
-  const had = phone.got.length;
+  const had = phone.heard;
   await f.do('question');
   await wait(600);
-  assert.equal(phone.got.length, had, 'nothing arrives');
-  assert.equal(phone.closed, false);
-  await until('the updates arrive afterwards', () => phone.got.length > had);
+  assert.equal(phone.heard, had, 'nothing arrives');
+  assert.equal(phone.view.link, 'connected');
+  await until('the updates arrive afterwards', () => phone.heard > had);
   await same(f, phone);
 });
 
 test('sleep, wake, quit and restart', async (t) => {
   const f = await fixture(t, ['--auto-pair']);
   const first = await pair(t, f, { confirm: false });
-  const run = first.got[0].run;
-  const port = Number(new URL(f.ready.url).port);
+  const state = () => f.do('state');
+  const bye = async (phone, why) => {
+    await until(`goodbye: ${why}`, () => phone.view.link === 'closed' && phone.view.closed?.why === why);
+    assert.equal((await state()).relay, 'off');
+  };
+  const { run } = await state();
 
   await f.do('sleep');
-  assert.equal((await first.first('bye')).why, 'sleep');
-  assert.equal(await listening(port), false);
+  await bye(first, 'sleep');
   await f.do('wake');
   const woken = await signIn(t, f, first);
-  assert.equal(woken.got[0].run, run, 'the same run after sleep');
+  assert.equal((await state()).run, run, 'the same run after sleep');
   await same(f, woken);
 
   await f.do('quit');
-  assert.equal((await woken.first('bye')).why, 'quit');
-  assert.equal(await listening(port), false);
+  await bye(woken, 'quit');
+  assert.equal((await f.control('invite')).status, 409);
   assert.equal(f.child.exitCode, null, 'the fixture itself stays');
 
   await f.do('restart');
-  const again = await signIn(t, f, first);
-  assert.notEqual(again.got[0].run, run);
+  const again = await signIn(t, f, woken);
+  const second = (await state()).run;
+  assert.notEqual(second, run);
   const office = await same(f, again);
   assert.ok(office.jobs.filter((j) => j.stopped).length > 1, 'what was under way is cut off');
   assert.deepEqual(office.controls, [], 'controls are not kept over a restart');
 
   await f.do('restart');
-  assert.equal((await again.first('bye')).why, 'quit');
-  const third = await signIn(t, f, first);
-  assert.notEqual(third.got[0].run, again.got[0].run);
+  await until('the goodbye', () => again.view.closed?.why === 'quit' || again.links.includes('closed'));
+  const third = await signIn(t, f, again);
+  assert.notEqual((await state()).run, second);
   await same(f, third);
 });
 
@@ -455,18 +493,15 @@ test('alert: something happens and the phone that asked gets a push, at the stan
   t.after(() => service.close());
   const f = await fixture(t, ['--lang', 'en', '--push-to', service.url]);
   const phone = await pair(t, f);
-  const welcome = phone.got.find((m) => m.t === 'welcome');
-  assert.equal(Buffer.from(welcome.alerts.key, 'base64url').length, 65);
+  assert.equal(Buffer.from(phone.view.alerts.key, 'base64url').length, 65);
   assert.equal((await f.control('alert')).status, 409, 'no phone asked yet');
-  phone.say({ t: 'alerts', kinds: ['decision', 'failure', 'delivery'], subscription: service.subscription('web.push.apple.com') });
-  await until('the alerts are on', () => phone.got.filter((m) => m.t === 'welcome').at(-1).alerts.kinds.length === 3);
+  await turnOn(f, phone, service, ['decision', 'failure', 'delivery']);
 
   for (const [kind, body] of [['decision', 'Someone needs an answer'], ['failure', 'A job didn\'t work out'], ['delivery', 'A job was delivered']]) {
     await f.do('alert', { kind });
     const push = await until(kind, () => service.received.find((r) => r.message.notification.body === body));
-    assert.ok(push.message.notification.navigate.startsWith(`${f.ready.url}/#/open/`));
-    phone.say({ t: 'opened', alert: push.message.notification.tag });
-    const open = await until('where it leads', () => phone.got.find((m) => m.t === 'open' && m.alert === push.message.notification.tag));
+    assert.ok(push.message.notification.navigate.startsWith(`${f.ready.appOrigin}/#/open/`));
+    const open = await tap(phone, push);
     assert.ok(open.need || open.job, kind);
   }
   assert.equal(service.received.length, 3);

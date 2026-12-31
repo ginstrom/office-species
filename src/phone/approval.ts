@@ -156,11 +156,12 @@ export function decide({ commands, now, id, digest, decision, ready }: {
   id: string; digest: string; decision: 'allow' | 'deny'; ready: boolean;
 }): boolean {
   if (decision === 'allow' && !ready) return false;
-  const { snapshot, offset } = commands.view();
+  const { link, can, snapshot, offset } = commands.view();
+  if (link !== 'connected' || !can.includes('approve')) return false;
   const held = snapshot?.approvals.find((a) => a.id === id);
   if (!held || held.action?.digest !== digest || held.until <= now() + offset) return false;
   if (decision === 'allow' && isPaused(snapshot!, held.agent)) return false;
-  return commands.send({ a: 'approve', approval: id, digest, decision }, id);
+  return commands.send({ a: 'approve', approval: id, digest, decision, until: held.until }, id);
 }
 
 /**

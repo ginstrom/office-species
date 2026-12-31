@@ -5,7 +5,7 @@
 
 const crypto = require('node:crypto');
 const https = require('node:https');
-const loadTs = require('../../test/load-ts.cjs');
+const loopback = require('./loopback-cert.cjs');
 
 const b64 = (bytes) => Buffer.from(bytes).toString('base64url');
 
@@ -28,15 +28,13 @@ function toStandIn(url, send) {
 /** `onPush` is told of each request as it arrives. */
 async function createPushService({ onPush } = {}) {
   const http_ece = require('http_ece');
-  const { makeChain } = loadTs('src/main/phone/cert.ts');
-  const made = await makeChain('127.0.0.1', Date.now());
   /** By the endpoint's path. */
   const phones = new Map();
   const received = [];
   /** What the next requests are answered with, then 201 again. */
   const answers = [];
 
-  const server = https.createServer({ cert: made.server + made.intermediate, key: made.serverKey }, (req, res) => {
+  const server = https.createServer(loopback, (req, res) => {
     const parts = [];
     req.on('data', (part) => parts.push(part));
     req.on('end', () => {

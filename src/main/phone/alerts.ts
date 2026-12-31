@@ -14,7 +14,10 @@
  * Electron free: the office, the clock and the sender are handed in.
  */
 import { createECDH, createHash, randomBytes } from 'node:crypto';
+import * as dns from 'node:dns';
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
+import { Agent as HttpsAgent } from 'node:https';
+import { isIP } from 'node:net';
 import { join } from 'node:path';
 import type { Need } from '../../shared/attention';
 import type { Job } from '../../shared/jobs';
@@ -35,6 +38,8 @@ export interface AlertOutbox {
   test(device: string, alertId: string): Promise<boolean>;
   /** Are decision alerts on and working? */
   canReach(device: string): boolean;
+  /** The folder is about to go: drops what is in memory, and never writes again, whatever a send still answers. */
+  close(): void;
 }
 
 /** web-push's `sendNotification`, as far as it is used. */
@@ -44,6 +49,7 @@ export type SendPush = (
   options: {
     vapidDetails: { subject: string; publicKey: string; privateKey: string };
     TTL: number; urgency: 'normal' | 'high'; topic: string; timeout: number;
+    agent?: HttpsAgent;
   }
 ) => Promise<unknown>;
 
@@ -93,6 +99,136 @@ export function pushEndpointAllowed(endpoint: string): boolean {
   const host = url.hostname;
   return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
     (host === 'fcm.googleapis.com' || host === 'web.push.apple.com' || host.endsWith('.web.push.apple.com'));
+}
+
+function isDisallowedIPv4(octets: readonly number[]): boolean {
+  const [a, b, c] = octets;
+  if (a === 0) return true; // 0.0.0.0/8
+  if (a === 10) return true; // 10.0.0.0/8
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
+  if (a === 127) return true; // 127.0.0.0/8 loopback
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+  if (a === 192 && b === 0 && c === 0) return true; // 192.0.0.0/24
+  if (a === 192 && b === 0 && c === 2) return true; // 192.0.2.0/24 TEST-NET-1
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15
+  if (a === 198 && b === 51 && c === 100) return true; // 198.51.100.0/24 TEST-NET-2
+  if (a === 203 && b === 0 && c === 113) return true; // 203.0.113.0/24 TEST-NET-3
+  if (a >= 224) return true; // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved/broadcast
+  return false;
+}
+
+function expandIPv6Words(raw: string): number[] | null {
+  const zone = raw.indexOf('%');
+  const clean = zone >= 0 ? raw.slice(0, zone) : raw;
+  const halves = clean.split('::');
+  if (halves.length > 2) return null;
+  const parseSide = (part: string): number[] | null => {
+    if (!part) return [];
+    const tokens = part.split(':');
+    const words: number[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok.includes('.')) {
+        if (i !== tokens.length - 1) return null;
+        const octets = tok.split('.').map(Number);
+        if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+        words.push((octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]);
+      } else {
+        if (!/^[0-9a-fA-F]{1,4}$/.test(tok)) return null;
+        words.push(parseInt(tok, 16));
+      }
+    }
+    return words;
+  };
+  const left = parseSide(halves[0]);
+  const right = halves.length === 2 ? parseSide(halves[1]) : [];
+  if (!left || !right) return null;
+  if (halves.length === 1) return left.length === 8 ? left : null;
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+/** True for loopback, private, link-local, CGNAT, ULA, multicast, or unspecified IPs. */
+export function isPrivateOrLocalIp(ip: string): boolean {
+  const bare = ip.startsWith('[') && ip.endsWith(']') ? ip.slice(1, -1) : ip;
+  const kind = isIP(bare);
+  if (kind === 4) {
+    return isDisallowedIPv4(bare.split('.').map(Number));
+  }
+  if (kind === 6) {
+    const words = expandIPv6Words(bare);
+    if (!words) return true;
+    const allZero = words.every((w) => w === 0);
+    if (allZero) return true; // ::
+    if (words.slice(0, 7).every((w) => w === 0) && words[7] === 1) return true; // ::1
+    // IPv4-mapped ::ffff:0:0/96 or IPv4-compatible ::0:0/96
+    if (words.slice(0, 5).every((w) => w === 0) && (words[5] === 0xffff || words[5] === 0)) {
+      return isDisallowedIPv4([words[6] >> 8, words[6] & 0xff, words[7] >> 8, words[7] & 0xff]);
+    }
+    if ((words[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+    if ((words[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((words[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+    if (words[0] === 0x0100 && words[1] === 0 && words[2] === 0 && words[3] === 0) return true; // 100::/64 discard
+    if (words[0] === 0x2001 && words[1] === 0x0db8) return true; // 2001:db8::/32 docs
+    return false;
+  }
+  return true;
+}
+
+type LookupFn = (
+  hostname: string,
+  options: dns.LookupAllOptions | dns.LookupOptions,
+  callback: (err: NodeJS.ErrnoException | null, address: string | dns.LookupAddress[], family?: number) => void
+) => void;
+
+/**
+ * Wraps `web-push.sendNotification` so every send validates the endpoint allowlist
+ * and rejects any DNS resolution to private or local IP addresses before connecting.
+ */
+export function createSafePushSend(sendImpl: SendPush, deps?: { lookup?: LookupFn }): SendPush {
+  const resolveHost: LookupFn = deps?.lookup ?? (dns.lookup as unknown as LookupFn);
+  const agent = new HttpsAgent({
+    lookup(hostname, options, callback) {
+      const done = (typeof options === 'function' ? options : callback) as (
+        err: NodeJS.ErrnoException | null,
+        address: string | dns.LookupAddress[],
+        family?: number
+      ) => void;
+      const opts = typeof options === 'object' && options !== null ? options : {};
+      resolveHost(hostname, { ...opts, all: true }, (err, result) => {
+        if (err) return done(err, '');
+        const list = Array.isArray(result) ? result : [];
+        if (list.length === 0 || list.some((entry) => isPrivateOrLocalIp(entry.address))) {
+          return done(new Error('Push destination resolved to a disallowed IP address'), '');
+        }
+        if ((opts as dns.LookupAllOptions).all) {
+          return done(null, list);
+        }
+        return done(null, list[0].address, list[0].family);
+      });
+    }
+  });
+  return (subscription, payload, options) => {
+    if (!pushEndpointAllowed(subscription.endpoint)) {
+      return Promise.reject(new Error('Push endpoint not allowed'));
+    }
+    return sendImpl(subscription, payload, { ...options, agent });
+  };
+}
+
+function normalizePwaOrigin(raw: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    const isLocalhost = url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost');
+    if (url.protocol !== 'https:' && !isLocalhost) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
 }
 
 /** A P-256 pair for VAPID, in the form web-push takes. */
@@ -170,6 +306,7 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
   /** Alerts being sent now. */
   const sending = new Set<string>();
   let box: Outbox | null = null;
+  let closed = false;
   /** What the file holds. */
   let saved = '';
   let deskUnknown = false;
@@ -203,6 +340,7 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
 
   /** False: it is not on disk, so nothing may be sent. */
   function save(): boolean {
+    if (closed) return false;
     const text = JSON.stringify(load());
     if (text === saved) return true;
     // Nothing to keep, and nothing kept before.
@@ -313,9 +451,9 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
     const [first] = rows;
     const phone = deps.store.get(first.device);
     const keys = deps.store.keys().push;
-    const origin = deps.origin();
+    const origin = normalizePwaOrigin(deps.origin());
     const subscription = phone?.alerts.subscription;
-    if (!phone || !subscription?.endpoint || !subscription.keys || !keys || !origin) return;
+    if (!phone || !subscription?.endpoint || !pushEndpointAllowed(subscription.endpoint) || !subscription.keys || !keys || !origin) return;
     const tries = first.tries + 1;
     const since = first.first ?? at;
     const next = tries < TRIES_AT.length ? since + TRIES_AT[tries] : undefined;
@@ -353,6 +491,7 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
     const { statusCode: status, headers } = (error ?? {}) as { statusCode?: number; headers?: Record<string, string> };
     // Never the error itself: it names the subscription.
     log(`[phone] an alert could not be sent${status ? ` (${status})` : ''}`);
+    if (closed) return;
     if (status === 404 || status === 410) {
       for (const row of rows) row.state = 'done';
       const current = deps.store.get(phone.id);
@@ -375,7 +514,7 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
   async function test(device: string, id: string): Promise<boolean> {
     const phone = deps.store.get(device);
     const keys = deps.store.keys().push;
-    const origin = deps.origin();
+    const origin = normalizePwaOrigin(deps.origin());
     const subscription = phone?.alerts.subscription;
     if (!phone || !reachable(phone).length || !subscription?.endpoint || !subscription.keys || !keys || !origin) return false;
     const payload = JSON.stringify({
@@ -470,6 +609,10 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
     canReach(device) {
       const phone = deps.store.get(device);
       return !!phone && reachable(phone).includes('decision');
+    },
+    close() {
+      closed = true;
+      box = { on: {}, rows: [] };
     }
   };
 }

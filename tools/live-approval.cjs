@@ -1,11 +1,16 @@
 'use strict';
+// STOPPED: it doesn't run, not even with --dry-run or --start-only. Its phone still pairs with the messages that
+// were deleted with the local phone server. It must be converted to the relay before it can test approvals, and
+// that waits for the native phone apps, which will change pairing and approvals. It also needs a build with
+// REMOTE_APPROVALS on (src/main/phone/remoteApprovals.ts). What follows describes it as it was.
+//
 // The live approval check of phone-15 (PAID): the real app from out/, Claude Code and Codex on this computer's
 // logins with their cheapest models, and a small client as the phone, on loopback only. The office and the two
 // project folders are temporary. It waits until nobody is at the desk, then, with each engine: a request held and
 // allowed once, the same one asked again and denied, asked again and left to time out, and one more that a
 // person ends by coming back to the desk. Only that last one needs anybody: it says so, aloud.
 //
-//   npm run build && node tools/live-approval.cjs              costs money (stops at $1)
+//   npm run build && npm run build:phone && node tools/live-approval.cjs              costs money (stops at $1)
 //   node tools/live-approval.cjs --start-only                  starts both real engines up to their input boxes and
 //                                                              closes: no waiting, no request, stops at $0.05
 //   node tools/live-approval.cjs --timeouts-only               only the timeout and coming-back cases
@@ -17,6 +22,10 @@
 //   --cap <usd>     a lower cap (never above 1)
 //
 // The result goes to out/live-approval/<time>[-dry].md.
+
+// Before anything is loaded, so that no engine starts and nothing is spent. Remove it with the conversion.
+console.error('live-approval.cjs is stopped: it still pairs a phone the old way, without the relay. Convert it to the relay before using it to test approvals. No engine was started and nothing was spent.');
+process.exit(1);
 
 const assert = require('node:assert/strict');
 const { execFileSync, spawn, spawnSync } = require('node:child_process');
@@ -1103,7 +1112,7 @@ async function end(why, code) {
 }
 
 async function main() {
-  assert.ok(fs.existsSync(path.join(ROOT, 'out/main/index.js')) && fs.existsSync(path.join(ROOT, 'out/phone/index.html')), 'build the app first: npm run build');
+  assert.ok(fs.existsSync(path.join(ROOT, 'out/main/index.js')) && fs.existsSync(path.join(ROOT, 'out/phone/index.html')), 'build the app first: npm run build && npm run build:phone');
   assert.ok(CAP > 0, '--cap needs a number above 0');
   fs.mkdirSync(OUT, { recursive: true });
   for (const name of NAMES) result.versions[name] = DRY ? 'stand-in' : version(ENGINES[name].command);

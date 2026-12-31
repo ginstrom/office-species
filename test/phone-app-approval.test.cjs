@@ -94,7 +94,7 @@ const snapshot = {
 function phone(view = {}) {
   const env = { state: { device: 'd1', link: 'connected', can: ['command', 'approve'], offset: 0, snapshot, ...view }, sent: [], outcomes: new Set() };
   env.commands = new PhoneCommands({
-    connection: { view: () => env.state, subscribe: () => () => {}, onOutcome: (cb) => { env.outcomes.add(cb); return () => {}; },
+    connection: { view: () => env.state, pairing: () => (env.state.device === null ? null : { deviceId: env.state.device, devicePublicKey: 'key-1' }), subscribe: () => () => {}, onOutcome: (cb) => { env.outcomes.add(cb); return () => {}; },
       send: (m) => (env.sent.push(m), true), kept: () => [], keepOpen: async () => {} },
     now: () => 0, newId: () => `phone-command-${env.sent.length + 1}`
   });
@@ -108,7 +108,7 @@ test('a tap sends one answer with the digest that was shown, and the buttons sta
   assert.equal(env.tap('allow'), true);
   assert.equal(env.tap('allow'), false);
   await settled();
-  assert.deepEqual(env.sent.map((m) => m.do), [{ a: 'approve', approval: held.id, digest: 'DIGEST', decision: 'allow' }]);
+  assert.deepEqual(env.sent.map((m) => m.do), [{ a: 'approve', approval: held.id, digest: 'DIGEST', decision: 'allow', until: held.until }]);
   env.hear('acknowledged', { detail: { handed: true } });
   assert.equal(env.commands.busy({ a: 'approve', approval: held.id }), true);
   assert.equal(env.commands.latest({ a: 'approve', approval: held.id }).decision, 'allow');
@@ -181,7 +181,7 @@ function render(hash, view = {}, sent = []) {
   });
   const state = { ready: true, device: 'd1', name: 'Phone', storage: 'ok', link: 'connected', closed: null, lastContact: 0, snapshot, can: ['command', 'approve'], lang: 'en', offset: 0, pairing: null, ...view };
   const commands = new PhoneCommands({
-    connection: { view: () => state, subscribe: () => () => {}, onOutcome: () => () => {}, send: () => true, kept: () => sent, keepOpen: async () => {} },
+    connection: { view: () => state, pairing: () => (state.device === null ? null : { deviceId: state.device, devicePublicKey: 'key-1' }), subscribe: () => () => {}, onOutcome: () => () => {}, send: () => true, kept: () => sent, keepOpen: async () => {} },
     now: () => 0, newId: () => 'made-up-id'
   });
   return renderToStaticMarkup(React.createElement(App, { connection: { view: () => state, subscribe: () => () => {} }, commands }));
@@ -400,4 +400,51 @@ test('an action with a line too wide to be seen whole cannot be allowed', () => 
   assert.equal(gate.ready('one', 'page'), false);
   gate.fits(true);
   assert.equal(gate.ready('one', 'page'), true);
+});
+
+test('relay-10: decide() refuses stale, disconnected, unpermitted, and notification states even with a permissive commands stub', () => {
+  const makeStub = (viewOverride) => {
+    const sent = [];
+    return {
+      sent,
+      commands: {
+        view: () => ({ device: 'd1', link: 'connected', can: ['command', 'approve'], offset: 0, snapshot, ...viewOverride }),
+        send: (cmd) => (sent.push(cmd), true)
+      }
+    };
+  };
+
+  for (const [label, override] of [
+    ['offline', { link: 'offline' }],
+    ['connecting', { link: 'connecting' }],
+    ['desktop-unavailable', { link: 'desktop-unavailable' }],
+    ['missing approve grant', { can: ['command'] }],
+    ['read-only grant', { can: [] }],
+    ['sanitized action stripped', { snapshot: { ...snapshot, approvals: [{ ...held, action: undefined }] } }]
+  ]) {
+    const stub = makeStub(override);
+    assert.equal(decide({ commands: stub.commands, now: () => 0, id: held.id, digest: 'DIGEST', decision: 'allow', ready: true }), false, label);
+    assert.equal(decide({ commands: stub.commands, now: () => 0, id: held.id, digest: 'DIGEST', decision: 'deny', ready: false }), false, `${label} deny`);
+    assert.equal(stub.sent.length, 0, label);
+  }
+
+  // Notification open route while disconnected/stale shows no approval buttons and sends nothing
+  const notifHtml = render('#/open/alert-1', { link: 'connecting', can: [], snapshot: { ...snapshot, approvals: [{ ...held, action: undefined }] } });
+  assert.deepEqual(buttons(notifHtml), []);
+});
+
+test('relay-10: agent output on approval page renders strictly as text with zero HTML or markdown link injection', () => {
+  const xssCmd = 'echo "<img src=x onerror=alert(1)>" && [click](javascript:alert(1))';
+  const html = render(PAGE, holding({
+    action: {
+      digest: 'DIGEST',
+      cwd: '/tmp/<svg onload=alert(1)>',
+      reason: '<iframe src="javascript:alert(1)"></iframe> [md](https://evil.example)',
+      input: { command: xssCmd }
+    }
+  }));
+  assert.doesNotMatch(html, /<img\b|<svg\b|<iframe\b|href="javascript:/i);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(html, /&lt;svg onload=alert\(1\)&gt;/);
+  assert.match(html, /\[click\]\(javascript:alert\(1\)\)/);
 });

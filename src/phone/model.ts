@@ -89,8 +89,8 @@ export function questionOf(questions: readonly PhoneQuestion[], need: Need): Pho
   return found.find((q) => q.agent === need.agent) ?? (found.length === 1 ? found[0] : undefined);
 }
 
-/** May a code be used here? One used where the app can't stay would be wasted. */
-export const mayPair = ({ state }: ReturnType<PhonePlatform['install']>): boolean => state === 'ready' || state === 'optional';
+/** May a code be used here? Any supported phone browser (including iOS Safari before Add to Home Screen) can pair. */
+export const mayPair = ({ state }: ReturnType<PhonePlatform['install']>): boolean => state !== 'unsupported';
 
 /** What the app's icon should count, or null to leave it as it is. */
 export function badgeFor({ ready, device, link, snapshot }: PhoneView): number | null {
@@ -100,14 +100,15 @@ export function badgeFor({ ready, device, link, snapshot }: PhoneView): number |
 
 /**
  * Where a tapped alert leads: what still needs you, or else the job, which says
- * how it went. A thing with neither leads to the page that says it's gone.
+ * how it went, or that the office was too large to show it. A thing with neither
+ * leads to the page that says it's gone.
  * Nothing named (several things at once) leads home.
  */
-export function openTarget({ need, job }: Opened, { needs, jobs }: Pick<PhoneSnapshot, 'needs' | 'jobs'>): string {
+export function openTarget({ need, job }: Opened, { needs, jobs, office }: Pick<PhoneSnapshot, 'needs' | 'jobs' | 'office'>): string {
   const waiting = needs.find((n) => n.id === need);
   if (waiting?.approval) return hrefOf('approval', waiting.approval);
   if (waiting?.reply && waiting.job) return hrefOf('job', waiting.job);
   if (waiting) return waiting.kind === 'question' ? hrefOf('question', waiting.id) : waiting.agent ? hrefOf('agent', waiting.agent) : '#/';
-  if (job && (jobs.some((j) => j.id === job) || !need)) return hrefOf('job', job);
+  if (job && (jobs.some((j) => j.id === job) || !need || office.left)) return hrefOf('job', job);
   return need ? hrefOf('question', need) : '#/';
 }

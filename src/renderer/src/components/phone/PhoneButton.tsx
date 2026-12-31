@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { PhoneGlance, PhoneState } from '@shared/phoneDesk';
+import { hasProblem } from '@shared/phoneDesk';
 import { PHONE_LIMITS } from '@shared/phone/limits';
 import { PixelButton } from '../PixelButton';
 import { PixelPanel } from '../PixelPanel';
@@ -70,8 +71,8 @@ function PhoneList({ from, state, onState, onClose }: { from: DOMRect; state: Ph
   useEffect(() => { box.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus(); }, []);
   const [failed, setFailed] = useState<PhoneState['error']>(undefined);
   const problem = problemOf(failed ?? null, state);
-  const turnOn = async (address: string): Promise<void> => {
-    const answer = await window.cth.phoneTurnOn({ address });
+  const turnOn = async (): Promise<void> => {
+    const answer = await window.cth.phoneEnable();
     setFailed(answer.error);
     onState(answer.state);
   };
@@ -84,10 +85,11 @@ function PhoneList({ from, state, onState, onClose }: { from: DOMRect; state: Ph
         <PixelPanel variant="dialog" noPadding>
           <div style={{ ...column, gap: 12, padding: 14 }}>
             {problem && <p role="alert" data-phone-error={problem} style={{ ...body, color: 'var(--cth-danger-700, #a4262c)' }}>{t(`settings.phone.error.${problem}`)}</p>}
-            {!state.on && state.address && state.phones.length > 0 && (
+            {!problem && hasProblem(state) && <p role="status" style={body}>{t(`settings.phone.relayStatus.${state.relayStatus}`)}</p>}
+            {!state.on && state.phones.length > 0 && (
               <div style={{ ...column, alignItems: 'flex-start' }}>
                 <p style={body}>{t('phoneButton.off')}</p>
-                <PixelButton size="sm" onClick={() => { void turnOn(state.address as string); }}>{t('phoneButton.turnOn')}</PixelButton>
+                <PixelButton size="sm" onClick={() => { return turnOn(); }}>{t('phoneButton.turnOn')}</PixelButton>
               </div>
             )}
             {state.phones.map((p) => (

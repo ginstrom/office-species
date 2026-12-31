@@ -1,25 +1,29 @@
 'use strict';
-// The phone's side of alerts: the switches (src/phone/alerts.ts) on a made-up platform, the connection against
-// the fixture, where a tapped alert leads, and the service worker.
+// The phone's side of alerts: the switches (src/phone/alerts.ts) on a made-up platform, end-to-end
+// Web Push over the Cloudflare relay stand-in, where a tapped alert leads, and the service worker.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
-const { webcrypto, X509Certificate } = require('node:crypto');
+const { randomBytes } = require('node:crypto');
 const { setTimeout: wait } = require('node:timers/promises');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 const WebSocket = require('ws');
 const loadTs = require('./load-ts.cjs');
-const { createPushService } = require('../tools/phone-fixture/push.cjs');
+const { createPushService, toStandIn } = require('../tools/phone-fixture/push.cjs');
 
 const { PhoneAlerts } = loadTs('src/phone/alerts.ts');
-const { PhoneConnection } = loadTs('src/phone/connection.ts');
+const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
 const { openTarget } = loadTs('src/phone/model.ts');
 const { routeOf } = loadTs('src/phone/routes.ts');
+const { createAlertOutbox, makePushKeys, takeAlertMessage } = loadTs('src/main/phone/alerts.ts');
+const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
+const { createRelayClient } = loadTs('src/main/phone/relayClient.ts');
+const { createSessions } = loadTs('src/main/phone/sessions.ts');
+const { createKeyCipher } = loadTs('src/core/secrets.ts');
 
 const SUB = { endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: { p256dh: 'p', auth: 'a' } };
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -29,6 +33,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 function switches(over = {}) {
   let view = { link: 'idle', alerts: null };
   const listeners = new Set();
+  const replaced = new Set();
   const timers = new Map();
   let next = 0;
   const env = {
@@ -42,6 +47,8 @@ function switches(over = {}) {
       view = { ...view, ...changes };
       for (const cb of [...listeners]) cb();
     },
+    /** Paired with another computer in place of this one. */
+    replaced() { env.set({ link: 'connecting', alerts: null }); for (const cb of [...replaced]) cb(); },
     /** The office's `welcome`. */
     welcome(kinds = [], stopped = false) { env.set({ link: 'connected', alerts: { key: 'office-key', kinds, stopped } }); },
     timePasses() { for (const [id, cb] of [...timers]) if (timers.delete(id)) cb(); }
@@ -50,6 +57,7 @@ function switches(over = {}) {
     connection: {
       view: () => view,
       subscribe: (cb) => { listeners.add(cb); return () => listeners.delete(cb); },
+      onReplaced: (cb) => { replaced.add(cb); return () => replaced.delete(cb); },
       setAlerts: (kinds, subscription) => env.sent.push([kinds, subscription])
     },
     platform: env.platform,
@@ -256,6 +264,76 @@ test('forgetting the office drops the subscription, and a phone that can\'t stil
   await env.alerts.forget();
 });
 
+test('another computer in place of this one drops the subscription before alerts can be turned on for it', async () => {
+  for (const end of ['resolve', 'reject', 'throws', 'never']) {
+    const env = switches();
+    env.welcome(['decision']);
+    let finish;
+    env.unsubscribe = () => {
+      env.dropped++;
+      if (end === 'throws') throw new Error('x');
+      return new Promise((resolve, reject) => { finish = { resolve, reject }[end]; });
+    };
+    env.replaced();
+    assert.equal(env.dropped, 1, end);
+    env.welcome();
+    if (end !== 'throws') {
+      // One made now would be dropped with the old one.
+      env.alerts.set('delivery', true);
+      assert.deepEqual(env.asked, [], end);
+      if (finish) finish(new Error('x'));
+      else env.timePasses();
+    }
+    await tick();
+    await tick();
+    assert.equal(env.state().busy, false, end);
+    env.alerts.set('delivery', true);
+    await tick();
+    assert.deepEqual(env.sent, [[['delivery'], SUB]], end);
+  }
+});
+
+test('an answer to turning alerts on for the last computer isn\'t sent to the next', async () => {
+  let answer;
+  const env = switches({ askForAlerts: () => new Promise((resolve) => { answer = resolve; }) });
+  env.welcome();
+  env.alerts.set('decision', true);
+  env.replaced();
+  env.welcome();
+  answer({ ok: true, subscription: SUB });
+  await tick();
+  assert.deepEqual(env.sent, []);
+});
+
+test('alerts offer dismissal persists and resets on forget, and set() ignores offline clicks', async () => {
+  let stored;
+  const env = switches({
+    // extra deps wired via new PhoneAlerts directly
+  });
+  const prefsAlerts = new PhoneAlerts({
+    connection: {
+      view: () => ({ link: 'offline', alerts: { key: 'k', kinds: [], stopped: false } }),
+      subscribe: () => () => {},
+      onReplaced: () => () => {},
+      setAlerts: () => { env.sent.push('unexpected'); }
+    },
+    platform: env.platform,
+    clock: { setTimeout: () => 1, clearTimeout: () => {} },
+    visible: () => true,
+    clear: () => {},
+    unsubscribe: async () => {},
+    prefs: { get: () => stored, set: (v) => { stored = v; } }
+  });
+  prefsAlerts.set('decision', true);
+  assert.equal(env.sent.length, 0);
+  assert.equal(prefsAlerts.state().offerDismissed, false);
+  prefsAlerts.dismissOffer();
+  assert.equal(prefsAlerts.state().offerDismissed, true);
+  assert.equal(stored, false);
+  await prefsAlerts.forget();
+  assert.equal(prefsAlerts.state().offerDismissed, false);
+});
+
 // ── The browser's subscription ───────────────────────────────────────────────
 
 async function inBrowser(existingKey, run) {
@@ -313,7 +391,9 @@ test('the subscription can be dropped', async () => {
 
 // ── The connection ───────────────────────────────────────────────────────────
 
-async function until(what, check, ms = 30_000) {
+const PWA_ORIGIN = 'https://phone.officespecies.com';
+
+async function until(what, check, ms = 10_000) {
   const end = Date.now() + ms;
   for (;;) {
     const got = check();
@@ -323,81 +403,354 @@ async function until(what, check, ms = 30_000) {
   }
 }
 
-async function fixture(t, args) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-app-alerts-'));
-  const env = { ...process.env, TMPDIR: dir, HOME: dir, USERPROFILE: dir };
-  const child = spawn(process.execPath, [path.resolve(__dirname, '../tools/phone-fixture/serve.cjs'),
-    '--address', '127.0.0.1', '--port', '0', '--control', '0', '--auto-pair', ...args], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
-  let out = '';
-  child.stdout.on('data', (d) => { out += d; });
-  child.stderr.resume();
-  const exit = new Promise((resolve) => child.on('exit', resolve));
-  t.after(async () => {
-    child.kill('SIGTERM');
-    await exit;
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
-  });
-  await until('ready', () => out.includes('\n'), 60_000);
-  const ready = JSON.parse(out.split('\n')[0]);
-  const run = async (what, more = {}) => {
-    const body = await (await fetch(ready.control, { method: 'POST', body: JSON.stringify({ do: what, ...more }) })).json();
-    assert.ok(body.ok, `${what}: ${body.error}`);
+function memoryStorage() {
+  let pairing = null;
+  let view = null;
+  let open = null;
+  let prefs = {};
+  return {
+    peek: () => ({ pairing, view, open, prefs }),
+    async load() {
+      if (!pairing) return null;
+      return {
+        pairing: structuredClone(pairing),
+        ...(view ? { view: structuredClone(view) } : {}),
+        ...(open ? { open: structuredClone(open) } : {})
+      };
+    },
+    async save(next) {
+      pairing = structuredClone(next);
+      view = null;
+      open = null;
+      delete prefs.alertsOptIn;
+    },
+    async keep(deviceId, nextView) {
+      if (pairing?.deviceId === deviceId) view = structuredClone(nextView);
+    },
+    async spendTicket(deviceId) {
+      if (pairing?.deviceId !== deviceId) return;
+      delete pairing.channelTicket;
+      delete pairing.channelTicketExpiresAt;
+    },
+    async keepOpen(deviceId, nextOpen) {
+      if (pairing?.deviceId === deviceId) open = structuredClone(nextOpen);
+    },
+    async forget(deviceId) {
+      if (deviceId !== undefined && pairing && pairing.deviceId !== deviceId) return false;
+      pairing = null;
+      view = null;
+      open = null;
+      delete prefs.alertsOptIn;
+      return true;
+    },
+    async loadPrefs() { return structuredClone(prefs); },
+    async savePrefs(patch) { prefs = { ...prefs, ...patch }; }
   };
-  return { ready, do: run, ca: new X509Certificate(fs.readFileSync(ready.rootFile)).toString(), origin: new URL(ready.url).origin };
 }
 
-test('a phone turns alerts on, hears it from the office, and a tapped alert is looked up once it connects', async (t) => {
+function relayPhoneHarness(t, relayOrigin, { pushService, kind = 'android', platformOver = {}, unsubscribe } = {}) {
+  const sockets = [];
+  const storage = memoryStorage();
+  const sentFrames = [];
+  const cleared = [];
+  const trackedFetch = async (url, init = {}) => {
+    const headers = new Headers(init.headers ?? {});
+    headers.set('Origin', PWA_ORIGIN);
+    return fetch(url, { ...init, headers });
+  };
+  const socket = (url, protocols) => {
+    const ws = new WebSocket(url, protocols, { headers: { Origin: PWA_ORIGIN } });
+    const link = {
+      binaryType: 'arraybuffer',
+      get protocol() { return ws.protocol; },
+      send(data) {
+        sentFrames.push(data);
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(data, { binary: typeof data !== 'string' });
+        }
+      },
+      close(code, reason) {
+        try {
+          if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+            ws.close(code, reason);
+          }
+        } catch { /* ignore */ }
+      },
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null
+    };
+    ws.on('open', () => link.onopen?.());
+    ws.on('message', (data, isBinary) => {
+      link.onmessage?.({ data: isBinary ? new Uint8Array(data) : data.toString('utf8') });
+    });
+    ws.on('close', (code, reason) => link.onclose?.({ code, reason: reason?.toString('utf8') }));
+    ws.on('error', (err) => link.onerror?.(err));
+    sockets.push(ws);
+    return link;
+  };
+  const connection = new PhoneConnection({
+    socket,
+    fetch: trackedFetch,
+    clock: { now: Date.now, setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; }, clearTimeout },
+    storage,
+    origin: PWA_ORIGIN,
+    relayOrigin,
+    kind,
+    defaultLang: 'en',
+    random: () => 0.5,
+    isOnline: () => true,
+    reload: { once: () => false, done() {} }
+  });
+  let dropped = 0;
+  let sub = pushService.subscription(kind === 'ios' ? 'web.push.apple.com' : 'fcm.googleapis.com');
+  const alerts = new PhoneAlerts({
+    connection,
+    platform: {
+      askForAlerts: async () => ({ ok: true, subscription: sub }),
+      currentSubscription: async () => sub,
+      ...platformOver
+    },
+    clock: { setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; }, clearTimeout },
+    visible: () => true,
+    clear: () => cleared.push(Date.now()),
+    unsubscribe: () => { dropped++; return (unsubscribe ?? (async () => { sub = null; }))(); }
+  });
+  t.after(() => {
+    connection.stop();
+    for (const ws of sockets) ws.terminate();
+  });
+  return {
+    connection,
+    alerts,
+    storage,
+    sentFrames,
+    cleared,
+    sub: () => sub,
+    dropped: () => dropped,
+    async pairFromUrl(url) {
+      const cap = captureAndStripInvitation(url, () => {});
+      assert.equal(cap.error, null);
+      await connection.start({ invitation: cap.invitation, invitationError: null });
+      connection.confirmConnect();
+      return until('phone check code', () => (connection.view().pairing?.step === 'check' ? connection.view().pairing.check : null));
+    }
+  };
+}
+
+test('pairing with another computer unsubscribes from the first one\'s alerts, and goes on if that fails', async (t) => {
   const service = await createPushService();
   t.after(() => service.close());
-  const f = await fixture(t, ['--lang', 'en', '--push-to', service.url]);
-  const timers = new Map();
-  const sent = [];
-  let next = 0;
-  let saved = null;
-  const sockets = [];
-  const connection = new PhoneConnection({
-    origin: f.origin, kind: 'other', subtle: webcrypto.subtle, reload: { once: () => false, done() {} },
-    clock: { now: Date.now, setTimeout: (cb, ms) => { timers.set(++next, { cb, ms }); return next; }, clearTimeout: (id) => timers.delete(id) },
-    storage: { load: async () => saved, save: async (s) => { saved = s; }, keep: async () => {}, forget: async () => true },
-    socket: (url) => {
-      const ws = new WebSocket(url, { ca: f.ca, origin: f.origin });
-      const link = { send: (s) => { sent.push(JSON.parse(s)); ws.send(s); }, close: () => ws.close(), onmessage: null, onclose: null };
-      ws.on('message', (data) => link.onmessage?.({ data: data.toString() }));
-      ws.on('error', () => {});
-      ws.on('close', () => link.onclose?.());
-      sockets.push(ws);
-      return link;
-    }
+  const { startStandinRelay } = await import('../relay/local/standin.mjs');
+  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN });
+  t.after(() => relay.close());
+
+  const desktop = async (name) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-app-replace-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+    const key = createKeyCipher(randomBytes(32));
+    const store = createDeviceStore({ dir, cipher: () => key, now: Date.now, log: () => {} });
+    store.setKeys({ push: makePushKeys() });
+    const sessions = createSessions({
+      store, office: () => name, run: 'run-1', origin: () => PWA_ORIGIN, lang: () => 'en',
+      snapshotFor: () => ({ n: 1, snapshot: { office: { name, lang: 'en' }, people: 0, needs: [], questions: [], approvals: [], jobs: [], agents: [], controls: [], features: { claude: null, codex: null } } }),
+      now: Date.now, log: () => {}
+    });
+    t.after(sessions.attach());
+    const client = createRelayClient({ store, sessions, pingIntervalMs: 0, now: Date.now, log: () => {} });
+    t.after(() => client.stop('quit'));
+    assert.equal((await client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN })).ok, true);
+    await client.start();
+    await until('desktop connected', () => client.status() === 'connected');
+    return {
+      async pair(phone) {
+        const { url } = await client.createInvitation('en');
+        await phone.pairFromUrl(url);
+        store.confirm((await until('waiting', () => store.waiting())).request, 'Phone');
+        await until(`connected to ${name}`, () => phone.connection.view().link === 'connected' && phone.connection.view().snapshot?.office.name === name);
+      }
+    };
+  };
+  const a = await desktop('office-a');
+  const b = await desktop('office-b');
+  for (const unsubscribe of [undefined, async () => { throw new Error('x'); }, () => { throw new Error('x'); }]) {
+    const phone = relayPhoneHarness(t, relay.relayOrigin, { pushService: service, unsubscribe });
+    await a.pair(phone);
+    assert.equal(phone.dropped(), 0, 'a first pairing replaces nothing');
+    await b.pair(phone);
+    assert.equal(phone.dropped(), 1);
+    if (!unsubscribe) assert.equal(phone.sub(), null);
+  }
+});
+
+test('relay Web Push flow: encrypted subscription exchange, fixed PWA origin, stale alert, removal stop, and iOS replace flow', async (t) => {
+  const service = await createPushService();
+  t.after(() => service.close());
+  const webpush = await import('web-push');
+  const { startStandinRelay } = await import('../relay/local/standin.mjs');
+  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN });
+  t.after(() => relay.close());
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-app-alerts-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+
+  let nowMs = Date.now();
+  const key = createKeyCipher(randomBytes(32));
+  const store = createDeviceStore({ dir, cipher: () => key, now: () => nowMs, log: () => {} });
+  store.setKeys({ push: makePushKeys() });
+
+  const needs = [];
+  const snapshot = () => ({
+    office: { name: 'Relay Office', lang: 'en' },
+    people: needs.length,
+    needs: structuredClone(needs),
+    questions: needs.map((n) => ({ taskId: n.question.taskId, ref: n.question.ref, card: 'Auth', q: n.question.ref.q, earlier: [] })),
+    approvals: [],
+    jobs: [{ id: 'job-1', title: 'Fix bug', state: 'delivered', stage: 'delivered', openedAt: '2026-12-31T00:00:00Z', closedAt: '2026-12-31T00:05:00Z', pieces: [], events: [] }],
+    agents: [{ id: 'bear', name: 'Bear', character: 'bear', title: 'Boss', engine: 'claude', state: 'idle', bear: true, start: 's0' }],
+    controls: [],
+    features: { claude: null, codex: null }
   });
-  t.after(() => { connection.stop(); for (const ws of sockets) ws.terminate(); });
-  await connection.start();
-  await connection.pair(f.ready.code);
-  await until('connected', () => connection.view().link === 'connected');
-  assert.deepEqual(connection.view().alerts.kinds, []);
 
-  connection.setAlerts(['decision'], service.subscription());
-  await until('on', () => connection.view().alerts.kinds.length === 1);
-  // With the app in front there would be none.
-  connection.front(false);
-  await f.do('alert', { kind: 'decision' });
-  const push = await until('a push', () => service.received[0]);
-  const alert = push.message.notification.tag;
+  let sessions;
+  const outbox = createAlertOutbox({
+    dir,
+    store,
+    needs: () => needs,
+    jobs: () => [],
+    people: () => needs.length,
+    front: (device) => sessions.list().some((s) => s.device === device && s.front()),
+    desk: () => ({ locked: true, idleMs: 600_000 }),
+    origin: () => PWA_ORIGIN,
+    lang: () => 'en',
+    text: (k) => (k === 'alerts.decision' ? 'Someone needs an answer' : k),
+    send: toStandIn(service.url, webpush.sendNotification),
+    now: () => nowMs,
+    log: () => {}
+  });
 
-  // Tapped: the app comes to the front. Asked for while cut off, it goes once the office is there.
-  connection.front(true);
-  connection.offline();
-  connection.openAlert(alert);
-  assert.equal(connection.view().opened, null);
-  connection.online();
-  const opened = await until('where it leads', () => connection.view().opened);
-  assert.equal(opened.alert, alert);
-  assert.ok(opened.need);
-  assert.match(openTarget(opened, connection.view().snapshot), /^#\/question\//);
+  sessions = createSessions({
+    store,
+    office: () => 'office-1',
+    run: 'run-1',
+    origin: () => PWA_ORIGIN,
+    lang: () => 'en',
+    snapshotFor: () => ({ n: 1, snapshot: snapshot() }),
+    now: () => nowMs,
+    log: () => {}
+  });
+  const detachSessions = sessions.attach();
+  t.after(() => detachSessions());
+  sessions.onMessage((s, m) => {
+    if (m.t === 'alerts' || m.t === 'opened') takeAlertMessage({ store, outbox }, s, m);
+  });
 
-  // Each beat, an app in front says so again, or the office stops believing it.
-  const fronts = () => sent.filter((m) => m.t === 'front' && m.visible).length;
-  const before = fronts();
-  await until('a beat', () => fronts() > before, 40_000);
+  const client = createRelayClient({ store, sessions, pingIntervalMs: 0, now: () => nowMs, log: () => {} });
+  t.after(() => client.stop('quit'));
+  const reg = await client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  assert.equal(reg.ok, true);
+  await client.start();
+  await until('desktop connected to relay', () => client.status() === 'connected');
+
+  // 1. Android / capable PWA pairs, enables decision alerts inside Noise, and receives Web Push when backgrounded.
+  const android = relayPhoneHarness(t, relay.relayOrigin, { kind: 'android', pushService: service });
+  const inv1 = await client.createInvitation('en');
+  assert.equal(inv1.ok, true);
+  await android.pairFromUrl(inv1.url);
+  const w1 = await until('android waiting', () => store.waiting());
+  const d1 = store.confirm(w1.request, 'Pixel 9');
+  assert.ok(d1);
+  await until('android connected', () => android.connection.view().link === 'connected');
+  assert.deepEqual(android.connection.view().alerts.kinds, []);
+
+  android.alerts.set('decision', true);
+  await until('alerts enabled in welcome', () => android.connection.view().alerts.kinds.includes('decision'));
+
+  // Background phone & trigger a need (contains secret words that must NOT leak into push payload).
+  android.connection.front(false);
+  await until('desktop sees front=false', () => sessions.list().some((s) => s.device === d1.id && !s.front()));
+
+  needs.push({
+    id: 'need-1',
+    kind: 'question',
+    agent: 'bear',
+    job: 'job-1',
+    since: nowMs,
+    question: { taskId: 't-1', ref: { q: 'SECRET_TOKEN_WORDS', askedAt: '2026-12-31T00:00:00Z', nth: 0 } }
+  });
+  outbox.check();
+  await outbox.tick(nowMs);
+  const push1 = await until('push delivered', () => service.received[0]);
+  const alertId = push1.message.notification.tag;
+  assert.equal(push1.message.notification.body, 'Someone needs an answer');
+  assert.equal(push1.message.notification.navigate, `${PWA_ORIGIN}/#/open/${alertId}`);
+  assert.equal(JSON.stringify(push1.message).includes('SECRET_TOKEN_WORDS'), false);
+
+  // 2. Stale alert: desktop answers the need before the user taps the notification.
+  needs.length = 0;
+  outbox.check();
+  android.connection.openAlert(alertId);
+  android.connection.front(true);
+  const opened = await until('opened resolved on reconnect', () => android.connection.view().opened);
+  assert.equal(opened.alert, alertId);
+  assert.equal(openTarget(opened, android.connection.view().snapshot), '#/job/job-1');
+  assert.equal(android.connection.view().snapshot.needs.length, 0);
+
+  // 3. Removing the phone on desktop stops all further push alerts immediately.
+  store.remove(d1.id);
+  outbox.dropDevice(d1.id);
+  await until('android removed', () => android.connection.view().link === 'removed');
+  assert.equal(android.storage.peek().pairing, null);
+  needs.push({
+    id: 'need-2',
+    kind: 'question',
+    agent: 'bear',
+    job: 'job-1',
+    since: nowMs + 1000,
+    question: { taskId: 't-2', ref: { q: 'Another question', askedAt: '2026-12-31T00:01:00Z', nth: 0 } }
+  });
+  outbox.check();
+  await outbox.tick(nowMs + 1000);
+  assert.equal(service.received.length, 1, 'removed phone receives no further pushes');
+  needs.length = 0;
+
+  // 4. iPhone Safari -> Add to Home Screen -> fresh scan inside installed app -> Replace existing phone.
+  const safari = relayPhoneHarness(t, relay.relayOrigin, { kind: 'ios', pushService: service });
+  const inv2 = await client.createInvitation('en');
+  await safari.pairFromUrl(inv2.url);
+  const w2 = await until('safari waiting', () => store.waiting());
+  const d2 = store.confirm(w2.request, 'iPhone (Safari)');
+  assert.ok(d2);
+  await until('safari connected', () => safari.connection.view().link === 'connected');
+
+  const homeApp = relayPhoneHarness(t, relay.relayOrigin, { kind: 'ios', pushService: service });
+  const inv3 = await client.createInvitation('en');
+  await homeApp.pairFromUrl(inv3.url);
+  const w3 = await until('home app waiting', () => store.waiting());
+  const d3 = store.confirm(w3.request, 'iPhone', { replaceId: d2.id });
+  assert.ok(d3);
+  assert.equal(store.get(d2.id), undefined, 'Safari identity revoked on replace');
+  await until('safari disconnected on replace', () => safari.connection.view().link === 'removed');
+  await until('home app connected', () => homeApp.connection.view().link === 'connected');
+
+  homeApp.alerts.set('decision', true);
+  await until('home app alerts enabled', () => homeApp.connection.view().alerts.kinds.includes('decision'));
+  homeApp.connection.front(false);
+  await until('desktop sees home app front=false', () => sessions.list().some((s) => s.device === d3.id && !s.front()));
+
+  needs.push({
+    id: 'need-3',
+    kind: 'question',
+    agent: 'bear',
+    job: 'job-1',
+    since: nowMs + 2000,
+    question: { taskId: 't-3', ref: { q: 'Question for installed app', askedAt: '2026-12-31T00:02:00Z', nth: 0 } }
+  });
+  outbox.check();
+  await outbox.tick(nowMs + 2000);
+  await until('push delivered to installed Home Screen app only', () => service.received.length === 2);
+  assert.ok(homeApp.sub().endpoint.endsWith(service.received[1].path));
 });
 
 // ── Where a tapped alert leads ───────────────────────────────────────────────
@@ -409,6 +762,7 @@ test('the address of an alert', () => {
 
 test('an alert opens what it was about, or the page that says it is over', () => {
   const snapshot = {
+    office: { name: 'Mac', lang: 'en' },
     needs: [
       { id: 'need-q', kind: 'question' }, { id: 'need-t', kind: 'terminal', agent: 'pig' }, { id: 'need-h', kind: 'held', agent: 'a b' }
     ],
@@ -423,17 +777,21 @@ test('an alert opens what it was about, or the page that says it is over', () =>
   assert.equal(to({ need: 'need-gone', job: 'job-1' }), '#/job/job-1');
   assert.equal(to({ need: 'need-gone' }), '#/question/need-gone');
   assert.equal(to({ job: 'job-gone' }), '#/job/job-gone');
+  // The office was too large to show every job: the job's page says so.
+  const shortened = { ...snapshot, office: { name: 'Mac', lang: 'en', left: 3 } };
+  assert.equal(openTarget({ alert: 'x', need: 'need-gone', job: 'job-gone' }, shortened), '#/job/job-gone');
+  assert.equal(openTarget({ alert: 'x', need: 'need-gone', job: 'job-gone' }, snapshot), '#/question/need-gone');
   assert.equal(to({}), '#/');
 });
 
 // ── The page ─────────────────────────────────────────────────────────────────
 
-test('the settings show a switch for each kind, what went wrong, and the steps for it', () => {
+test('the settings show a switch for each kind, what went wrong, the steps for it, and iOS Add-to-Home-Screen guidance', () => {
   const words = { t: (key) => key, i18n: { language: 'en' } };
   const { Settings } = loadTs('src/phone/screens/Settings.tsx', { 'react-i18next': { useTranslation: () => words }, '../text': { Said: () => null } });
   const view = { name: 'Phone', can: [], link: 'connected', alerts: { key: 'k', kinds: ['decision'], stopped: false } };
-  const render = (state, kind = 'android') => renderToStaticMarkup(React.createElement(Settings, {
-    view, kind, forget() {}, alerts: { state: () => state, subscribe: () => () => {}, set() {} }
+  const render = (state, kind = 'android', install) => renderToStaticMarkup(React.createElement(Settings, {
+    view, kind, install, forget() {}, alerts: { state: () => state, subscribe: () => () => {}, set() {} }
   }));
   const page = render({ busy: false, on: ['decision'], stopped: false, problem: null });
   assert.equal(page.match(/role="switch"/g).length, 3);
@@ -448,6 +806,17 @@ test('the settings show a switch for each kind, what went wrong, and the steps f
   assert.match(render(on), /phone\.alerts\.androidOff/);
   assert.doesNotMatch(render({ ...on, on: [] }), /androidOff/);
   assert.doesNotMatch(render(on, 'ios'), /androidOff/);
+
+  // Non-standalone iOS Safari explains Add to Home Screen before requesting notification permission.
+  const safari = render(
+    { busy: false, on: [], stopped: false, problem: null },
+    'ios',
+    { state: 'needs-install', steps: ['ios.home', 'ios.open', 'ios.scan'] }
+  );
+  assert.match(safari, /phone\.alerts\.iosInstallTitle/);
+  assert.match(safari, /phone\.alerts\.iosInstallBody/);
+  assert.match(safari, /native\.phone\.steps\.ios\.home/);
+  assert.equal(safari.match(/role="switch"/g), null);
 });
 
 // ── The service worker ───────────────────────────────────────────────────────

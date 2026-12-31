@@ -27,6 +27,8 @@ export interface CommandRow {
   mail?: string;
   /** Which question it answers, as a hash: the question's own words stay out. */
   asked?: string;
+  /** SHA-256 hex digest of canonical command fields (`X8`); never stores raw text. */
+  payloadHash?: string;
 }
 
 const DAY = 86_400_000;
@@ -44,6 +46,20 @@ export interface CommandRecord {
   all(): IterableIterator<CommandRow>;
   /** Nothing is written after this. */
   close(): void;
+}
+
+/**
+ * The rows the record shows, the newest first. Refused ones have their own limit,
+ * so that a phone that isn't allowed can't push out what was really done.
+ */
+export function recordRows(rows: Iterable<CommandRow>, now: number): CommandRow[] {
+  const since = now - PHONE_LIMITS.recordDays * DAY;
+  let others = 0;
+  let refused = 0;
+  return [...rows]
+    .filter((row) => row.a !== undefined && row.at > since)
+    .sort((a, b) => b.at - a.at)
+    .filter((row) => (row.stage === 'refused' ? ++refused <= PHONE_LIMITS.recordRefusedMax : ++others <= PHONE_LIMITS.recordMax));
 }
 
 const lines = (rows: Iterable<CommandRow>): string => [...rows].map((row) => `${JSON.stringify(row)}\n`).join('');
@@ -81,7 +97,7 @@ const FIELDS: Record<keyof CommandRow, (v: unknown) => boolean> = {
   by: optional(oneOf<'desktop' | 'phone'>({ desktop: true, phone: true })),
   decision: optional(oneOf<'allow' | 'deny'>({ allow: true, deny: true })),
   handed: optional((v) => typeof v === 'boolean'),
-  tool: optional(text), digest: optional(text), on: optional(text), byAt: optional(text), mail: optional(text), asked: optional(text)
+  tool: optional(text), digest: optional(text), on: optional(text), byAt: optional(text), mail: optional(text), asked: optional(text), payloadHash: optional(text)
 };
 
 const isRow = (row: unknown): row is CommandRow =>
@@ -120,9 +136,11 @@ export function createCommandRecord({ file, now, log }: { file: string; now: () 
     }
     if (damaged) setAside(copyFileSync);
 
-    // IDs are kept for a day however many there are, and the record for 30 days up to its limit.
+    // IDs are kept for a day however many there are, and the newest for 30 days up to a limit,
+    // so that none runs twice. What the record shows is kept as well.
+    const shown = new Set(recordRows(rows.values(), now()));
     const newest = [...rows.values()].sort((a, b) => b.at - a.at);
-    const kept = newest.filter((row, i) => now() - row.at < DAY || (i < PHONE_LIMITS.recordMax && now() - row.at < PHONE_LIMITS.recordDays * DAY));
+    const kept = newest.filter((row, i) => shown.has(row) || now() - row.at < DAY || (i < PHONE_LIMITS.recordMax && now() - row.at < PHONE_LIMITS.recordDays * DAY));
     rows.clear();
     for (const row of kept.reverse()) {
       if (row.stage === 'acknowledged') row.stage = 'unknown';

@@ -64,7 +64,9 @@ import { BackgroundTray } from './backgroundTray';
 import { startAttention } from './attention';
 import { startApprovals } from './approvalDesk';
 import { hooksApprovals } from '../core/permissionHook';
+import { createSafePushSend } from './phone/alerts';
 import { createPhone } from './phone';
+import { phoneOrigins } from './phone/origins';
 import * as webpush from 'web-push';
 import { canHide, closeChoice, type CloseIntent, type CloseRequest } from '../shared/closeChoice';
 import { initialWindowVisibility, nextWindowVisibility, windowHidden, type WindowVisibility, type WindowVisibilityEvent } from './windowVisibility';
@@ -1728,10 +1730,9 @@ const engineFeaturesNow = (timeoutMs?: number) => probeEngineFeatures({
   find: (engine) => ptyManager.commandPath(providerPreset(engine).defaultCommand),
   env: ptyManager.childEnv(), cwd: homedir(), platform: process.platform, osVersion: process.getSystemVersion(), timeoutMs
 });
-/** Phone access (main/phone): off until turned on in Settings, and then only on the address chosen there. */
+/** Phone access (main/phone): off until turned on in Settings, and then only through the relay, which this computer connects out to. */
 const phone = createPhone({
   dir: join(officeData(), 'phone'),
-  files: join(__dirname, '../phone'),
   cipher: () => ({ available: () => safeStorage.isEncryptionAvailable(), encrypt: (text) => safeStorage.encryptString(text), decrypt: (bytes) => safeStorage.decryptString(bytes) }),
   ...(process.platform === 'linux' ? { backend: () => safeStorage.getSelectedStorageBackend() } : {}),
   lang: currentLanguage,
@@ -1782,7 +1783,7 @@ const phone = createPhone({
     approvals,
     awaitingApproval: (agentId) => approvals.list().some((held) => held.agent === agentId)
   },
-  send: (to, payload, options) => webpush.sendNotification(to, payload, options),
+  send: createSafePushSend(webpush.sendNotification),
   desk: deskNow,
   tellsAway: () => approvals.tellsAway(),
   accessChanged: () => approvals.look(),
@@ -1790,22 +1791,8 @@ const phone = createPhone({
   allowed: (call) => fromOwnWindow(call as Electron.IpcMainInvokeEvent),
   windows: () => allLiveWebContents(),
   visible: (window) => BrowserWindow.fromWebContents(window as Electron.WebContents)?.isVisible() ?? false,
-  saveFile: async (window, name, body) => {
-    const win = BrowserWindow.fromWebContents(window as Electron.WebContents);
-    if (!win) return false;
-    const got = await dialog.showSaveDialog(win, { defaultPath: join(app.getPath('downloads'), name) });
-    if (got.canceled || !got.filePath) return false;
-    writeFileSync(got.filePath, body);
-    return true;
-  },
-  pickFile: async (window) => {
-    const win = BrowserWindow.fromWebContents(window as Electron.WebContents);
-    if (!win) return null;
-    const got = await dialog.showOpenDialog(win, { properties: ['openFile'] });
-    return got.canceled ? null : got.filePaths[0] ?? null;
-  },
   floor: isFloorProcess(),
-  loopback: !app.isPackaged && process.env.MD_PHONE_LOOPBACK === '1'
+  ...phoneOrigins(app.isPackaged, process.env)
 });
 /** The models and efforts the installed Claude Code and Codex list, kept for an hour (main/engineCatalog.ts). */
 const engineCatalog = createEngineCatalog({

@@ -30,11 +30,12 @@ import { redactSecrets as clean } from '../../shared/redactSecrets';
 import { resolveTask } from '../../shared/ticketKeys';
 import type { ApprovalDesk, Held, Settled } from '../../core/approvals';
 import type { HookServer } from '../../core/hookServer';
-import type { ControlRegistry } from '../control';
+import type { ControlRegistry, QueuedSteer } from '../control';
 import type { Registry } from '../hive';
 import type { answerAsPerson } from '../humanAnswers';
-import { createCommandRecord, type CommandRow } from './commandRecord';
+import { createCommandRecord, recordRows, type CommandRow } from './commandRecord';
 import type { RecordRow } from '../../shared/phoneDesk';
+import { REMOTE_APPROVALS } from './remoteApprovals';
 import type { PhoneSession } from './sessions';
 import { startOf } from './view';
 
@@ -51,7 +52,9 @@ export interface CommandGate {
   record(): RecordRow[];
   /** A phone was removed: nothing more is waited for on its behalf. */
   dropDevice(id: string): void;
-  /** Every second or so: a stop whose session is over is taken back. */
+  /** Recheck stored grant (`can`) for a device and immediately invalidate any pending commands no longer permitted. */
+  recheckPermissions(id: string): void;
+  /** Every second or so: a stop or a steer whose session is over, or any waiting command whose office changed, is taken back. */
   tick(): void;
   /** Nothing is run, said or written after this. */
   close(): void;
@@ -77,7 +80,7 @@ export interface GateOffice {
   /** Is the engine's `stop` feature available? Pause and steer go by the same hooks. */
   canStop(engine: string): boolean;
   /** Permission requests that wait for an answer (core/approvals.ts). */
-  approvals?: Pick<ApprovalDesk, 'list' | 'answer' | 'onSettled'>;
+  approvals?: Pick<ApprovalDesk, 'list' | 'answer' | 'onSettled'> & Partial<Pick<ApprovalDesk, 'release'>>;
   /** An agent waiting for an approval isn't stopped. */
   awaitingApproval?(agentId: string): boolean;
 }
@@ -89,10 +92,14 @@ export interface GateDeps {
   /** `<userData>/phone/commands.jsonl`. */
   file: string;
   office: GateOffice;
+  /** False: every approval is refused, whatever the phone may do. */
+  remoteApprovals?: boolean;
   /** The paired phone as it is now. */
   phone(device: string): { name: string; can: readonly Permission[] } | undefined;
   /** To the phone's connection as it is now, if it has one. */
   send(device: string, m: FromOffice): void;
+  /** The active office ID, checked at execution time and across pending commands. */
+  officeId?: () => string;
   now?: () => number;
   log?: (line: string) => void;
   at?: (point: GatePoint, command?: Command) => Promise<void> | void;
@@ -103,11 +110,13 @@ type Refusal = Outcome & { stage: 'refused' };
 /** What to do about a command whose target is as the phone saw it. */
 type Run = (row: CommandRow) => Outcome | Promise<Outcome>;
 /**
- * A steer, a stop or an approval on its way. `start`: the session a stop is for. `note`: which queued note it is.
- * `early`: what became of an approval, heard before its answer was known to have arrived.
+ * A steer, a stop or an approval on its way. `start`: the session a stop or a steer is for. `queued`: which note it is.
+ * `off`: why a steer may not go any more. It is settled only once it's known whether it went. `quiet`: its phone is gone.
+ * `early`: what became of an approval, heard before its answer was known to have arrived. An approval waits from the
+ * moment its answer is being written. `out`: a hook was told of the stop in a reply that ends the turn, and it may arrive.
  */
-type Waiting = { row: CommandRow; agent: string } & (
-  { what: 'stop'; start: string } | { what: 'steer'; note: number | undefined } | { what: 'approve'; id: string; early?: { how: Settled; at: number } });
+type Waiting = { row: CommandRow; agent: string; officeId: string } & (
+  { what: 'stop'; start: string; out?: boolean } | { what: 'steer'; start: string; queued: QueuedSteer; off?: RefusedWhy; quiet?: boolean } | { what: 'approve'; id: string; early?: { how: Settled; at: number } });
 
 const refused = (reason: RefusedWhy, more: Partial<Refusal> = {}): Refusal => ({ stage: 'refused', reason, ...more });
 const applied: Outcome = { stage: 'applied' };
@@ -119,6 +128,39 @@ const keyOf = (row: { device: string; id: string }): string => `${row.device}\n$
 
 const questionKey = (taskId: string, ref: HumanQARef): string =>
   createHash('sha256').update(JSON.stringify([taskId, ref.q, ref.askedAt, ref.nth])).digest('base64url').slice(0, 22);
+
+function canonicalTarget(command: Command): string | null {
+  switch (command.a) {
+    case 'tell-bear': return null;
+    case 'answer': return command.taskId;
+    case 'steer':
+    case 'pause':
+    case 'resume':
+    case 'stop':
+      return JSON.stringify([command.agent, command.start]);
+    case 'go-on': return JSON.stringify([command.job, command.stoppedSeq, command.fresh ?? null]);
+    case 'reply': return JSON.stringify([command.job, command.since]);
+    case 'approve': return command.approval;
+  }
+}
+
+/** SHA-256 hex of canonical `{ a, on, text, tool, decision, digest, asked }` without storing raw text (`X8`). */
+function hashCommand(command: Command): string {
+  const canonical = {
+    a: command.a,
+    on: canonicalTarget(command),
+    text: 'text' in command ? command.text : null,
+    tool: null,
+    decision: command.a === 'approve' ? command.decision : null,
+    digest: command.a === 'approve' ? command.digest : null,
+    // Left out when it wasn't sent, so that rows written before it existed still match.
+    ...(command.a === 'approve' && command.until !== undefined ? { until: command.until } : {}),
+    asked: command.a === 'answer'
+      ? JSON.stringify([command.ref.q, command.ref.askedAt ?? null, command.ref.nth ?? null, command.ref.labels ?? null, command.chosen ?? null])
+      : null
+  };
+  return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+}
 
 type Entry = HumanAskLike & HumanQA;
 const isEntry = (e: unknown): e is Entry => !!e && typeof e === 'object' && typeof (e as Entry).q === 'string';
@@ -132,11 +174,12 @@ function shownAs(qa: Entry[], e: Entry, ref: HumanQARef): boolean {
 
 export function createCommandGate(deps: GateDeps): CommandGate {
   const { office } = deps;
+  const remoteApprovals = deps.remoteApprovals ?? REMOTE_APPROVALS;
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((line: string) => console.log(line));
   const record = createCommandRecord({ file: deps.file, now, log });
-  /** IDs between being seen and being settled, so that a second copy doesn't get through. */
-  const flight = new Set<string>();
+  /** IDs between being seen and being settled, mapped to `payloadHash` so a second copy doesn't get through. */
+  const flight = new Map<string, string | undefined>();
   const waiting = new Map<string, Waiting>();
   /** What a refused go-on said. Paths and errors, so it isn't written down. */
   const problems = new Map<string, GoOnProblem[]>();
@@ -171,41 +214,89 @@ export function createCommandGate(deps: GateDeps): CommandGate {
 
   // ── Stops and steers on their way ──────────────────────────────────────────
 
-  function finish(key: string, outcome: Outcome): void {
+  function activeOffice(): string {
+    return deps.officeId?.() ?? '';
+  }
+
+  function finish(key: string, outcome: Outcome, quietly = false): void {
     const w = waiting.get(key);
     if (!w) return;
     waiting.delete(key);
-    settle(w.row, outcome);
+    if (w.what === 'stop') office.control.shouldHalt(w.agent); // Drops the halt.
+    settle(w.row, outcome, quietly);
+  }
+
+  /** Why a queued note may not go to the agent, if so. */
+  function steerOff(w: Extract<Waiting, { what: 'steer' }>): RefusedWhy | undefined {
+    if (w.off) return w.off;
+    if (w.officeId !== activeOffice()) return 'changed';
+    if (!deps.phone(w.row.device)?.can.includes('command')) return 'not-permitted';
+    return w.start === session(w.agent) ? undefined : 'changed';
+  }
+
+  /** How a stop or an approval taken back ends. What may have reached the engine isn't called refused. */
+  const over = (w: Waiting, why: RefusedWhy): Outcome =>
+    (w.what === 'approve' || (w.what === 'stop' && w.out) ? { stage: 'unknown' } : refused(why));
+
+  function waitingInvalidated(key: string, w: Waiting): boolean {
+    if (w.what === 'steer') {
+      w.off = steerOff(w);
+      // Taken from the queue it is settled by `onDropped`. One on its way is settled when it arrives or comes back.
+      if (w.off) w.queued.withdraw();
+      return !!w.off;
+    }
+    if (w.officeId !== activeOffice()) {
+      finish(key, over(w, 'changed'));
+      return true;
+    }
+    const need: Permission = w.what === 'approve' ? 'approve' : 'command';
+    if (!deps.phone(w.row.device)?.can.includes(need)) {
+      finish(key, over(w, 'not-permitted'));
+      return true;
+    }
+    return false;
   }
 
   const stops = [
-    office.onLanded(({ agentId, what, note }) => {
+    office.onLanded(({ agentId, what, note, unsure }) => {
       for (const [key, w] of [...waiting]) {
         if (w.agent !== agentId || w.what !== what) continue;
-        if (w.what === 'stop') finish(key, w.start === session(agentId) ? applied : refused('changed'));
-        else if (w.note === note) finish(key, applied);
+        if (w.what === 'steer') {
+          if (w.queued.note !== note) continue;
+          w.queued.arrived();
+          finish(key, unsure ? { stage: 'unknown' } : applied, w.quiet);
+          continue;
+        }
+        if (waitingInvalidated(key, w)) continue;
+        if (w.what === 'stop') finish(key, w.start === session(agentId) ? applied : over(w, 'changed'));
       }
     }),
     office.control.onDropped((note) => {
-      for (const [key, w] of [...waiting]) if (w.what === 'steer' && w.note === note) finish(key, refused('not-available'));
+      for (const [key, w] of [...waiting]) {
+        if (w.what === 'steer' && w.queued.note === note) finish(key, refused(steerOff(w) ?? 'not-available'), w.quiet);
+      }
     }),
     ...(office.approvals ? [office.approvals.onSettled((id, how) => {
       for (const [key, w] of [...waiting]) {
         if (w.what !== 'approve' || w.id !== id) continue;
+        if (waitingInvalidated(key, w)) continue;
         if (w.row.handed) finish(key, approved(how, now())); else w.early = { how, at: now() };
       }
     })] : []),
     // A resume, or the desktop's second thoughts, takes a stop back before it lands.
     office.control.onChange((agentId) => {
       if (office.control.snapshot(agentId).halted) return;
-      for (const [key, w] of [...waiting]) if (w.agent === agentId && w.what === 'stop') finish(key, refused('changed'));
+      for (const [key, w] of [...waiting]) if (w.agent === agentId && w.what === 'stop' && !waitingInvalidated(key, w)) finish(key, over(w, 'changed'));
     })
   ];
 
   // ── Steps 2 and 3 ──────────────────────────────────────────────────────────
 
-  function barred(device: string, command: Command): Refusal | undefined {
+  function barred(device: string, command: Command, s?: PhoneSession): Refusal | undefined {
+    if (s?.ready?.() === false) return refused('not-permitted');
     const need: Permission = command.a === 'approve' ? 'approve' : 'command';
+    if (need === 'approve' && !remoteApprovals) return refused('not-permitted');
+    if (s && !s.can().includes(need)) return refused('not-permitted');
     return deps.phone(device)?.can.includes(need) ? undefined : refused('not-permitted');
   }
 
@@ -242,7 +333,7 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     };
   }
 
-  function atAgent(command: Extract<Command, { agent: string }>): Run | Refusal {
+  function atAgent(command: Extract<Command, { agent: string }>, startOffice: string): Run | Refusal {
     const agent = office.registry().agents[command.agent];
     if (!agent || agent.archived) return refused('gone');
     if (session(command.agent) !== command.start) return refused('changed');
@@ -253,13 +344,23 @@ export function createCommandGate(deps: GateDeps): CommandGate {
       case 'pause': return () => (control.pause(command.agent, true), applied);
       case 'resume': return () => (control.resume(command.agent), applied);
       case 'stop': return (row) => {
-        waiting.set(keyOf(row), { row, agent: command.agent, what: 'stop', start: command.start });
-        control.haltWhile(command.agent, () => session(command.agent) === command.start);
+        const key = keyOf(row);
+        waiting.set(key, { row, agent: command.agent, officeId: startOffice, what: 'stop', start: command.start });
+        control.haltWhile(command.agent, (ends) => {
+          const holds = waiting.has(key) && session(command.agent) === command.start && activeOffice() === startOffice;
+          // One reply carries every stop for the agent.
+          if (holds && ends) for (const w of waiting.values()) if (w.what === 'stop' && w.agent === command.agent) w.out = true;
+          return holds;
+        });
         return { stage: 'acknowledged' };
       };
       case 'steer': return (row) => {
-        const note = control.steer(command.agent, command.text);
-        waiting.set(keyOf(row), { row, agent: command.agent, what: 'steer', note });
+        const queued = control.steer(command.agent, command.text);
+        if (!queued) return refused('invalid');
+        const key = keyOf(row);
+        const w = { row, agent: command.agent, officeId: startOffice, what: 'steer' as const, start: command.start, queued };
+        waiting.set(key, w);
+        queued.onlyWhile(() => waiting.has(key) && !steerOff(w));
         return { stage: 'acknowledged' };
       };
     }
@@ -299,32 +400,37 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     return gatedTools.includes(tool) ? refused('gated') : undefined;
   }
 
-  function approve(command: Extract<Command, { a: 'approve' }>): Run | Refusal {
+  function approve(command: Extract<Command, { a: 'approve' }>, startOffice: string): Run | Refusal {
     const { approvals } = office;
     if (!approvals) return refused('not-available');
     const held = heldAs(command);
     if (!held) return refused('gone');
     if (held.digest !== command.digest) return refused('changed');
+    if (command.until !== undefined && command.until !== held.until) return refused('changed');
+    if (now() >= held.until) {
+      approvals.release?.(held.id, 'timeout');
+      return refused('expired');
+    }
     const back = heldBack(command, held);
     if (back) return back;
     return async (row) => {
       const key = keyOf(row);
-      const w: Waiting = { row, agent: held.agent, what: 'approve', id: held.id };
+      const w: Waiting = { row, agent: held.agent, officeId: startOffice, what: 'approve', id: held.id };
       waiting.set(key, w);
       const got = await approvals.answer(held.id, command.digest, command.decision, row.device);
+      // The phone, its permission or the office went meanwhile, and its command is settled.
+      if (waiting.get(key) !== w) return { stage: 'acknowledged' };
       if (got !== 'handed') {
         waiting.delete(key);
         return refused(got);
       }
-      // The phone was removed meanwhile, and its command settled.
-      if (waiting.get(key) !== w) return { stage: 'acknowledged' };
       settle(row, { stage: 'acknowledged', handed: true });
       if (w.early) finish(key, approved(w.early.how, w.early.at));
       return { stage: 'acknowledged' };
     };
   }
 
-  function plan(command: Command): Run | Refusal {
+  function plan(command: Command, startOffice: string): Run | Refusal {
     switch (command.a) {
       case 'tell-bear':
         if (!office.enabled()) return refused('not-available');
@@ -335,8 +441,8 @@ export function createCommandGate(deps: GateDeps): CommandGate {
       case 'answer': return answer(command);
       case 'reply': return reply(command);
       case 'go-on': return goOn(command);
-      case 'approve': return approve(command);
-      default: return atAgent(command);
+      case 'approve': return approve(command, startOffice);
+      default: return atAgent(command, startOffice);
     }
   }
 
@@ -362,22 +468,27 @@ export function createCommandGate(deps: GateDeps): CommandGate {
 
   // ── The door ───────────────────────────────────────────────────────────────
 
-  async function run(device: string, m: Extract<FromPhone, { t: 'command' }>): Promise<void> {
+  async function run(device: string, m: Extract<FromPhone, { t: 'command' }>, computedHash?: string, s?: PhoneSession): Promise<void> {
     const read = readFromPhone(m);
     if (read?.t !== 'command') return tell(device, { t: 'outcome', id: String(m.id).slice(0, 64), stage: 'refused', reason: 'invalid' });
     const { id, expires, do: command } = read;
     if (record.full(device)) return tell(device, { t: 'outcome', id, stage: 'refused', reason: 'not-available' });
+    const payloadHash = computedHash ?? hashCommand(command);
 
     // Waited for only when something holds it: otherwise the checks, the effect and the
     // saving of the outcome happen in one go, with no other command in between.
     let held: Promise<void> | void;
     if ((held = deps.at?.('check', command))) await held;
-    const early = barred(device, command) ?? expired(expires);
+    const startOffice = activeOffice();
+    const officeMismatch = deps.officeId && s?.office && s.office() !== startOffice ? refused('changed') : undefined;
+    const early = officeMismatch ?? barred(device, command, s) ?? expired(expires);
     if ((held = deps.at?.('target', command))) await held;
-    const planned = early ?? plan(command);
+    const planned = early ?? plan(command, startOffice);
     const name = deps.phone(device)?.name ?? '';
     const what = on(command);
-    const row: CommandRow = { device, id, at: now(), name, a: command.a, ...(what ? { on: what } : {}), ...approval(command), stage: 'acknowledged' };
+    const row: CommandRow = {
+      device, id, at: now(), name, a: command.a, ...(what ? { on: what } : {}), ...approval(command), payloadHash, stage: 'acknowledged'
+    };
     if (typeof planned !== 'function') {
       const { problems: _, ...outcome } = planned;
       Object.assign(row, outcome);
@@ -394,8 +505,9 @@ export function createCommandGate(deps: GateDeps): CommandGate {
 
     if ((held = deps.at?.('run', command))) await held;
     if (closed) return;
-    // The phone may have been removed, or lost its permission, in between.
-    const again = barred(device, command) ?? plan(command);
+    // The phone may have been removed, lost its permission, or switched office in between.
+    const officeChanged = deps.officeId !== undefined && (activeOffice() !== startOffice || (s?.office !== undefined && s.office() !== startOffice));
+    const again = (officeChanged ? refused('changed') : undefined) ?? barred(device, command, s) ?? plan(command, startOffice);
     if (typeof again !== 'function') return settle(row, again);
     let outcome: Outcome;
     try {
@@ -425,13 +537,25 @@ export function createCommandGate(deps: GateDeps): CommandGate {
         const held = deps.at?.('known', m.do);
         if (held) await held;
         const { device } = s;
+        const read = readFromPhone(m);
+        const payloadHash = read?.t === 'command' ? hashCommand(read.do) : undefined;
         const known = record.get(device, m.id);
-        if (known) return s.send(message(known));
+        if (known) {
+          if (known.payloadHash && (!payloadHash || known.payloadHash !== payloadHash)) {
+            return s.send({ t: 'outcome', id: known.id, stage: 'refused', reason: 'invalid' });
+          }
+          return s.send(message(known));
+        }
         const key = keyOf({ device, id: m.id });
-        if (flight.has(key)) return;
-        flight.add(key);
+        if (flight.has(key)) {
+          if (flight.get(key) !== undefined && flight.get(key) !== payloadHash) {
+            s.send({ t: 'outcome', id: String(m.id).slice(0, 64), stage: 'refused', reason: 'invalid' });
+          }
+          return;
+        }
+        flight.set(key, payloadHash);
         try {
-          await run(device, m);
+          await run(device, m, payloadHash, s);
         } finally {
           flight.delete(key);
         }
@@ -463,11 +587,7 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     answeredBy,
 
     record() {
-      const since = now() - PHONE_LIMITS.recordDays * 86_400_000;
-      return [...record.all()]
-        .filter((row) => row.a !== undefined && row.at > since)
-        .sort((a, b) => b.at - a.at)
-        .slice(0, PHONE_LIMITS.recordMax)
+      return recordRows(record.all(), now())
         .map(({ at, device, name, a, on: what, tool, decision, digest, stage, reason }) => ({
           at, device, name, a: a!, ...(what ? { on: what } : {}),
           ...(tool ? { tool } : {}), ...(decision ? { decision } : {}), ...(digest ? { digest } : {}), stage, ...(reason ? { reason } : {})
@@ -477,18 +597,30 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     dropDevice(id) {
       for (const [key, w] of [...waiting]) {
         if (w.row.device !== id) continue;
-        waiting.delete(key);
+        if (w.what === 'steer') {
+          w.off = 'not-permitted';
+          w.quiet = true;
+          w.queued.withdraw();
+          continue;
+        }
         // It is queued already, so whether it arrives isn't the phone's to know any more.
-        settle(w.row, { stage: 'unknown' }, true);
+        finish(key, { stage: 'unknown' }, true);
+      }
+    },
+
+    recheckPermissions(id) {
+      for (const [key, w] of [...waiting]) {
+        if (w.row.device !== id) continue;
+        waitingInvalidated(key, w);
       }
     },
 
     tick() {
       for (const [key, w] of [...waiting]) {
+        if (waitingInvalidated(key, w)) continue;
         if (w.what !== 'stop' || w.start === session(w.agent)) continue;
         // Drops the halt, unless the desktop asked for one too.
-        office.control.shouldHalt(w.agent);
-        finish(key, refused('changed'));
+        finish(key, over(w, 'changed'));
       }
     },
 

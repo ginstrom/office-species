@@ -1,0 +1,51 @@
+name: Relay CI
+
+on:
+  pull_request:
+    paths:
+      - 'relay/**'
+      - 'src/shared/phone/relayProtocol.ts'
+      - 'src/shared/phone/noise.ts'
+      - 'src/shared/phone/limits.ts'
+      - '.github/workflows/relay-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'relay/**'
+      - 'src/shared/phone/relayProtocol.ts'
+      - 'src/shared/phone/noise.ts'
+      - 'src/shared/phone/limits.ts'
+      - '.github/workflows/relay-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  relay:
+    name: Relay typecheck and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: relay
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            relay/package-lock.json
+      - name: Install root shared dependencies
+        working-directory: .
+        run: npm ci --ignore-scripts
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build:feasibility
+      - run: npm test

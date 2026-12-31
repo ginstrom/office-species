@@ -1,49 +1,114 @@
 /**
- * THE PHONE'S END OF THE CONNECTION (design 4.3 and 5.5): pairing, signing in,
- * the snapshot and its updates, and everything about being cut off.
+ * THE PHONE'S END OF THE RELAY CONNECTION (`X1`, `X2`, `X3`, `X5`, `C-E2E`, `C-HIBERNATION`).
  *
- * No React, no DOM: it is handed a clock, a way to open a socket and a storage,
- * so tests run it in Node. The screens read `view()` and hear `subscribe`.
+ * No React, no DOM: handed a WebSocket factory, fetch, clock, and versioned storage so
+ * automated tests run in Node against the local stand-in relay.
  */
+import * as sodiumModule from 'libsodium-wrappers';
 import { PHONE_LIMITS } from '../shared/phone/limits';
 import {
-  PHONE_PROTOCOL, readFromOffice, signedText,
-  type AlertKind, type Change, type FromOffice, type FromPhone, type Permission, type PhoneKind, type PhoneSnapshot
+  createPairingHandshake,
+  createSessionHandshake,
+  generateStaticKeyPair,
+  readyNoise,
+  type NoiseHandshake,
+  type NoiseKeyPair,
+  type NoiseSession
+} from '../shared/phone/noise';
+import {
+  MIN_PHONE_PROTOCOL,
+  negotiatePhoneVersion,
+  PHONE_PROTOCOL,
+  readFromOffice,
+  signedText,
+  SUPPORTED_PHONE_PROTOCOL,
+  verifyNegotiatedWelcome,
+  type AlertKind,
+  type Change,
+  type FromOffice,
+  type FromPhone,
+  type Permission,
+  type PhoneKind,
+  type PhoneSnapshot
 } from '../shared/phone/protocol';
+import {
+  decodeBase64UrlExact,
+  encodeBase64Url,
+  parseRelayInvitation,
+  RELAY_HEARTBEAT_PONG,
+  RELAY_MIN_PROTOCOL_VERSION,
+  RELAY_PROTOCOL_VERSION,
+  RELAY_SUBPROTOCOL,
+  type RelayInvitation
+} from '../shared/phone/relayProtocol';
 import type { SentCommand } from './commands';
+import { withoutActions, type PhoneStorage, type SavedPairing, type SavedPhone, type SavedView } from './storage';
 
-export interface Clock { now(): number; setTimeout(cb: () => void, ms: number): unknown; clearTimeout(handle: unknown): void }
+export type { PhonePrefs, PhoneStorage, SavedPairing, SavedPhone, SavedView } from './storage';
+
+type SodiumApi = typeof sodiumModule;
+const sodium: SodiumApi = (sodiumModule as unknown as { default?: SodiumApi }).default ?? sodiumModule;
+
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder('utf-8', { fatal: true });
+const HANDSHAKE_TIMEOUT_MS = 15_000;
+/**
+ * How long the digits may wait to be confirmed. The desktop ends it, when its invitation does; the invitation doesn't
+ * say when that is. So this is all the time it can have left, and a little more for its last answer to arrive.
+ */
+const CONFIRM_TIMEOUT_MS = PHONE_LIMITS.codeMs + 5_000;
+/** Quiet for this long with the page visible: ask whether the desktop is still there. */
+const QUIET_MS = 60_000;
+/** Nothing at all for this long after asking: it isn't. */
+const ANSWER_MS = 10_000;
+/** The wait for an answer really took longer than this: the phone was frozen, and its silence says nothing. */
+const FROZEN_MS = 15_000;
+/**
+ * The alert ID the question goes by. The desktop answers `opened` for any ID, and for one it never gave out
+ * it only says it back: nothing is recorded, and it doesn't count as the person being there, as `front` does.
+ */
+const STILL_THERE = 'still-there';
+
+export interface Clock {
+  now(): number;
+  setTimeout(cb: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+
 export interface SocketLike {
-  send(text: string): void;
-  close(): void;
+  binaryType?: string;
+  readonly protocol?: string;
+  send(data: string | Uint8Array | ArrayBuffer): void;
+  close(code?: number, reason?: string): void;
+  onopen?: (() => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
-  onclose: (() => void) | null;
+  onclose: ((event?: { code?: number; reason?: string }) => void) | null;
+  onerror?: ((event?: unknown) => void) | null;
 }
 
-/** What is kept of the office for when it can't be reached. No approval's contents. */
-export interface SavedView { snapshot: PhoneSnapshot; can: Permission[]; lang: string; at: number }
-/** `device` is empty for a key that isn't paired yet. */
-export interface SavedPhone {
-  device: string; name: string; publicKey: string; privateKey: CryptoKey; view?: SavedView;
-  /** Commands that have no final answer yet, to ask about. Never their text. */
-  open?: SentCommand[];
-}
+export type Link =
+  | 'idle'
+  | 'connecting'
+  | 'connected'
+  | 'offline'
+  | 'desktop-unavailable'
+  | 'relay-unavailable'
+  | 'quota-exceeded'
+  /** The relay won't let this phone in, or its pairing can't be used. Only the desktop can say that it was removed. */
+  | 'refused'
+  | 'closed'
+  | 'replaced'
+  | 'removed'
+  | 'outdated';
 
-/** Each call is one transaction: another tab of the same app shares the storage. */
-export interface PhoneStorage {
-  load(): Promise<SavedPhone | null>;
-  save(phone: SavedPhone): Promise<void>;
-  /** Only if this device is still the one saved. */
-  keep(device: string, view: SavedView): Promise<void>;
-  /** Only if this device is still the one saved. */
-  keepOpen(device: string, open: SentCommand[]): Promise<void>;
-  /** Deletes what is saved, unless a device is named and another is saved by now: then false. */
-  forget(device?: string): Promise<boolean>;
-}
+export type PairingFailure = 'code' | 'invalid-qr' | 'auth' | 'full' | 'declined' | 'lost' | 'storage' | 'relay';
 
-export type Link = 'idle' | 'connecting' | 'connected' | 'offline' | 'closed' | 'replaced' | 'removed' | 'outdated';
-export type PairingFailure = 'code' | 'auth' | 'full' | 'declined' | 'lost' | 'storage';
-export type Pairing = { step: 'connecting' } | { step: 'check'; check: string } | { step: 'failed'; why: PairingFailure };
+export type Pairing =
+  | { step: 'confirm-connect' }
+  | { step: 'confirm-replace'; currentName: string }
+  | { step: 'connecting' }
+  | { step: 'check'; check: string }
+  | { step: 'failed'; why: PairingFailure };
 
 export interface PhoneView {
   /** The storage has been read. */
@@ -73,21 +138,109 @@ export interface PhoneView {
 export interface Opened { alert: string; need?: string; job?: string }
 
 export interface ConnectionDeps {
-  socket(url: string): SocketLike;
+  socket(url: string, protocols: string[]): SocketLike;
+  fetch: typeof fetch;
   clock: Clock;
   storage: PhoneStorage;
-  /** The page's own origin: where the office is, and part of what is signed. */
+  /** The PWA's own origin. */
   origin: string;
+  /** The relay origin (`https://relay.<domain>`). */
+  relayOrigin: string;
   kind: PhoneKind;
-  subtle: SubtleCrypto;
   /** `once` reloads the app and says true, or says false because it already has. */
   reload: { once(): boolean; done(): void };
+  defaultLang?: string;
+  random?: () => number;
+  allowInsecureLocalhost?: boolean;
+  isOnline?: () => boolean;
 }
 
-const EC = { name: 'ECDSA', namedCurve: 'P-256' };
+export interface StartOptions {
+  invitation?: RelayInvitation | null;
+  invitationError?: string | null;
+}
 
-const base64url = (bytes: ArrayBuffer): string =>
-  btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+/**
+ * Capture a QR invitation from `href` and strip `#...` from browser history immediately
+ * before any network request (`X1`, `C-LOGGING`). Leaves `#/...` in-app routes untouched.
+ */
+export function captureAndStripInvitation(
+  href: string,
+  replaceState: (cleanUrl: string) => void,
+  options: { allowInsecureLocalhost?: boolean } = {}
+): { invitation: RelayInvitation | null; error: string | null; hadFragment: boolean } {
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return { invitation: null, error: 'Malformed page URL', hadFragment: false };
+  }
+  if (!url.hash || url.hash.length <= 1 || url.hash.startsWith('#/')) {
+    return { invitation: null, error: null, hadFragment: false };
+  }
+  replaceState(url.pathname);
+  const parsed = parseRelayInvitation(href, options);
+  if (!parsed.ok) {
+    return { invitation: null, error: parsed.error, hadFragment: true };
+  }
+  return { invitation: parsed.value, error: null, hadFragment: true };
+}
+
+/** Derive the relay origin from the hosted PWA origin or an explicit build-time override. */
+export function deriveRelayOrigin(pageOrigin: string, buildRelayOrigin?: string): string {
+  const configured = (buildRelayOrigin ?? '').trim();
+  if (configured.length > 0) {
+    return new URL(configured).origin;
+  }
+  try {
+    const url = new URL(pageOrigin);
+    if (url.hostname.startsWith('phone-staging.')) {
+      return `${url.protocol}//relay-staging.${url.hostname.slice('phone-staging.'.length)}`;
+    }
+    if (url.hostname.startsWith('phone.')) {
+      return `${url.protocol}//relay.${url.hostname.slice('phone.'.length)}`;
+    }
+    if (url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost')) {
+      return `http://${url.hostname}:8787`;
+    }
+  } catch {
+    // fallback below
+  }
+  return 'https://relay.officespecies.com';
+}
+
+/**
+ * Compute jittered exponential backoff strictly bounded within [1s, 60s] (`R2`). The first waits spread up to
+ * `relayFirstWaitMaxMs`, so that a relay deploy doesn't bring every client back at once.
+ */
+export function computeJitteredBackoffMs(attempt: number, randomFn: () => number = Math.random): number {
+  const min = PHONE_LIMITS.relayBackoffMinMs;
+  const max = PHONE_LIMITS.relayBackoffMaxMs;
+  const safeAttempt = Math.max(0, Math.min(10, Math.floor(attempt)));
+  const exp = Math.min(max, min * Math.pow(2, safeAttempt));
+  const r = Math.min(1, Math.max(0, randomFn()));
+  const low = Math.max(min, exp / 2);
+  const high = Math.max(PHONE_LIMITS.relayFirstWaitMaxMs, exp);
+  return Math.round(low + (high - low) * r);
+}
+
+function toWsOrigin(httpOrigin: string): string {
+  const url = new URL(httpOrigin);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  return url.origin;
+}
+
+async function toUint8Array(data: unknown): Promise<Uint8Array | null> {
+  if (data instanceof Uint8Array) return data;
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  if (ArrayBuffer.isView(data)) {
+    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  }
+  if (typeof Blob !== 'undefined' && data instanceof Blob) {
+    return new Uint8Array(await data.arrayBuffer());
+  }
+  return null;
+}
 
 function applied(snapshot: PhoneSnapshot, change: Change): PhoneSnapshot {
   if ('job' in change) {
@@ -98,9 +251,6 @@ function applied(snapshot: PhoneSnapshot, change: Change): PhoneSnapshot {
   return { ...snapshot, ...change };
 }
 
-const withoutActions = (snapshot: PhoneSnapshot): PhoneSnapshot =>
-  ({ ...snapshot, approvals: snapshot.approvals.map(({ action: _, ...rest }) => rest) });
-
 const nothing = (): PhoneView => ({
   ready: true, device: null, name: '', storage: 'ok', link: 'idle', closed: null, lastContact: null,
   snapshot: null, can: [], lang: null, offset: 0, pairing: null, alerts: null, opened: null
@@ -109,23 +259,34 @@ const nothing = (): PhoneView => ({
 export class PhoneConnection {
   private state: PhoneView = { ...nothing(), ready: false };
   private listeners = new Set<() => void>();
+  private replacements = new Set<() => void>();
   private outcomes = new Set<(m: Extract<FromOffice, { t: 'outcome' }>) => void>();
   private socket: SocketLike | null = null;
-  /** Rises when a connection is given up, so that what it still says is ignored. */
+  private session: NoiseSession | null = null;
+  /** Rises when a connection is given up, so that stale socket events are ignored. */
   private generation = 0;
   private saved: SavedPhone | null = null;
-  /** Something has reached the storage, so there is something to delete. */
   private stored = false;
-  /** A code to use on the next connection, with the key to pair. */
-  private pending: { code: string; key: SavedPhone } | null = null;
+  /** Admission tickets already used. Storage that refuses the change goes on returning them. */
+  private spentTickets = new Set<string>();
+  private stagedInvitation: RelayInvitation | null = null;
+  private pairingActive = false;
   private retryTimer: unknown = null;
-  private watchdog: unknown = null;
+  /** The limit of a handshake, and then of the wait for the digits to be confirmed. */
+  private handshakeTimer: unknown = null;
+  /** Runs out when the desktop has been quiet for too long, or hasn't answered. */
+  private quietTimer: unknown = null;
   private attempts = 0;
+  /** A connection cut off before its handshake was retried at once; not again until a `welcome`. */
+  private retriedAtOnce = false;
   private n = 0;
+  private negotiatedVersion = PHONE_PROTOCOL;
   private visible = true;
-  /** A tapped alert the office hasn't been asked about yet. */
   private tapped: string | null = null;
   private inbox: Promise<unknown> = Promise.resolve();
+  /** The latest view, waiting for the write before it. */
+  private unkept: { deviceId: string; view: SavedView } | null = null;
+  private keeping = false;
 
   constructor(private deps: ConnectionDeps) {}
 
@@ -141,237 +302,788 @@ export class PhoneConnection {
     for (const cb of [...this.listeners]) cb();
   }
 
-  async start(): Promise<void> {
+  private isOffline(): boolean {
+    return this.deps.isOnline ? !this.deps.isOnline() : false;
+  }
+
+  async start(initial?: StartOptions): Promise<void> {
+    let prefLang: string | undefined;
     try {
-      const saved = await this.deps.storage.load();
-      if (!saved?.device) {
-        this.set({ ready: true });
-        return this.askLanguage();
+      const [saved, prefs] = await Promise.all([
+        this.deps.storage.load(),
+        this.deps.storage.loadPrefs().catch(() => ({} as { lang?: string }))
+      ]);
+      prefLang = prefs.lang;
+      if (saved) {
+        this.stored = true;
+        this.adopt(saved);
+      } else {
+        this.set({
+          ready: true,
+          lang: initial?.invitation?.lang ?? prefLang ?? this.deps.defaultLang ?? null
+        });
       }
-      this.stored = true;
-      this.adopt(saved);
     } catch {
-      this.set({ ready: true, storage: 'refused' });
-      return this.askLanguage();
+      this.set({
+        ready: true,
+        storage: 'refused',
+        lang: initial?.invitation?.lang ?? this.deps.defaultLang ?? null
+      });
     }
-    await this.connect();
+
+    if (initial?.invitationError) {
+      this.stageInvitation(null, initial.invitationError);
+      return;
+    }
+    if (initial?.invitation) {
+      this.stageInvitation(initial.invitation);
+      return;
+    }
+    if (this.saved) {
+      await this.connect();
+    }
   }
 
-  /** A phone with no office yet connects only to hear which language it is in. */
-  private askLanguage(): void {
-    this.drop();
-    const mine = this.generation;
-    const socket = this.open();
-    this.socket = socket;
-    socket.onmessage = (event) => {
-      let m: FromOffice | null = null;
-      try { m = readFromOffice(JSON.parse(String(event.data))); } catch { /* no language, then */ }
-      if (mine !== this.generation) return;
-      if (m?.t === 'hello') {
-        // A phone with no office gets no `welcome` to say the reload did its work.
-        if (m.v === PHONE_PROTOCOL) this.deps.reload.done();
-        this.set({ lang: m.lang });
-      }
+  /**
+   * Stage a scanned or opened QR invitation without making any network requests.
+   * Waits for explicit user confirmation (**Connect** or **Replace and connect**).
+   */
+  stageInvitation(invitation: RelayInvitation | null, error?: string | null): void {
+    // A pairing under way is over, or its end would take the place of what is shown now.
+    if (this.pairingActive && (invitation || error)) {
+      this.pairingActive = false;
       this.drop();
-    };
-    this.watchdog = this.deps.clock.setTimeout(() => this.drop(), PHONE_LIMITS.staleMs);
+    }
+    if (error) {
+      this.stagedInvitation = null;
+      this.set({ pairing: { step: 'failed', why: 'invalid-qr' } });
+      return;
+    }
+    if (!invitation) return;
+    this.stagedInvitation = invitation;
+    if (this.saved || this.state.device !== null) {
+      const currentName = this.saved?.pairing.name || this.state.name || this.state.snapshot?.office.name || '';
+      this.set({ pairing: { step: 'confirm-replace', currentName } });
+      return;
+    }
+    this.set({
+      lang: this.state.lang ?? invitation.lang ?? this.deps.defaultLang ?? null,
+      pairing: { step: 'confirm-connect' }
+    });
   }
 
-  private open(): SocketLike {
-    return this.deps.socket(`${this.deps.origin.replace(/^http/, 'ws')}/office`);
+  /** Called only when the user explicitly taps Connect / Replace and connect. */
+  confirmConnect(): void {
+    const invitation = this.stagedInvitation;
+    if (!invitation) return;
+    this.stagedInvitation = null;
+    if (this.state.storage === 'refused') {
+      this.set({ pairing: { step: 'failed', why: 'storage' } });
+      return;
+    }
+    void this.pairWithInvitation(invitation);
   }
 
-  /** Show what is saved for this device. */
+  /** Give up on pairing, and go back to what was saved (if any). */
+  cancelPairing(): void {
+    this.stagedInvitation = null;
+    this.pairingActive = false;
+    this.set({ pairing: null });
+    this.drop();
+    if (this.saved && this.state.link !== 'removed' && this.state.link !== 'outdated') {
+      void this.connect();
+    }
+  }
+
+  /** Show what is saved for this device (always starting read-only with `can: []`). */
   private adopt(saved: SavedPhone): void {
-    const other = this.saved?.device !== saved.device;
+    const other = this.saved?.pairing.deviceId !== saved.pairing.deviceId;
     this.saved = saved;
     if (!other) return;
     const view = saved.view;
     this.set({
-      ready: true, device: saved.device, name: saved.name, snapshot: view?.snapshot ?? null, can: view?.can ?? [],
-      lang: view?.lang ?? this.state.lang, lastContact: view?.at ?? null
+      ready: true,
+      device: saved.pairing.deviceId,
+      name: saved.pairing.name ?? '',
+      snapshot: view?.snapshot ?? null,
+      can: [],
+      lang: view?.lang ?? this.state.lang ?? this.deps.defaultLang ?? null,
+      lastContact: view?.at ?? null
     });
   }
 
-  // ── Connecting ─────────────────────────────────────────────────────────────
+  // ── Connecting & Noise Lifecycle ───────────────────────────────────────────
 
   private drop(): void {
     this.generation++;
     this.deps.clock.clearTimeout(this.retryTimer);
-    this.deps.clock.clearTimeout(this.watchdog);
+    this.retryTimer = null;
+    this.deps.clock.clearTimeout(this.handshakeTimer);
+    this.handshakeTimer = null;
+    this.stopWatching();
+    if (this.session) {
+      this.session.destroy();
+      this.session = null;
+    }
     const socket = this.socket;
     this.socket = null;
-    socket?.close();
-    // With no socket, what is shown is only what was last heard.
-    if (this.state.link === 'connected') {
-      const quiet = this.deps.clock.now() - (this.state.lastContact ?? 0);
-      this.set({ link: quiet < PHONE_LIMITS.staleMs ? 'connecting' : 'offline' });
+    try {
+      socket?.close(1000, 'closing');
+    } catch {
+      // ignore
+    }
+    if (this.state.link === 'connected' || this.state.snapshot?.approvals.some((a) => a.action !== undefined)) {
+      this.set({
+        ...(this.state.link === 'connected' ? { link: 'connecting' as const } : {}),
+        can: [],
+        ...(this.state.snapshot ? { snapshot: withoutActions(this.state.snapshot) } : {})
+      });
+    }
+  }
+
+  private async pairWithInvitation(invitation: RelayInvitation): Promise<void> {
+    this.drop();
+    const mine = this.generation;
+    this.pairingActive = true;
+    this.set({ pairing: { step: 'connecting' } });
+
+    let hs: NoiseHandshake | null = null;
+    let pairSession: NoiseSession | null = null;
+    let wsOpened = false;
+    let step: 'await-msg2' | 'await-paired' | 'done' = 'await-msg2';
+
+    const fail = (why: PairingFailure): void => {
+      if (mine !== this.generation || step === 'done') return;
+      step = 'done';
+      this.pairingActive = false;
+      hs?.destroy();
+      hs = null;
+      pairSession?.destroy();
+      pairSession = null;
+      this.drop();
+      this.set({ pairing: { step: 'failed', why } });
+    };
+
+    try {
+      await readyNoise();
+      if (mine !== this.generation) return;
+
+      const deviceKeys: NoiseKeyPair = generateStaticKeyPair();
+      hs = createPairingHandshake({
+        role: 'phone',
+        protocolVersion: RELAY_PROTOCOL_VERSION,
+        routeId: invitation.routeId,
+        localStatic: deviceKeys,
+        remoteStaticPublicKey: invitation.desktopPublicKey,
+        pairingSecret: invitation.pairingSecret
+      });
+
+      const relayOrigin = this.deps.relayOrigin;
+      const wsUrl = `${toWsOrigin(relayOrigin)}/v1/ws/phone?route=${encodeURIComponent(invitation.routeId)}`;
+      const socket = this.deps.socket(wsUrl, [RELAY_SUBPROTOCOL, `ticket.${invitation.pairingTicket}`]);
+      socket.binaryType = 'arraybuffer';
+      this.socket = socket;
+
+      this.handshakeTimer = this.deps.clock.setTimeout(() => {
+        fail('lost');
+      }, HANDSHAKE_TIMEOUT_MS);
+
+      const queue = (run: () => void | Promise<void>): void => {
+        this.inbox = this.inbox
+          .then(() => (mine === this.generation ? run() : undefined))
+          .catch(() => fail('lost'));
+      };
+
+      socket.onopen = () => queue(() => {
+        wsOpened = true;
+        if (socket.protocol && socket.protocol !== RELAY_SUBPROTOCOL) {
+          return fail('relay');
+        }
+        const hello = textEncoder.encode(
+          JSON.stringify({
+            type: 'pair-hello',
+            protocolVersion: RELAY_PROTOCOL_VERSION,
+            platform: this.deps.kind
+          })
+        );
+        socket.send(hs!.writeMessage(hello));
+      });
+
+      socket.onmessage = (event) => queue(async () => {
+        if (step === 'done') return;
+        const bytes = await toUint8Array(event.data);
+        if (!bytes) return;
+
+        if (step === 'await-msg2') {
+          try {
+            hs!.readMessage(bytes);
+            pairSession = hs!.split();
+            hs = null;
+            const check = pairSession.verificationCode();
+            step = 'await-paired';
+            this.deps.clock.clearTimeout(this.handshakeTimer);
+            this.handshakeTimer = this.deps.clock.setTimeout(() => fail('code'), CONFIRM_TIMEOUT_MS);
+            this.set({ pairing: { step: 'check', check } });
+          } catch {
+            fail('code');
+          }
+          return;
+        }
+
+        if (step === 'await-paired' && pairSession) {
+          let msg: Record<string, unknown>;
+          try {
+            const pt = pairSession.decrypt(bytes);
+            msg = JSON.parse(textDecoder.decode(pt)) as Record<string, unknown>;
+          } catch {
+            return fail('lost');
+          }
+
+          if (msg.t === 'no') {
+            const why = msg.why;
+            if (why === 'auth' || why === 'full' || why === 'declined') {
+              return fail(why);
+            }
+            return fail('declined');
+          }
+
+          if (
+            msg.type !== 'paired' ||
+            typeof msg.channelId !== 'string' ||
+            typeof msg.phoneTicket !== 'string' ||
+            typeof msg.expiresAt !== 'number' ||
+            typeof msg.renewalToken !== 'string'
+          ) {
+            return fail('lost');
+          }
+
+          step = 'done';
+          this.pairingActive = false;
+          this.deps.clock.clearTimeout(this.handshakeTimer);
+          this.handshakeTimer = null;
+          pairSession.destroy();
+          pairSession = null;
+
+          const deviceId = typeof msg.deviceId === 'string' && msg.deviceId.length > 0 ? msg.deviceId : msg.channelId;
+          const deviceName = typeof msg.deviceName === 'string' ? msg.deviceName : (typeof msg.name === 'string' ? msg.name : '');
+
+          const pairing: SavedPairing = {
+            schemaVersion: 2,
+            routeId: invitation.routeId,
+            desktopPublicKey: invitation.desktopPublicKeyB64u,
+            deviceId,
+            channelId: msg.channelId,
+            devicePublicKey: encodeBase64Url(deviceKeys.publicKey),
+            deviceSecretKey: encodeBase64Url(deviceKeys.secretKey),
+            channelTicket: msg.phoneTicket,
+            channelTicketExpiresAt: msg.expiresAt,
+            renewalToken: msg.renewalToken,
+            pairedAt: this.deps.clock.now(),
+            pwaOrigin: this.deps.origin,
+            relayOrigin,
+            name: deviceName
+          };
+
+          let storageState: PhoneView['storage'] = 'ok';
+          try {
+            await this.deps.storage.save(pairing);
+            this.stored = true;
+          } catch {
+            storageState = 'refused';
+          }
+          const replaced = this.saved !== null;
+          this.saved = { pairing };
+          this.drop();
+          this.set({
+            device: deviceId,
+            name: deviceName,
+            storage: storageState,
+            pairing: null,
+            link: 'connecting',
+            snapshot: null,
+            can: [],
+            closed: null,
+            lastContact: null,
+            alerts: null,
+            opened: null,
+            lang: invitation.lang
+          });
+          if (replaced) for (const cb of [...this.replacements]) cb();
+          await this.connect();
+        }
+      });
+
+      socket.onclose = (ev) => queue(() => {
+        if (step === 'done') return;
+        const code = ev?.code;
+        if (!wsOpened || step === 'await-msg2') {
+          if (code === 4003 || code === 4004 || code === 1006 || code === 1008 || code === 1000) {
+            return fail('code');
+          }
+          return fail('lost');
+        }
+        fail('lost');
+      });
+
+      socket.onerror = () => {
+        // Wait for `onclose` to finalize pairing error state cleanly.
+      };
+    } catch {
+      fail('lost');
+    }
+  }
+
+  private async obtainPhoneTicket(pairing: SavedPairing, relayOrigin: string): Promise<
+    | { ok: true; ticket: string }
+    | { ok: false; outcome: 'refused' | 'quota-exceeded' | 'relay-unavailable' | 'offline' }
+  > {
+    if (
+      pairing.channelTicket &&
+      !this.spentTickets.has(pairing.channelTicket) &&
+      pairing.channelTicketExpiresAt &&
+      pairing.channelTicketExpiresAt - this.deps.clock.now() >= 10_000
+    ) {
+      const ticket = pairing.channelTicket;
+      // One-shot: later connections fetch a fresh one.
+      this.spentTickets.add(ticket);
+      try { await this.deps.storage.spendTicket(pairing.deviceId); } catch { /* remembered above */ }
+      return { ok: true, ticket };
+    }
+
+    if (!pairing.renewalToken) {
+      return { ok: false, outcome: 'refused' };
+    }
+
+    let res: Response;
+    try {
+      res = await this.deps.fetch(`${relayOrigin}/v1/tickets`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${pairing.renewalToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          routeId: pairing.routeId,
+          role: 'phone',
+          channelId: pairing.channelId
+        })
+      });
+    } catch {
+      return { ok: false, outcome: this.isOffline() ? 'offline' : 'relay-unavailable' };
+    }
+
+    if (res.status === 401 || res.status === 403 || res.status === 404) {
+      return { ok: false, outcome: 'refused' };
+    }
+    if (res.status === 429) {
+      return { ok: false, outcome: 'quota-exceeded' };
+    }
+    if (!res.ok) {
+      return { ok: false, outcome: 'relay-unavailable' };
+    }
+
+    try {
+      const json = (await res.json()) as { ticket?: string; expiresAt?: number };
+      if (typeof json.ticket !== 'string' || typeof json.expiresAt !== 'number') {
+        return { ok: false, outcome: 'relay-unavailable' };
+      }
+      return { ok: true, ticket: json.ticket };
+    } catch {
+      return { ok: false, outcome: 'relay-unavailable' };
     }
   }
 
   private async connect(): Promise<void> {
     this.drop();
     const mine = this.generation;
-    if (!this.pending) {
-      // Read again each time: another tab may have paired this phone anew.
-      let saved: SavedPhone | null;
-      try { saved = await this.deps.storage.load(); } catch { saved = this.saved; }
-      if (mine !== this.generation) return;
-      if (!saved?.device) return this.unpaired('idle');
-      this.adopt(saved);
-      if (this.state.link === 'idle') this.set({ link: 'connecting' });
-    }
-    const socket = this.open();
-    this.socket = socket;
-    let hello: Extract<FromOffice, { t: 'hello' }> | null = null;
-    /** In the order they came, one at a time. */
-    const queue = (run: () => void | Promise<void>): void => {
-      this.inbox = this.inbox.then(() => (mine === this.generation ? run() : undefined)).catch(() => {
-        if (mine === this.generation) this.lost();
-      });
-    };
-    socket.onmessage = (event) => queue(async () => {
-      let m: FromOffice | null = null;
-      try { m = readFromOffice(JSON.parse(String(event.data))); } catch { /* given up below */ }
-      if (!m) return this.lost();
-      this.heard();
-      if (m.t === 'hello') hello = m;
-      await this.receive(m, hello, mine);
-    });
-    socket.onclose = () => queue(() => this.lost());
-    this.watch();
-  }
+    if (this.pairingActive) return;
 
-  private watch(): void {
-    this.deps.clock.clearTimeout(this.watchdog);
-    this.watchdog = this.deps.clock.setTimeout(() => {
-      this.attempts = 0;
-      this.lost();
-    }, PHONE_LIMITS.staleMs);
+    let saved: SavedPhone | null;
+    try {
+      saved = await this.deps.storage.load();
+    } catch {
+      saved = this.saved;
+    }
+    if (mine !== this.generation) return;
+    if (!saved) {
+      this.unpaired('idle');
+      return;
+    }
+    this.adopt(saved);
+    if (this.state.link === 'idle' || this.state.link === 'offline' || this.state.link === 'desktop-unavailable' || this.state.link === 'relay-unavailable' || this.state.link === 'quota-exceeded' || this.state.link === 'replaced') {
+      this.set({ link: 'connecting', can: [] });
+    }
+
+    await readyNoise();
+    if (mine !== this.generation) return;
+
+    const pairing = saved.pairing;
+    const desktopPub = decodeBase64UrlExact(pairing.desktopPublicKey, 32);
+    const devicePub = decodeBase64UrlExact(pairing.devicePublicKey, 32);
+    const deviceSec = decodeBase64UrlExact(pairing.deviceSecretKey, 32);
+    if (!desktopPub || !devicePub || !deviceSec) {
+      this.refused();
+      return;
+    }
+
+    const relayOrigin = pairing.relayOrigin || this.deps.relayOrigin;
+    const ticketRes = await this.obtainPhoneTicket(pairing, relayOrigin);
+    if (mine !== this.generation) return;
+    if (!ticketRes.ok) {
+      if (ticketRes.outcome === 'refused') {
+        this.refused();
+        return;
+      }
+      this.lost(ticketRes.outcome);
+      return;
+    }
+
+    let hs: NoiseHandshake | null = createSessionHandshake({
+      role: 'phone',
+      protocolVersion: RELAY_PROTOCOL_VERSION,
+      routeId: pairing.routeId,
+      channelId: pairing.channelId,
+      localStatic: { publicKey: devicePub, secretKey: deviceSec },
+      remoteStaticPublicKey: desktopPub
+    });
+
+    const wsUrl = `${toWsOrigin(relayOrigin)}/v1/ws/phone?route=${encodeURIComponent(pairing.routeId)}`;
+    const socket = this.deps.socket(wsUrl, [RELAY_SUBPROTOCOL, `ticket.${ticketRes.ticket}`]);
+    socket.binaryType = 'arraybuffer';
+    this.socket = socket;
+
+    let wsOpened = false;
+    let welcomed = false;
+
+    this.handshakeTimer = this.deps.clock.setTimeout(() => {
+      if (mine !== this.generation || welcomed) return;
+      hs?.destroy();
+      hs = null;
+      this.lost(wsOpened ? 'desktop-unavailable' : (this.isOffline() ? 'offline' : 'relay-unavailable'));
+    }, HANDSHAKE_TIMEOUT_MS);
+
+    const queue = (run: () => void | Promise<void>): void => {
+      this.inbox = this.inbox
+        .then(() => (mine === this.generation ? run() : undefined))
+        .catch(() => {
+          if (mine === this.generation) {
+            this.lost(wsOpened ? 'desktop-unavailable' : (this.isOffline() ? 'offline' : 'relay-unavailable'));
+          }
+        });
+    };
+
+    socket.onopen = () => queue(() => {
+      wsOpened = true;
+      if (socket.protocol && socket.protocol !== RELAY_SUBPROTOCOL) {
+        this.lost('relay-unavailable');
+        return;
+      }
+      const hello = textEncoder.encode(
+        JSON.stringify({
+          type: 'hello',
+          protocolVersion: RELAY_PROTOCOL_VERSION,
+          minProtocolVersion: RELAY_MIN_PROTOCOL_VERSION,
+          innerProtocol: PHONE_PROTOCOL,
+          minInnerProtocol: MIN_PHONE_PROTOCOL
+        })
+      );
+      socket.send(hs!.writeMessage(hello));
+    });
+
+    socket.onmessage = (event) => queue(async () => {
+      if (typeof event.data === 'string') {
+        if (event.data === RELAY_HEARTBEAT_PONG) return;
+        return;
+      }
+
+      const bytes = await toUint8Array(event.data);
+      if (!bytes) return;
+
+      if (!this.session) {
+        try {
+          const payload = hs!.readMessage(bytes);
+          if (payload.byteLength > 0) {
+            const msg2 = JSON.parse(textDecoder.decode(payload)) as { protocolVersion?: unknown };
+            if (msg2.protocolVersion !== undefined && msg2.protocolVersion !== RELAY_PROTOCOL_VERSION) {
+              hs!.destroy();
+              hs = null;
+              this.outdated();
+              return;
+            }
+          }
+          this.session = hs!.split();
+          hs = null;
+        } catch {
+          hs?.destroy();
+          hs = null;
+          this.cutOff();
+        }
+        return;
+      }
+
+      let raw: unknown;
+      try {
+        const pt = this.session.decrypt(bytes);
+        raw = JSON.parse(textDecoder.decode(pt));
+      } catch {
+        this.lost('desktop-unavailable');
+        return;
+      }
+
+      const m = readFromOffice(raw);
+      if (!m) {
+        this.lost('desktop-unavailable');
+        return;
+      }
+      this.heard();
+      const gotWelcome = await this.receive(m);
+      if (gotWelcome) welcomed = true;
+    });
+
+    socket.onclose = (ev) => queue(() => {
+      hs?.destroy();
+      hs = null;
+      const code = ev?.code;
+      if (code === 4003 || code === 4004) {
+        this.refused();
+        return;
+      }
+      if (code === 4001) {
+        this.drop();
+        this.set({ link: 'replaced', can: [] });
+        return;
+      }
+      if (code === 1000 && wsOpened && !this.session) {
+        this.cutOff();
+        return;
+      }
+      if (this.state.closed) {
+        this.lost('closed');
+        return;
+      }
+      if (!wsOpened) {
+        this.lost(this.isOffline() ? 'offline' : 'relay-unavailable');
+        return;
+      }
+      this.lost(this.isOffline() ? 'offline' : 'desktop-unavailable');
+    });
+
+    socket.onerror = () => {
+      // Finalized on close.
+    };
   }
 
   private heard(): void {
+    if (!this.pairingActive) {
+      this.set({ lastContact: this.deps.clock.now() });
+    }
     this.watch();
-    // While pairing, the time of contact with the office saved before means nothing new.
-    if (!this.pending) this.set({ lastContact: this.deps.clock.now() });
   }
 
-  /** The connection is gone, or no use. */
-  private lost(): void {
+  private stopWatching(): void {
+    this.deps.clock.clearTimeout(this.quietTimer);
+    this.quietTimer = null;
+  }
+
+  /**
+   * A desktop that crashed or lost its network closes nothing, so a visible phone asks after a quiet minute.
+   * Each message heard starts the minute again, so this is one message a minute at most.
+   */
+  private watch(): void {
+    this.stopWatching();
+    if (!this.visible || this.state.link !== 'connected') return;
+    this.quietTimer = this.deps.clock.setTimeout(() => this.askStillThere(true), QUIET_MS);
+  }
+
+  /** `again`: a phone that was frozen while it waited may ask once more. */
+  private askStillThere(again: boolean): void {
+    const askedAt = this.deps.clock.now();
+    this.quietTimer = this.deps.clock.setTimeout(() => {
+      if (again && this.deps.clock.now() - askedAt > FROZEN_MS) this.askStillThere(false);
+      else this.lost(this.isOffline() ? 'offline' : 'desktop-unavailable');
+    }, ANSWER_MS);
+    this.say({ t: 'opened', alert: STILL_THERE });
+  }
+
+  private lost(reason: Exclude<Link, 'idle' | 'connecting' | 'connected' | 'refused' | 'replaced' | 'removed' | 'outdated'>): void {
     this.drop();
-    if (this.pending) return this.failed('lost');
     if (!this.saved) return;
-    this.set({ link: this.state.closed ? 'closed' : 'offline' });
+    this.set({ link: this.state.closed ? 'closed' : reason, can: [] });
     this.retryLater();
   }
 
-  private retryLater(): void {
-    const { retryMs } = PHONE_LIMITS;
-    const wait = retryMs[Math.min(this.attempts++, retryMs.length - 1)];
-    this.retryTimer = this.deps.clock.setTimeout(() => { void this.connect(); }, wait);
+  /**
+   * On the relay's word alone nothing is deleted: a hostile or misconfigured one could wipe every phone.
+   * It's tried again at the slowest pace. What the desktop said last is older news than this.
+   */
+  private refused(): void {
+    this.drop();
+    if (!this.saved) return;
+    this.set({ link: 'refused', closed: null, can: [] });
+    this.retryLater(PHONE_LIMITS.relayBackoffMaxMs);
+  }
+
+  /**
+   * A new connection ended before its handshake was done: the desktop closed it, or its first frame
+   * didn't fit. The relay drops a late frame meant for a connection that was replaced, so this one was
+   * meant for this connection. It can still be passing, so try once without waiting.
+   */
+  private cutOff(): void {
+    if (this.retriedAtOnce) {
+      this.lost('desktop-unavailable');
+      return;
+    }
+    this.retriedAtOnce = true;
+    void this.connect();
+  }
+
+  private retryLater(waitMs = computeJitteredBackoffMs(this.attempts++, this.deps.random)): void {
+    if (this.retryTimer || !this.saved) return;
+    this.retryTimer = this.deps.clock.setTimeout(() => {
+      this.retryTimer = null;
+      void this.connect();
+    }, waitMs);
   }
 
   private say(m: FromPhone): void {
-    this.socket?.send(JSON.stringify(m));
+    if (!this.socket || !this.session) return;
+    const ciphertext = this.session.encrypt(textEncoder.encode(JSON.stringify(m)));
+    this.socket.send(ciphertext);
   }
 
-  // ── What the office says ───────────────────────────────────────────────────
+  // ── Inner Office Protocol (`X5`) ───────────────────────────────────────────
 
-  private async receive(m: FromOffice, hello: Extract<FromOffice, { t: 'hello' }> | null, mine: number): Promise<void> {
+  private async receive(m: FromOffice): Promise<boolean> {
     switch (m.t) {
       case 'hello': {
-        if (m.v !== PHONE_PROTOCOL) return this.outdated();
+        const negotiated = negotiatePhoneVersion({ v: m.v, minV: m.minV }, SUPPORTED_PHONE_PROTOCOL);
+        if (negotiated === null) {
+          this.outdated();
+          return false;
+        }
+        this.negotiatedVersion = negotiated;
         this.set({ lang: m.lang });
-        if (this.pending) {
-          return this.say({ t: 'pair', code: this.pending.code, publicKey: this.pending.key.publicKey, platform: this.deps.kind });
-        }
-        const { device, privateKey } = this.saved as SavedPhone;
-        const text = signedText({ office: m.office, run: m.run, nonce: m.nonce, device, origin: this.deps.origin });
-        const sig = await this.deps.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, new TextEncoder().encode(text));
-        if (mine === this.generation) this.say({ t: 'auth', device, sig: base64url(sig) });
-        return;
+        const pairing = this.saved!.pairing;
+        const text = signedText({ office: m.office, run: m.run, nonce: m.nonce, device: pairing.deviceId, origin: this.deps.origin });
+        const proof = sodium.crypto_generichash(64, textEncoder.encode(text), this.session!.handshakeHash);
+        this.say({
+          t: 'auth',
+          v: negotiated,
+          minV: MIN_PHONE_PROTOCOL,
+          device: pairing.deviceId,
+          sig: encodeBase64Url(proof)
+        });
+        return false;
       }
-      case 'no':
-        if (!this.pending) return this.lost();
-        this.drop();
-        return this.failed(m.why);
-      case 'pairing':
-        return this.set({ pairing: { step: 'check', check: m.check } });
-      case 'paired': {
-        if (!this.pending || !hello) return this.lost();
-        const saved: SavedPhone = { ...this.pending.key, device: m.device, name: m.name, view: undefined, open: undefined };
-        this.pending = null;
-        this.saved = saved;
-        let storage: PhoneView['storage'] = 'ok';
-        try {
-          await this.deps.storage.save(saved);
-          this.stored = true;
-        } catch {
-          storage = 'refused';
+      case 'welcome': {
+        if (!this.saved) {
+          this.lost('desktop-unavailable');
+          return false;
         }
-        return this.set({ device: m.device, name: m.name, storage, pairing: null, link: 'connecting', snapshot: null });
-      }
-      case 'welcome':
-        if (!this.saved) return this.lost();
+        if (!verifyNegotiatedWelcome(m, this.negotiatedVersion, SUPPORTED_PHONE_PROTOCOL)) {
+          this.outdated();
+          return false;
+        }
+        this.deps.clock.clearTimeout(this.handshakeTimer);
+        this.handshakeTimer = null;
         this.attempts = 0;
+        this.retriedAtOnce = false;
         this.n = m.n;
         this.deps.reload.done();
         this.set({
-          link: 'connected', closed: null, can: m.can, snapshot: m.snapshot, lang: m.snapshot.office.lang,
-          offset: m.time - this.deps.clock.now(), alerts: m.alerts
+          link: 'connected',
+          closed: null,
+          can: m.can,
+          snapshot: m.snapshot,
+          lang: m.snapshot.office.lang,
+          offset: m.time - this.deps.clock.now(),
+          alerts: m.alerts,
+          lastContact: this.deps.clock.now()
         });
+        this.watch();
         this.say({ t: 'front', visible: this.visible });
         if (this.tapped) this.say({ t: 'opened', alert: this.tapped });
-        return this.keep();
+        this.keep();
+        return true;
+      }
       case 'update': {
         const { snapshot } = this.state;
-        // One was missed: only a new snapshot can be trusted.
         if (m.n !== this.n + 1 || !snapshot) {
-          this.set({ link: 'connecting' });
+          this.set({ link: 'connecting', can: [] });
           void this.connect();
-          return;
+          return false;
         }
         this.n = m.n;
         const next = applied(snapshot, m.change);
         this.set({ snapshot: next, lang: next.office.lang });
-        return this.keep();
+        this.keep();
+        return false;
       }
       case 'beat':
-        this.set({ offset: m.time - this.deps.clock.now() });
-        // The office can't tell an app in front from a phone that dropped off the network, unless it keeps saying.
-        if (this.visible && this.state.link === 'connected') this.say({ t: 'front', visible: true });
-        return this.keep();
+        // Application-level beat loop removed for DO hibernation (`C-HIBERNATION`).
+        return false;
       case 'bye':
-        if (m.why === 'removed') return this.removed();
-        if (m.why === 'version') return this.outdated();
-        if (m.why === 'replaced') {
-          // This phone is open somewhere else. Taking it back waits for somebody to look here.
-          this.drop();
-          return this.set({ link: 'replaced' });
+        if (m.why === 'removed') {
+          await this.removed();
+          return false;
         }
-        this.set({ closed: { why: m.why, at: this.deps.clock.now() } });
-        return this.lost();
+        if (m.why === 'version') {
+          this.outdated();
+          return false;
+        }
+        if (m.why === 'replaced') {
+          this.drop();
+          this.set({ link: 'replaced', can: [] });
+          return false;
+        }
+        this.set({ closed: { why: m.why, at: this.deps.clock.now() }, can: [] });
+        this.lost('closed');
+        return false;
       case 'outcome':
         for (const cb of [...this.outcomes]) cb(m);
-        return;
+        return false;
       case 'open':
-        if (m.alert !== this.tapped) return;
+        if (m.alert !== this.tapped) return false;
         this.tapped = null;
-        return this.set({ opened: { alert: m.alert, ...(m.need ? { need: m.need } : {}), ...(m.job ? { job: m.job } : {}) } });
+        this.set({ opened: { alert: m.alert, ...(m.need ? { need: m.need } : {}), ...(m.job ? { job: m.job } : {}) } });
+        return false;
+      case 'no':
+        return false;
     }
   }
 
-  private async keep(): Promise<void> {
+  /** Saves the view without holding up the messages behind it: a write can stall. */
+  private keep(): void {
     const { snapshot, can, lang, lastContact } = this.state;
     if (!this.saved || !snapshot || this.state.link !== 'connected') return;
-    try {
-      await this.deps.storage.keep(this.saved.device, {
-        snapshot: withoutActions(snapshot), can, lang: lang ?? snapshot.office.lang, at: lastContact ?? this.deps.clock.now()
-      });
-      if (this.state.storage === 'refused') this.set({ storage: 'ok' });
-    } catch {
-      this.set({ storage: 'refused' });
+    this.unkept = {
+      deviceId: this.saved.pairing.deviceId,
+      view: {
+        snapshot: withoutActions(snapshot),
+        can,
+        lang: lang ?? snapshot.office.lang,
+        at: lastContact ?? this.deps.clock.now()
+      }
+    };
+    if (!this.keeping) void this.writeViews();
+  }
+
+  /** One write at a time. One that ends after its phone was forgotten saved nothing (`PhoneStorage.keep`), and says nothing. */
+  private async writeViews(): Promise<void> {
+    this.keeping = true;
+    while (this.unkept) {
+      const { deviceId, view } = this.unkept;
+      this.unkept = null;
+      let storage: PhoneView['storage'] = 'ok';
+      try {
+        await this.deps.storage.keep(deviceId, view);
+      } catch {
+        storage = 'refused';
+      }
+      if (this.saved?.pairing.deviceId !== deviceId) continue;
+      if (storage === 'refused' || this.state.storage === 'refused') this.set({ storage });
     }
+    this.keeping = false;
   }
 
   private unpaired(link: Link): void {
@@ -379,13 +1091,18 @@ export class PhoneConnection {
     this.set({ ...nothing(), link, lang: this.state.lang, storage: this.state.storage });
   }
 
+  /** Only for the desktop's own `bye`, which came encrypted. */
   private async removed(): Promise<void> {
-    const device = this.saved?.device;
+    const deviceId = this.saved?.pairing.deviceId;
     this.drop();
-    if (device === undefined) return this.failed('lost');
+    this.unkept = null;
+    if (deviceId === undefined) return;
     let mine = true;
-    try { mine = await this.deps.storage.forget(device); } catch { this.notDeleted(); }
-    // Another tab paired this phone again: its key is the one to use.
+    try {
+      mine = await this.deps.storage.forget(deviceId);
+    } catch {
+      this.notDeleted();
+    }
     if (!mine) {
       void this.connect();
       return;
@@ -393,7 +1110,6 @@ export class PhoneConnection {
     this.unpaired('removed');
   }
 
-  /** Says whether something is left behind. */
   private notDeleted(): boolean {
     if (this.stored) this.set({ storage: 'kept' });
     return this.stored;
@@ -402,76 +1118,49 @@ export class PhoneConnection {
   private outdated(): void {
     this.drop();
     if (this.deps.reload.once()) return;
-    if (this.pending) {
-      this.pending = null;
+    if (this.pairingActive) {
+      this.pairingActive = false;
       this.set({ pairing: null });
     }
-    this.set({ link: 'outdated' });
+    this.set({ link: 'outdated', can: [] });
   }
 
-  // ── What the person and the system do ──────────────────────────────────────
-
-  async pair(code: string): Promise<void> {
-    this.drop();
-    this.set({ pairing: { step: 'connecting' } });
-    let key: SavedPhone;
-    try {
-      const saved = await this.deps.storage.load();
-      if (saved) key = saved;
-      else {
-        const pair = await this.deps.subtle.generateKey(EC, false, ['sign', 'verify']);
-        const publicKey = base64url(await this.deps.subtle.exportKey('spki', pair.publicKey));
-        key = { device: '', name: '', publicKey, privateKey: pair.privateKey };
-        // Saved before the code is used: a storage that refuses would waste it.
-        await this.deps.storage.save(key);
-      }
-    } catch {
-      this.set({ storage: 'refused' });
-      return this.failed('storage');
-    }
-    this.pending = { code, key };
-    await this.connect();
-  }
-
-  private failed(why: PairingFailure): void {
-    this.pending = null;
-    this.set({ pairing: { step: 'failed', why } });
-  }
-
-  /** Give up on pairing, and go back to what was there. */
-  cancelPairing(): void {
-    this.pending = null;
-    this.set({ pairing: null });
-    this.drop();
-    if (this.saved) void this.connect();
-  }
+  // ── Visibility, Network, Commands & Alerts ─────────────────────────────────
 
   /**
-   * The page came to the front, or left it. Coming back connects again however
-   * lately the office was heard: a phone can drop a connection without a word
-   * while the page is away.
+   * Send `front` only on actual visibility transitions (`C-HIBERNATION`), and reconnect
+   * when returning to the foreground to obtain a fresh snapshot before enabling controls.
    */
   front(visible: boolean): void {
+    const transitioned = visible !== this.visible;
     const returned = visible && !this.visible;
     this.visible = visible;
-    if (this.pending || !this.saved) return;
-    const quiet = this.deps.clock.now() - (this.state.lastContact ?? 0);
-    if (this.state.link === 'connected' && !returned && quiet < PHONE_LIMITS.staleMs) return this.say({ t: 'front', visible });
-    if (visible) void this.connect();
+    if (this.pairingActive || !this.saved) return;
+    if (this.state.link === 'removed' || this.state.link === 'outdated') return;
+    if (this.state.link === 'connected') {
+      if (returned) {
+        this.attempts = 0;
+        void this.connect();
+      } else if (transitioned) {
+        this.stopWatching();
+        this.say({ t: 'front', visible });
+      }
+      return;
+    }
+    if (visible) {
+      this.attempts = 0;
+      void this.connect();
+    }
   }
 
-  /** An alert was tapped: ask what it was about, now or once the office is there. */
   openAlert(alert: string): void {
     this.tapped = alert;
     this.set({ opened: null });
     if (this.state.link === 'connected') this.say({ t: 'opened', alert });
   }
 
-  // ── Commands (phone/commands.ts) ───────────────────────────────────────────
-
-  /** A command, or a question about some. False: not connected, and nothing is kept to be sent later. */
   send(m: Extract<FromPhone, { t: 'command' | 'ask' }>): boolean {
-    if (this.state.link !== 'connected' || !this.socket) return false;
+    if (this.state.link !== 'connected' || !this.socket || !this.session) return false;
     this.say(m);
     return true;
   }
@@ -481,41 +1170,54 @@ export class PhoneConnection {
     return () => { this.outcomes.delete(cb); };
   }
 
+  /** After a pairing took the place of another. The callback must not throw. */
+  onReplaced(cb: () => void): () => void {
+    this.replacements.add(cb);
+    return () => { this.replacements.delete(cb); };
+  }
+
+  /** Which pairing this is now. The computer chose the device ID and could use one again; the key is this phone's, new each time. */
+  pairing(): Pick<SavedPairing, 'deviceId' | 'devicePublicKey'> | null {
+    if (!this.saved) return null;
+    const { deviceId, devicePublicKey } = this.saved.pairing;
+    return { deviceId, devicePublicKey };
+  }
+
   kept(): SentCommand[] { return this.saved?.open ?? []; }
 
   async keepOpen(open: SentCommand[]): Promise<void> {
     if (!this.saved) return;
     this.saved = { ...this.saved, open };
-    await this.deps.storage.keepOpen(this.saved.device, open);
+    await this.deps.storage.keepOpen(this.saved.pairing.deviceId, open);
   }
 
-  /** What to be alerted about. The office answers with a `welcome`. */
   setAlerts(kinds: AlertKind[], subscription: PushSubscriptionJSON | null): void {
     if (this.state.link === 'connected') this.say({ t: 'alerts', kinds, subscription });
   }
 
-  /** The network returned. */
   online(): void {
-    // A replaced tab waits to be looked at: connecting would take the office from the other one.
     const { link } = this.state;
-    if (!this.pending && this.saved && link !== 'connected' && link !== 'replaced') void this.connect();
+    if (!this.pairingActive && this.saved && link !== 'connected' && link !== 'replaced' && link !== 'removed' && link !== 'outdated') {
+      this.attempts = 0;
+      void this.connect();
+    }
   }
 
-  /** The network is gone. */
   offline(): void {
     const { link } = this.state;
-    if (this.pending || !this.saved || link === 'removed' || link === 'outdated' || link === 'replaced') return;
-    this.lost();
+    if (this.pairingActive || !this.saved || link === 'removed' || link === 'outdated' || link === 'replaced') return;
+    this.drop();
+    this.set({ link: 'offline', can: [] });
   }
 
-  /** "Forget this office": what this phone saved goes. The computer still lists the phone. */
   async forget(): Promise<void> {
-    this.pending = null;
+    this.stagedInvitation = null;
+    this.pairingActive = false;
     this.drop();
+    this.unkept = null;
     try {
       await this.deps.storage.forget();
     } catch {
-      // Still saved, so still paired: the person can try again.
       if (this.notDeleted()) {
         void this.connect();
         return;

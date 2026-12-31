@@ -145,15 +145,11 @@
       "title": "Conectar con tu ordenador",
       "intro": "En el ordenador, abre Ajustes y después Móvil, y escanea el código QR.",
       "scan": "Escanear el código QR",
-      "noCamera": "No se puede usar la cámara. Escribe el código abajo.",
+      "noCamera": "No se puede usar la cámara.",
       "otherCode": "Ese código no es de esta oficina.",
-      "code": "Código (8 cifras)",
-      "go": "Conectar",
       "connecting": "Conectando…",
       "compare": "Comprueba que estas cuatro cifras coinciden con las del ordenador y pulsa allí Vincular.",
       "unsupported": "Este navegador no se puede usar con Office Species. Abre esta página en otro navegador.",
-      "installTitle": "Añádela primero a la pantalla de inicio",
-      "install": "Si vinculas aquí, la aplicación de la pantalla de inicio no lo sabrá. Añádela con estos pasos y escanea el código dentro de ella.",
       "failed": {
         "code": "El código es incorrecto o ha caducado. Crea uno nuevo en el ordenador.",
         "auth": "El ordenador no pudo comprobar este móvil. Inténtalo otra vez.",
@@ -975,52 +971,11 @@
       "intro": "Mira lo que pasa en la oficina desde un teléfono emparejado. Usa tu propia red, sin nada alojado fuera.",
       "asleep": "Mientras el ordenador está en reposo, no llega nada al teléfono.",
       "keepAwake": "Abrir el ajuste para evitar el reposo",
-      "listening": "Escuchando en",
-      "waitingForAddress": "Esperando a que la dirección {{address}} esté disponible.",
-      "stepsLabel": "Pasos de configuración",
-      "step": {
-        "address": "Dirección",
-        "trust": "Confianza",
-        "pair": "Emparejar",
-        "confirm": "Confirmar"
-      },
-      "noAddress": "No hay ninguna dirección privada. Conéctate a una red.",
-      "vpn": "VPN (recomendado: funciona en casa y fuera)",
-      "lan": "Red local",
-      "noVpn": "Con una VPN también funciona fuera de casa.",
-      "guide": "Ver los pasos de NetBird",
-      "own": {
-        "title": "Usar mi propio certificado",
-        "note": "Indica el nombre que usarán los teléfonos, la cadena de certificados y el archivo de clave.",
-        "name": "Nombre",
-        "chain": "Archivo de cadena de certificados",
-        "key": "Archivo de clave",
-        "using": "Se está usando tu certificado para {{name}}.",
-        "drop": "Dejar de usar mi propio certificado",
-        "half": "Indica el nombre y los dos archivos, o déjalos como están."
-      },
-      "changeWarning": "Si cambias la dirección, cada teléfono tendrá que volver a confiar y emparejarse. Los teléfonos de la lista se eliminarán.",
-      "useAddress": "Usar esta dirección",
-      "fingerprint": "Huella del certificado (SHA-256)",
-      "trust": {
-        "own": "Se usa tu certificado para {{name}}: no hay nada que configurar en el teléfono.",
-        "scan": "Escanea este código QR con el teléfono y sigue los pasos. Comprueba que la huella coincide con esta.",
-        "qr": "Código QR de la página de configuración",
-        "show": "Mostrar de nuevo el código QR",
-        "moved": "El puerto {{usual}} estaba ocupado, así que esta página está en el puerto {{port}}. Si tu red solo deja pasar algunos puertos, permite también este.",
-        "file": "Esta dirección no está en una VPN: guarda el certificado en un archivo y envíalo con AirDrop o por cable.",
-        "saveIos": "Guardar para iPhone",
-        "saveAndroid": "Guardar para Android"
-      },
       "pair": {
         "scan": "Escanea este código QR con el teléfono. En iPhone, añade primero la app a la pantalla de inicio y escanea desde ella.",
-        "qr": "Código QR de emparejamiento",
-        "digits": "Si no puedes usar la cámara, escribe estas cifras.",
-        "renews": "El código se renueva solo.",
-        "newCode": "Código nuevo"
+        "qr": "Código QR de emparejamiento"
       },
       "confirm": {
-        "waiting": "Esperando a que un teléfono envíe el código.",
         "asks": "Un teléfono ({{kind}}) pide emparejarse.",
         "match": "Comprueba que estas cuatro cifras coinciden con las del teléfono.",
         "name": "Nombre del teléfono",
@@ -1049,24 +1004,14 @@
         "approve": "Puede responder autorizaciones",
         "allow": "Permitir",
         "commandAsk": "{{name}} podrá encargar trabajo al oso, responder preguntas, dar indicaciones a los agentes, pausarlos y detenerlos.",
-        "approveAsk": "{{name}} podrá permitir o denegar cuando un agente pida, por ejemplo, ejecutar un comando. Lo que permitas se ejecuta en este ordenador."
+        "approveAsk": "{{name}} podrá permitir o denegar cuando un agente pida, por ejemplo, ejecutar un comando. Lo que permitas se ejecuta en este ordenador con los permisos de tu usuario."
       },
-      "removeAll": "Eliminar todo",
-      "removeAllAsk": "Esto borra todos los teléfonos emparejados, las claves, los certificados y el registro de órdenes desde teléfonos, y desactiva el acceso.",
       "error": {
         "no-sealing": "Este ordenador no puede guardar las claves cifradas. En Linux, instala gnome-keyring o KWallet, desbloquéalo y vuelve a abrir la app.",
         "damaged": "La lista de teléfonos estaba dañada. Se apartó y se desactivó el acceso. Actívalo y empareja de nuevo.",
-        "no-address": "No se puede usar esa dirección.",
-        "port": "No se pudo abrir el puerto. Comprueba que otra app no lo esté usando.",
-        "certificate": "No se pudo crear el certificado.",
-        "own-unreadable": "No se puede leer el archivo de certificado o de clave.",
-        "own-mismatch": "El certificado y la clave no coinciden.",
-        "own-name": "El certificado no es para ese nombre.",
-        "own-expired": "El certificado ha caducado.",
         "not-saved": "No se pudo guardar. Inténtalo de nuevo.",
         "floor": "Una planta adicional no tiene acceso desde el teléfono. Usa los ajustes de la primera oficina.",
-        "failed": "No se pudo iniciar el acceso desde el teléfono.",
-        "not-confirmed": "Esto eliminaría los teléfonos emparejados y necesita tu confirmación."
+        "failed": "No se pudo iniciar el acceso desde el teléfono."
       },
       "record": {
         "title": "Órdenes desde teléfonos",
@@ -2914,38 +2859,24 @@
   "native": {
     "phone": {
       "setup": {
-        "title": "Configura tu móvil",
-        "download": "Descargar el certificado",
-        "fingerprint": "Huella del certificado (SHA-256). Comprueba que coincide con la del ordenador.",
-        "other": {
-          "ios": "Pasos para iPhone",
-          "android": "Pasos para Android"
-        }
+        "title": "Configura tu móvil"
       },
       "steps": {
         "ios": {
-          "download": "Toca «Descargar el certificado» y luego «Permitir».",
-          "install": "En la app Ajustes, abre «Perfil descargado» e instálalo. Aparecerá como «No firmado», y es lo esperado.",
-          "trust": "En Ajustes, General, Información, Ajustes de confianza de certificados, activa el certificado de Office Species. Sin esto, Safari dice «La conexión no es privada».",
           "home": "En Safari, toca Compartir (en iOS más reciente, primero «…») y después «Añadir a pantalla de inicio». Si no aparece, toca Ver más. Si hay un interruptor «Abrir como app web», déjalo activado.",
           "open": "Abre Office Species desde la pantalla de inicio.",
           "scan": "Dentro de la app, escanea el código QR del ordenador.",
           "alerts": "Al activar los avisos, elige «Permitir». Para cambiarlo, ve a Ajustes, Notificaciones, Office Species.",
           "alertsOff": "En Ajustes, Notificaciones, Office Species, desactiva las notificaciones.",
-          "removeApp": "Mantén pulsado Office Species en la pantalla de inicio y toca «Eliminar marcador».",
-          "removeTrust": "En Ajustes, General, VPN y gestión de dispositivos, elimina el perfil de Office Species."
+          "removeApp": "Mantén pulsado Office Species en la pantalla de inicio y toca «Eliminar marcador»."
         },
         "android": {
-          "download": "Toca «Descargar el certificado» y luego «Conservar». Si Android muestra un mensaje sobre Ajustes, ciérralo.",
-          "install": "En Ajustes, busca «certificado de CA» e instala el archivo guardado. Luego abre «Credenciales de confianza», «Usuario», y comprueba que la huella coincide con la del ordenador. Si no coincide, elimínalo.",
-          "warning": "Android avisará de que tus datos no serán privados, y más tarde de que la red puede estar supervisada. Es lo esperado con un certificado que añades tú. Este solo sirve para la única dirección de tu ordenador.",
           "open": "En Chrome, abre la página del código QR del ordenador.",
           "app": "En el menú de Chrome, elige «Instalar aplicación» si aparece.",
           "shortcut": "«Añadir a pantalla de inicio», en el menú del navegador, pone un icono de Office Species en tu móvil.",
           "alerts": "Al activar los avisos, elige «Permitir». Si no lo hiciste, toca el icono junto a la dirección, luego «Permisos» y «Restablecer permisos». Si no basta, activa las notificaciones de Chrome en los Ajustes de Android, en «Aplicaciones».",
           "alertsOff": "Desactiva las notificaciones en los ajustes de la app.",
-          "removeApp": "Desinstala Office Species desde la pantalla de inicio.",
-          "removeTrust": "En Ajustes, busca «Credenciales de confianza» y elimina el certificado de Office Species en «Usuario»."
+          "removeApp": "Desinstala Office Species desde la pantalla de inicio."
         }
       },
       "alerts": {

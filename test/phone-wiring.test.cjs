@@ -1,19 +1,28 @@
 'use strict';
-// The phone parts as the app runs them: createPhone with a made-up host, on loopback.
+// The desktop phone lifecycle wiring (src/main/phone/index.ts, X7): relay registration,
+// outbound connection, sleep/wake, QR pairing, replaceId confirm, remove, reset, and floor/sealing guards.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const https = require('node:https');
+const { randomBytes } = require('node:crypto');
+const dgram = require('node:dgram');
 const net = require('node:net');
-const { generateKeyPairSync, randomBytes } = require('node:crypto');
+const { setTimeout: wait } = require('node:timers/promises');
+const { WebSocket } = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { pairPhone } = require('./phone-pairing.cjs');
 
 const { createPhone } = loadTs('src/main/phone/index.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
+const { createSealedStore } = loadTs('src/main/sealedStore.ts');
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
+const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
+const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
+
+const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
 
 const temp = (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-wiring-'));
@@ -21,11 +30,31 @@ const temp = (t) => {
   return dir;
 };
 
+async function until(what, check, ms = 5_000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const got = await check();
+    if (got) return got;
+    assert.ok(Date.now() < end, `never happened: ${what}`);
+    await wait(10);
+  }
+}
+
+async function startRelay(t, opts = {}) {
+  const { startStandinRelay } = await import('../relay/local/standin.mjs');
+  const relay = await startStandinRelay({
+    allowedPwaOrigin: PWA_ORIGIN,
+    ...opts
+  });
+  t.after(() => relay.close());
+  return relay;
+}
+
 /** A window of the app, as the phone parts see one. */
 function fakeWindow(id = 1) {
   const listeners = {};
   return {
-    id, sent: [], dead: false,
+    id, sent: [], dead: false, visible: true,
     send(channel, payload) { this.sent.push([channel, payload]); },
     isDestroyed() { return this.dead; },
     once(event, cb) { (listeners[event] ??= []).push(cb); },
@@ -36,25 +65,136 @@ function fakeWindow(id = 1) {
   };
 }
 
+function memoryStorage() {
+  let pairing = null;
+  let view = null;
+  let open = null;
+  let prefs = {};
+  return {
+    async load() {
+      if (!pairing) return null;
+      return {
+        pairing: structuredClone(pairing),
+        ...(view ? { view: structuredClone(view) } : {}),
+        ...(open ? { open: structuredClone(open) } : {})
+      };
+    },
+    async save(next) { pairing = structuredClone(next); view = null; open = null; },
+    async keep(deviceId, nextView) {
+      if (pairing?.deviceId === deviceId) view = structuredClone(nextView);
+    },
+    async spendTicket(deviceId) {
+      if (pairing?.deviceId !== deviceId) return;
+      delete pairing.channelTicket;
+      delete pairing.channelTicketExpiresAt;
+    },
+    async keepOpen(deviceId, nextOpen) {
+      if (pairing?.deviceId === deviceId) open = structuredClone(nextOpen);
+    },
+    async forget(deviceId) {
+      if (deviceId !== undefined && pairing && pairing.deviceId !== deviceId) return false;
+      pairing = null; view = null; open = null;
+      return true;
+    },
+    async loadPrefs() { return structuredClone(prefs); },
+    async savePrefs(patch) { prefs = { ...prefs, ...patch }; }
+  };
+}
+
+function createPhoneHarness(t, relayOrigin, { origin = PWA_ORIGIN, defaultLang = 'en' } = {}) {
+  const sockets = [];
+  const trackedFetch = async (url, init = {}) => {
+    const headers = new Headers(init.headers ?? {});
+    headers.set('Origin', origin);
+    return fetch(url, { ...init, headers });
+  };
+  const socket = (url, protocols) => {
+    const ws = new WebSocket(url, protocols, { headers: { Origin: origin } });
+    const link = {
+      binaryType: 'arraybuffer',
+      get protocol() { return ws.protocol; },
+      send(data) {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(data, { binary: typeof data !== 'string' });
+        }
+      },
+      close(code, reason) {
+        try {
+          if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+            ws.close(code, reason);
+          }
+        } catch { /* ignore */ }
+      },
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null
+    };
+    ws.on('open', () => link.onopen?.());
+    ws.on('message', (data, isBinary) => {
+      link.onmessage?.({ data: isBinary ? new Uint8Array(data) : data.toString('utf8') });
+    });
+    ws.on('close', (code, reason) => link.onclose?.({ code, reason: reason?.toString('utf8') }));
+    ws.on('error', (err) => link.onerror?.(err));
+    sockets.push(ws);
+    return link;
+  };
+  const conn = new PhoneConnection({
+    socket,
+    fetch: trackedFetch,
+    clock: {
+      now: Date.now,
+      setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; },
+      clearTimeout
+    },
+    storage: memoryStorage(),
+    origin,
+    relayOrigin,
+    kind: 'ios',
+    defaultLang,
+    random: () => 0.5,
+    allowInsecureLocalhost: origin.startsWith('http://'),
+    isOnline: () => true,
+    reload: { once: () => false, done: () => {} }
+  });
+  t.after(() => {
+    conn.stop();
+    for (const ws of sockets) ws.terminate();
+  });
+  return {
+    conn,
+    view: () => conn.view(),
+    async pairFromUrl(url) {
+      const cap = captureAndStripInvitation(url, () => {}, { allowInsecureLocalhost: true });
+      assert.equal(cap.error, null, `unexpected QR parse error: ${cap.error}`);
+      await conn.start({ invitation: cap.invitation, invitationError: null });
+      conn.confirmConnect();
+      const checkView = await until('phone check code', () => {
+        const v = conn.view();
+        return v.pairing?.step === 'check' ? v : null;
+      });
+      return checkView.pairing.check;
+    },
+    waitConnected: () => until('phone connected', () => (conn.view().link === 'connected' ? conn.view() : null))
+  };
+}
+
 function setup(t, over = {}) {
   const root = temp(t);
   const dir = path.join(root, 'phone');
-  const files = path.join(root, 'app');
-  fs.mkdirSync(files);
-  fs.writeFileSync(path.join(files, 'index.html'), '<!doctype html><title>phone</title>');
   const env = {
-    dir, files, time: Date.now(), lines: [], handlers: new Map(), saved: [], sealing: true,
-    interfaces: { lo0: [{ address: '127.0.0.1' }], utun9: [{ address: '10.99.0.1' }] }
+    dir, time: Date.now(), lines: [], handlers: new Map(), sealing: true
   };
   const key = createKeyCipher(randomBytes(32));
   env.window = fakeWindow();
   env.windows = [env.window];
   env.host = {
-    dir, files,
+    dir,
     cipher: () => ({ available: () => env.sealing, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }),
-    interfaces: () => env.interfaces,
     lang: () => 'ja',
     text: (k) => k,
+    relayOrigin: over.relayOrigin,
+    pwaOrigin: over.pwaOrigin ?? PWA_ORIGIN,
     view: {
       office: () => ({ name: 'Office', lang: 'ja' }),
       jobs: () => [], cards: () => [], registry: () => ({ agents: {}, godId: null }),
@@ -71,12 +211,9 @@ function setup(t, over = {}) {
     ipc: { handle: (channel, cb) => env.handlers.set(channel, cb) },
     allowed: (event) => env.windows.includes(event.sender),
     windows: () => env.windows,
-    saveFile: async (sender, name, body) => { env.saved.push([name, Buffer.from(body)]); return true; },
-    pickFile: async () => null,
+    visible: (w) => w.visible !== false,
     floor: false,
-    loopback: true,
-    firstPort: 0,
-    setupPort: 0,
+    pingIntervalMs: 0,
     now: () => env.time,
     log: (line) => env.lines.push(line),
     ...over
@@ -88,28 +225,27 @@ function setup(t, over = {}) {
     env.phone = phone;
     return phone;
   };
-  env.call = (channel, arg, window = env.window) => env.handlers.get(channel)({ sender: window }, arg);
-  env.state = async (window) => (await env.call('phone:state', undefined, window));
+  env.call = (channel, arg, window = env.window) => {
+    const fn = env.handlers.get(channel);
+    assert.ok(fn, `missing handler for ${channel}`);
+    return fn({ sender: window }, arg);
+  };
+  env.state = (window) => env.call('phone:state', undefined, window);
   env.store = () => createDeviceStore({ dir, cipher: env.host.cipher, log: () => {} });
   return env;
 }
 
-const portOf = (url) => Number(new URL(url).port);
-const open = (port) => new Promise((resolve) => {
-  const socket = net.connect(port, '127.0.0.1', () => { socket.destroy(); resolve(true); });
-  socket.on('error', () => resolve(false));
-});
-const get = (url) => new Promise((resolve, reject) => {
-  https.get(url, { rejectUnauthorized: false, agent: false }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject);
-});
-
-/** A phone enters the code, as the server would hear it. */
-function phoneTries(store, code) {
-  const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  return store.tryCode(code, { publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'), kind: 'ios', nonce: randomBytes(32).toString('base64url') });
+async function enabledEnv(t, over = {}) {
+  const relay = over.relay ?? await startRelay(t);
+  const env = setup(t, { relayOrigin: relay.relayOrigin, ...over });
+  await env.make().start();
+  const res = await env.call('phone:enable');
+  assert.equal(res.error, undefined);
+  await until('relay connected', async () => (await env.state()).relayStatus === 'connected');
+  return { env, relay };
 }
 
-test('off by default: no port, no folder, and nothing asks the keychain', async (t) => {
+test('off by default: no folder, nothing asks the keychain, relayStatus is off', async (t) => {
   let asked = 0;
   const env = setup(t);
   const cipher = env.host.cipher;
@@ -124,163 +260,350 @@ test('off by default: no port, no folder, and nothing asks the keychain', async 
   assert.equal(env.window.sent.length, 0);
 });
 
-test('looking at the settings while off, and turning off, write nothing', async (t) => {
+test('looking at settings while off and disabling write nothing', async (t) => {
   const env = setup(t);
   await env.make().start();
   const state = await env.state();
-  assert.deepEqual([state.on, state.status, state.sealing, state.phones], [false, 'off', 'ready', []]);
-  await env.call('phone:turnOff');
+  assert.deepEqual(
+    [state.on, state.registered, state.relayStatus, state.sealing, state.phones],
+    [false, false, 'off', 'ready', []]
+  );
+  await env.call('phone:disable');
   assert.equal(fs.existsSync(env.dir), false);
 });
 
-test('a quit or a sleep while it is starting leaves no port open', async (t) => {
-  const env = setup(t);
+test('enable registers, persists sealed config and office.json, and connects outbound', async (t) => {
+  const relay = await startRelay(t);
+  const env = setup(t, { relayOrigin: relay.relayOrigin });
   await env.make().start();
-  const { url } = (await env.call('phone:turnOn', { address: '127.0.0.1' })).state;
-  await env.phone.stop('quit');
-  const phone = env.make();
-  const starting = phone.start();
-  await phone.stop('quit');
-  await starting;
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.equal(await open(portOf(url)), false);
 
-  const again = env.make();
-  const second = again.start();
-  again.suspend();
-  await second;
-  assert.equal(await open(portOf(url)), false);
-  await again.resume();
-  assert.equal(await open(portOf(url)), true);
-});
-
-test('turning on listens on the chosen address only, keeps a private file, and serves the app', async (t) => {
-  const env = setup(t);
-  await env.make().start();
-  const { state, error } = await env.call('phone:turnOn', { address: '127.0.0.1' });
+  const { state, error } = await env.call('phone:enable');
   assert.equal(error, undefined);
   assert.equal(state.on, true);
-  assert.equal(state.status, 'on');
-  assert.match(state.url, /^https:\/\/127\.0\.0\.1:\d+$/);
-  assert.equal(await get(`${state.url}/`), 200);
+  assert.equal(state.registered, true);
+  await until('connected', async () => (await env.state()).relayStatus === 'connected');
+
   const file = path.join(env.dir, 'office.json');
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal(fs.statSync(env.dir).mode & 0o777, 0o700);
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-  assert.deepEqual([saved.on, saved.address, saved.port], [true, '127.0.0.1', portOf(state.url)]);
+  assert.equal(saved.on, true);
   assert.ok(saved.officeId);
+  assert.equal(env.phone.store().keys().relay.relayOrigin, relay.relayOrigin);
+  assert.equal(env.phone.store().keys().relay.pwaOrigin, PWA_ORIGIN);
 });
 
-test('only an address that is offered can be chosen', async (t) => {
-  const env = setup(t, { loopback: false });
-  await env.make().start();
-  const offered = await env.call('phone:addresses');
-  assert.deepEqual(offered.map((a) => [a.address, a.vpn, a.current]), [['10.99.0.1', true, false]]);
-  for (const address of ['127.0.0.1', '0.0.0.0', '8.8.8.8', '10.0.0.200', 7, undefined]) {
-    const got = await env.call('phone:turnOn', { address });
-    assert.equal(got.error, 'no-address', String(address));
-    assert.equal(got.state.on, false);
-  }
-  assert.equal(fs.existsSync(env.dir), false);
+test('turning phone access on opens no port: not to connect, to pair or with a phone connected', async (t) => {
+  const relay = await startRelay(t); // it listens in this process, so it starts before anything is counted
+  const opened = [];
+  const { listen } = net.Server.prototype;
+  t.after(() => { net.Server.prototype.listen = listen; });
+  net.Server.prototype.listen = function (...args) { opened.push(args); return listen.apply(this, args); };
+  const bind = dgram.Socket.prototype.bind;
+  t.after(() => { dgram.Socket.prototype.bind = bind; });
+  dgram.Socket.prototype.bind = function (...args) { opened.push(args); return bind.apply(this, args); };
+
+  const { env } = await enabledEnv(t, { relay });
+  const { state } = await env.call('phone:newCode');
+  const phone = createPhoneHarness(t, relay.relayOrigin);
+  await phone.pairFromUrl(state.pairing.url);
+  const { waiting } = await until('the phone waits', async () => { const s = await env.state(); return s.waiting && s; });
+  await env.call('phone:confirm', { request: waiting.request, name: 'Phone' });
+  await phone.waitConnected();
+  assert.deepEqual(opened, []);
 });
 
-test('off and on again keeps the phones and the port; off closes it', async (t) => {
-  const env = setup(t);
+test('the environment never says which relay or phone app is used: only the host does', async (t) => {
+  const relay = await startRelay(t, { allowedPwaOrigin: 'http://127.0.0.1:8788' });
+  const prevRelay = process.env.OFFICE_SPECIES_RELAY_ORIGIN;
+  const prevPwa = process.env.OFFICE_SPECIES_PWA_ORIGIN;
+  process.env.OFFICE_SPECIES_RELAY_ORIGIN = relay.relayOrigin;
+  process.env.OFFICE_SPECIES_PWA_ORIGIN = 'http://127.0.0.1:8788';
+  t.after(() => {
+    if (prevRelay === undefined) delete process.env.OFFICE_SPECIES_RELAY_ORIGIN;
+    else process.env.OFFICE_SPECIES_RELAY_ORIGIN = prevRelay;
+    if (prevPwa === undefined) delete process.env.OFFICE_SPECIES_PWA_ORIGIN;
+    else process.env.OFFICE_SPECIES_PWA_ORIGIN = prevPwa;
+  });
+
+  const without = setup(t);
+  delete without.host.relayOrigin;
+  delete without.host.pwaOrigin;
+  await without.make().start();
+  assert.notEqual((await without.call('phone:enable')).error, undefined);
+  assert.equal(without.phone.store().keys().relay, undefined);
+
+  const own = await startRelay(t);
+  const env = setup(t, { relayOrigin: own.relayOrigin });
   await env.make().start();
-  const first = (await env.call('phone:turnOn', { address: '127.0.0.1' })).state;
-  await env.call('phone:code', { open: true });
-  const got = phoneTries(env.phone.store(), (await env.state()).code.code);
-  await env.call('phone:confirm', { request: got.request, name: 'わたしの' });
-  const off = (await env.call('phone:turnOff')).state;
-  assert.deepEqual([off.on, off.status, off.phones.map((p) => p.name)], [false, 'off', ['わたしの']]);
-  assert.equal(await open(portOf(first.url)), false);
-  const on = (await env.call('phone:turnOn', { address: '127.0.0.1' })).state;
-  assert.equal(on.url, first.url);
-  assert.equal(on.phones.length, 1);
+  assert.equal((await env.call('phone:enable')).error, undefined);
+  assert.equal(env.phone.store().keys().relay.relayOrigin, own.relayOrigin);
+  assert.equal(env.phone.store().keys().relay.pwaOrigin, PWA_ORIGIN);
 });
 
-test('a restart of the app listens again where it did', async (t) => {
-  const env = setup(t);
+test('a relay that limits new registrations leaves phone access off and writes nothing', async (t) => {
+  const relay = await startRelay(t);
+  let limited = true;
+  const env = setup(t, { relayOrigin: relay.relayOrigin });
+  env.host.fetch = async (url, init) => (limited && String(url).endsWith('/v1/register')
+    ? new Response('{}', { status: 503, headers: { 'Retry-After': '3600' } }) : fetch(url, init));
   await env.make().start();
-  const first = (await env.call('phone:turnOn', { address: '127.0.0.1' })).state;
+
+  const refused = await env.call('phone:enable');
+  assert.equal(refused.error, 'try-later');
+  assert.deepEqual([refused.state.on, refused.state.registered], [false, false]);
+  assert.equal(fs.existsSync(path.join(env.dir, 'office.json')), false);
+
+  limited = false;
+  assert.equal((await env.call('phone:enable')).error, undefined);
+});
+
+test('disable disconnects while keeping registration and paired phones; re-enable works', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const qrRes = await env.call('phone:newCode');
+  const phone = createPhoneHarness(t, relay.relayOrigin);
+  const check = await phone.pairFromUrl(qrRes.state.pairing.url);
+  const waiting = await until('waiting candidate', async () => (await env.state()).waiting);
+  assert.equal(waiting.check, check);
+  await env.call('phone:confirm', { request: waiting.request, name: 'My iPhone' });
+  await phone.waitConnected();
+
+  const off = await env.call('phone:disable');
+  assert.equal(off.error, undefined);
+  assert.deepEqual(
+    [off.state.on, off.state.registered, off.state.relayStatus, off.state.phones.map((p) => p.name)],
+    [false, true, 'off', ['My iPhone']]
+  );
+
+  const on = await env.call('phone:enable');
+  assert.equal(on.error, undefined);
+  assert.equal(on.state.on, true);
+  await until('reconnected', async () => (await env.state()).relayStatus === 'connected');
+});
+
+test('restart reconnects automatically, and unreachable relay leaves desktop standing', async (t) => {
+  const relay = await startRelay(t);
+  const env = setup(t, { relayOrigin: relay.relayOrigin });
+  await env.make().start();
+  await env.call('phone:enable');
+  await until('connected', async () => (await env.state()).relayStatus === 'connected');
   await env.phone.stop('quit');
-  assert.equal(await open(portOf(first.url)), false);
+
   await env.make().start();
-  assert.equal((await env.state()).url, first.url);
-  assert.equal(await get(`${first.url}/`), 200);
+  await until('reconnected after restart', async () => (await env.state()).relayStatus === 'connected');
+  await env.phone.stop('quit');
+
+  // Stop relay and restart desktop: desktop remains responsive with unavailable status.
+  await relay.close();
+  await env.make().start();
+  await until('unavailable on outage', async () => {
+    const st = await env.state();
+    return st.on === true && (st.relayStatus === 'unavailable' || st.relayStatus === 'reconnecting');
+  });
 });
 
-test('suspend says so and closes; resume listens again; a resume without a suspend does nothing', async (t) => {
-  const env = setup(t);
+/** Phone access on with a phone paired, as a development run leaves it, and then the packaged app on the same files:
+ *  its relay is `relay`, and `net` has every address asked and every token sent since. */
+async function packagedAfter(t, { off = false, same = {}, owed = false } = {}) {
+  const net = { asked: [], sockets: [], tokens: [], answer: null };
+  const { env, relay: first } = await enabledEnv(t, {
+    fetch: (url, init) => {
+      if (!net.on) return owed && String(url).includes('/v1/reset') ? status(500)() : fetch(url, init);
+      net.asked.push(new URL(url).origin);
+      net.tokens.push(init?.headers?.Authorization);
+      return net.answer ? net.answer() : fetch(url, init);
+    },
+    connectSocket: (url, headers) => {
+      if (net.on) net.sockets.push(new URL(url).host);
+      return connectRelaySocket(url, headers);
+    }
+  });
+  if (owed) {
+    await env.call('phone:reset');
+    assert.equal((await env.call('phone:enable')).error, undefined);
+  }
+  await connectedPhone(t, env, first, 'Old');
+  if (off) await env.call('phone:disable');
+  const { routeId, desktopToken } = env.phone.store().keys().relay;
+  await env.phone.stop('quit');
+  const relay = await startRelay(t, { allowedPwaOrigin: BUILT_IN });
+  Object.assign(env.host, { builtIn: true, relayOrigin: relay.relayOrigin, pwaOrigin: BUILT_IN }, same.relay ? { relayOrigin: first.relayOrigin } : {}, same.pwa ? { pwaOrigin: PWA_ORIGIN } : {});
+  net.on = true;
+  return { env, net, first, relay, old: { routeId, desktopToken } };
+}
+const BUILT_IN = 'https://phone.officespecies.com';
+
+test('a packaged app that finds phone access on at other addresses drops that and registers at its own', async (t) => {
+  const { env, net, relay, old } = await packagedAfter(t);
   await env.make().start();
-  const { url } = (await env.call('phone:turnOn', { address: '127.0.0.1' })).state;
+  await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  const now = await env.state();
+  assert.deepEqual([now.on, now.registered, now.phones, now.error, now.reset], [true, true, [], undefined, undefined]);
+  assert.deepEqual([...new Set(net.asked)], [relay.relayOrigin]);
+  assert.deepEqual([...new Set(net.sockets)], [new URL(relay.relayOrigin).host]);
+  assert.ok(!net.tokens.some((token) => token?.includes(old.desktopToken)), 'the old token is sent nowhere');
+  const { state } = await env.call('phone:newCode');
+  assert.equal(new URL(state.pairing.url).origin, BUILT_IN);
+
+  const kept = env.store();
+  assert.deepEqual([kept.list(), kept.keys().relay.relayOrigin, kept.keys().relay.pwaOrigin], [[], relay.relayOrigin, BUILT_IN]);
+  assert.notEqual(kept.keys().relay.routeId, old.routeId);
+  // The next start keeps that registration.
+  await env.phone.stop('quit');
+  await env.make().start();
+  await until('connected again', async () => (await env.state()).relayStatus === 'connected');
+  assert.equal(env.store().keys().relay.routeId, kept.keys().relay.routeId);
+});
+
+test('one other address is enough: the relay\'s or the phone app\'s', async (t) => {
+  for (const same of [{ relay: true }, { pwa: true }]) {
+    const { env, old } = await packagedAfter(t, { off: true, same });
+    await env.make().start();
+    const state = await env.state();
+    assert.deepEqual([state.registered, state.phones, state.error], [false, [], 'not-registered'], JSON.stringify(same));
+    await env.phone.stop('quit');
+    assert.notEqual(env.store().keys().relay?.routeId, old.routeId);
+  }
+});
+
+test('a packaged app that finds phone access off at other addresses says that it is not set up, and registers when it is turned on', async (t) => {
+  const { env, net, relay } = await packagedAfter(t, { off: true });
+  await env.make().start();
+  const state = await env.state();
+  assert.deepEqual([state.on, state.registered, state.phones, state.error], [false, false, [], 'not-registered']);
+  assert.deepEqual(net.asked, []);
+  const on = await env.call('phone:enable');
+  assert.deepEqual([on.error, on.state.error, on.state.registered], [undefined, undefined, true]);
+  assert.equal(env.store().keys().relay.relayOrigin, relay.relayOrigin);
+  assert.deepEqual([...new Set(net.asked)], [relay.relayOrigin]);
+  await env.call('phone:reset');
+  assert.deepEqual([(await env.state()).error, (await env.state()).reset], [undefined, 'done']);
+});
+
+test('a packaged app that cannot register at its own addresses turns phone access off and says that it is not set up', async (t) => {
+  const { env, net, relay } = await packagedAfter(t);
+  net.answer = async () => { throw new Error('offline'); };
+  await env.make().start();
+  const state = await env.state();
+  assert.deepEqual([state.on, state.phones, state.error], [false, [], 'not-registered']);
+  assert.deepEqual(net.asked, [relay.relayOrigin]);
+  net.answer = null;
+  assert.equal((await env.call('phone:enable')).error, undefined);
+});
+
+test('turning off while a packaged app registers at its own addresses leaves it off', async (t) => {
+  const { env, net } = await packagedAfter(t);
+  let release;
+  net.answer = () => new Promise((resolve) => { release = () => resolve(status(500)()); });
+  const started = env.make().start();
+  await until('it registers', () => release);
+  const off = await env.call('phone:disable');
+  release();
+  await started;
+  assert.deepEqual([off.error, off.state.on, (await env.state()).on], [undefined, false, false]);
+  assert.deepEqual(net.sockets, []);
+});
+
+test('a packaged app whose keychain opens only when the computer wakes registers at its own addresses then', async (t) => {
+  const { env, net, relay } = await packagedAfter(t);
+  env.sealing = false;
+  await env.make().start();
+  env.phone.suspend();
+  env.sealing = true;
+  await env.phone.resume();
+  await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  assert.deepEqual([...new Set(net.asked)], [relay.relayOrigin]);
+});
+
+test('a packaged app does not tell a relay at another address of a reset either', async (t) => {
+  const { env, net, first } = await packagedAfter(t, { owed: true });
+  await env.make().start();
+  await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  await wait(50);
+  assert.ok(!net.asked.includes(first.relayOrigin));
+  assert.deepEqual(env.store().pendingResets(), []);
+});
+
+test('an app that is not packaged keeps a registration at other addresses', async (t) => {
+  const { env, old } = await packagedAfter(t);
+  delete env.host.builtIn;
+  await env.make().start();
+  await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  assert.equal(env.store().keys().relay.routeId, old.routeId);
+  assert.deepEqual(env.store().list().map((p) => p.name), ['Old']);
+});
+
+test('suspend disconnects cleanly and closes active pairing; resume reconnects; quit refuses resume', async (t) => {
+  const { env } = await enabledEnv(t);
+  const qr = await env.call('phone:newCode');
+  assert.ok(qr.state.pairing);
+
   env.phone.suspend();
   await env.phone.tick();
-  assert.equal(await open(portOf(url)), false);
-  await env.phone.resume();
-  assert.equal((await env.state()).url, url);
-  assert.equal(await open(portOf(url)), true);
-});
+  const asleep = await env.state();
+  assert.equal(asleep.relayStatus, 'off');
+  assert.equal(asleep.pairing, null);
 
-test('quit closes the port, and nothing starts after it', async (t) => {
-  const env = setup(t);
-  await env.make().start();
-  const { url } = (await env.call('phone:turnOn', { address: '127.0.0.1' })).state;
+  await env.phone.resume();
+  await until('reconnected on resume', async () => (await env.state()).relayStatus === 'connected');
+
   env.phone.suspend();
   await env.phone.stop('quit');
   await env.phone.resume();
-  await env.call('phone:turnOn', { address: '127.0.0.1' });
-  assert.equal(await open(portOf(url)), false);
+  const afterQuit = await env.call('phone:enable');
+  assert.equal(afterQuit.error, 'failed');
+  assert.equal((await env.state()).relayStatus, 'off');
 });
 
-test('a floor never starts a server', async (t) => {
-  const env = setup(t, { floor: true });
+test('a floor never enables or connects even if office.json says on', async (t) => {
+  const relay = await startRelay(t);
+  const env = setup(t, { floor: true, relayOrigin: relay.relayOrigin });
   await env.make().start();
-  const got = await env.call('phone:turnOn', { address: '127.0.0.1' });
+  const got = await env.call('phone:enable');
   assert.equal(got.error, 'floor');
   assert.equal(got.state.floor, true);
+  assert.equal(got.state.on, false);
   assert.equal(fs.existsSync(env.dir), false);
+
+  // Also when office.json has on: true from main process
+  const normal = setup(t, { relayOrigin: relay.relayOrigin });
+  await normal.make().start();
+  await normal.call('phone:enable');
+  await normal.phone.stop('quit');
+  normal.host.floor = true;
+  await normal.make().start();
+  const st = await normal.state();
+  assert.equal(st.floor, true);
+  assert.equal(st.on, false);
+  assert.equal(st.relayStatus, 'off');
 });
 
-test('a floor does not start even from a file that says on', async (t) => {
-  const env = setup(t);
-  await env.make().start();
-  const { url } = (await env.call('phone:turnOn', { address: '127.0.0.1' })).state;
-  await env.phone.stop('quit');
-  env.host.floor = true;
-  await env.make().start();
-  assert.equal(await open(portOf(url)), false);
-});
-
-test('without real encryption it stops at the first step', async (t) => {
+test('without real encryption or with basic_text Linux backend, enable fails with no-sealing', async (t) => {
   const env = setup(t);
   env.sealing = false;
   await env.make().start();
   assert.equal((await env.state()).sealing, 'no-sealing');
-  const got = await env.call('phone:turnOn', { address: '127.0.0.1' });
+  const got = await env.call('phone:enable');
   assert.equal(got.error, 'no-sealing');
   assert.equal(got.state.on, false);
+
+  const linux = setup(t, { backend: () => 'basic_text' });
+  await linux.make().start();
+  assert.equal((await linux.call('phone:enable')).error, 'no-sealing');
 });
 
-test('a Linux keyring that only pretends is not encryption', async (t) => {
-  const env = setup(t, { backend: () => 'basic_text' });
-  await env.make().start();
-  assert.equal((await env.call('phone:turnOn', { address: '127.0.0.1' })).error, 'no-sealing');
-});
-
-test('a damaged list of phones turns access off, and turning it on again clears it', async (t) => {
-  const env = setup(t);
-  await env.make().start();
-  const { url } = (await env.call('phone:turnOn', { address: '127.0.0.1' })).state;
+test('a damaged secrets.json turns access off, and re-enabling recovers cleanly', async (t) => {
+  const { env } = await enabledEnv(t);
   await env.phone.stop('quit');
   fs.writeFileSync(path.join(env.dir, 'secrets.json'), '{"nonsense":1}');
   await env.make().start();
   const state = await env.state();
-  assert.deepEqual([state.on, state.status, state.sealing, state.error], [false, 'off', 'damaged', 'damaged']);
-  assert.equal(await open(portOf(url)), false);
-  const again = await env.call('phone:turnOn', { address: '127.0.0.1' });
+  assert.deepEqual([state.on, state.relayStatus, state.sealing, state.error], [false, 'off', 'damaged', 'damaged']);
+
+  const again = await env.call('phone:enable');
   assert.equal(again.error, undefined);
   assert.equal(again.state.sealing, 'ready');
+  assert.equal(again.state.registered, true);
 });
 
 test('a damaged office.json is set aside and access stays off', async (t) => {
@@ -292,35 +615,31 @@ test('a damaged office.json is set aside and access stays off', async (t) => {
   assert.ok(fs.readdirSync(env.dir).some((f) => f.startsWith('office.json.unreadable-')));
 });
 
-test('a part that fails leaves createPhone standing, with an error to show', async (t) => {
-  const taken = net.createServer();
-  await new Promise((resolve) => taken.listen(0, '127.0.0.1', resolve));
-  t.after(() => taken.close());
-  const env = setup(t);
-  await env.make().start();
-  await env.call('phone:turnOn', { address: '127.0.0.1' });
-  await env.phone.stop('quit');
-  const file = path.join(env.dir, 'office.json');
-  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), port: taken.address().port }));
+test('the files of a version that served phones itself leave access off, and its phones and keys go', async (t) => {
+  const relay = await startRelay(t);
+  const env = setup(t, { relayOrigin: relay.relayOrigin });
+  const old = env.store();
+  pairPhone(old, 'Old phone');
+  const push = { publicKey: 'push-public', privateKey: 'push-private' };
+  old.setKeys({ push, chain: { address: '192.168.1.20', root: 'cm9vdA==', intermediate: 'i', intermediateKey: 'ik', server: 's', serverKey: 'sk' } });
+  const officeFile = path.join(env.dir, 'office.json');
+  fs.writeFileSync(officeFile, JSON.stringify({
+    on: true, address: '192.168.1.20', port: 47820, officeId: 'old-office', own: { name: 'office.example', chainFile: '/c.pem', keyFile: '/k.pem' }
+  }));
+
   await env.make().start();
   const state = await env.state();
-  assert.deepEqual([state.on, state.status, state.error], [true, 'error', 'port']);
+  assert.deepEqual([state.on, state.relayStatus, state.registered, state.error], [false, 'off', false, 'not-registered']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(officeFile, 'utf8')), { on: false, officeId: 'old-office' });
+  // What is in the sealed file itself, not only what the store says of it.
+  const sealed = createSealedStore({ secretsFile: path.join(env.dir, 'secrets.json'), keyFile: path.join(env.dir, 'secret-store.key'), cipher: env.host.cipher });
+  assert.deepEqual(JSON.parse(sealed.get('phone:keys', { kind: 'phone' })).keys, {});
+  assert.deepEqual(JSON.parse(sealed.get('phone:devices', { kind: 'phone' })).devices, []);
+  assert.deepEqual(state.phones, []);
 
-  const broken = setup(t, { interfaces: () => { throw new Error('boom'); }, cipher: () => { throw new Error('boom'); } });
-  await broken.make().start();
-  const got = await broken.call('phone:turnOn', { address: '127.0.0.1' });
-  assert.equal(got.state.on, false);
-  assert.ok(got.error);
-  assert.deepEqual(await broken.call('phone:addresses'), [{ address: '127.0.0.1', name: 'loopback', vpn: false, current: false }]);
-});
-
-test('a source that fails when a phone connects does not take anything down', async (t) => {
-  const env = setup(t);
-  env.host.view.jobs = () => { throw new Error('boom'); };
-  await env.make().start();
-  const got = await env.call('phone:turnOn', { address: '127.0.0.1' });
-  assert.equal(got.state.status, 'on');
-  await env.phone.tick();
+  const again = await env.call('phone:enable');
+  assert.equal(again.error, undefined);
+  assert.equal(again.state.on, true);
 });
 
 test('calls from anything but a window of the app are refused', async (t) => {
@@ -332,179 +651,724 @@ test('calls from anything but a window of the app are refused', async (t) => {
   }
 });
 
-// ── Pairing ────────────────────────────────────────────────────────────────
-
-async function on(t, over) {
-  const env = setup(t, over);
-  await env.make().start();
-  await env.call('phone:turnOn', { address: '127.0.0.1' });
-  return env;
-}
-
-test('the code and its QR go to the window that has setup open, and to no other', async (t) => {
-  const env = await on(t);
+test('2-minute QR pairing goes only to requesting window, never logs secrets, and cancels on close/reload/hide/expiry', async (t) => {
+  const { env } = await enabledEnv(t);
   const other = fakeWindow(2);
   env.windows.push(other);
-  const { state } = await env.call('phone:code', { open: true });
-  assert.match(state.code.code, /^\d{8}$/);
-  assert.equal(state.code.url, `${state.url}/#/pair/${state.code.code}`);
-  assert.match(state.code.qr, /^<svg/);
-  assert.equal((await env.state(other)).code, null);
-  await env.phone.tick();
-  assert.ok(!JSON.stringify(other.sent).includes(state.code.code));
-  assert.ok(!env.lines.join('\n').includes(state.code.code));
+
+  const { state } = await env.call('phone:newCode');
+  assert.ok(state.pairing);
+  assert.match(state.pairing.qr, /^<svg/);
+  assert.ok(state.pairing.url.startsWith(`${PWA_ORIGIN}/#`));
+  assert.equal(state.pairing.until, env.time + PHONE_LIMITS.codeMs);
+  assert.equal((await env.state(other)).pairing, null);
+
+  // Other window cancelling does not disturb owner's pairing
+  await env.call('phone:cancelCode', undefined, other);
+  assert.ok((await env.state()).pairing);
+
+  // C-LOGGING: no invitation URL or pairing secret in logs or other window
+  const secretFrag = new URL(state.pairing.url).hash;
+  assert.ok(!JSON.stringify(other.sent).includes(secretFrag));
+  assert.ok(!env.lines.join('\n').includes(secretFrag));
+
+  // Cancel explicitly
+  const cancelled = await env.call('phone:cancelCode');
+  assert.equal(cancelled.state.pairing, null);
+
+  // Window destroy / reload / hide / expiry all clear pairing
+  for (const trigger of [
+    () => env.window.emit('destroyed'),
+    () => env.window.emit('did-start-loading'),
+    async () => { env.window.visible = false; await env.phone.tick(); env.window.visible = true; },
+    async () => { env.time += PHONE_LIMITS.codeMs + 1; await env.phone.tick(); }
+  ]) {
+    const made = await env.call('phone:newCode');
+    assert.ok(made.state.pairing);
+    await trigger();
+    assert.equal((await env.state()).pairing, null);
+  }
 });
 
-test('a new code replaces the old one before it ends, but not while a phone waits', async (t) => {
-  const env = await on(t);
-  const first = (await env.call('phone:code', { open: true })).state.code;
-  env.time = first.until - 30_000;
-  await env.phone.tick();
-  assert.equal((await env.state()).code.code, first.code);
-  env.time = first.until - 5000;
-  await env.phone.tick();
-  const second = (await env.state()).code;
-  assert.notEqual(second.code, first.code);
-  assert.ok(second.until > first.until);
-  assert.equal(env.window.last().code.code, second.code, 'the window is told');
+test('pairing confirmation, suggestedName, View-only default, decline, rename, remove, and replaceId at 5-phone cap', async (t) => {
+  const { env, relay } = await enabledEnv(t);
 
-  const got = phoneTries(env.phone.store(), second.code);
-  env.time = second.until + 60_000;
-  await env.phone.tick();
-  const state = await env.state();
-  assert.equal(state.waiting.check, got.check);
-  assert.equal(state.code, null);
-});
+  // Decline flow
+  let qr = await env.call('phone:newCode');
+  const declinedPhone = createPhoneHarness(t, relay.relayOrigin);
+  await declinedPhone.pairFromUrl(qr.state.pairing.url);
+  const wDecline = await until('waiting for decline', async () => (await env.state()).waiting);
+  assert.equal(wDecline.suggestedName, 'iPhone');
+  assert.equal((await env.state()).pairing, null);
+  await env.call('phone:decline', { request: wDecline.request });
+  assert.equal((await env.state()).waiting, null);
+  await until('declined phone notified', () => declinedPhone.view().pairing?.step === 'failed');
 
-test('confirming names the phone and ends the code; declining makes a new one', async (t) => {
-  const env = await on(t);
-  const first = (await env.call('phone:code', { open: true })).state.code;
-  const refused = phoneTries(env.phone.store(), first.code);
-  await env.call('phone:decline', { request: refused.request });
-  await env.phone.tick();
-  const second = (await env.state()).code;
-  assert.ok(second);
-  const got = phoneTries(env.phone.store(), second.code);
-  const { state, error } = await env.call('phone:confirm', { request: got.request, name: 'My phone' });
-  assert.equal(error, undefined);
-  assert.equal(state.phones[0].name, 'My phone');
-  assert.equal(state.code, null);
-  assert.equal(state.waiting, null);
-  await env.phone.tick();
-  assert.equal((await env.state()).code, null);
-  assert.deepEqual(Object.keys(state.phones[0]).sort(), ['alerts', 'can', 'connected', 'id', 'kind', 'lastSeen', 'name', 'pairedAt'].filter((k) => k !== 'lastSeen' || 'lastSeen' in state.phones[0]).sort());
-});
+  // Pair 5 phones up to the cap; verify suggestedName increments and View-only default
+  const phones = [];
+  for (let i = 1; i <= PHONE_LIMITS.phones; i++) {
+    qr = await env.call('phone:newCode');
+    const p = createPhoneHarness(t, relay.relayOrigin);
+    await p.pairFromUrl(qr.state.pairing.url);
+    const w = await until(`waiting ${i}`, async () => (await env.state()).waiting);
+    assert.equal(w.suggestedName, i === 1 ? 'iPhone' : `iPhone ${i}`);
+    const confirmed = await env.call('phone:confirm', { request: w.request, name: w.suggestedName });
+    assert.equal(confirmed.error, undefined);
+    const row = confirmed.state.phones.find((x) => x.name === w.suggestedName);
+    assert.deepEqual(row.can, []);
+    await p.waitConnected();
+    phones.push({ id: row.id, harness: p });
+  }
 
-for (const [what, close] of [
-  ['closing setup', (env) => env.call('phone:setup', { open: false })],
-  ['a window that goes away', (env) => env.window.emit('destroyed')],
-  ['a window that reloads', (env) => env.window.emit('did-start-loading')]
-]) {
-  test(`${what} ends the code`, async (t) => {
-    const env = await on(t);
-    const { code } = (await env.call('phone:code', { open: true })).state.code;
-    await close(env);
-    assert.equal(phoneTries(env.phone.store(), code), null);
-    assert.equal((await env.state()).code, null);
+  // Pair a 6th phone replacing phones[0] via replaceId
+  qr = await env.call('phone:newCode');
+  const replacement = createPhoneHarness(t, relay.relayOrigin);
+  await replacement.pairFromUrl(qr.state.pairing.url);
+  const w6 = await until('waiting 6', async () => (await env.state()).waiting);
+  const replaced = await env.call('phone:confirm', {
+    request: w6.request,
+    name: 'New iPhone',
+    replaceId: phones[0].id
   });
-}
+  assert.equal(replaced.error, undefined);
+  assert.equal(replaced.state.phones.length, PHONE_LIMITS.phones);
+  assert.equal(replaced.state.phones.some((p) => p.id === phones[0].id), false);
+  await replacement.waitConnected();
+  await until('replaced phone disconnected', () => phones[0].harness.view().link !== 'connected');
 
-test('another window leaving its settings does not end this one\'s code', async (t) => {
-  const env = await on(t);
-  const other = fakeWindow(2);
-  env.windows.push(other);
-  const { code } = (await env.call('phone:code', { open: true })).state.code;
-  await env.call('phone:setup', { open: false }, other);
-  assert.equal((await env.state()).code.code, code);
+  // Rename and remove
+  const targetId = replaced.state.phones[0].id;
+  const renamed = await env.call('phone:rename', { id: targetId, name: 'Work Phone' });
+  assert.equal(renamed.state.phones.find((p) => p.id === targetId).name, 'Work Phone');
+  const removed = await env.call('phone:remove', { id: targetId });
+  assert.equal(removed.state.phones.some((p) => p.id === targetId), false);
 });
 
-// ── Trust, permissions, removing ───────────────────────────────────────────
+test('a pairing that failed is told to the windows with the phone it replaced, until the next code', async (t) => {
+  let refuse = false;
+  const { env, relay } = await enabledEnv(t, {
+    fetch: async (url, init) => (refuse && String(url).endsWith('/v1/tickets') && JSON.parse(init.body).role === 'phone'
+      ? new Response('{}', { status: 503 })
+      : fetch(url, init))
+  });
+  const ask = async () => {
+    const qr = await env.call('phone:newCode');
+    assert.equal(qr.state.pairingFailed, undefined);
+    const phone = createPhoneHarness(t, relay.relayOrigin);
+    await phone.pairFromUrl(qr.state.pairing.url);
+    return { phone, waiting: await until('the phone waits', async () => (await env.state()).waiting) };
+  };
+  const old = await ask();
+  const { state } = await env.call('phone:confirm', { request: old.waiting.request, name: 'Old Phone' });
+  await old.phone.waitConnected();
 
-test('on a VPN address there is a setup page with its QR; otherwise the certificate is saved to a file', async (t) => {
-  const env = await on(t);
-  const plain = (await env.call('phone:setup', { open: true })).state;
-  assert.equal(plain.setup, null);
-  assert.equal(plain.vpn, false);
-  assert.match(plain.fingerprint, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
-  for (const platform of ['ios', 'android']) await env.call('phone:saveRoot', { platform });
-  assert.deepEqual(env.saved.map(([name]) => name), ['office-species.mobileconfig', env.saved[1][0]]);
-  assert.ok(env.saved[0][1].includes('com.apple.security.root'));
-  assert.notEqual(env.saved[1][1].length, 0);
+  refuse = true;
+  const next = await ask();
+  await env.call('phone:confirm', { request: next.waiting.request, name: 'New Phone', replaceId: state.phones[0].id });
+  const told = await until('the windows are told', () => env.window.sent.map(([, s]) => s ?? {}).find((s) => s.pairingFailed));
+  assert.deepEqual(told.pairingFailed, { replaced: ['Old Phone'] });
+  assert.deepEqual(told.phones, []);
+  await env.call('phone:disable');
+  assert.deepEqual((await env.state()).pairingFailed, { replaced: ['Old Phone'] });
 
-  env.interfaces = { utun9: [{ address: '127.0.0.1' }] };
-  const vpn = (await env.call('phone:setup', { open: true })).state;
-  assert.match(vpn.setup.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
-  assert.match(vpn.setup.qr, /^<svg/);
-  const setupPort = portOf(vpn.setup.url);
-  assert.equal(await open(setupPort), true);
-  await env.call('phone:setup', { open: false });
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(await open(setupPort), false);
+  refuse = false;
+  await env.call('phone:enable');
+  const again = await ask();
+  const paired = await env.call('phone:confirm', { request: again.waiting.request, name: 'New Phone' });
+  await again.phone.waitConnected();
+  assert.equal(paired.state.pairingFailed, undefined);
 });
 
-test('permissions, a new name and removing are passed to the store', async (t) => {
-  const env = await on(t);
-  const code = (await env.call('phone:code', { open: true })).state.code.code;
-  const got = phoneTries(env.phone.store(), code);
-  const id = (await env.call('phone:confirm', { request: got.request, name: 'a' })).state.phones[0].id;
-  assert.deepEqual((await env.call('phone:permit', { id, can: ['command'] })).state.phones[0].can, ['command']);
-  assert.equal((await env.call('phone:permit', { id, can: 'approve' })).error, 'failed');
-  assert.equal((await env.call('phone:rename', { id, name: 'b' })).state.phones[0].name, 'b');
-  assert.deepEqual((await env.call('phone:remove', { id })).state.phones, []);
+test('quitting while a phone is being let in leaves no phone behind that has no credentials', async (t) => {
+  let asked = false;
+  const { env, relay } = await enabledEnv(t, {
+    fetch: (url, init) => {
+      if (!String(url).endsWith('/v1/tickets') || JSON.parse(init.body).role !== 'phone') return fetch(url, init);
+      asked = true;
+      return new Promise(() => {});
+    }
+  });
+  const { state } = await env.call('phone:newCode');
+  await createPhoneHarness(t, relay.relayOrigin).pairFromUrl(state.pairing.url);
+  const waiting = await until('the phone waits', async () => (await env.state()).waiting);
+  await env.call('phone:confirm', { request: waiting.request, name: 'Phone' });
+  await until('its ticket is asked for', () => asked);
+  assert.equal(env.store().list().length, 1);
+  void env.phone.stop('quit');
+  assert.deepEqual(env.store().list(), []);
 });
 
-test('changing the address removes the phones, since each one has to set up again', async (t) => {
-  const env = await on(t);
-  const code = (await env.call('phone:code', { open: true })).state.code.code;
-  const got = phoneTries(env.phone.store(), code);
-  await env.call('phone:confirm', { request: got.request, name: 'a' });
-  const same = await env.call('phone:turnOn', { address: '127.0.0.1' });
-  assert.equal(same.state.phones.length, 1);
-  // As if it had been on another address until now.
-  await env.phone.stop('quit');
-  const file = path.join(env.dir, 'office.json');
-  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), on: false, address: '10.99.0.1' }));
-  await env.make().start();
-  assert.equal((await env.call('phone:turnOn', { address: '127.0.0.1' })).error, 'not-confirmed');
-  const moved = await env.call('phone:turnOn', { address: '127.0.0.1', removePhones: true });
-  assert.equal(moved.error, undefined);
-  assert.deepEqual(moved.state.phones, []);
-});
+test('phone:reset rotates relay, deletes phones/keys/files, and turns access off', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const qr = await env.call('phone:newCode');
+  const phone = createPhoneHarness(t, relay.relayOrigin);
+  await phone.pairFromUrl(qr.state.pairing.url);
+  const w = await until('waiting', async () => (await env.state()).waiting);
+  await env.call('phone:confirm', { request: w.request, name: 'Phone 1' });
+  await phone.waitConnected();
 
-test('remove everything deletes phones, keys and certificates, and turns access off', async (t) => {
-  const env = await on(t);
-  const { url } = (await env.state());
-  const code = (await env.call('phone:code', { open: true })).state.code.code;
-  const got = phoneTries(env.phone.store(), code);
-  await env.call('phone:confirm', { request: got.request, name: 'a' });
-  fs.writeFileSync(path.join(env.dir, 'secrets.json.unreadable-1'), 'old keys');
-  // Whatever was set aside, a folder too.
+  fs.writeFileSync(path.join(env.dir, 'secrets.json.unreadable-1'), 'old');
   fs.mkdirSync(path.join(env.dir, 'secrets.json.unreadable-2', 'x'), { recursive: true });
-  const { state, error } = await env.call('phone:removeAll');
+
+  const { state, error } = await env.call('phone:reset');
   assert.equal(error, undefined);
-  assert.deepEqual([state.on, state.phones, state.address], [false, [], undefined]);
-  assert.equal(await open(portOf(url)), false);
+  assert.deepEqual([state.on, state.registered, state.relayStatus, state.phones], [false, false, 'off', []]);
   const store = env.store();
   assert.deepEqual([store.list(), store.keys()], [[], {}]);
   assert.deepEqual(fs.readdirSync(env.dir).sort(), ['secret-store.key', 'secrets.json']);
+  await until('phone closed on reset', () => phone.view().link !== 'connected');
 });
 
-test('starting the whole app over removes everything, and the next launch opens nothing', async (t) => {
-  const env = await on(t);
-  const { url } = (await env.state());
-  const code = (await env.call('phone:code', { open: true })).state.code.code;
-  const got = phoneTries(env.phone.store(), code);
-  await env.call('phone:confirm', { request: got.request, name: 'a' });
-  await env.phone.forget();
-  assert.equal(await open(portOf(url)), false);
-  assert.deepEqual([env.store().list(), env.store().keys()], [[], {}]);
-  assert.equal(fs.existsSync(path.join(env.dir, 'office.json')), false);
+/** Phone access on with a phone paired, and `net.answer` for what the relay says to a reset. */
+async function resettable(t) {
+  const net = { answer: null, resets: [] };
+  const { env, relay } = await enabledEnv(t, {
+    fetch: (url, init) => {
+      if (!String(url).includes('/v1/reset')) return fetch(url, init);
+      net.resets.push([String(url), init.headers.Authorization]);
+      return net.answer ? net.answer() : fetch(url, init);
+    }
+  });
+  const phone = await connectedPhone(t, env, relay, 'Old');
+  assert.equal((await env.call('phone:permit', { id: phone.id, can: ['command'] })).error, undefined);
+  const { routeId, desktopToken } = env.phone.store().keys().relay;
+  return { env, relay, net, phone, old: { routeId, desktopToken } };
+}
+const status = (code, headers) => async () => new Response('{}', { status: code, headers });
+
+for (const [what, answer] of [
+  ['offline', async () => { throw new Error('offline'); }], ['429', status(429)], ['500', status(500)]
+]) {
+  test(`a full reset holds at once with the relay ${what}, and the relay is told after a restart`, async (t) => {
+    const { env, net, phone, old } = await resettable(t);
+    net.answer = answer;
+    const { state, error } = await env.call('phone:reset');
+    assert.equal(error, undefined);
+    assert.deepEqual([state.on, state.registered, state.phones, state.reset], [false, false, [], 'untold']);
+    await until('the phone is removed', () => phone.view().link === 'removed');
+    const raw = fs.readdirSync(env.dir).map((f) => fs.readFileSync(path.join(env.dir, f), 'utf8')).join();
+    assert.ok(!raw.includes(old.routeId) && !raw.includes(old.desktopToken), 'sealed');
+
+    await env.phone.stop('quit');
+    net.answer = null;
+    const before = net.resets.length;
+    await env.make().start();
+    await until('the relay was told', () => env.store().pendingResets().length === 0);
+    assert.equal(net.resets.length, before + 1);
+    assert.deepEqual([net.resets.at(-1)[0].includes(old.routeId), net.resets.at(-1)[1]], [true, `Bearer ${old.desktopToken}`]);
+    assert.deepEqual(fs.readdirSync(env.dir).sort(), ['secret-store.key', 'secrets.json']);
+    assert.equal((await env.state()).reset, undefined);
+  });
+}
+
+test('quitting while the relay is told of a full reset: it is told at the next start, and nothing is noted after that', async (t) => {
+  const { env, net, old } = await resettable(t);
+  const marker = path.join(env.dir, 'reset-owed');
+  let noted;
+  net.answer = () => { noted = fs.existsSync(marker); return new Promise(() => {}); };
+  void env.call('phone:reset');
+  await until('the relay is asked', () => net.resets.length === 1);
+  assert.equal(noted, true, 'noted before the relay is asked');
+  await env.phone.stop('quit');
+  assert.equal(env.store().pendingResets().length, 1);
+
+  net.answer = null;
   await env.make().start();
-  assert.equal(await open(portOf(url)), false);
+  await until('the relay was told', () => env.store().pendingResets().length === 0);
+  assert.equal(net.resets.length, 2);
+  assert.equal(net.resets[1][1], `Bearer ${old.desktopToken}`);
+  await until('nothing is noted', () => !fs.existsSync(marker));
 });
 
-test('starting over deletes the folder when the phones cannot be removed one by one', async (t) => {
-  const env = await on(t);
+/** From the next `make` on, a keychain that can refuse, as a person's Deny does, and counts how often it was asked then. */
+function refusable(env) {
+  const { cipher } = env.host;
+  /** `refuses`: true for good, or how many times. */
+  const keychain = { refuses: false, asked: 0 };
+  const ask = (work) => {
+    if (!keychain.refuses) return work();
+    if (keychain.refuses !== true) keychain.refuses--;
+    keychain.asked++;
+    throw new Error('denied');
+  };
+  env.host.cipher = () => ({ available: () => true, encrypt: (x) => ask(() => cipher().encrypt(x)), decrypt: (b) => ask(() => cipher().decrypt(b)) });
+  return keychain;
+}
+
+for (const access of ['off', 'on']) {
+  test(`with a reset owed, phone access ${access} and the keychain refusing, a start asks it once, and again only when phone settings are opened`, async (t) => {
+    const { env, net } = await resettable(t);
+    net.answer = status(500);
+    await env.call('phone:reset');
+    if (access === 'on') assert.equal((await env.call('phone:enable')).error, undefined);
+    await env.phone.stop('quit');
+    const before = net.resets.length;
+    const keychain = refusable(env);
+    keychain.refuses = true;
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    await env.make().start();
+    for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(600_000);
+    for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.reset();
+    assert.equal(keychain.asked, 1);
+    assert.equal(net.resets.length, before);
+
+    keychain.refuses = false;
+    net.answer = null;
+    await env.state();
+    await until('the relay was told', () => env.store().pendingResets().length === 0);
+    assert.equal(net.resets.length, before + 1);
+  });
+}
+
+const second = (env) => {
+  const window = fakeWindow(2);
+  env.windows.push(window);
+  return window;
+};
+
+test('a keychain that refuses is asked once at a start and once per wake, whatever two windows, ticks and approvals look at', async (t) => {
+  const { env } = await enabledEnv(t);
+  const other = second(env);
+  await env.phone.stop('quit');
+  const keychain = refusable(env);
+  keychain.refuses = true;
+  const looks = async () => {
+    for (const window of env.windows) assert.equal((await env.call('phone:glance', undefined, window)).problem, true);
+    for (let i = 0; i < 5; i++) await env.phone.tick();
+    env.phone.approvals.paired();
+    env.phone.approvals.reach();
+  };
+  await env.make().start();
+  await looks();
+  assert.equal(keychain.asked, 1, 'at the start');
+  for (const window of env.windows) assert.equal(window.last()?.error, 'no-sealing');
+
+  for (const wake of [1, 2]) {
+    env.phone.suspend();
+    await env.phone.resume();
+    await looks();
+    assert.equal(keychain.asked, 1 + wake, `wake ${wake}`);
+  }
+
+  assert.equal((await env.state(other)).sealing, 'no-sealing');
+  await env.call('phone:record');
+  await looks();
+  assert.equal(keychain.asked, 4, 'phone settings are opened');
+  assert.equal((await env.call('phone:enable')).error, 'no-sealing');
+  await looks();
+  assert.equal(keychain.asked, 5, 'phone access is turned on');
+
+  keychain.refuses = false;
+  await env.state(other);
+  await until('both windows are told', () => env.windows.every((w) => w.last()?.relayStatus === 'connected' && !w.last().error));
+});
+
+test('a wake that the keychain refuses tells both windows after one ask, with a relay that ran before', async (t) => {
+  const { env } = await enabledEnv(t);
+  const other = second(env);
+  await env.phone.stop('quit');
+  const keychain = refusable(env);
+  await env.make().start();
+  await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  env.phone.suspend();
+  keychain.refuses = true;
+  await env.phone.resume();
+  for (let i = 0; i < 5; i++) await env.phone.tick();
+  for (const window of env.windows) {
+    assert.equal(window.last()?.error, 'no-sealing');
+    assert.equal((await env.call('phone:glance', undefined, window)).problem, true);
+  }
+  assert.equal(keychain.asked, 1);
+
+  keychain.refuses = false;
+  await env.state(other);
+  await until('connected again', () => env.windows.every((w) => w.last()?.relayStatus === 'connected' && !w.last().error));
+});
+
+test('a keychain that refuses while phone access runs is asked once, and opening phone settings connects again', async (t) => {
+  const { env } = await enabledEnv(t);
+  second(env);
+  await env.phone.stop('quit');
+  const keychain = refusable(env);
+  const sockets = [];
+  env.host.connectSocket = (...args) => { sockets.push(connectRelaySocket(...args)); return sockets.at(-1); };
+  await env.make().start();
+  await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  keychain.refuses = true;
+  for (let i = 0; i < 5; i++) await env.phone.tick();
+  for (const window of env.windows) assert.equal((await env.call('phone:glance', undefined, window)).problem, true);
+  assert.equal(keychain.asked, 1);
+  // The relay's connection is lost meanwhile, and coming back needs the store.
+  sockets[0].terminate();
+  await wait(3_000);
+  assert.deepEqual([keychain.asked, sockets.length], [1, 1]);
+
+  keychain.refuses = false;
+  await env.state();
+  await until('connected again', () => sockets.length === 2 && env.window.last()?.relayStatus === 'connected');
+  assert.equal(env.window.last().error, undefined);
+});
+
+test('a keychain that locks while the relay is still owed a reset is asked once more, not every minute', async (t) => {
+  const { env, net } = await resettable(t);
+  net.answer = status(500);
+  await env.call('phone:reset');
+  await env.phone.stop('quit');
+  const keychain = refusable(env);
+  const before = net.resets.length;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await env.make().start();
+  for (let i = 0; net.resets.length === before && i < 500; i++) await new Promise((resolve) => setImmediate(resolve));
+  for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+  keychain.refuses = true;
+  for (let minute = 0; minute < 5; minute++) {
+    t.mock.timers.tick(60_000);
+    for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+  }
+  t.mock.timers.reset();
+  assert.equal(keychain.asked, 1);
+  assert.equal(net.resets.length, before + 1);
+});
+
+/** What takes something away: how it is asked for, and whether a store shows that it is gone. */
+const TAKEN = {
+  'a removal': { ask: (env, id) => env.call('phone:remove', { id }), gone: (store, id) => !store.get(id) && store.keys().relay !== undefined },
+  'a permission cut': { ask: (env, id) => env.call('phone:permit', { id, can: [] }), gone: (store, id) => store.get(id)?.can.length === 0 },
+  'a full reset': { ask: (env) => env.call('phone:reset'), gone: (store, id) => !store.get(id) && Object.keys(store.keys()).length === 0 }
+};
+
+/** Phone access runs with one phone that may command. */
+async function takeable(t) {
+  const { env, relay } = await enabledEnv(t);
+  await env.phone.stop('quit');
+  const keychain = refusable(env);
+  await env.make().start();
+  await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  const store = env.phone.store();
+  store.newInvitation('A'.repeat(43), 'en');
+  const { request } = store.beginCandidate({ publicKey: randomBytes(32).toString('base64url'), kind: 'ios', verificationCode: '123456' });
+  const { id } = store.confirm(request, 'Phone');
+  assert.equal((await env.call('phone:permit', { id, can: ['command'] })).error, undefined);
+  const ticks = async () => { for (let i = 0; i < 5; i++) await env.phone.tick(); };
+  return { env, relay, keychain, id, ticks };
+}
+
+for (const [what, { ask, gone }] of Object.entries(TAKEN)) {
+  test(`${what} that the keychain refused once is saved after a minute, and holds after a restart`, async (t) => {
+    const { env, keychain, id, ticks } = await takeable(t);
+    keychain.refuses = 1;
+    const answer = await ask(env, id);
+    assert.deepEqual([answer.error, answer.state.error], ['not-saved', 'not-saved']);
+    env.time += 59_999;
+    await ticks();
+    assert.equal(gone(env.store(), id), false, 'not yet');
+    assert.equal((await env.call('phone:glance')).problem, true);
+    env.time += 1;
+    await ticks();
+    assert.equal(gone(env.store(), id), true, 'saved');
+    assert.notEqual(env.window.last().error, 'not-saved');
+
+    // Nothing else is asked for because of it, and there is nothing left to save at quit.
+    keychain.refuses = true;
+    env.time += 600_000;
+    await ticks();
+    await env.phone.stop('quit');
+    assert.equal(keychain.asked, 1);
+    keychain.refuses = false;
+    await env.make().start();
+    assert.equal(gone(env.phone.store(), id), true, 'after a restart');
+    assert.equal((await env.state()).on, what !== 'a full reset');
+  });
+
+  test(`${what} that the keychain refused once is saved by quitting at once`, async (t) => {
+    const { env, keychain, id } = await takeable(t);
+    keychain.refuses = 1;
+    assert.equal((await ask(env, id)).error, 'not-saved');
+    await env.phone.stop('quit');
+    await env.make().start();
+    assert.equal(gone(env.phone.store(), id), true);
+  });
+
+  test(`${what} is tried once a minute at most with a keychain that refuses for good, and once at a wake and at quit`, async (t) => {
+    const { env, keychain, id, ticks } = await takeable(t);
+    keychain.refuses = true;
+    assert.equal((await ask(env, id)).error, 'not-saved');
+    assert.equal(keychain.asked, 1);
+    for (let minute = 1; minute <= 3; minute++) {
+      env.time += 59_999;
+      await ticks();
+      assert.equal(keychain.asked, minute);
+      env.time += 1;
+      await ticks();
+      assert.equal(keychain.asked, minute + 1);
+    }
+    assert.equal(env.window.last().error, 'not-saved');
+
+    env.phone.suspend();
+    env.time += 600_000;
+    await ticks();
+    assert.equal(keychain.asked, 4, 'asleep');
+    await env.phone.resume();
+    await ticks();
+    assert.equal(keychain.asked, 5, 'at the wake');
+    await env.phone.stop('quit');
+    assert.equal(keychain.asked, 6, 'at quit');
+  });
+}
+
+test('with phone access turned off too, a removal the keychain refused is still saved without the person', async (t) => {
+  const { env, keychain, id } = await takeable(t);
+  keychain.refuses = true;
+  await env.call('phone:remove', { id });
+  await env.call('phone:disable');
+  keychain.refuses = false;
+  env.time += 60_000;
+  await until('saved by the timer', () => !env.store().get(id));
+});
+
+test('a full reset the keychain refused is finished when phone settings are opened, and never undoes a later Enable', async (t) => {
+  for (const next of ['state', 'enable']) {
+    const { env, keychain, id, ticks } = await takeable(t);
+    keychain.refuses = 1;
+    await env.call('phone:reset');
+    if (next === 'state') {
+      const state = await env.state();
+      assert.deepEqual([state.error, state.reset !== undefined], [undefined, true]);
+      assert.deepEqual(env.store().keys(), {});
+      continue;
+    }
+    assert.equal((await env.call('phone:enable')).error, undefined);
+    env.time += 60_000;
+    await ticks();
+    const state = await env.state();
+    assert.deepEqual([state.on, state.registered, state.phones, state.error], [true, true, [], undefined]);
+    assert.equal(env.store().get(id), undefined);
+  }
+});
+
+/** From its `from`th ask on, the keychain refuses, until `from` is Infinity. */
+function refusableFrom(env) {
+  const { cipher } = env.host;
+  const keychain = { asked: 0, from: Infinity };
+  const ask = (work) => {
+    if (++keychain.asked >= keychain.from) throw new Error('denied');
+    return work();
+  };
+  env.host.cipher = () => ({ available: () => true, encrypt: (x) => ask(() => cipher().encrypt(x)), decrypt: (b) => ask(() => cipher().decrypt(b)) });
+  return keychain;
+}
+
+for (const [what, from] of [['start', 4], ['start', 8], ['enable', 7], ['enable', 11]]) {
+  test(`a keychain that refuses from ask ${from} of ${what === 'start' ? 'a start' : 'turning phone access on'} leaves an error, and opening phone settings connects`, async (t) => {
+    const { env } = await enabledEnv(t);
+    await env.phone.stop('quit');
+    const keychain = refusableFrom(env);
+    env.make();
+    if (what === 'enable') {
+      await env.phone.start();
+      await env.call('phone:disable');
+    }
+    Object.assign(keychain, { asked: 0, from });
+    if (what === 'start') await env.phone.start();
+    else await env.call('phone:enable');
+    for (let i = 0; i < 3; i++) await env.phone.tick();
+    assert.ok(keychain.asked >= from, 'it refused');
+    assert.equal(env.window.last().error, 'no-sealing');
+
+    keychain.from = Infinity;
+    await env.state();
+    await until('connected', () => env.window.last().relayStatus === 'connected' && !env.window.last().error);
+  });
+}
+
+test('after an untold reset phone access can be turned on again, and the old route is still told', async (t) => {
+  const { env, relay, net, old } = await resettable(t);
+  net.answer = status(500);
+  assert.equal((await env.call('phone:reset')).state.reset, 'untold');
+  const on = await env.call('phone:enable');
+  assert.deepEqual([on.error, on.state.on, on.state.reset], [undefined, true, 'untold']);
+  assert.notEqual(env.phone.store().keys().relay.routeId, old.routeId);
+  await connectedPhone(t, env, relay, 'New');
+  // A route the relay doesn't know has nothing left to reset.
+  net.answer = status(404);
+  await env.phone.stop('quit');
+  await env.make().start();
+  await until('no longer owed', () => env.store().pendingResets().length === 0);
+  assert.deepEqual(env.store().list().map((p) => p.name), ['New']);
+});
+
+test('a full reset the relay has had says that it is done, until phone access is on again', async (t) => {
+  const { env } = await resettable(t);
+  assert.equal((await env.call('phone:reset')).state.reset, 'done');
+  assert.equal((await env.call('phone:enable')).state.reset, undefined);
+});
+
+test('a full reset while an older one is being told again is still told', async (t) => {
+  const { env, net } = await resettable(t);
+  net.answer = status(500);
+  await env.call('phone:reset');
+  assert.equal((await env.call('phone:enable')).error, undefined);
+  await env.phone.stop('quit');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let release;
+  net.answer = () => new Promise((resolve) => { release = () => resolve(new Response('{}')); });
+  void env.make().start();
+  for (let i = 0; !release && i < 500; i++) await new Promise((resolve) => setImmediate(resolve));
+  net.answer = null;
+  const { state } = await env.call('phone:reset');
+  assert.equal(state.reset, 'untold');
+  release();
+  for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(60_000);
+  t.mock.timers.reset();
+  await until('both were told', () => env.store().pendingResets().length === 0);
+  assert.equal((await env.state()).reset, 'done');
+});
+
+test('forget tells the relay once, and leaves nothing to try again', async (t) => {
+  const { env, net } = await resettable(t);
+  let there;
+  net.answer = async () => { there = fs.existsSync(env.dir); throw new Error('offline'); };
+  await env.phone.forget();
+  assert.deepEqual([net.resets.length, there, fs.existsSync(env.dir)], [1, false, false]);
+  await env.make().start();
+  await env.state();
+  await wait(50);
+  assert.deepEqual([net.resets.length, fs.existsSync(env.dir)], [1, false]);
+});
+
+test('a secrets file the system won\'t open has its own error, and only a full reset gets past it', { skip: process.platform === 'win32' || process.getuid() === 0 }, async (t) => {
+  const { env } = await enabledEnv(t);
+  await env.phone.stop('quit');
+  const file = path.join(env.dir, 'secrets.json');
+  fs.chmodSync(file, 0);
+  await env.make().start();
+  const state = await env.state();
+  assert.deepEqual([state.sealing, state.error, state.registered], ['unreadable', 'unreadable', false]);
+  await env.call('phone:disable');
+  assert.equal((await env.call('phone:enable')).error, 'unreadable');
+  assert.ok(fs.existsSync(file));
+
+  env.sealing = false;
+  assert.equal((await env.call('phone:reset')).error, 'not-saved');
+  assert.ok(fs.existsSync(file), 'a locked keyring leaves the file');
+  env.sealing = true;
+
+  const reset = await env.call('phone:reset');
+  assert.deepEqual([reset.error, reset.state.sealing, reset.state.error, reset.state.on], [undefined, 'ready', undefined, false]);
+  const aside = () => fs.readdirSync(env.dir).filter((f) => f.startsWith('secrets.json.set-aside-')).length;
+  assert.equal(aside(), 1);
+  await env.call('phone:reset');
+  assert.equal(aside(), 1, 'a later reset keeps it');
+  assert.equal((await env.call('phone:enable')).error, undefined);
+});
+
+const connectRelaySocket = (url, headers) => Object.assign(new WebSocket(url, { headers }), { binaryType: 'arraybuffer' });
+const held = { skip: process.platform === 'win32' || process.getuid() === 0 };
+for (const [why, options, block] of [
+  ['unreadable', held, (env) => {
+    fs.chmodSync(path.join(env.dir, 'secrets.json'), 0);
+    return () => fs.chmodSync(path.join(env.dir, 'secrets.json'), 0o600);
+  }],
+  ['no-sealing', {}, (env) => {
+    env.sealing = false;
+    return () => { env.sealing = true; };
+  }]
+]) {
+  /** Phone access is on, and at this start the store can't be opened. */
+  const blocked = async (t, over) => {
+    const { env } = await enabledEnv(t, over);
+    await env.phone.stop('quit');
+    const open = block(env);
+    await env.make().start();
+    assert.equal((await env.state()).error, why);
+    return { env, open };
+  };
+
+  test(`${why}: opening phone settings starts the relay once the store can be opened`, options, async (t) => {
+    let sockets = 0;
+    const { env, open } = await blocked(t, {
+      connectSocket: (...args) => { sockets++; return connectRelaySocket(...args); }
+    });
+    const before = sockets;
+    await env.state();
+    await wait(50);
+    assert.equal(sockets, before, 'not while it still cannot be opened');
+
+    open();
+    await env.phone.tick();
+    await env.call('phone:glance');
+    await wait(50);
+    assert.equal(sockets, before, 'nothing starts by itself');
+
+    env.window.sent.length = 0;
+    const [first] = await Promise.all([env.state(), env.state(), env.state()]);
+    assert.equal(first.error, why, 'the answer does not wait for the relay');
+    await until('the windows are told', () => env.window.last()?.relayStatus === 'connected');
+    assert.equal(env.window.last().error, undefined);
+    assert.equal(sockets, before + 1);
+  });
+
+  test(`${why}: turning phone access off and on starts the relay once the store can be opened`, options, async (t) => {
+    const { env, open } = await blocked(t);
+    open();
+    const off = await env.call('phone:disable');
+    assert.deepEqual([off.error, off.state.error, off.state.on], [undefined, undefined, false]);
+    await env.state();
+    await wait(50);
+    assert.deepEqual([(await env.state()).on, (await env.state()).relayStatus], [false, 'off'], 'no retry while off');
+    const on = await env.call('phone:enable');
+    assert.deepEqual([on.error, on.state.error], [undefined, undefined]);
+    await until('connected', async () => (await env.state()).relayStatus === 'connected');
+  });
+
+  test(`${why}: waking the computer clears the error, or has it when the store can't be opened then`, options, async (t) => {
+    const { env, open } = await blocked(t);
+    env.phone.suspend();
+    open();
+    await env.phone.resume();
+    await until('connected', async () => (await env.state()).relayStatus === 'connected');
+    assert.equal((await env.state()).error, undefined);
+    if (why === 'unreadable') return; // Once read, the file isn't read again.
+
+    env.phone.suspend();
+    const again = block(env);
+    await env.phone.resume();
+    assert.equal((await env.state()).error, why);
+    again();
+    await env.state();
+    await until('connected again', async () => (await env.state()).relayStatus === 'connected');
+    assert.equal((await env.state()).error, undefined);
+  });
+}
+
+test('unreadable: a title bar, a tick and telling the windows leave the store alone', held, async (t) => {
+  const { env } = await enabledEnv(t);
+  second(env);
+  await env.phone.stop('quit');
+  fs.chmodSync(path.join(env.dir, 'secrets.json'), 0);
+  const { cipher } = env.host;
+  let used = 0;
+  env.host.cipher = () => { used++; return cipher(); };
+  await env.make().start();
+  const atStart = used;
+  const looks = async () => {
+    for (const window of env.windows) assert.equal((await env.call('phone:glance', undefined, window)).problem, true);
+    await env.phone.tick();
+    for (const window of env.windows) assert.equal(window.last()?.error, 'unreadable');
+  };
+  await looks();
+  assert.equal(used, atStart);
+  env.phone.suspend();
+  await env.phone.resume();
+  await looks();
+  assert.ok(used <= 2 * atStart, 'a wake looks no more often than a start');
+});
+
+test('phone.forget removes everything locally even if sealing is unavailable', async (t) => {
+  const { env } = await enabledEnv(t);
   await env.phone.stop('quit');
   env.sealing = false;
   const phone = env.make();
@@ -513,16 +1377,46 @@ test('starting over deletes the folder when the phones cannot be removed one by 
   assert.equal(fs.existsSync(env.dir), false);
 });
 
-test('starting over on a computer that never had phone access touches nothing', async (t) => {
-  let asked = 0;
-  const env = setup(t);
-  const cipher = env.host.cipher;
-  env.host.cipher = () => { asked++; return cipher(); };
-  const phone = env.make();
-  await phone.start();
-  await phone.forget();
-  assert.equal(fs.existsSync(env.dir), false);
-  assert.equal(asked, 0);
+test('forget leaves nothing of files the system won\'t open, before or after a full reset', { skip: process.platform === 'win32' || process.getuid() === 0 }, async (t) => {
+  for (const name of ['secrets.json', 'secret-store.key']) {
+    for (const order of ['reset, forget', 'forget, reset']) {
+      const { env } = await enabledEnv(t);
+      await env.phone.stop('quit');
+      fs.chmodSync(path.join(env.dir, name), 0);
+      const phone = env.make();
+      await phone.start();
+      const aside = () => (fs.existsSync(env.dir) ? fs.readdirSync(env.dir) : []).filter((f) => f.includes('.set-aside-'));
+      if (order === 'reset, forget') {
+        assert.equal((await env.call('phone:reset')).error, undefined);
+        assert.ok(aside().length > 0, name);
+      }
+      await phone.forget();
+      assert.equal(fs.existsSync(env.dir), false, `${name}: ${order}`);
+      if (order === 'forget, reset') {
+        assert.equal((await env.call('phone:reset')).error, undefined);
+        assert.deepEqual(aside(), [], name);
+        const store = env.store();
+        assert.deepEqual([store.list(), store.keys()], [[], {}]);
+      }
+    }
+  }
+});
+
+test('an off that could not be saved is retried on disable, tick, or quit', async (t) => {
+  for (const again of ['disable', 'tick', 'quit']) {
+    const { env } = await enabledEnv(t);
+    const file = path.join(env.dir, 'office.json');
+    const saved = () => JSON.parse(fs.readFileSync(file, 'utf8')).on;
+    fs.mkdirSync(path.join(`${file}.tmp`, 'x'), { recursive: true });
+    const off = await env.call('phone:disable');
+    assert.deepEqual([off.error, off.state.on, off.state.error, saved()], ['not-saved', false, 'not-saved', true], again);
+    fs.rmSync(`${file}.tmp`, { recursive: true });
+    if (again === 'disable') await env.call('phone:disable');
+    else if (again === 'tick') await env.phone.tick();
+    else await env.phone.stop('quit');
+    assert.equal(saved(), false, again);
+    if (again !== 'quit') assert.equal((await env.state()).error, undefined);
+  }
 });
 
 test('the app tells the phone which job the bear\'s turn is about', () => {
@@ -538,283 +1432,15 @@ test('the app\'s reset removes phone access before it starts again', () => {
   assert.match(body, /await phone\.forget\(\)/);
 });
 
-/** A certificate of one's own for this name, and its key, as files. */
-async function ownCertificate(t, name) {
-  require('reflect-metadata');
-  const x509 = require('@peculiar/x509');
-  const { webcrypto } = require('node:crypto');
-  const signingAlgorithm = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' };
-  const keys = await webcrypto.subtle.generateKey(signingAlgorithm, true, ['sign', 'verify']);
-  const cert = await x509.X509CertificateGenerator.createSelfSigned({
-    serialNumber: '01', name: `CN=${name}`, notBefore: new Date(Date.now() - 86_400_000), notAfter: new Date(Date.now() + 30 * 86_400_000),
-    signingAlgorithm, keys, extensions: [new x509.SubjectAlternativeNameExtension([{ type: 'dns', value: name }])]
-  });
-  const dir = temp(t);
-  const chainFile = path.join(dir, 'chain.pem');
-  const keyFile = path.join(dir, 'key.pem');
-  fs.writeFileSync(chainFile, `${cert.toString('pem')}\n`);
-  fs.writeFileSync(keyFile, x509.PemConverter.encode(await webcrypto.subtle.exportKey('pkcs8', keys.privateKey), 'PRIVATE KEY'), { mode: 0o600 });
-  return { name, chainFile, keyFile };
-}
-
-async function pairOne(env) {
-  const code = (await env.call('phone:code', { open: true })).state.code.code;
-  const got = phoneTries(env.phone.store(), code);
-  await env.call('phone:confirm', { request: got.request, name: 'a' });
-}
-
-test('your own certificate: its name is used, and there is nothing to set up on the phone', async (t) => {
-  const env = setup(t);
-  await env.make().start();
-  const own = await ownCertificate(t, 'office.example');
-  const { state, error } = await env.call('phone:turnOn', { address: '127.0.0.1', own });
-  assert.equal(error, undefined);
-  assert.match(state.url, /^https:\/\/office\.example:\d+$/);
-  assert.deepEqual([state.own, state.fingerprint], [{ name: 'office.example' }, undefined]);
-  assert.equal((await env.call('phone:setup', { open: true })).state.setup, null);
-});
-
-test('your own certificate that cannot be read says why, and a half filled one is refused', async (t) => {
-  const env = setup(t);
-  await env.make().start();
-  const bad = await env.call('phone:turnOn', { address: '127.0.0.1', own: { name: 'office.example', chainFile: '/nope', keyFile: '/nope' } });
-  assert.deepEqual([bad.error, bad.state.on], ['own-unreadable', false]);
-  const half = await env.call('phone:turnOn', { address: '127.0.0.1', own: { name: 'office.example', chainFile: '', keyFile: '' } });
-  assert.deepEqual([half.error, half.state.on], ['certificate', false]);
-});
-
-test('a certificate of your own stays until it is dropped, and phones go only when the person said so', async (t) => {
-  const env = setup(t);
-  await env.make().start();
-  const own = await ownCertificate(t, 'office.example');
-  await env.call('phone:turnOn', { address: '127.0.0.1', own });
-  await pairOne(env);
-  const kept = await env.call('phone:turnOn', { address: '127.0.0.1' });
-  assert.deepEqual([kept.error, kept.state.own, kept.state.phones.length], [undefined, { name: 'office.example' }, 1]);
-
-  for (const removePhones of [undefined, 'yes', false]) {
-    const refused = await env.call('phone:turnOn', { address: '127.0.0.1', own: null, removePhones });
-    assert.deepEqual([refused.error, refused.state.on, refused.state.own, refused.state.phones.length], ['not-confirmed', true, { name: 'office.example' }, 1]);
-  }
-  const dropped = await env.call('phone:turnOn', { address: '127.0.0.1', own: null, removePhones: true });
-  assert.deepEqual([dropped.error, dropped.state.own, dropped.state.phones], [undefined, undefined, []]);
-});
-
-test('an off that could not be saved is written again at the next off, tick or quit', async (t) => {
-  for (const again of ['off', 'tick', 'quit']) {
-    const env = await on(t);
-    const file = path.join(env.dir, 'office.json');
-    const saved = () => JSON.parse(fs.readFileSync(file, 'utf8')).on;
-    fs.mkdirSync(path.join(`${file}.tmp`, 'x'), { recursive: true });
-    const off = await env.call('phone:turnOff');
-    assert.deepEqual([off.error, off.state.on, off.state.error, saved()], ['not-saved', false, 'not-saved', true], again);
-    fs.rmSync(`${file}.tmp`, { recursive: true });
-    if (again === 'off') await env.call('phone:turnOff');
-    else if (again === 'tick') await env.phone.tick();
-    else await env.phone.stop('quit');
-    assert.equal(saved(), false, again);
-    if (again !== 'quit') assert.equal((await env.state()).error, undefined);
-  }
-});
-
-test('turning off does not wait for a save dialog', async (t) => {
-  let release;
-  const env = await on(t, { saveFile: () => new Promise((resolve) => { release = () => resolve(true); }) });
-  const { url } = await env.state();
-  const saving = env.call('phone:saveRoot', { platform: 'ios' });
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  const off = await Promise.race([env.call('phone:turnOff'), new Promise((resolve) => setTimeout(resolve, 3000, null).unref())]);
-  assert.ok(off, 'it waited for the dialog');
-  assert.equal(await open(portOf(url)), false);
-  release();
-  await saving;
-});
-
-test('a file naming this computer itself in any spelling is not obeyed outside development', async (t) => {
-  const env = setup(t, { loopback: false, interfaces: () => ({ lo0: [{ address: '127.0.0.1' }, { address: '::1' }] }) });
-  fs.mkdirSync(env.dir, { recursive: true });
-  for (const address of ['127.0.0.1', '::1', '0:0:0:0:0:0:0:1', '::ffff:127.0.0.1']) {
-    fs.writeFileSync(path.join(env.dir, 'office.json'), JSON.stringify({ on: true, address, officeId: 'x' }));
-    await env.make().start();
-    const state = await env.state();
-    assert.deepEqual([state.error, state.url], ['no-address', undefined], address);
-    await env.phone.stop('quit');
-  }
-});
-
-test('opening and closing setup leaves no listeners on the window', async (t) => {
-  const env = await on(t);
-  for (let i = 0; i < 12; i++) {
-    await env.call('phone:setup', { open: true });
-    await env.call('phone:setup', { open: false });
-  }
-  assert.equal(env.window.listeners(), 0);
-});
-
-test('ending the code leaves the setup page open', async (t) => {
-  const env = await on(t);
-  env.interfaces = { utun9: [{ address: '127.0.0.1' }] };
-  const { setup: page } = (await env.call('phone:setup', { open: true })).state;
-  const { code } = (await env.call('phone:code', { open: true })).state.code;
-  const after = (await env.call('phone:code', { open: false })).state;
-  assert.deepEqual([after.code, after.setup.url], [null, page.url]);
-  assert.equal(phoneTries(env.phone.store(), code), null);
-  await env.phone.tick();
-  assert.equal((await env.state()).code, null);
-});
-
-test('an on that cannot be saved does not forget an off that could not be either', async (t) => {
-  const env = await on(t);
-  const file = path.join(env.dir, 'office.json');
-  fs.mkdirSync(path.join(`${file}.tmp`, 'x'), { recursive: true });
-  await env.call('phone:turnOff');
-  const again = await env.call('phone:turnOn', { address: '127.0.0.1' });
-  assert.deepEqual([again.error, again.state.on], ['not-saved', false]);
-  fs.rmSync(`${file}.tmp`, { recursive: true });
-  await env.phone.tick();
-  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).on, false);
-});
-
-// ── Alerts ───────────────────────────────────────────────────────────────────
-
-const { WebSocket } = require('ws');
-const { sign } = require('node:crypto');
-const { signedText } = loadTs('src/shared/phone/protocol.ts');
-
-/** A paired phone, and its connection to the office once it is open. */
-async function connectedPhone(env, url) {
-  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const key = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
-  const store = env.phone.store();
-  const { code } = store.newCode();
-  const asked = store.tryCode(code, { publicKey: key, kind: 'android', nonce: randomBytes(32).toString('base64url') });
-  const { id } = store.confirm(asked.request, 'Phone');
-
-  const socket = new WebSocket(`${url.replace('https', 'wss')}/office`, { origin: url, rejectUnauthorized: false });
-  const heard = [];
-  const next = (kind) => new Promise((resolve, reject) => {
-    const late = setTimeout(() => reject(new Error(`no ${kind}`)), 5000);
-    const look = () => {
-      const i = heard.findIndex((m) => m.t === kind);
-      if (i < 0) return setTimeout(look, 5);
-      clearTimeout(late);
-      resolve(heard.splice(i, 1)[0]);
-    };
-    look();
-  });
-  socket.on('message', (data) => heard.push(JSON.parse(String(data))));
-  const hello = await next('hello');
-  const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: id, origin: url });
-  socket.send(JSON.stringify({ t: 'auth', device: id, sig: sign('sha256', Buffer.from(text), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url') }));
-  const welcome = await next('welcome');
-  return { id, socket, welcome, next, say: (m) => socket.send(JSON.stringify(m)), close: () => socket.terminate() };
-}
-
-const subscription = (host = 'fcm.googleapis.com') => ({
-  endpoint: `https://${host}/fcm/send/made-up`, keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) }
-});
-
-async function alerting(t) {
-  const env = setup(t);
-  env.needs = [];
-  env.sent = [];
-  env.host.view.attention.now = () => ({ agents: {}, needs: env.needs, people: env.needs.length });
-  env.host.send = async (to, payload) => { env.sent.push([to.endpoint, JSON.parse(payload)]); };
-  env.host.desk = () => ({ locked: true, idleMs: 0 });
-  env.make();
-  const { state } = await env.call('phone:turnOn', { address: '127.0.0.1' });
-  env.url = state.url;
-  env.connected = await connectedPhone(env, state.url);
-  t.after(() => env.connected.close());
-  return env;
-}
-
-test('turning on makes the push keys, and off and on again keeps them', async (t) => {
-  const env = setup(t);
-  env.make();
-  await env.call('phone:turnOn', { address: '127.0.0.1' });
-  const made = env.phone.store().keys().push;
-  assert.equal(Buffer.from(made.publicKey, 'base64url').length, 65);
-  await env.call('phone:turnOff');
-  await env.call('phone:turnOn', { address: '127.0.0.1' });
-  assert.deepEqual(env.phone.store().keys().push, made);
-});
-
-test('a phone turns alerts on, is alerted when somebody needs you, and can ask what the alert was about', async (t) => {
-  const env = await alerting(t);
-  const phone = env.connected;
-  assert.equal(phone.welcome.alerts.key, env.phone.store().keys().push.publicKey);
-  phone.say({ t: 'alerts', kinds: ['decision'], subscription: subscription() });
-  assert.deepEqual((await phone.next('welcome')).alerts.kinds, ['decision']);
-
-  env.needs = [{ id: 'need-1-1', kind: 'terminal', agent: 'pig', job: 'job-1', since: env.time }];
-  await env.phone.tick();
-  assert.equal(env.sent.length, 1);
-  const [endpoint, message] = env.sent[0];
-  assert.equal(endpoint, subscription().endpoint);
-  const alert = message.notification.tag;
-  assert.equal(message.notification.navigate, `${env.url}/#/open/${alert}`);
-  assert.equal(message.notification.body, 'alerts.decision');
-
-  phone.say({ t: 'opened', alert });
-  assert.deepEqual(await phone.next('open'), { t: 'open', alert, need: 'need-1-1', job: 'job-1' });
-  phone.say({ t: 'opened', alert: 'unknown-alert' });
-  assert.deepEqual(await phone.next('open'), { t: 'open', alert: 'unknown-alert' });
-});
-
-test('a subscription for any other host is refused, and the phone is told alerts are off', async (t) => {
-  const env = await alerting(t);
-  const phone = env.connected;
-  phone.say({ t: 'alerts', kinds: ['decision'], subscription: subscription() });
-  await phone.next('welcome');
-  phone.say({ t: 'alerts', kinds: ['decision'], subscription: subscription('fcm.googleapis.com.example.com') });
-  assert.deepEqual((await phone.next('welcome')).alerts.kinds, []);
-  assert.equal(env.phone.store().get(phone.id).alerts.subscription, null);
-  env.needs = [{ id: 'need-1-1', kind: 'terminal', agent: 'pig', since: env.time }];
-  await env.phone.tick();
-  assert.equal(env.sent.length, 0);
-});
-
-test('a phone with the app in front gets no alert until it is left, and a removed phone gets none', async (t) => {
-  const env = await alerting(t);
-  const phone = env.connected;
-  phone.say({ t: 'alerts', kinds: ['decision'], subscription: subscription() });
-  await phone.next('welcome');
-  phone.say({ t: 'front', visible: true });
-  phone.say({ t: 'opened', alert: 'unknown-alert' });
-  await phone.next('open');
-  env.needs = [{ id: 'need-1-1', kind: 'terminal', agent: 'pig', since: env.time }];
-  await env.phone.tick();
-  assert.equal(env.sent.length, 0);
-
-  // Left, with the thing still waiting.
-  phone.say({ t: 'front', visible: false });
-  phone.say({ t: 'opened', alert: 'unknown-alert' });
-  await phone.next('open');
-  env.time += 20_000;
-  await env.phone.tick();
-  assert.equal(env.sent.length, 1);
-  env.sent.length = 0;
-
-  await env.call('phone:remove', { id: phone.id });
-  env.needs = [{ id: 'need-1-2', kind: 'terminal', agent: 'pig', since: env.time }];
-  await env.phone.tick();
-  assert.equal(env.sent.length, 0);
-  assert.ok(!fs.readFileSync(path.join(env.dir, 'alerts.json'), 'utf8').includes(phone.id));
-});
-
-// Escape cancels a request held for a phone, or answers No to the prompt it went back to (phone-spike-s3.md).
 test('the app\'s own Escape is not typed where a request waits, and is tried again later', () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   assert.match(read('src/main/index.ts'), /if \(agentId && wake === false && data === '\\x1b' && approvals\.holdsInput\(agentId\)\) return \{ ok: false, error: 'held' \};\s+if \(agentId\) approvals\.noteKeys/);
   assert.match(read('src/renderer/src/hooks/useHive.ts'), /if \(!\(await window\.cth\.writePty\(ptyId, '\\x1b', false\)\)\.ok\) forced\.delete\(head\.id\);/);
 });
 
-// The window's own part is run in the real app: node tools/demo-stopped.cjs en --mail=close
 test('closing a job takes its mail back, and held mail is nudged for again once it is let go', () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   const main = read('src/main/index.ts');
-  // Never on a guess: what jobs.takenBack says, from each inbox as it stands.
   assert.match(main, /const takes = jobs\.takenBack\(id\);\s+for \(const agent of Object\.keys\(hive\.registry\(\)\.agents\)\) \{\s+const mail = new Set\(hive\.inbox\(agent\)\.filter\(takes\)\.map\(\(m\) => m\.id\)\);\s+hive\.settleInbox\(agent, Number\.POSITIVE_INFINITY, mail, 'job-closed'\);/);
   assert.match(main, /ipcMain\.handle\('hive:wakeHeld', [^\n]*onlyWaits\(id\)/);
   assert.match(main, /if \(jobs\.holds\(agentId\)\) workerWake\.unannounce\(agentId\);/);
@@ -829,58 +1455,96 @@ test('the app feeds a turn\'s end to the jobs, and sends a phone\'s reply to the
   assert.match(main, /reply: \(job, text\) => \{[\s\S]{0,300}hive\.send\(\{ to: 'god', act: 'inform',[\s\S]{0,200}job: job\.id \}, 'human'\)/);
 });
 
-test('a test alert is confirmed when its phone opens it, and not when another phone does', async (t) => {
-  const env = setup(t);
-  env.sent = [];
-  env.host.testAfter = 10;
-  env.host.send = async (to, payload) => { env.sent.push(JSON.parse(payload)); };
-  env.make();
-  const { state } = await env.call('phone:turnOn', { address: '127.0.0.1' });
-  const mine = await connectedPhone(env, state.url);
-  const other = await connectedPhone(env, state.url);
-  t.after(() => { mine.close(); other.close(); });
-  mine.say({ t: 'alerts', kinds: ['decision'], subscription: subscription() });
-  await mine.next('welcome');
-  await env.call('phone:testAlert', { id: mine.id });
-  const now = async () => (await env.call('phone:state')).test.state;
-  for (let i = 0; i < 100 && (await now()) !== 'sent'; i++) await new Promise((r) => setTimeout(r, 10));
-  assert.equal(await now(), 'sent');
-  const alert = env.sent[0].notification.tag;
+test('relay-09: extra floor rejects phone:permit and other mutating IPC calls without touching store', async (t) => {
+  let asked = 0;
+  const env = setup(t, { floor: true });
+  const cipher = env.host.cipher;
+  env.host.cipher = () => { asked++; return cipher(); };
+  await env.make().start();
 
-  // The office answers each `opened`, so by then it has been taken.
-  other.say({ t: 'opened', alert });
-  await other.next('open');
-  assert.equal(await now(), 'sent');
-  mine.say({ t: 'opened', alert });
-  await mine.next('open');
-  assert.equal(await now(), 'opened');
+  for (const [channel, arg] of [
+    ['phone:permit', { id: 'p1', can: ['command'] }],
+    ['phone:confirm', { request: 'r1', name: 'Phone' }],
+    ['phone:decline', { request: 'r1' }],
+    ['phone:rename', { id: 'p1', name: 'Phone' }],
+    ['phone:remove', { id: 'p1' }],
+    ['phone:testAlert', { id: 'p1' }],
+    ['phone:newCode', undefined],
+    ['phone:reset', undefined]
+  ]) {
+    const res = await env.call(channel, arg);
+    assert.equal(res.error, 'floor', channel);
+  }
+  assert.equal(asked, 0);
+  assert.deepEqual(await env.call('phone:record'), []);
+});
+
+const subscription = () => ({
+  endpoint: 'https://fcm.googleapis.com/fcm/send/made-up', keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) }
+});
+
+/** A phone that is paired and connected, and its ID. */
+async function connectedPhone(t, env, relay, name) {
+  const { state } = await env.call('phone:newCode');
+  const phone = createPhoneHarness(t, relay.relayOrigin);
+  await phone.pairFromUrl(state.pairing.url);
+  const waiting = await until('waiting', async () => (await env.state()).waiting);
+  const confirmed = await env.call('phone:confirm', { request: waiting.request, name });
+  await phone.waitConnected();
+  phone.id = confirmed.state.phones.find((p) => p.name === name).id;
+  /** Said, and taken by the office: messages of one phone are taken in order. */
+  phone.alerts = async (kinds) => {
+    phone.conn.setAlerts(kinds, subscription());
+    await until('alerts taken', async () => (await env.state()).phones.find((p) => p.id === phone.id).alerts.kinds.join() === kinds.join());
+  };
+  return phone;
+}
+
+/** `until` with a check that answers later. */
+async function untilTest(env, state) {
+  for (let i = 0; i < 500 && (await env.state()).test?.state !== state; i++) await wait(10);
+  assert.equal((await env.state()).test?.state, state);
+}
+
+test('a test alert is confirmed when its phone opens it, and not when another phone does', async (t) => {
+  const sent = [];
+  const { env, relay } = await enabledEnv(t, { testAfter: 10, send: async (to, payload) => { sent.push(JSON.parse(payload)); } });
+  const mine = await connectedPhone(t, env, relay, 'Mine');
+  const other = await connectedPhone(t, env, relay, 'Other');
+  await mine.alerts(['decision']);
+  await env.call('phone:testAlert', { id: mine.id });
+  await untilTest(env, 'sent');
+  const alert = sent[0].notification.tag;
+
+  other.conn.openAlert(alert);
+  await other.alerts(['decision']);
+  assert.equal((await env.state()).test.state, 'sent');
+  mine.conn.openAlert(alert);
+  await untilTest(env, 'opened');
 });
 
 /** A test alert whose send has not answered yet: the phone has it all the same. */
 async function testPending(t) {
-  const env = setup(t);
-  env.sent = [];
-  env.host.testAfter = 10;
-  env.host.send = (to, payload) => new Promise((resolve, reject) => {
-    env.sent.push(JSON.parse(payload));
-    env.answered = resolve;
-    env.timedOut = () => reject(new Error('timed out'));
+  const sent = [];
+  const answers = {};
+  const { env, relay } = await enabledEnv(t, {
+    testAfter: 10,
+    send: (to, payload) => new Promise((resolve, reject) => {
+      sent.push(JSON.parse(payload));
+      answers.answered = resolve;
+      answers.timedOut = () => reject(new Error('timed out'));
+    })
   });
-  env.make();
-  const { state } = await env.call('phone:turnOn', { address: '127.0.0.1' });
-  env.mine = await connectedPhone(env, state.url);
-  t.after(() => env.mine.close());
-  env.mine.say({ t: 'alerts', kinds: ['decision'], subscription: subscription() });
-  await env.mine.next('welcome');
-  await env.call('phone:testAlert', { id: env.mine.id });
-  for (let i = 0; i < 100 && env.sent.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
-  env.state = async () => (await env.call('phone:state')).test.state;
-  env.open = async () => {
-    env.mine.say({ t: 'opened', alert: env.sent[0].notification.tag });
-    await env.mine.next('open');
+  const mine = await connectedPhone(t, env, relay, 'Mine');
+  await mine.alerts(['decision']);
+  await env.call('phone:testAlert', { id: mine.id });
+  await until('sent', () => sent.length > 0);
+  return {
+    ...answers,
+    state: async () => (await env.state()).test.state,
+    open: async () => { mine.conn.openAlert(sent[0].notification.tag); await untilTest(env, 'opened'); },
+    settle: () => wait(30)
   };
-  env.settle = () => new Promise((r) => setTimeout(r, 30));
-  return env;
 }
 
 for (const [name, answer] of [['is answered', 'answered'], ['times out', 'timedOut']]) {
@@ -902,4 +1566,301 @@ test('a test alert tapped after its send timed out has arrived', async (t) => {
   assert.equal(await env.state(), 'failed');
   await env.open();
   assert.equal(await env.state(), 'opened');
+});
+
+/** A paired phone's alert is on its way to the push service, and the relay can't be reached. */
+async function pushInFlight(t) {
+  const needs = [];
+  const net = { down: false };
+  const answers = [];
+  const { env, relay } = await enabledEnv(t, {
+    fetch: (...args) => (net.down ? Promise.reject(new Error('unreachable')) : fetch(...args)),
+    send: () => new Promise((resolve, reject) => answers.push((statusCode) => reject(Object.assign(new Error('gone'), { statusCode }))))
+  });
+  env.host.view.attention.now = () => ({ agents: {}, needs, people: needs.length });
+  const phone = await connectedPhone(t, env, relay, 'Old');
+  await phone.alerts(['decision']);
+  phone.conn.stop();
+  await until('the phone is gone', async () => !(await env.state()).phones[0].connected);
+  env.time += 60_000;
+  needs.push({ id: 'need-1', kind: 'question', job: 'job-1', since: env.time, reply: true });
+  const ticking = env.phone.tick();
+  await until('sent', () => answers.length > 0);
+  assert.ok(fs.existsSync(path.join(env.dir, 'alerts.json')));
+  net.down = true;
+  return { env, relay, net, answer: async (status) => { answers[0](status); await ticking; } };
+}
+
+for (const status of [404, 410]) {
+  test(`a push answered with ${status} after forget, with the relay unreachable, brings no phone file back`, async (t) => {
+    const { env, answer } = await pushInFlight(t);
+    await env.phone.forget();
+    assert.equal(fs.existsSync(env.dir), false);
+    await answer(status);
+    await env.phone.tick();
+    assert.equal(fs.existsSync(env.dir), false);
+    const state = await env.state();
+    assert.deepEqual([state.on, state.registered, state.phones], [false, false, []]);
+    assert.equal(fs.existsSync(env.dir), false);
+  });
+}
+
+test('after forget with the relay unreachable, phone access can be set up again, and a late push answer leaves it alone', async (t) => {
+  const { env, relay, net, answer } = await pushInFlight(t);
+  await env.phone.forget();
+  net.down = false;
+  assert.equal((await env.call('phone:enable')).error, undefined);
+  const phone = await connectedPhone(t, env, relay, 'New');
+  await phone.alerts(['decision']);
+  await answer(410);
+  const store = env.store();
+  assert.deepEqual(store.list().map((p) => [p.id, p.name, p.alerts]),
+    [[phone.id, 'New', { kinds: ['decision'], subscription: subscription(), stopped: false }]]);
+  assert.ok(store.keys().relay);
+  const box = JSON.parse(fs.readFileSync(path.join(env.dir, 'alerts.json'), 'utf8'));
+  assert.deepEqual(Object.keys(box.on), [phone.id]);
+});
+
+test('a command still being checked when forget runs, with the relay unreachable, brings no phone file back', async (t) => {
+  let release;
+  let reached = false;
+  const hold = new Promise((resolve) => { release = resolve; });
+  const net = { down: false };
+  const { env, relay } = await enabledEnv(t, {
+    fetch: (...args) => (net.down ? Promise.reject(new Error('unreachable')) : fetch(...args)),
+    at: (point) => { if (point === 'save') { reached = true; return hold; } }
+  });
+  const phone = await connectedPhone(t, env, relay, 'Old');
+  assert.equal((await env.call('phone:permit', { id: phone.id, can: ['command'] })).error, undefined);
+  phone.conn.send({ t: 'command', id: 'command-1', expires: env.time + 10_000, do: { a: 'tell-bear', text: 'hello' } });
+  await until('the command is held', () => reached);
+  net.down = true;
+  await env.phone.forget();
+  release();
+  await wait(30);
+  assert.equal(fs.existsSync(env.dir), false);
+});
+
+// ── Turn off and Remove while something else waits for the relay ─────────────
+
+/**
+ * An office whose calls to the relay can be held: `env.hold('/v1/tickets')` leaves the next ones to that path without
+ * an answer, and `env.release()` answers them late, as if the relay had only been slow. `env.open()` are the
+ * connections to the relay that are open or opening.
+ */
+async function holdingEnv(t, over = {}) {
+  const relay = await startRelay(t);
+  const sockets = [];
+  let slow;
+  let waiting = [];
+  const env = setup(t, {
+    relayOrigin: relay.relayOrigin,
+    fetch: async (url, init) => {
+      if (slow && String(url).includes(slow)) await new Promise((resolve) => { waiting.push(resolve); });
+      return fetch(url, { ...init, signal: undefined });
+    },
+    connectSocket: (...args) => {
+      const ws = connectRelaySocket(...args);
+      sockets.push(ws);
+      return ws;
+    },
+    ...over
+  });
+  env.open = () => sockets.filter((ws) => ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN).length;
+  env.hold = (next) => { slow = next; };
+  env.held = (what) => until(what, () => waiting.length > 0);
+  env.release = () => {
+    slow = undefined;
+    for (const answer of waiting.splice(0)) answer();
+  };
+  t.after(env.release);
+  env.savedOn = () => {
+    const file = path.join(env.dir, 'office.json');
+    return fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).on;
+  };
+  env.connected = () => until('connected', async () => (await env.state()).relayStatus === 'connected');
+  await env.make().start();
+  return { env, relay };
+}
+
+/** What `asked` answers, though the relay answers nothing meanwhile. Well under the relay's 15 s. */
+async function atOnce(what, asked) {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} waited for the relay`)), 5_000); });
+  try {
+    return await Promise.race([asked, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Off for the person, off for the next start, and nothing connected underneath. */
+async function assertOff(env, what) {
+  await wait(50);
+  const state = await env.state();
+  assert.deepEqual([state.on, state.relayStatus, state.error, env.phone.approvals.on(), env.savedOn(), env.open()],
+    [false, 'off', undefined, false, false, 0], what);
+}
+
+/** Turning on, held at its registration or at its connection. */
+const HELD_ENABLES = [
+  ['registers', '/v1/register', async () => {}],
+  ['connects', '/v1/tickets', async (env) => {
+    await env.call('phone:enable');
+    await env.call('phone:disable');
+  }]
+];
+
+for (const [step, slow, prepare] of HELD_ENABLES) {
+  const enabling = async (t) => {
+    const { env, relay } = await holdingEnv(t);
+    await prepare(env);
+    env.hold(slow);
+    const on = env.call('phone:enable');
+    await env.held(step);
+    return { env, relay, on };
+  };
+
+  test(`turning off while phone access ${step} holds at once and stays, also when pressed twice`, async (t) => {
+    const { env, on } = await enabling(t);
+    const queued = env.call('phone:enable');
+    for (const press of ['first', 'second']) {
+      const off = await atOnce(`the ${press} Disable`, env.call('phone:disable'));
+      assert.deepEqual([off.error, off.state.on, off.state.relayStatus], [undefined, false, 'off'], press);
+    }
+    await assertOff(env, 'before the relay answers');
+    env.release();
+    for (const answer of await Promise.all([on, queued])) assert.deepEqual([answer.error, answer.state.on], [undefined, false]);
+    await assertOff(env, 'after the relay answers');
+  });
+
+  test(`turning off and on again while phone access ${step} ends on, with one connection that serves phones`, async (t) => {
+    const { env, relay, on } = await enabling(t);
+    await atOnce('Disable', env.call('phone:disable'));
+    const again = env.call('phone:enable');
+    env.release();
+    assert.equal((await on).error, undefined);
+    const answer = await again;
+    assert.deepEqual([answer.error, answer.state.on, env.savedOn()], [undefined, true, true]);
+    await env.connected();
+    assert.equal(env.open(), 1);
+    // The phone hears that it is removed only from the sessions that are attached to the store.
+    const phone = await connectedPhone(t, env, relay, 'New');
+    await env.call('phone:remove', { id: phone.id });
+    await until('the phone is told', () => phone.view().link === 'removed');
+  });
+
+  test(`sleep, quit and a full reset after turning off while phone access ${step} leave it off`, async (t) => {
+    for (const next of ['sleep', 'quit', 'reset']) {
+      const { env, on } = await enabling(t);
+      await atOnce('Disable', env.call('phone:disable'));
+      let done;
+      if (next === 'sleep') {
+        env.phone.suspend();
+        done = env.phone.resume();
+      } else done = next === 'quit' ? env.phone.stop('quit') : env.call('phone:reset');
+      env.release();
+      await Promise.all([on, done]);
+      await assertOff(env, next);
+      if (next === 'quit') {
+        await env.make().start();
+        await assertOff(env, 'the next start');
+      }
+    }
+  });
+}
+
+test('turning off while a new code is made holds at once, and the code is gone without an error', async (t) => {
+  const { env, relay } = await holdingEnv(t);
+  await env.call('phone:enable');
+  await env.connected();
+  env.hold('/v1/tickets');
+  const code = env.call('phone:newCode');
+  await env.held('the code');
+  for (const press of ['first', 'second']) {
+    const off = await atOnce(`the ${press} Disable`, env.call('phone:disable'));
+    assert.deepEqual([off.error, off.state.on], [undefined, false], press);
+  }
+  const again = env.call('phone:enable');
+  env.release();
+  const cut = await code;
+  assert.deepEqual([cut.error, cut.state.on, cut.state.pairing], [undefined, false, null]);
+  assert.equal(env.window.listeners(), 0);
+  assert.equal((await again).state.on, true);
+  await env.connected();
+  assert.equal(env.open(), 1);
+  assert.equal((await env.state()).pairing, null);
+  await connectedPhone(t, env, relay, 'New');
+
+  await env.call('phone:disable');
+  const late = await env.call('phone:newCode');
+  assert.deepEqual([late.error, late.state.pairing], [undefined, null], 'asked for just before the person turned it off');
+});
+
+test('removing a phone holds at once while phone access connects, and while a new code is made', async (t) => {
+  const { env, relay } = await holdingEnv(t);
+  await env.call('phone:enable');
+  await env.connected();
+  const first = await connectedPhone(t, env, relay, 'First');
+  const second = await connectedPhone(t, env, relay, 'Second');
+
+  env.hold('/v1/tickets');
+  const code = env.call('phone:newCode');
+  await env.held('the code');
+  const left = await atOnce('Remove', env.call('phone:remove', { id: first.id }));
+  assert.deepEqual([left.error, left.state.phones.map((p) => p.name)], [undefined, ['Second']]);
+  await until('the phone is told', () => first.view().link === 'removed');
+  env.release();
+  const made = await code;
+  assert.equal(made.error, undefined);
+  assert.ok(made.state.pairing, 'the code still comes');
+
+  await env.call('phone:disable');
+  env.hold('/v1/tickets');
+  const on = env.call('phone:enable');
+  await env.held('the connection');
+  const none = await atOnce('Remove', env.call('phone:remove', { id: second.id }));
+  assert.deepEqual([none.error, none.state.phones], [undefined, []]);
+  assert.deepEqual(env.store().list(), []);
+  env.release();
+  assert.deepEqual([(await on).error, (await on).state.on], [undefined, true]);
+  await env.connected();
+  assert.deepEqual((await env.state()).phones, []);
+});
+
+test('turning off while opening phone settings starts the relay again leaves it off', async (t) => {
+  const { env } = await holdingEnv(t);
+  await env.call('phone:enable');
+  await env.connected();
+  await env.phone.stop('quit');
+  env.sealing = false;
+  await env.make().start();
+  env.sealing = true;
+  env.hold('/v1/tickets');
+  await env.state();
+  await env.held('the connection');
+  await atOnce('Disable', env.call('phone:disable'));
+  env.release();
+  await assertOff(env, 'after the relay answers');
+});
+
+test('an off that could not be saved while phone access connects is still saved later', async (t) => {
+  const { env } = await holdingEnv(t);
+  await env.call('phone:enable');
+  await env.call('phone:disable');
+  env.hold('/v1/tickets');
+  const on = env.call('phone:enable');
+  await env.held('the connection');
+  const tmp = path.join(env.dir, 'office.json.tmp');
+  fs.mkdirSync(path.join(tmp, 'x'), { recursive: true });
+  for (const press of ['first', 'second']) {
+    const off = await atOnce(`the ${press} Disable`, env.call('phone:disable'));
+    assert.deepEqual([off.error, off.state.on], ['not-saved', false], press);
+  }
+  env.release();
+  await on;
+  assert.equal((await env.state()).error, 'not-saved');
+  fs.rmSync(tmp, { recursive: true });
+  await env.phone.tick();
+  await assertOff(env, 'after the next try');
 });

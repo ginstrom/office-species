@@ -1,56 +1,83 @@
 /**
- * What the desktop's phone settings are told and ask (contract P13). Main is
+ * What the desktop's phone settings are told and ask (contract X7). Main is
  * `src/main/phone/index.ts`; the window is `PhoneSection.tsx`.
  */
 import type { AlertKind, Command, Permission, PhoneKind, RefusedWhy, Stage } from './phone/protocol';
 
+/** Live state of the outbound relay connection. */
+export type RelayStatus =
+  | 'off'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'unavailable'
+  | 'quota-exceeded'
+  | 'error';
+
 /** Why something in the settings didn't work. Each has its words in `settings.phone.error`. */
 export type PhoneError =
-  | 'no-sealing' | 'damaged' | 'no-address' | 'port' | 'certificate'
-  | 'own-unreadable' | 'own-mismatch' | 'own-name' | 'own-expired'
-  | 'not-saved' | 'not-confirmed' | 'floor' | 'failed';
+  | 'no-sealing'
+  | 'unreadable'
+  | 'damaged'
+  | 'try-later'
+  | 'quota-exceeded'
+  | 'unavailable'
+  | 'pairing-disabled'
+  | 'not-registered'
+  | 'not-saved'
+  | 'floor'
+  | 'failed';
 
 /** For the button in the title bar. Asking for it doesn't start anything. */
 export interface PhoneGlance { floor: boolean; on: boolean; problem: boolean; phones: number; connected: number }
 
-export interface PhoneAddress { address: string; name: string; vpn: boolean; current: boolean }
-export interface OwnCertificateChoice { name: string; chainFile: string; keyFile: string }
-/** `own` not said keeps the certificate in use; null drops it. Phones are removed only with `removePhones`. */
-export interface TurnOnChoice { address: string; own?: OwnCertificateChoice | null; removePhones?: boolean }
+export interface ConfirmChoice {
+  request: string;
+  name: string;
+  replaceId?: string;
+}
 
 export interface PhoneRow {
-  id: string; name: string; kind: PhoneKind; can: Permission[]; pairedAt: number; lastSeen?: number;
+  id: string;
+  name: string;
+  kind: PhoneKind;
+  can: Permission[];
+  pairedAt: number;
+  lastSeen?: number;
   connected: boolean;
   alerts: { kinds: AlertKind[]; stopped: boolean };
 }
 
 export interface PhoneState {
-  /** An extra floor, which never starts a phone server. */
+  /** An extra floor, which never connects to the phone relay. */
   floor: boolean;
   on: boolean;
-  address?: string;
-  /** Your own certificate, by the name phones use. */
-  own?: { name: string };
-  /** The chosen address is on a VPN. */
-  vpn: boolean;
-  sealing: 'ready' | 'no-sealing' | 'damaged';
-  status: 'off' | 'on' | 'waiting-for-address' | 'error';
-  url?: string;
+  /** Whether this installation has sealed relay credentials from registration. */
+  registered: boolean;
+  sealing: 'ready' | 'no-sealing' | 'unreadable' | 'damaged';
+  relayStatus: RelayStatus;
   error?: PhoneError;
-  /** SHA-256 of the app's own root certificate. */
-  fingerprint?: string;
+  /** After a full reset. `untold`: it holds here, and the relay hasn't been told yet. */
+  reset?: 'done' | 'untold';
   /** Phones also answer Codex and helpers while somebody is at the computer. Their terminals show nothing meanwhile. */
   always: boolean;
   /** This computer can't tell when nobody is there. */
   approvalsAtDesk?: true;
+  /** This build lets phones answer permission requests. Without it, Settings doesn't offer the switch. */
+  remoteApprovals?: true;
   phones: PhoneRow[];
-  waiting: { request: string; check: string; kind: PhoneKind } | null;
-  /** Only for the window that has setup open: the setup page, and the code. `qr` is an SVG. */
-  setup: { url: string; until: number; qr: string; movedTo?: number } | null;
-  code: { code: string; until: number; url: string; qr: string } | null;
+  waiting: { request: string; check: string; kind: PhoneKind; suggestedName: string } | null;
+  /** The last phone that was let in never got its credentials, and is gone again. `replaced`: the phones that went for it. */
+  pairingFailed?: { replaced: string[] };
+  /** Only for the window that has pairing open: 2-minute QR invitation (`qr` is an SVG). */
+  pairing: { url: string; qr: string; until: number } | null;
   /** The last test alert. `opened`: the phone says it was tapped. */
   test: { phone: string; state: 'waiting' | 'sent' | 'opened' | 'failed' } | null;
 }
+
+/** Is something wrong that the person should look at? `reconnecting` passes by itself. */
+export const hasProblem = (s: Pick<PhoneState, 'error' | 'relayStatus'>): boolean =>
+  s.error !== undefined || s.relayStatus === 'unavailable' || s.relayStatus === 'quota-exceeded' || s.relayStatus === 'error';
 
 /** What an action answers with: how things are now, and why it didn't work. */
 export interface PhoneAnswer { state: PhoneState; error?: PhoneError }
