@@ -32,6 +32,7 @@ const {
   addressBucket,
   decideRegistration,
   extendedExpiry,
+  nextExpiryCheck,
   readLimits,
   socketRefusal,
   takeChange,
@@ -53,7 +54,7 @@ const PHONE_MAX_FRAMES_PER_SEC = 30;
 const DESKTOP_MAX_FRAMES_PER_SEC = 120;
 
 /** Rows the Worker writes for each. A registration's are in both of its objects, a change's its count and what changed. */
-const ROWS = { registration: 4, handshake: 1, change: 2, extension: 1 };
+const ROWS = { registration: 5, handshake: 1, change: 2, extension: 1 };
 
 const VALID_FAULT_MODES = new Set(['none', 'drop-next', 'duplicate-next', 'tamper-next', 'reorder-pair']);
 const textEncoder = new TextEncoder();
@@ -290,6 +291,18 @@ export async function startStandinRelay(options = {}) {
     return null;
   }
 
+  /** Does what the Worker's alarm does, but only when somebody asks for the route: no timer runs for 180 days. */
+  function findInstallation(routeId) {
+    const inst = installations.get(routeId);
+    if (!inst || Date.now() < inst.checkAt) return inst;
+    const socketOpen = [...inst.sockets].some((ws) => ws.readyState === ws.OPEN);
+    inst.checkAt = nextExpiryCheck(inst.expiresAt, Date.now(), socketOpen);
+    if (inst.checkAt !== null) return inst;
+    installations.delete(routeId);
+    emitMetric('installation_expired', { outcome: 'ok' });
+    return undefined;
+  }
+
   function refuseChange(inst) {
     const taken = takeChange(inst.counts, Date.now());
     if (!taken.ok) return taken.refusal;
@@ -368,7 +381,7 @@ export async function startStandinRelay(options = {}) {
     if (obj.exp - nowMs > MAX_TICKET_TTL_MS) {
       return { ok: false, reason: 'invalid_claims' };
     }
-    const inst = installations.get(obj.r);
+    const inst = findInstallation(obj.r);
     if (!inst || inst.epoch !== obj.ep) {
       return { ok: false, reason: 'ticket_invalidated' };
     }
@@ -575,6 +588,7 @@ export async function startStandinRelay(options = {}) {
       routeId,
       desktopTokenHash,
       expiresAt,
+      checkAt: nextExpiryCheck(expiresAt, Date.now(), false),
       epoch: 1,
       channels: new Map(),
       socketsByChannel: new Map(),
@@ -661,7 +675,7 @@ export async function startStandinRelay(options = {}) {
       return;
     }
 
-    const inst = installations.get(routeId);
+    const inst = findInstallation(routeId);
     if (!inst) {
       emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unknown_route', status: 404 });
       sendJson(res, 404, { error: 'unknown_route' }, cors);
@@ -847,7 +861,7 @@ export async function startStandinRelay(options = {}) {
       sendJson(res, 400, { error: 'invalid_route' });
       return null;
     }
-    const inst = installations.get(routeId);
+    const inst = findInstallation(routeId);
     if (!inst || inst.expiresAt <= Date.now() || !constantTimeEqual(sha256Hex(token), inst.desktopTokenHash)) {
       sendJson(res, 401, { error: 'unauthorized' });
       return null;
@@ -1128,7 +1142,7 @@ export async function startStandinRelay(options = {}) {
         rejectUpgrade(socket, 403, 'route_mismatch');
         return;
       }
-      const inst = installations.get(routeId);
+      const inst = findInstallation(routeId);
       if (!inst) {
         rejectUpgrade(socket, 404, 'unknown_route');
         return;
@@ -1192,7 +1206,7 @@ export async function startStandinRelay(options = {}) {
         rejectUpgrade(socket, 503, 'pairing_disabled');
         return;
       }
-      const inst = installations.get(routeId);
+      const inst = findInstallation(routeId);
       if (!inst) {
         rejectUpgrade(socket, 404, 'unknown_route');
         return;

@@ -16,6 +16,7 @@ import {
   type Refusal,
   type RouteCounts,
   extendedExpiry,
+  nextExpiryCheck,
   socketRefusal,
   takeChange,
   takeHandshake
@@ -243,6 +244,24 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     return jsonResponse({ error: 'not_found' }, 404);
   }
 
+  /** Setting an alarm counts as a row written. Renewals leave it alone: it looks at the expiry when it fires. */
+  private async checkExpiryAt(time: number): Promise<void> {
+    sampleRows(this.env, this.ctx, 1);
+    await this.ctx.storage.setAlarm(time);
+  }
+
+  /** Deletes a registration nobody uses any more. Nothing may wait between the look and the deletion. */
+  async alarm(): Promise<void> {
+    const inst = this.getInstallation();
+    if (!inst) return;
+    const socketOpen = this.ctx.getWebSockets().some((ws) => ws.readyState === WebSocket.OPEN);
+    const next = nextExpiryCheck(inst.expires_at, Date.now(), socketOpen);
+    if (next !== null) return this.checkExpiryAt(next);
+    await this.ctx.storage.deleteAll();
+    this.registered = false;
+    emitMetric('installation_expired', { outcome: 'ok' });
+  }
+
   private async handleInit(request: Request): Promise<Response> {
     const body = (await request.json()) as {
       routeId?: string;
@@ -274,6 +293,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       now,
       now
     );
+    await this.checkExpiryAt(nextExpiryCheck(body.expiresAt, now, false) ?? now);
     return jsonResponse({ ok: true }, 201);
   }
 

@@ -1,4 +1,4 @@
-import { SELF, env, evictDurableObject, reset, runInDurableObject } from 'cloudflare:test';
+import { SELF, env, evictDurableObject, reset, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RELAY_SUBPROTOCOL } from '../../src/shared/phone/relayProtocol';
 import {
@@ -239,7 +239,10 @@ describe('registration lifetime', () => {
       });
     const row = () => runInDurableObject(stub, (_instance, state) =>
       state.storage.sql.exec<{ expires_at: number; updated_at: number }>('SELECT expires_at, updated_at FROM installation').one());
-    return { routeId, desktopToken, expiresAt, stub, mint, row };
+    const alarmAt = () => runInDurableObject(stub, (_instance, state) => state.storage.getAlarm());
+    const tables = () => runInDurableObject(stub, (_instance, state) =>
+      state.storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\'").toArray());
+    return { routeId, desktopToken, expiresAt, stub, mint, row, alarmAt, tables };
   }
 
   it('keeps a desktop in use, and its phones, past 180 days', async () => {
@@ -276,6 +279,62 @@ describe('registration lifetime', () => {
     at(expiresAt);
     expect((await mint('desktop')).status).toBe(401);
     expect((await row()).expires_at).toBe(expiresAt);
+  });
+
+  it('deletes everything a day after the token expired', async () => {
+    const { expiresAt, stub, mint, alarmAt, tables } = await setUp();
+    await mint('phone', undefined, 'p1');
+    expect(await alarmAt()).toBe(expiresAt + DAY);
+    at(expiresAt + DAY);
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect(await tables()).toEqual([]);
+    expect(await alarmAt()).toBeNull();
+    expect((await mint('desktop')).status).toBe(404);
+    await evictDurableObject(stub);
+    expect((await mint('desktop')).status).toBe(404);
+    expect(await tables()).toEqual([]);
+  });
+
+  it('keeps a registration renewed since, by use or by a reset, and looks again after its new expiry', async () => {
+    const { routeId, desktopToken, expiresAt, stub, mint, row, alarmAt } = await setUp();
+    at(NOON + 100 * DAY);
+    await mint('desktop');
+    expect(await alarmAt()).toBe(expiresAt + DAY);
+    at(expiresAt + DAY);
+    await runDurableObjectAlarm(stub);
+    expect(await alarmAt()).toBe(expiresAt + 101 * DAY);
+    expect((await mint('desktop')).status).toBe(200);
+
+    const res = await SELF.fetch(`https://relay.example.test/v1/reset?route=${routeId}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${desktopToken}` }
+    });
+    const renewed = (await res.json()) as { desktopToken: string; expiresAt: number };
+    at(expiresAt + 101 * DAY);
+    await runDurableObjectAlarm(stub);
+    expect(await alarmAt()).toBe(renewed.expiresAt + DAY);
+    expect((await row()).expires_at).toBe(renewed.expiresAt);
+    expect((await mint('desktop', renewed.desktopToken)).status).toBe(200);
+  });
+
+  it('waits a week at a time while a socket is open, also one that slept', async () => {
+    const { routeId, expiresAt, stub, mint, row, alarmAt, tables } = await setUp();
+    const { ticket } = (await (await mint('desktop')).json()) as { ticket: string };
+    const socket = (await SELF.fetch(`https://relay.example.test/v1/ws/desktop?route=${routeId}`, {
+      headers: { Upgrade: 'websocket', Authorization: `Bearer ${ticket}` }
+    })).webSocket!;
+    socket.accept();
+
+    at(expiresAt + DAY);
+    await evictDurableObject(stub);
+    await runDurableObjectAlarm(stub);
+    expect(await alarmAt()).toBe(expiresAt + 8 * DAY);
+    expect((await row()).expires_at).toBe(expiresAt);
+
+    socket.close(1000);
+    await vi.waitFor(async () => expect(await runInDurableObject(stub, (instance) => instance.getActiveChannels())).toEqual([]));
+    at(expiresAt + 8 * DAY);
+    await runDurableObjectAlarm(stub);
+    expect(await tables()).toEqual([]);
   });
 });
 

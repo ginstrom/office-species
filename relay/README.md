@@ -69,7 +69,7 @@ The other limits are in `src/admission.ts`:
 - 5 registrations an hour and 20 a day from one address. An IPv6 `/64` counts as one address. People behind one office or event network share this.
 - Handshakes: 20 a minute for the desktop, for pairing and for each phone. A day (UTC): 1440 for the desktop, 200 for pairing, 500 for each phone and 2500 for all phones of a route.
 - 6 sockets for pairing and for each phone, closing ones included. The desktop has no socket cap, so it can always replace its own.
-- A registration lasts 180 days from the last time its desktop asked for a ticket, which it does each time it connects. The relay writes that down at most once a day. A paired phone has no expiry of its own.
+- A registration lasts 180 days from the last time its desktop asked for a ticket, which it does each time it connects. The relay writes that down at most once a day. A paired phone has no expiry of its own. A day after a registration expires, the relay deletes all it stored for it. While a socket is open it waits, and looks again each week.
 - 50 changes a day per route: new phones, new renewal hashes and resets. Revoking a phone always works.
 
 As the day's use goes up, by whichever allowance is nearest its limit:

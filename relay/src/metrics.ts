@@ -12,6 +12,7 @@ export type RelayMetricEvent =
   | 'slow_consumer'
   | 'channel_revoked'
   | 'installation_reset'
+  | 'installation_expired'
   | 'kill_switch_blocked'
   | 'budget_warning';
 

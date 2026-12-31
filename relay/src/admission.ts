@@ -249,6 +249,13 @@ export function extendedExpiry(expiresAt: number, now: number): number | null {
   return next - expiresAt >= DAY_MS ? next : null;
 }
 
+/** When to look at a registration again, or null when it can be deleted: a day past its expiry, with no socket open. */
+export function nextExpiryCheck(expiresAt: number, now: number, socketOpen: boolean): number | null {
+  const due = expiresAt + DAY_MS;
+  if (now < due) return due;
+  return socketOpen ? now + 7 * DAY_MS : null;
+}
+
 /** The text whose HMAC stands for an address. The day is in it, so the same address can't be followed from one to the next. */
 export function addressMessage(address: string | null | undefined, now: number): string {
   return `registration-address:${utcDay(now)}:${addressBucket(address)}`;
