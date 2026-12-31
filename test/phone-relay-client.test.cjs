@@ -538,6 +538,119 @@ test('jittered backoff stays within 1s..60s, handles 429/503, and reconnectNow w
   await until('unavailable', () => errEnv.client.status() === 'unavailable');
 });
 
+/**
+ * The relay addresses a phone by channel, not by connection, so a frame the desktop sent to a phone's
+ * old connection reaches its new one if the phone replaced it meanwhile. `hold()` keeps the desktop's
+ * next frame back until the relay has announced the phone's next connection.
+ */
+function lateDesktopFrame() {
+  let holding = false;
+  let held = null;
+  return {
+    hold() { holding = true; },
+    connectSocket(url, headers) {
+      const ws = new WebSocket(url, { headers, perMessageDeflate: false, autoPong: false });
+      ws.binaryType = 'arraybuffer';
+      const send = ws.send.bind(ws);
+      ws.send = (data) => {
+        if (holding && typeof data !== 'string') {
+          holding = false;
+          held = data;
+          return;
+        }
+        send(data);
+      };
+      // Registered before the client's own listener: the late frame leaves before the client sees `open`.
+      ws.on('message', (data, isBinary) => {
+        if (!held || !isBinary || relayProto.decodeRelayFrame(new Uint8Array(data))?.kind !== 'open') return;
+        const late = held;
+        held = null;
+        send(late);
+      });
+      return ws;
+    },
+    delivered: () => !holding && held === null
+  };
+}
+
+test('a close meant for the phone\'s old connection does not cost its new one a backoff', async (t) => {
+  const relay = await startRelay(t, { inviteCodes: ['beta-late-close'] });
+  const late = lateDesktopFrame();
+  const env = createDesktopEnv(t, relay, { clientDeps: { connectSocket: late.connectSocket } });
+  await env.client.register({ inviteCode: 'beta-late-close', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Late Close Phone');
+
+  // The desktop comes back with no Noise session, while the phone still holds the old one.
+  env.client.reconnectNow();
+  await until('desktop back', () => env.client.status() === 'connected');
+  late.hold(); // the desktop's `close`, its answer to `front: false` under the old session
+  phone.connection.front(false);
+  await wait(50);
+  phone.connection.front(true);
+
+  await until('phone connected again', () => late.delivered() && phone.view().link === 'connected' && env.sessions.list().length === 1);
+  assert.deepEqual(phone.clock.waits(), [], 'no backoff');
+});
+
+test('data meant for the phone\'s old connection does not cost its new one a backoff', async (t) => {
+  const relay = await startRelay(t, { inviteCodes: ['beta-late-data'] });
+  const late = lateDesktopFrame();
+  const env = createDesktopEnv(t, relay, { clientDeps: { connectSocket: late.connectSocket } });
+  await env.client.register({ inviteCode: 'beta-late-data', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Late Data Phone');
+
+  late.hold();
+  env.sessions.list()[0].send({ t: 'beat' });
+  phone.connection.front(false);
+  phone.connection.front(true);
+
+  await until('phone connected again', () => late.delivered() && phone.view().link === 'connected' && env.sessions.list().length === 1);
+  assert.deepEqual(phone.clock.waits(), [], 'no backoff');
+});
+
+test('a desktop that keeps closing the phone\'s channel gets one immediate retry, then backoff', async (t) => {
+  const relay = await startRelay(t, { inviteCodes: ['beta-refuse'] });
+  const env = createDesktopEnv(t, relay);
+  await env.client.register({ inviteCode: 'beta-refuse', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Refused Phone');
+  phone.connection.stop();
+
+  const clock = fakeClock();
+  let opened = 0;
+  const refused = new PhoneConnection({
+    socket: () => {
+      opened++;
+      const link = { send() {}, close() {}, onopen: null, onmessage: null, onclose: null, onerror: null };
+      setImmediate(() => { link.onopen?.(); link.onclose?.({ code: 1000, reason: 'closed by desktop' }); });
+      return link;
+    },
+    fetch,
+    clock,
+    storage: phone.storage,
+    origin: PWA_ORIGIN,
+    relayOrigin: relay.relayOrigin,
+    kind: 'ios',
+    reload: { once: () => false, done() {} },
+    random: () => 1,
+    allowInsecureLocalhost: true
+  });
+  t.after(() => refused.stop());
+  await refused.start();
+  await until('first backoff', () => refused.view().link === 'desktop-unavailable');
+  assert.equal(opened, 2);
+  assert.deepEqual(clock.waits(), [1000]);
+  clock.advance(1000);
+  await until('second backoff', () => refused.view().link === 'desktop-unavailable' && clock.waits().length === 1);
+  assert.equal(opened, 3, 'no second immediate retry before a welcome');
+  assert.deepEqual(clock.waits(), [2000]);
+});
+
 test('hibernation safety: idle session sends zero beat frames over 60s and uses edge ping/pong', async (t) => {
   const relay = await startRelay(t, { inviteCodes: ['beta-hib'] });
   const env = createDesktopEnv(t, relay, { pingIntervalMs: 30_000, pongTimeoutMs: 5_000 });
@@ -651,6 +764,18 @@ test('malicious relay test double: zero plaintext on wire; tamper, replay, reord
   const a = await pairPhoneEndToEnd(t, mal, env, 'Phone A');
   const b = await pairPhoneEndToEnd(t, mal, env, 'Phone B');
 
+  const sessionOf = (x) => env.sessions.list().find((s) => s.device === x.device.id);
+  // A phone says `front` right after its welcome. Until that is in, an attack on "the next frame" may hit it instead.
+  const settled = (what, x) => until(what, () => x.phone.view().link === 'connected' && sessionOf(x)?.front() === true);
+  // The desktop drops a session before the phone hears of it, and `front(true)` does nothing on a phone that is still connected.
+  const comeBack = async (what, x) => {
+    await until(`${what}: phone heard`, () => x.phone.view().link !== 'connected');
+    x.phone.connection.front(true);
+    await settled(what, x);
+  };
+  await settled('Phone A settled', a);
+  await settled('Phone B settled', b);
+
   // Verify zero plaintext office secrets appeared anywhere on the wire during pairing + welcome
   const wireText = mal.wireLog.map((e) => Buffer.from(e.raw).toString('latin1')).join('\n');
   for (const secret of ['Secret Bear HQ', 'Confidential Task', 'BearBoss', 'office-secret-1', 'Phone A', 'Phone B']) {
@@ -666,8 +791,7 @@ test('malicious relay test double: zero plaintext on wire; tamper, replay, reord
   assert.equal(env.messages.length, 1, 'replayed frame accepted zero actions');
 
   // Reconnect Phone A for next test
-  a.phone.connection.front(true);
-  await until('Phone A back', () => a.phone.view().link === 'connected' && env.sessions.list().some((s) => s.device === a.device.id));
+  await comeBack('Phone A back', a);
 
   // 2. Tamper next frame from Phone A -> drops session, zero actions accepted
   mal.setMode('tamper-next-p2d');
@@ -675,8 +799,7 @@ test('malicious relay test double: zero plaintext on wire; tamper, replay, reord
   await until('Phone A dropped after tamper', () => !env.sessions.list().some((s) => s.device === a.device.id));
   assert.equal(env.messages.length, 1);
 
-  a.phone.connection.front(true);
-  await until('Phone A back 2', () => a.phone.view().link === 'connected' && env.sessions.list().some((s) => s.device === a.device.id));
+  await comeBack('Phone A back 2', a);
 
   // 3. Reorder two consecutive frames from Phone A -> AEAD nonce mismatch drops session, zero actions accepted
   mal.setMode('reorder-next-p2d');
@@ -685,16 +808,14 @@ test('malicious relay test double: zero plaintext on wire; tamper, replay, reord
   await until('Phone A dropped after reorder', () => !env.sessions.list().some((s) => s.device === a.device.id));
   assert.equal(env.messages.length, 1);
 
-  a.phone.connection.front(true);
-  await until('Phone A back 3', () => a.phone.view().link === 'connected' && env.sessions.list().some((s) => s.device === a.device.id));
+  await comeBack('Phone A back 3', a);
 
   // 4. Inject forged plaintext/random payload from relay onto Phone A's channel -> drops session
   mal.injectToDesktop(a.device.channelId, textEncoder.encode(JSON.stringify({ t: 'command', id: 'cmd_forged_1', expires: Date.now() + 10_000, do: { a: 'tell-bear', text: 'forged' } })));
   await until('Phone A dropped after inject', () => !env.sessions.list().some((s) => s.device === a.device.id));
   assert.equal(env.messages.length, 1);
 
-  a.phone.connection.front(true);
-  await until('Phone A back 4', () => a.phone.view().link === 'connected' && env.sessions.list().some((s) => s.device === a.device.id));
+  await comeBack('Phone A back 4', a);
 
   // 5. Cross-route Phone A's ciphertext onto Phone B's channel -> Phone B drops, zero actions accepted
   mal.setMode('cross-route-next', b.device.channelId);
@@ -703,9 +824,7 @@ test('malicious relay test double: zero plaintext on wire; tamper, replay, reord
   assert.equal(env.messages.length, 1);
 
   // 6. Duplicate frame from stand-in relay -> second frame fails Noise AEAD nonce check, session drops, zero extra actions
-  b.phone.connection.front(false);
-  b.phone.connection.front(true);
-  await until('Phone B back', () => b.phone.view().link === 'connected' && env.sessions.list().some((s) => s.device === b.device.id));
+  await comeBack('Phone B back', b);
   innerRelay.injectFault('duplicate-next');
   b.phone.connection.send({ t: 'opened', alert: 'alert-0010' });
   await until('Phone B legit frame accepted', () => env.messages.length === 2);

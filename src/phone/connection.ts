@@ -249,6 +249,8 @@ export class PhoneConnection {
   private retryTimer: unknown = null;
   private handshakeTimer: unknown = null;
   private attempts = 0;
+  /** A connection cut off before its handshake was retried at once; not again until a `welcome`. */
+  private retriedAtOnce = false;
   private n = 0;
   private negotiatedVersion = PHONE_PROTOCOL;
   private visible = true;
@@ -772,7 +774,7 @@ export class PhoneConnection {
         } catch {
           hs?.destroy();
           hs = null;
-          this.lost('desktop-unavailable');
+          this.cutOff();
         }
         return;
       }
@@ -809,6 +811,10 @@ export class PhoneConnection {
         this.set({ link: 'replaced', can: [] });
         return;
       }
+      if (code === 1000 && wsOpened && !this.session) {
+        this.cutOff();
+        return;
+      }
       if (this.state.closed) {
         this.lost('closed');
         return;
@@ -836,6 +842,20 @@ export class PhoneConnection {
     if (!this.saved) return;
     this.set({ link: this.state.closed ? 'closed' : reason, can: [] });
     this.retryLater();
+  }
+
+  /**
+   * The desktop's side ended a new connection before its handshake. The relay addresses the phone by
+   * channel, so this may be a frame the desktop sent to the phone's previous connection, arriving
+   * late. Nothing is wrong then, and a second connection gets through: try once without waiting.
+   */
+  private cutOff(): void {
+    if (this.retriedAtOnce) {
+      this.lost('desktop-unavailable');
+      return;
+    }
+    this.retriedAtOnce = true;
+    void this.connect();
   }
 
   private retryLater(): void {
@@ -889,6 +909,7 @@ export class PhoneConnection {
         this.deps.clock.clearTimeout(this.handshakeTimer);
         this.handshakeTimer = null;
         this.attempts = 0;
+        this.retriedAtOnce = false;
         this.n = m.n;
         this.deps.reload.done();
         this.set({
