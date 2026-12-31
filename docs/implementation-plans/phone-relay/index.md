@@ -94,7 +94,7 @@ Task files that produce or consume a contract MUST copy the relevant contract bl
 | ID | Task File | Stage | Outcome | Depends on | Status |
 |---|---|---|---|---|---|
 | relay-01 | [01-crypto-and-wire-contract.md](01-crypto-and-wire-contract.md) | 1a | Noise library & handshake selected/reviewed; shared outer envelope, QR fragment format & protocol versioning defined | none | done (`1fe717d`) |
-| relay-02 | [02-cloudflare-relay-package.md](02-cloudflare-relay-package.md) | 1b | Standalone `relay/` Cloudflare Worker + SQLite `InstallationDO` with hibernation, admission tickets, rate limits & local tests | relay-01 | pending |
+| relay-02 | [02-cloudflare-relay-package.md](02-cloudflare-relay-package.md) | 1b | Standalone `relay/` Cloudflare Worker + SQLite `InstallationDO` with hibernation, admission tickets, rate limits & local tests | relay-01 | done (`e5518f5`) |
 | relay-03 | [03-stage1-feasibility-harness.md](03-stage1-feasibility-harness.md) | 1c | Staging hosted test PWA + real iPhone/Android cellular, hibernation wake, access-log & 24h idle cost exit gate | relay-01, relay-02 | pending |
 | relay-04 | [04-desktop-devices-and-pairing.md](04-desktop-devices-and-pairing.md) | 2a | Versioned desktop sealed store for relay credentials, QR invitations, verification codes, `replaceId` confirm & full reset | relay-01 | pending |
 | relay-05 | [05-desktop-relay-client-and-sessions.md](05-desktop-relay-client-and-sessions.md) | 2b | Desktop outbound multiplexed Noise relay client feeding `sessions.ts`, hibernation-safe liveness & malicious-relay tests | relay-01, relay-02, relay-04 | pending |

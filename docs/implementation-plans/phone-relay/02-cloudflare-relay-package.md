@@ -75,9 +75,28 @@ Covers `R1` (outbound relay), `R2` (1 SQLite DO per install, 1 desktop + 1 pairi
 
 ## Completion Criteria
 
-- [ ] `relay/` builds, typechecks, and passes all local integration tests in Miniflare/Vitest.
-- [ ] `wrangler.toml` defines separate staging and production environments with SQLite DO migration and `ALLOWED_PWA_ORIGIN`.
-- [ ] No message history or per-frame storage exists in `InstallationDO`; `setWebSocketAutoResponse` is configured.
-- [ ] Status and commit hash updated in `index.md`; evidence recorded below.
+- [x] `relay/` builds, typechecks, and passes all local integration tests in Miniflare/Vitest.
+- [x] `wrangler.toml` defines separate staging and production environments with SQLite DO migration and `ALLOWED_PWA_ORIGIN`.
+- [x] No message history or per-frame storage exists in `InstallationDO`; `setWebSocketAutoResponse` is configured.
+- [x] Status and commit hash updated in `index.md`; evidence recorded below.
 
 ## Execution record
+
+- **Implementation commit:** `e5518f5`
+- **Artifacts created:**
+  - `relay/package.json`, `relay/package-lock.json`, `relay/.gitignore`, `relay/tsconfig.json`, `relay/vitest.config.ts`, `relay/wrangler.toml`
+  - `relay/src/env.ts`, `relay/src/metrics.ts`, `relay/src/tickets.ts`, `relay/src/installationDo.ts`, `relay/src/worker.ts`
+  - `relay/test/relay.test.ts`
+  - `.github/workflows/relay-ci.yml`
+- **Verification commands & exit codes:**
+  - `cd relay && npm test && npm run typecheck`: exit `0` (`9` tests passed in `relay/test/relay.test.ts`, `tsc --noEmit` clean).
+  - `cd relay && CI=true npx wrangler deploy --dry-run --env staging --outdir /tmp/relay-staging-build && CI=true npx wrangler deploy --dry-run --env production --outdir /tmp/relay-prod-build`: exit `0` (`49.33 KiB / gzip: 10.05 KiB` bundle for both staging and production, `INSTALLATION` DO binding, `ALLOWED_PWA_ORIGIN`, and `PAIRING_KILL_SWITCH` verified; no remote deploy performed).
+  - `npm run typecheck && npm run check:locales`: exit `0` (`typecheck:node`, `typecheck:web`, and `check:locales` clean).
+  - `npm run test:focused`: exit `1` (`2911` passed, `0` failed, `7` skipped, `test/phone-app.test.cjs` timed out at `180000ms` under full parallel CPU contention); re-running `node --test --test-timeout=180000 test/phone-app.test.cjs` individually: exit `0` (`34/34` passed in `105.2s`).
+  - `npm run build`: exit `0` (`electron-vite build`, `build:phone`, `copy:main-assets` succeeded).
+- **Notes & assumptions:**
+  - `relay/package-lock.json` was generated with `npm install --legacy-peer-deps` in `relay/` to avoid an npm v10 Arborist peer cycle in `vitest@4.1.x`'s optional `@vitejs/devtools-vitest` dependency; `npm ci --dry-run` verified clean deterministic installs for CI.
+  - `wrangler.toml` uses placeholder custom domains `relay-staging.officespecies.app` / `phone-staging.officespecies.app` and `relay.officespecies.app` / `phone.officespecies.app`; update domains and provision `TICKET_SIGNING_KEY` and `BETA_INVITE_CODES` secrets via `wrangler secret put --env <staging|production>` before deploying in `relay-03`.
+  - Single-use `X-Invite-Code` tracking uses an internal SQLite ledger inside `InstallationDO` (`idFromName('sys:invites')`) while installation routes use `idFromName('route:' + routeId)`.
+  - `BETA_INVITE_CODES` supports comma-separated plaintext codes or `sha256:<hex>` digests.
+  - `InstallationDO` rate bounds default to `30` frames/s (`PHONE_MAX_FRAMES_PER_SEC`) for phone/pair sockets and `120` frames/s (`DESKTOP_MAX_FRAMES_PER_SEC`) for desktop sockets, with max frame size `PHONE_LIMITS.relayFrameBytes` (`262_144` bytes) and pending buffer cap `PHONE_LIMITS.relayPendingBytes` (`1_048_576` bytes).
