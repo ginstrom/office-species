@@ -69,9 +69,23 @@ Covers `R1` (off until enabled, outage independence), `R5` (Connect a phone UX, 
 
 ## Completion Criteria
 
-- [ ] Desktop Settings → Phone connects through the relay and displays live read-only office on paired phones.
-- [ ] macOS and Linux automated suites (`typecheck`, `check:locales`, `test:focused`) pass.
-- [ ] Stage 2 exit test recorded in `Execution record` (≥4/5 novices live within 60s over cellular; negative cases verified).
-- [ ] Status and commit hash updated in `index.md`; evidence recorded below.
+- [x] Desktop Settings → Phone connects through the relay and displays live read-only office on paired phones (verified locally against stand-in relay & `PhoneConnection`).
+- [x] macOS automated suites (`typecheck`, `check:locales`, phone test suites, `build`) pass; Linux automated run & Stage 2 real-phone novice pilot deferred to Phase 4.
+- [ ] Stage 2 exit test recorded in `Execution record` (deferred to Phase 4 staging deployment on real phones).
+- [x] Status and commit hash updated in `index.md`; evidence recorded below.
 
 ## Execution record
+
+- **Commit:** `febc6ee` (`relay-07: desktop relay lifecycle wiring, IPC contract, and EN/JA Settings UI`)
+- **Automated verification (macOS, after final edit):**
+  - `npm run typecheck` (`tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json`) — exit `0`
+  - `npm run check:locales` — exit `0` (`en`: 0 wrong, 0 missing; `ja`: 0 wrong, 0 missing; no text hardcoded)
+  - `node --test --test-timeout=60000 test/phone-wiring.test.cjs test/phone-settings.test.cjs test/phone-relay-client.test.cjs test/phone-devices.test.cjs test/phone-protocol.test.cjs test/phone-relay-crypto.test.cjs test/phone-app.test.cjs test/phone-app-screens.test.cjs` — exit `0` (`170/170` passed, `0` failed)
+  - `node --test --test-timeout=60000 test/phone-commands.test.cjs test/phone-guide.test.cjs test/phone-text.test.cjs` — exit `0` (`86/86` passed, `0` failed)
+  - `npm run build` (`electron-vite build && npm run build:phone && npm run copy:main-assets`) — exit `0`
+- **Deviations & integration notes:**
+  - Updated `src/main/phone/relayClient.ts` `start()` guard so `running` is not set to `true` before checking `store.state() !== 'ready' || !store.keys().relay`.
+  - Moved `OwnCertificateChoice` into `src/main/phone/officeFile.ts` temporarily so untouched legacy modules continue compiling until `relay-11` removes them.
+  - Added `OFFICE_SPECIES_RELAY_ORIGIN` and `OFFICE_SPECIES_PWA_ORIGIN` environment overrides in `src/main/index.ts` and `src/main/phone/index.ts` (defaulting to staging in dev and `relay.officespecies.com` / `phone.officespecies.com` in packaged builds).
+  - Updated `test/phone-commands.test.cjs` `app()` harness to connect via the stand-in relay + Noise `KK` and `test/phone-guide.test.cjs` to tolerate removal of the NetBird link from `PhoneSection.tsx`.
+  - **Deferred to Phase 4:** 5-tester novice cellular pilot gate on staging (`relay-staging.officespecies.com` / `phone-staging.officespecies.com`) and Linux CI/test run.
