@@ -63,11 +63,24 @@
 | Pairing, both ends on the phone | 163 ms, the first 170 ms |
 | Reconnecting, both ends on the phone | 159 ms |
 | Encrypt and decrypt 200 KB | 66 ms |
-| One approval with a real fingerprint | signed, and Node accepts it |
+| Two approvals with a real fingerprint, in separate sessions | both signed, and Node accepts them |
+
+**Results on an iPhone 16e, iOS 27.2.1, release build**
+
+| Check | Result |
+| --- | --- |
+| Where the keys are | both in the Secure Enclave |
+| Session signed without a prompt | yes, and Node accepts it |
+| Pairing, both ends on the phone | 96 ms, the first 91 ms |
+| Reconnecting, both ends on the phone | 93 ms |
+| Encrypt and decrypt 200 KB | 72 ms |
+| Two approvals with Face ID | both signed, and Node accepts them |
 
 **iPhone 17 simulator, iOS 27.2:** pairs, reconnects and signs the session without a prompt. Its keys are in software.
 
-- **Open:** a second approval, Cancel and a new fingerprint on the Pixel, and everything on a real iPhone.
+- **For the app:** create the keys once, with `failIfExists`. The test app makes new ones at each start. When it started twice at the same moment, each copy replaced the other's keys and one session was rightly refused.
+- **Not tested on real hardware:** Cancel on the iPhone, and a new face or fingerprint on either phone. Both work on the Android emulator.
+- **Open:** Cancel on the Pixel.
 
 ### native-04: push gateway
 
