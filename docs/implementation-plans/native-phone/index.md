@@ -21,8 +21,8 @@
 
 - `src/shared/phone/noise.ts` keeps its interface. The handshake is `salty-crypto` 1.0.0-rc.4, and the primitives are `@noble`.
 - **Published vectors:** `IKpsk1` and `KK` match byte for byte, and a change to any handshake byte is refused (5 tests).
-- **Old and new code together:** 240 pairings and reconnects, each side in turn, with messages up to 200 KB. Run once from a scratch script, not kept.
-- **The rest:** the 20 other test files that touch the phone's pairing, relay or sessions pass (750 tests), as do the typecheck, both builds and the license check. The whole suite was not run.
+- **Old and new code together:** 240 pairings and reconnects, each side in turn, with messages up to 200 KB. Run once from a scratch script. A kept test covers messages up to the relay's 262,144 bytes.
+- **The rest:** the 20 other test files that touch the phone's pairing, relay or sessions pass (750 tests), as do the typecheck, both builds and the license check. 
 - **What the wrapper adds,** because `salty-crypto` leaves it to the caller: key lengths, whose turn it is, one kind of error, wiping of keys, and a limit of 2^31 - 1 messages. Its counter leaves the standard's sequence after that.
 - **Open:** Noise limits a message to 65,535 bytes, and the relay allows 262,144. The code before this did too. Split larger messages in phase 2, while the wire format can still change.
 
@@ -36,6 +36,20 @@
 4. Open the app. It pairs, reconnects and signs by itself. "Sign with biometrics" needs a person, every time.
 
 **Found while building:** on Android `@sbaiahmed1/react-native-biometrics` 1.0.1 says "hardware" for every key without asking the system. `mobile/modules/key-level` reads the real answer.
+
+**Results on an Android 15 emulator, release build.** Its keys are in software and the Mac was heavily loaded, so this shows behavior, not hardware protection or speed.
+
+| Check | Result |
+| --- | --- |
+| Pair, reconnect, send 200 KB both ways | works |
+| Identity key signs the session without a prompt, and Node accepts it | yes |
+| Two approvals in a row | a prompt for each, and nothing signed before the touch |
+| Approval signature checked against another command or session | refused |
+| Cancel, or a finger that isn't enrolled | nothing signed |
+| Approval key after a new fingerprint is enrolled | no prompt, "Key permanently invalidated"; `isKeyValid` says false |
+
+- **For the app:** call `isKeyValid` before an approval. When it says false, the phone has to be paired again before it can approve.
+- **Open:** all of this on a real Android phone and a real iPhone, with timings and key levels.
 
 ### native-04: push gateway
 
