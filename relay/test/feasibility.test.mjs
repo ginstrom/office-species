@@ -17,7 +17,6 @@ const loadTs = require(path.join(repoRoot, 'test', 'load-ts.cjs'));
 
 const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
 const TEST_SIGNING_KEY = 'test-only-feasibility-ticket-signing-key-32bytes-min';
-const INVITE_CODES = 'feasibility-invite-01,feasibility-invite-02,feasibility-invite-03';
 
 const { encodeBase64Url } = loadTs('src/shared/phone/relayProtocol.ts');
 const {
@@ -123,8 +122,7 @@ test('end-to-end feasibility: register, IKpsk1 pair, KK session, ping/pong, encr
     vars: {
       ALLOWED_PWA_ORIGIN: PWA_ORIGIN,
       PAIRING_KILL_SWITCH: 'false',
-      TICKET_SIGNING_KEY: TEST_SIGNING_KEY,
-      BETA_INVITE_CODES: INVITE_CODES
+      TICKET_SIGNING_KEY: TEST_SIGNING_KEY
     },
     experimental: {
       disableExperimentalWarning: true
@@ -141,7 +139,6 @@ test('end-to-end feasibility: register, IKpsk1 pair, KK session, ping/pong, encr
   const desktop = new DesktopSim({
     relayOrigin,
     pwaOrigin: PWA_ORIGIN,
-    inviteCode: 'feasibility-invite-01',
     statePath,
     onLog: (line) => desktopLogs.push(line)
   });
@@ -263,7 +260,6 @@ test('end-to-end feasibility: register, IKpsk1 pair, KK session, ping/pong, encr
     assert.equal(combinedLogs.includes(parsed.invitation.pairingSecretB64u), false, 'pairingSecret leaked in logs');
     assert.equal(combinedLogs.includes(parsed.invitation.pairingTicket), false, 'pairingTicket leaked in logs');
     assert.equal(combinedLogs.includes('hello over cellular'), false, 'decrypted payload leaked in logs');
-    assert.equal(combinedLogs.includes('feasibility-invite-01'), false, 'invite code leaked in logs');
   } finally {
     await phone.disconnect();
     await desktop.close();
@@ -285,7 +281,7 @@ test('desktop-sim.mjs CLI runs cleanly with --help', async () => {
   assert.equal(code, 0);
   assert.match(stdout, /--relay/);
   assert.match(stdout, /--pwa/);
-  assert.match(stdout, /--invite/);
+  assert.match(stdout, /--route/);
 });
 
 test('FeasibilityPhoneClient guards in-flight connect/renew against rapid online+visibility triggers and schedules retry on renewal failure', async () => {

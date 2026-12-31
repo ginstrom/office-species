@@ -1,0 +1,165 @@
+import { SELF, env, reset, runInDurableObject } from 'cloudflare:test';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ADMISSION, addressBucket, decideRegistration, readLimits, takeHandshake, usedPercent, warningsDue } from '../src/admission';
+import type { RelayEnv } from '../src/env';
+import worker from '../src/worker';
+
+const NOON = Date.UTC(2027, 0, 5, 12);
+const HOUR = 3_600_000;
+const REGISTER = 'https://relay.example.test/v1/register';
+const admission = () => env.ADMISSION.get(env.ADMISSION.idFromName('admission'));
+
+function register(address = '203.0.113.7', customEnv?: RelayEnv): Promise<Response> {
+  const request = new Request(REGISTER, { method: 'POST', headers: { 'CF-Connecting-IP': address } });
+  return customEnv ? worker.fetch(request, customEnv) : SELF.fetch(request);
+}
+
+async function expectRefusal(res: Response, status: number, error: string): Promise<number> {
+  expect({ status: res.status, body: await res.json() }).toEqual({ status, body: { error } });
+  const wait = Number(res.headers.get('Retry-After'));
+  expect(Number.isSafeInteger(wait) && wait > 0).toBe(true);
+  return wait;
+}
+
+function at(now: number): void {
+  vi.useFakeTimers({ toFake: ['Date'], now });
+}
+
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  await reset();
+});
+
+describe('admission policy', () => {
+  const limits = readLimits({});
+  const idle = { worker: 0, object: 0 };
+  const decide = (over: Partial<Parameters<typeof decideRegistration>[0]>) =>
+    decideRegistration({ now: NOON, fromAddress: [], registrationsToday: 0, usage: idle, limits, ...over });
+
+  it('allows an address 20 a day, however they are spread', () => {
+    const spread = Array.from({ length: 20 }, (_, i) => NOON - i * 0.55 * HOUR);
+    expect(decide({ fromAddress: spread.slice(0, 1) })).toBeNull();
+    expect(decide({ fromAddress: spread })).toEqual({
+      status: 429, error: 'registration_rate_limited', retryAfterSec: 12 * 3600
+    });
+  });
+
+  it('quarters the daily limit at 75% of the allowance and closes at 90%', () => {
+    const used = (object: number) => ({ worker: 0, object });
+    expect(decide({ registrationsToday: 199, usage: used(74_999) })).toBeNull();
+    expect(decide({ registrationsToday: 49, usage: used(75_000) })).toBeNull();
+    expect(decide({ registrationsToday: 50, usage: used(75_000) })?.error).toBe('registration_budget');
+    expect(decide({ registrationsToday: 0, usage: used(90_000) })?.error).toBe('registration_budget');
+    expect(decide({ registrationsToday: 200, usage: used(90_000) })?.error).toBe('registration_daily_limit');
+  });
+
+  it('measures use by whichever allowance is nearer its end', () => {
+    expect(usedPercent({ worker: 60_000, object: 10_000 }, limits)).toBe(60);
+    expect(usedPercent({ worker: 10_000, object: 80_000 }, limits)).toBe(80);
+  });
+
+  it('warns of each threshold once', () => {
+    expect(warningsDue(49.9, 0)).toEqual([]);
+    expect(warningsDue(80, 0)).toEqual([50, 75]);
+    expect(warningsDue(89, 75)).toEqual([]);
+    expect(warningsDue(120, 75)).toEqual([90]);
+  });
+
+  it('reads its vars, and falls back when one is not a usable number', () => {
+    expect(readLimits({ REGISTRATION_DAILY_LIMIT: '900', DAILY_REQUEST_ALLOWANCE: '1000000' }))
+      .toEqual({ registrationsPerDay: 900, requestsPerDay: 1_000_000 });
+    expect(readLimits({ REGISTRATION_DAILY_LIMIT: 'lots', DAILY_REQUEST_ALLOWANCE: '0' }))
+      .toEqual({ registrationsPerDay: 200, requestsPerDay: 100_000 });
+    expect(readLimits({ REGISTRATION_DAILY_LIMIT: '0' }).registrationsPerDay).toBe(0);
+  });
+
+  it('counts an IPv6 address by its /64 and an IPv4 one by itself', () => {
+    expect(addressBucket('2001:db8:1:2:aaaa::1')).toBe(addressBucket('2001:0DB8:0001:0002:bbbb:cccc:dddd:eeee'));
+    expect(addressBucket('2001:db8:1:3::1')).not.toBe(addressBucket('2001:db8:1:2::1'));
+    expect(addressBucket('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(addressBucket('::ffff:203.0.113.7')).toBe('203.0.113.7');
+    expect(addressBucket('203.0.113.8')).not.toBe(addressBucket('203.0.113.7'));
+    expect(addressBucket(null)).toBe('unknown');
+  });
+
+  it('starts a new handshake window after a minute, and leaves a full one alone', () => {
+    const full = { startedAt: NOON, count: ADMISSION.desktopHandshakesPerMinute };
+    expect(takeHandshake(full, 'desktop', NOON + 15_000)).toEqual({
+      ok: false, refusal: { status: 429, error: 'route_handshake_limit', retryAfterSec: 45 }
+    });
+    expect(takeHandshake(full, 'phone', NOON + 15_000)).toEqual({ ok: true, window: { startedAt: NOON, count: 21 } });
+    expect(takeHandshake(full, 'desktop', NOON + 60_000)).toEqual({ ok: true, window: { startedAt: NOON + 60_000, count: 1 } });
+  });
+});
+
+describe('POST /v1/register', () => {
+  it('refuses the sixth in an hour from one address and says when to come back', async () => {
+    at(NOON);
+    for (let i = 0; i < 5; i++) expect((await register()).status).toBe(201);
+    at(NOON + 10 * 60_000);
+    expect(await expectRefusal(await register(), 429, 'registration_rate_limited')).toBe(50 * 60);
+    expect((await register('203.0.113.8')).status).toBe(201);
+    at(NOON + HOUR);
+    expect((await register()).status).toBe(201);
+  });
+
+  it('stops at the daily limit in the vars, and opens again at 00:00 UTC', async () => {
+    at(NOON);
+    await runInDurableObject(admission(), (instance) => {
+      (instance as unknown as { env: RelayEnv }).env = { ...env, REGISTRATION_DAILY_LIMIT: '2' };
+    });
+    expect((await register('198.51.100.1')).status).toBe(201);
+    expect((await register('198.51.100.2')).status).toBe(201);
+    expect(await expectRefusal(await register('198.51.100.3'), 503, 'registration_daily_limit')).toBe(12 * 3600);
+    at(NOON + 12 * HOUR);
+    expect((await register('198.51.100.3')).status).toBe(201);
+  });
+
+  it('fails closed when the admission object does', async () => {
+    const broken = { idFromName: () => { throw new Error('gone'); } } as unknown as RelayEnv['ADMISSION'];
+    await expectRefusal(await register(undefined, { ...env, ADMISSION: broken }), 503, 'registration_unavailable');
+  });
+
+  it('is off with the kill switch', async () => {
+    await expectRefusal(await register(undefined, { ...env, PAIRING_KILL_SWITCH: 'true' }), 503, 'pairing_disabled');
+  });
+
+  it('stores and logs no address, gives it another hash each day, and deletes the day before', async () => {
+    const lines: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { lines.push(args.join(' ')); });
+    const stored = () => runInDurableObject(admission(), (_instance, state) => ({
+      registrations: state.storage.sql.exec('SELECT * FROM registrations').toArray(),
+      days: state.storage.sql.exec('SELECT day FROM days').toArray()
+    }));
+
+    at(NOON);
+    await register('203.0.113.7');
+    const first = await stored();
+    at(NOON + 24 * HOUR);
+    await register('203.0.113.7');
+    const second = await stored();
+
+    expect(first.registrations).toHaveLength(1);
+    expect(second.registrations).toHaveLength(1);
+    expect(second.days).toEqual([{ day: '2027-01-06' }]);
+    expect(second.registrations[0].address_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(second.registrations[0].address_hash).not.toBe(first.registrations[0].address_hash);
+    expect(JSON.stringify([first, second]) + lines.join()).not.toContain('203.0.113');
+  });
+});
+
+it('stores nothing when asked about a route nobody registered', async () => {
+  const routeId = 'unknownRoute12345';
+  const res = await SELF.fetch('https://relay.example.test/v1/tickets', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer some-token-value', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ routeId, role: 'desktop' })
+  });
+  expect(res.status).toBe(404);
+  const stub = env.INSTALLATION.get(env.INSTALLATION.idFromName(`route:${routeId}`));
+  await runInDurableObject(stub, (_instance, state) => {
+    const tables = state.storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\'").toArray();
+    expect(tables).toEqual([]);
+  });
+});

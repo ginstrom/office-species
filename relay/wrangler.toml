@@ -7,17 +7,36 @@ compatibility_date = "2026-01-01"
 workers_dev = false
 preview_urls = false
 
+# Workers Logs, for the relay's own lines only: Cloudflare's line per request has the URL, and with it the route ID.
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
+
+# The two numbers can be raised for a launch. See README.md.
 [vars]
 ALLOWED_PWA_ORIGIN = "https://phone-staging.officespecies.com"
 PAIRING_KILL_SWITCH = "false"
+REGISTRATION_DAILY_LIMIT = "200"
+DAILY_REQUEST_ALLOWANCE = "100000"
 
 [[durable_objects.bindings]]
 name = "INSTALLATION"
 class_name = "InstallationDO"
 
+[[durable_objects.bindings]]
+name = "ADMISSION"
+class_name = "AdmissionDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["InstallationDO"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["AdmissionDO"]
 
 [env.staging]
 name = "office-species-relay-staging"
@@ -28,10 +47,16 @@ routes = [
 [env.staging.vars]
 ALLOWED_PWA_ORIGIN = "https://phone-staging.officespecies.com"
 PAIRING_KILL_SWITCH = "false"
+REGISTRATION_DAILY_LIMIT = "200"
+DAILY_REQUEST_ALLOWANCE = "100000"
 
 [[env.staging.durable_objects.bindings]]
 name = "INSTALLATION"
 class_name = "InstallationDO"
+
+[[env.staging.durable_objects.bindings]]
+name = "ADMISSION"
+class_name = "AdmissionDO"
 
 [env.production]
 name = "office-species-relay"
@@ -42,7 +67,13 @@ routes = [
 [env.production.vars]
 ALLOWED_PWA_ORIGIN = "https://phone.officespecies.com"
 PAIRING_KILL_SWITCH = "false"
+REGISTRATION_DAILY_LIMIT = "200"
+DAILY_REQUEST_ALLOWANCE = "100000"
 
 [[env.production.durable_objects.bindings]]
 name = "INSTALLATION"
 class_name = "InstallationDO"
+
+[[env.production.durable_objects.bindings]]
+name = "ADMISSION"
+class_name = "AdmissionDO"

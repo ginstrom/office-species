@@ -1,21 +1,23 @@
 import { RELAY_SUBPROTOCOL } from '../../src/shared/phone/relayProtocol';
+import { PAIRING_DISABLED, type Refusal, UNAVAILABLE, addressMessage } from './admission';
+import { AdmissionDO } from './admissionDo';
 import type { RelayEnv } from './env';
 import { InstallationDO } from './installationDo';
 import { emitMetric } from './metrics';
 import {
   DESKTOP_TOKEN_TTL_MS,
   ROUTE_ID_RE,
+  hmacSha256Hex,
   parseBearerToken,
   parsePhoneSubprotocol,
   randomBase64Url,
   sha256Hex,
-  verifyInviteCode,
   verifyTicket
 } from './tickets';
 
-export { InstallationDO };
+export { AdmissionDO, InstallationDO };
 
-const INVITE_LEDGER_KEY = 'sys:invites';
+const ADMISSION_NAME = 'admission';
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8' });
@@ -23,6 +25,13 @@ function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string,
     for (const [k, v] of Object.entries(extraHeaders)) headers.set(k, v);
   }
   return new Response(JSON.stringify(body), { status, headers });
+}
+
+function refusalResponse(refusal: Refusal, extraHeaders?: Record<string, string>): Response {
+  return jsonResponse({ error: refusal.error }, refusal.status, {
+    ...extraHeaders,
+    'Retry-After': String(refusal.retryAfterSec)
+  });
 }
 
 function getInstallationStub(env: RelayEnv, routeId: string): DurableObjectStub {
@@ -83,27 +92,30 @@ export default {
   }
 };
 
+/** Null lets the registration through. Without an answer from the admission object nobody registers. */
+async function admitRegistration(request: Request, env: RelayEnv): Promise<Refusal | null> {
+  try {
+    const message = addressMessage(request.headers.get('CF-Connecting-IP'), Date.now());
+    const addressHash = await hmacSha256Hex(env.TICKET_SIGNING_KEY, message);
+    return await env.ADMISSION.get(env.ADMISSION.idFromName(ADMISSION_NAME)).register(addressHash);
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
 async function handleRegister(request: Request, env: RelayEnv): Promise<Response> {
   if (request.headers.has('Cookie')) {
     emitMetric('register', { outcome: 'rejected', reason: 'cookies_forbidden', status: 403 });
     return jsonResponse({ error: 'cookies_forbidden' }, 403);
   }
-  const inviteHeader = request.headers.get('X-Invite-Code');
-  const inviteCheck = await verifyInviteCode(inviteHeader, env.BETA_INVITE_CODES);
-  if (!inviteCheck.ok) {
-    emitMetric('register', { outcome: 'rejected', reason: 'invalid_invite', status: 403 });
-    return jsonResponse({ error: 'invalid_invite' }, 403);
+  if (isKillSwitchEnabled(env)) {
+    emitMetric('kill_switch_blocked', { outcome: 'rejected', reason: 'kill_switch', status: PAIRING_DISABLED.status });
+    return refusalResponse(PAIRING_DISABLED);
   }
-
-  const inviteLedger = env.INSTALLATION.get(env.INSTALLATION.idFromName(INVITE_LEDGER_KEY));
-  const consumeRes = await inviteLedger.fetch('https://do.internal/internal/consume-invite', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ codeHash: inviteCheck.codeHash })
-  });
-  if (!consumeRes.ok) {
-    emitMetric('register', { outcome: 'rejected', reason: 'invite_used', status: 403 });
-    return jsonResponse({ error: 'invite_used' }, 403);
+  const refusal = await admitRegistration(request, env);
+  if (refusal) {
+    emitMetric('register', { outcome: 'rejected', reason: refusal.error, status: refusal.status });
+    return refusalResponse(refusal);
   }
 
   const routeId = randomBase64Url(24);

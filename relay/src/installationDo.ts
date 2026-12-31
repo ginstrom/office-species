@@ -74,6 +74,8 @@ function toUint8Array(message: ArrayBuffer | ArrayBufferView): Uint8Array {
 export class InstallationDO extends DurableObject<RelayEnv> {
   private socketsByChannel = new Map<string, WebSocket>();
   private lastConnection = 0;
+  /** Whether this route was ever registered. Asking about one that wasn't must store nothing. */
+  private registered = false;
   private rateWindows = new Map<WebSocket, { sec: number; count: number }>();
 
   constructor(ctx: DurableObjectState, env: RelayEnv) {
@@ -82,9 +84,15 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       new WebSocketRequestResponsePair(RELAY_HEARTBEAT_PING, RELAY_HEARTBEAT_PONG)
     );
     this.ctx.blockConcurrencyWhile(async () => {
-      this.initSchema();
+      this.registered = this.hasSchema();
       this.rebuildChannelMap();
     });
+  }
+
+  private hasSchema(): boolean {
+    return this.ctx.storage.sql
+      .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'installation'")
+      .toArray().length > 0;
   }
 
   private initSchema(): void {
@@ -103,10 +111,6 @@ export class InstallationDO extends DurableObject<RelayEnv> {
         revoked INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
         revoked_at INTEGER
-      );
-      CREATE TABLE IF NOT EXISTS used_invites (
-        code_hash TEXT PRIMARY KEY,
-        used_at INTEGER NOT NULL
       );
     `);
   }
@@ -135,6 +139,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
   }
 
   private getInstallation(): InstallationRow | null {
+    if (!this.registered) return null;
     const rows = this.ctx.storage.sql
       .exec('SELECT route_id, desktop_token_hash, expires_at FROM installation WHERE id = 1')
       .toArray() as unknown as InstallationRow[];
@@ -152,9 +157,6 @@ export class InstallationDO extends DurableObject<RelayEnv> {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    if (request.method === 'POST' && url.pathname === '/internal/consume-invite') {
-      return this.handleConsumeInvite(request);
-    }
     if (request.method === 'POST' && url.pathname === '/internal/init') {
       return this.handleInit(request);
     }
@@ -171,26 +173,6 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       return this.handleWebSocketUpgrade(request);
     }
     return jsonResponse({ error: 'not_found' }, 404);
-  }
-
-  private async handleConsumeInvite(request: Request): Promise<Response> {
-    const body = (await request.json()) as { codeHash?: string };
-    const codeHash = body.codeHash;
-    if (!codeHash || !SHA256_HEX_RE.test(codeHash)) {
-      return jsonResponse({ error: 'invalid_invite' }, 400);
-    }
-    const existing = this.ctx.storage.sql
-      .exec('SELECT code_hash FROM used_invites WHERE code_hash = ?', codeHash)
-      .toArray();
-    if (existing.length > 0) {
-      return jsonResponse({ error: 'invite_used' }, 409);
-    }
-    this.ctx.storage.sql.exec(
-      'INSERT INTO used_invites (code_hash, used_at) VALUES (?, ?)',
-      codeHash,
-      Date.now()
-    );
-    return jsonResponse({ ok: true });
   }
 
   private async handleInit(request: Request): Promise<Response> {
@@ -213,6 +195,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       return jsonResponse({ error: 'already_initialized' }, 409);
     }
     const now = Date.now();
+    this.initSchema();
+    this.registered = true;
     this.ctx.storage.sql.exec(
       `INSERT INTO installation (id, route_id, desktop_token_hash, expires_at, created_at, updated_at)
        VALUES (1, ?, ?, ?, ?, ?)`,

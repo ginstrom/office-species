@@ -447,15 +447,13 @@ test('standin.mjs multiplexes pair + 5 phone cap, isolates channels, auto-respon
 
 test('Noise IKpsk1 pairing, KK reconnect, encrypted echo, ping/pong, and fault injection over standin.mjs', async () => {
   const relay = await startStandinRelay({
-    allowedPwaOrigin: ALLOWED_PWA_ORIGIN,
-    inviteCodes: ['local-test-invite']
+    allowedPwaOrigin: ALLOWED_PWA_ORIGIN
   });
 
   const desktop = new DesktopSim({
     relayOrigin: relay.relayOrigin,
     pwaOrigin: ALLOWED_PWA_ORIGIN,
     allowInsecureLocalhost: true,
-    inviteCode: 'local-test-invite',
     onLog: () => {}
   });
 

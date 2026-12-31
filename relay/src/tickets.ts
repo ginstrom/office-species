@@ -43,6 +43,12 @@ export async function sha256Hex(value: string): Promise<string> {
   return hex;
 }
 
+export async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', textEncoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, textEncoder.encode(message)));
+  return Array.from(signature, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export function constantTimeEqual(a: string, b: string): boolean {
   if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) {
     return false;
@@ -222,26 +228,4 @@ export function parsePhoneSubprotocol(
   if (!hasProto) return { ok: false, reason: 'missing_subprotocol' };
   if (!ticket) return { ok: false, reason: 'missing_ticket' };
   return { ok: true, ticket };
-}
-
-export async function verifyInviteCode(
-  provided: string | null,
-  configuredCodes: string | undefined
-): Promise<{ ok: true; codeHash: string } | { ok: false }> {
-  if (!provided || !configuredCodes) return { ok: false };
-  const trimmed = provided.trim();
-  if (trimmed.length < 4 || trimmed.length > 128) return { ok: false };
-  const providedHash = await sha256Hex(trimmed);
-  let matched = false;
-  for (const rawEntry of configuredCodes.split(',')) {
-    const entry = rawEntry.trim();
-    if (!entry) continue;
-    const entryHash = entry.startsWith('sha256:')
-      ? entry.slice('sha256:'.length).toLowerCase()
-      : await sha256Hex(entry);
-    if (SHA256_HEX_RE.test(entryHash) && constantTimeEqual(providedHash, entryHash)) {
-      matched = true;
-    }
-  }
-  return matched ? { ok: true, codeHash: providedHash } : { ok: false };
 }

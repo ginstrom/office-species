@@ -47,7 +47,6 @@ export class DesktopSim {
     this.relayOrigin = new URL(opts.relayOrigin).origin;
     this.pwaOrigin = new URL(opts.pwaOrigin).origin;
     this.allowInsecureLocalhost = Boolean(opts.allowInsecureLocalhost);
-    this.inviteCode = opts.inviteCode ?? null;
     this.routeId = opts.routeId ?? null;
     this.desktopToken = opts.desktopToken ?? null;
     this.lang = opts.lang ?? 'en';
@@ -136,15 +135,7 @@ export class DesktopSim {
       this.saveStateFile();
       return { routeId: this.routeId, desktopToken: this.desktopToken, expiresAt: Date.now() + 86400_000 };
     }
-    if (!this.inviteCode) {
-      throw new Error('Either --invite or --route + --token is required');
-    }
-    const res = await fetch(`${this.relayOrigin}/v1/register`, {
-      method: 'POST',
-      headers: {
-        'X-Invite-Code': this.inviteCode
-      }
-    });
+    const res = await fetch(`${this.relayOrigin}/v1/register`, { method: 'POST' });
     if (!res.ok) {
       throw new Error(`Registration failed (${res.status})`);
     }
@@ -688,7 +679,6 @@ Options:
   --relay <url>             Relay origin URL (default: https://relay-staging.officespecies.com)
   --pwa <url>               PWA origin URL (default: https://phone-staging.officespecies.com)
   --allow-insecure-localhost Allow http://127.0.0.1 or http://localhost PWA origin for local dev
-  --invite <code>           Single-use beta invite code for POST /v1/register
   --route <routeId>         Existing routeId (skip registration if --token also given)
   --token <desktopToken>    Existing desktopToken
   --state <path>            Persist/load simulator state JSON (chmod 0600)
@@ -711,7 +701,6 @@ async function runCli() {
       relay: { type: 'string', default: 'https://relay-staging.officespecies.com' },
       pwa: { type: 'string', default: 'https://phone-staging.officespecies.com' },
       'allow-insecure-localhost': { type: 'boolean', default: false },
-      invite: { type: 'string' },
       route: { type: 'string' },
       token: { type: 'string' },
       state: { type: 'string' },
@@ -731,7 +720,6 @@ async function runCli() {
     relayOrigin: values.relay,
     pwaOrigin: values.pwa,
     allowInsecureLocalhost: values['allow-insecure-localhost'],
-    inviteCode: values.invite,
     routeId: values.route,
     desktopToken: values.token,
     statePath: values.state,

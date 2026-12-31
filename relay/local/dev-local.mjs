@@ -139,7 +139,6 @@ export async function startLocalDev(options = {}) {
   const host = '127.0.0.1';
   const requestedRelayPort = options.relayPort ?? 8787;
   const requestedPwaPort = options.pwaPort ?? 8788;
-  const inviteCode = options.inviteCode ?? 'local-dev-invite';
   const lang = options.lang ?? 'en';
   const quiet = Boolean(options.quiet);
 
@@ -155,7 +154,6 @@ export async function startLocalDev(options = {}) {
     host,
     port: requestedRelayPort,
     allowedPwaOrigin: pwaOrigin,
-    inviteCodes: inviteCode ? [inviteCode] : undefined,
     onLog: quiet ? null : (line) => console.log(`[standin] ${line}`)
   });
 
@@ -172,7 +170,6 @@ export async function startLocalDev(options = {}) {
     relayOrigin: relay.relayOrigin,
     pwaOrigin,
     allowInsecureLocalhost: true,
-    inviteCode,
     lang,
     onLog: quiet ? () => {} : (line) => console.log(line)
   });
@@ -214,7 +211,6 @@ Options:
   --relay-port <port>   Local stand-in relay port (default: 8787)
   --pwa-port <port>     Local static PWA server port (default: 8788)
   --pwa-dir <dir>       Serve an alternate built PWA directory (e.g. dist/phone in Stage 2+)
-  --invite <code>       Beta invite code for local stand-in (default: local-dev-invite)
   --lang <code>         Language code in invitation URL (default: en)
   --help                Show this help
 
@@ -232,7 +228,6 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
       'relay-port': { type: 'string', default: '8787' },
       'pwa-port': { type: 'string', default: '8788' },
       'pwa-dir': { type: 'string' },
-      invite: { type: 'string', default: 'local-dev-invite' },
       lang: { type: 'string', default: 'en' },
       help: { type: 'boolean', default: false }
     }
@@ -254,7 +249,6 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     relayPort,
     pwaPort,
     pwaDir: values['pwa-dir'],
-    inviteCode: values.invite,
     lang: values.lang
   })
     .then((dev) => {

@@ -28,3 +28,22 @@ test('staging and production have their own names, relay hosts and PWA origins',
   assert.equal(production.vars.ALLOWED_PWA_ORIGIN, 'https://phone.officespecies.com');
   assert.equal(staging.vars.ALLOWED_PWA_ORIGIN, 'https://phone-staging.officespecies.com');
 });
+
+test('every deploy has both objects, the admission numbers, and logs without request URLs', () => {
+  for (const env of [undefined, 'staging', 'production']) {
+    const c = read(env);
+    assert.deepEqual(c.durable_objects.bindings.map((b) => [b.name, b.class_name]).sort(), [
+      ['ADMISSION', 'AdmissionDO'],
+      ['INSTALLATION', 'InstallationDO']
+    ]);
+    // A migration that was deployed can't change: a new class takes a new tag.
+    assert.deepEqual(c.migrations.map((m) => [m.tag, m.new_sqlite_classes]), [
+      ['v1', ['InstallationDO']],
+      ['v2', ['AdmissionDO']]
+    ]);
+    assert.match(c.vars.REGISTRATION_DAILY_LIMIT, /^[1-9]\d*$/);
+    assert.match(c.vars.DAILY_REQUEST_ALLOWANCE, /^[1-9]\d*$/);
+    assert.equal(c.observability.logs.enabled, true);
+    assert.equal(c.observability.logs.invocation_logs, false);
+  }
+});
