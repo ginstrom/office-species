@@ -56,7 +56,8 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
   const { t, i18n } = useTranslation();
   const [state, setState] = useState<PhoneState | null>(null);
   const [error, setError] = useState<PhoneError | null>(null);
-  const [busy, setBusy] = useState(false);
+  /** How many calls wait for their answer. */
+  const [pending, setPending] = useState(0);
   const [asking, setAsking] = useState<'reset' | null>(null);
   const [hadQr, setHadQr] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -87,20 +88,22 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
     return () => window.clearInterval(id);
   }, [state?.pairing]);
 
-  const act = useCallback(async (asked: Promise<PhoneAnswer>): Promise<boolean> => {
-    setBusy(true);
+  const act = useCallback(async (asked: Promise<PhoneAnswer>): Promise<PhoneAnswer> => {
+    setPending((n) => n + 1);
     try {
       const answer = await asked;
       take(answer.state);
       setError(answer.error ?? null);
-      return !answer.error;
+      return answer;
     } finally {
-      setBusy(false);
+      setPending((n) => n - 1);
     }
   }, [take]);
 
   if (!state) return null;
 
+  // Turning off and Remove don't wait for it: they take access away.
+  const busy = pending > 0;
   const on = state.on;
   const approves = state.phones.some((phone) => canAnswerApprovals(phone));
   const unsealed = state.sealing === 'no-sealing';
@@ -109,8 +112,8 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
   const showPairArea = canShowPairQr(state);
 
   const handleEnable = async (): Promise<void> => {
-    const ok = await act(window.cth.phoneEnable());
-    if (ok) {
+    const answer = await act(window.cth.phoneEnable());
+    if (!answer.error && answer.state.on) {
       setHadQr(false);
       await act(window.cth.phoneNewCode());
     }
@@ -137,7 +140,7 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
         </div>
         {!state.floor && (
           <span data-phone-switch>
-            <PixelButton variant={on ? 'primary' : 'secondary'} size="sm" disabled={busy} onClick={handleToggle}>
+            <PixelButton variant={on ? 'primary' : 'secondary'} size="sm" disabled={busy && !on} onClick={handleToggle}>
               {on ? t('common.on') : t('common.off')}
             </PixelButton>
           </span>
@@ -280,7 +283,7 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
   );
 }
 
-type Act = (asked: Promise<PhoneAnswer>) => Promise<boolean>;
+type Act = (asked: Promise<PhoneAnswer>) => Promise<PhoneAnswer>;
 
 /** Keyed by the request, so that what is typed and chosen lasts as long as it, whatever else the state says. */
 function ConfirmStep({ waiting, phones, busy, onPair, onDecline }: {
@@ -392,7 +395,7 @@ function Phone({ phone, on, test, floor, remoteApprovals, act, busy, lang }: { p
             {renaming === null ? t('settings.phone.row.rename') : t('common.save')}
           </PixelButton>
           <span data-phone-remove>
-            <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking('remove')}>
+            <PixelButton variant="secondary" size="sm" onClick={() => setAsking('remove')}>
               {t('settings.phone.row.remove')}
             </PixelButton>
           </span>

@@ -1164,3 +1164,227 @@ test('a command still being checked when forget runs, with the relay unreachable
   await wait(30);
   assert.equal(fs.existsSync(env.dir), false);
 });
+
+// ── Turn off and Remove while something else waits for the relay ─────────────
+
+/**
+ * An office whose calls to the relay can be held: `env.hold('/v1/tickets')` leaves the next ones to that path without
+ * an answer, and `env.release()` answers them late, as if the relay had only been slow. `env.open()` are the
+ * connections to the relay that are open or opening.
+ */
+async function holdingEnv(t, over = {}) {
+  const relay = await startRelay(t);
+  const sockets = [];
+  let slow;
+  let waiting = [];
+  const env = setup(t, {
+    relayOrigin: relay.relayOrigin,
+    fetch: async (url, init) => {
+      if (slow && String(url).includes(slow)) await new Promise((resolve) => { waiting.push(resolve); });
+      return fetch(url, { ...init, signal: undefined });
+    },
+    connectSocket: (...args) => {
+      const ws = connectRelaySocket(...args);
+      sockets.push(ws);
+      return ws;
+    },
+    ...over
+  });
+  env.open = () => sockets.filter((ws) => ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN).length;
+  env.hold = (next) => { slow = next; };
+  env.held = (what) => until(what, () => waiting.length > 0);
+  env.release = () => {
+    slow = undefined;
+    for (const answer of waiting.splice(0)) answer();
+  };
+  t.after(env.release);
+  env.savedOn = () => {
+    const file = path.join(env.dir, 'office.json');
+    return fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).on;
+  };
+  env.connected = () => until('connected', async () => (await env.state()).relayStatus === 'connected');
+  await env.make().start();
+  return { env, relay };
+}
+
+/** What `asked` answers, though the relay answers nothing meanwhile. Well under the relay's 15 s. */
+async function atOnce(what, asked) {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} waited for the relay`)), 5_000); });
+  try {
+    return await Promise.race([asked, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Off for the person, off for the next start, and nothing connected underneath. */
+async function assertOff(env, what) {
+  await wait(50);
+  const state = await env.state();
+  assert.deepEqual([state.on, state.relayStatus, state.error, env.phone.approvals.on(), env.savedOn(), env.open()],
+    [false, 'off', undefined, false, false, 0], what);
+}
+
+/** Turning on, held at its registration or at its connection. */
+const HELD_ENABLES = [
+  ['registers', '/v1/register', async () => {}],
+  ['connects', '/v1/tickets', async (env) => {
+    await env.call('phone:enable');
+    await env.call('phone:disable');
+  }]
+];
+
+for (const [step, slow, prepare] of HELD_ENABLES) {
+  const enabling = async (t) => {
+    const { env, relay } = await holdingEnv(t);
+    await prepare(env);
+    env.hold(slow);
+    const on = env.call('phone:enable');
+    await env.held(step);
+    return { env, relay, on };
+  };
+
+  test(`turning off while phone access ${step} holds at once and stays, also when pressed twice`, async (t) => {
+    const { env, on } = await enabling(t);
+    const queued = env.call('phone:enable');
+    for (const press of ['first', 'second']) {
+      const off = await atOnce(`the ${press} Disable`, env.call('phone:disable'));
+      assert.deepEqual([off.error, off.state.on, off.state.relayStatus], [undefined, false, 'off'], press);
+    }
+    await assertOff(env, 'before the relay answers');
+    env.release();
+    for (const answer of await Promise.all([on, queued])) assert.deepEqual([answer.error, answer.state.on], [undefined, false]);
+    await assertOff(env, 'after the relay answers');
+  });
+
+  test(`turning off and on again while phone access ${step} ends on, with one connection that serves phones`, async (t) => {
+    const { env, relay, on } = await enabling(t);
+    await atOnce('Disable', env.call('phone:disable'));
+    const again = env.call('phone:enable');
+    env.release();
+    assert.equal((await on).error, undefined);
+    const answer = await again;
+    assert.deepEqual([answer.error, answer.state.on, env.savedOn()], [undefined, true, true]);
+    await env.connected();
+    assert.equal(env.open(), 1);
+    // The phone hears that it is removed only from the sessions that are attached to the store.
+    const phone = await connectedPhone(t, env, relay, 'New');
+    await env.call('phone:remove', { id: phone.id });
+    await until('the phone is told', () => phone.view().link === 'removed');
+  });
+
+  test(`sleep, quit and a full reset after turning off while phone access ${step} leave it off`, async (t) => {
+    for (const next of ['sleep', 'quit', 'reset']) {
+      const { env, on } = await enabling(t);
+      await atOnce('Disable', env.call('phone:disable'));
+      let done;
+      if (next === 'sleep') {
+        env.phone.suspend();
+        done = env.phone.resume();
+      } else done = next === 'quit' ? env.phone.stop('quit') : env.call('phone:reset');
+      env.release();
+      await Promise.all([on, done]);
+      await assertOff(env, next);
+      if (next === 'quit') {
+        await env.make().start();
+        await assertOff(env, 'the next start');
+      }
+    }
+  });
+}
+
+test('turning off while a new code is made holds at once, and the code is gone without an error', async (t) => {
+  const { env, relay } = await holdingEnv(t);
+  await env.call('phone:enable');
+  await env.connected();
+  env.hold('/v1/tickets');
+  const code = env.call('phone:newCode');
+  await env.held('the code');
+  for (const press of ['first', 'second']) {
+    const off = await atOnce(`the ${press} Disable`, env.call('phone:disable'));
+    assert.deepEqual([off.error, off.state.on], [undefined, false], press);
+  }
+  const again = env.call('phone:enable');
+  env.release();
+  const cut = await code;
+  assert.deepEqual([cut.error, cut.state.on, cut.state.pairing], [undefined, false, null]);
+  assert.equal(env.window.listeners(), 0);
+  assert.equal((await again).state.on, true);
+  await env.connected();
+  assert.equal(env.open(), 1);
+  assert.equal((await env.state()).pairing, null);
+  await connectedPhone(t, env, relay, 'New');
+
+  await env.call('phone:disable');
+  const late = await env.call('phone:newCode');
+  assert.deepEqual([late.error, late.state.pairing], [undefined, null], 'asked for just before the person turned it off');
+});
+
+test('removing a phone holds at once while phone access connects, and while a new code is made', async (t) => {
+  const { env, relay } = await holdingEnv(t);
+  await env.call('phone:enable');
+  await env.connected();
+  const first = await connectedPhone(t, env, relay, 'First');
+  const second = await connectedPhone(t, env, relay, 'Second');
+
+  env.hold('/v1/tickets');
+  const code = env.call('phone:newCode');
+  await env.held('the code');
+  const left = await atOnce('Remove', env.call('phone:remove', { id: first.id }));
+  assert.deepEqual([left.error, left.state.phones.map((p) => p.name)], [undefined, ['Second']]);
+  await until('the phone is told', () => first.view().link === 'removed');
+  env.release();
+  const made = await code;
+  assert.equal(made.error, undefined);
+  assert.ok(made.state.pairing, 'the code still comes');
+
+  await env.call('phone:disable');
+  env.hold('/v1/tickets');
+  const on = env.call('phone:enable');
+  await env.held('the connection');
+  const none = await atOnce('Remove', env.call('phone:remove', { id: second.id }));
+  assert.deepEqual([none.error, none.state.phones], [undefined, []]);
+  assert.deepEqual(env.store().list(), []);
+  env.release();
+  assert.deepEqual([(await on).error, (await on).state.on], [undefined, true]);
+  await env.connected();
+  assert.deepEqual((await env.state()).phones, []);
+});
+
+test('turning off while opening phone settings starts the relay again leaves it off', async (t) => {
+  const { env } = await holdingEnv(t);
+  await env.call('phone:enable');
+  await env.connected();
+  await env.phone.stop('quit');
+  env.sealing = false;
+  await env.make().start();
+  env.sealing = true;
+  env.hold('/v1/tickets');
+  await env.state();
+  await env.held('the connection');
+  await atOnce('Disable', env.call('phone:disable'));
+  env.release();
+  await assertOff(env, 'after the relay answers');
+});
+
+test('an off that could not be saved while phone access connects is still saved later', async (t) => {
+  const { env } = await holdingEnv(t);
+  await env.call('phone:enable');
+  await env.call('phone:disable');
+  env.hold('/v1/tickets');
+  const on = env.call('phone:enable');
+  await env.held('the connection');
+  const tmp = path.join(env.dir, 'office.json.tmp');
+  fs.mkdirSync(path.join(tmp, 'x'), { recursive: true });
+  for (const press of ['first', 'second']) {
+    const off = await atOnce(`the ${press} Disable`, env.call('phone:disable'));
+    assert.deepEqual([off.error, off.state.on], ['not-saved', false], press);
+  }
+  env.release();
+  await on;
+  assert.equal((await env.state()).error, 'not-saved');
+  fs.rmSync(tmp, { recursive: true });
+  await env.phone.tick();
+  await assertOff(env, 'after the next try');
+});
