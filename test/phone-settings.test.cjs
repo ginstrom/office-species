@@ -99,7 +99,7 @@ test('relay-10: PhoneSection exposes separate Approvals switch requiring Instruc
       return String(raw).replace(/\{\{(\w+)\}\}/g, (_, k) => String(vars[k] ?? ''));
     };
 
-    const renderWith = (can, extra = {}) => {
+    const renderWith = (can, extra = {}, asking = null) => {
       const phoneRow = {
         id: 'p1', name: 'My iPhone', kind: 'ios', can, pairedAt: 1000, connected: true,
         alerts: { kinds: ['decision'], stopped: extra.stopped === true }
@@ -114,7 +114,8 @@ test('relay-10: PhoneSection exposes separate Approvals switch requiring Instruc
         useState(init) {
           const idx = stateCall++;
           const val = typeof init === 'function' ? init() : init;
-          return [idx === 0 ? state : val, () => {}];
+          // The first is the section's state, the fourth the question it asks.
+          return [idx === 0 ? state : idx === 3 ? asking : val, () => {}];
         },
         useEffect() {},
         useRef: (v) => ({ current: v }),
@@ -139,6 +140,12 @@ test('relay-10: PhoneSection exposes separate Approvals switch requiring Instruc
     assert.match(unreadable, /data-phone-unreadable/, lang);
     assert.ok(unreadable.includes(`<button>${dict.settings.phone.reset}</button>`), lang);
     assert.doesNotMatch(unreadable, /data-phone-connect-box|data-phone-unsealed/, lang);
+    // Its question says what that reset does, and a working setup keeps the usual one.
+    const { resetAsk, resetAskUnreadable } = dict.settings.phone;
+    assert.ok(resetAskUnreadable, lang);
+    const asks = (extra) => renderWith([], extra, 'reset').match(/data-phone-confirm[^>]*><p[^>]*>([^<]*)</)[1].replaceAll('&#x27;', "'").replaceAll('&amp;', '&');
+    assert.equal(asks({ ...off, sealing: 'unreadable' }), resetAskUnreadable, lang);
+    assert.equal(asks({}), resetAsk, lang);
     const locked = renderWith([], { ...off, sealing: 'no-sealing' });
     assert.match(locked, /data-phone-unsealed/, lang);
     assert.ok(!locked.includes(`<button>${dict.settings.phone.reset}</button>`), lang);
