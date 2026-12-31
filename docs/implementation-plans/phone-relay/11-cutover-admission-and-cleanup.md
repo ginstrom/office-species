@@ -107,12 +107,27 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 - The first part of `phone-server.test.cjs` (up to line 475) tests sessions and pairing, not the server: keep what the relay path still has.
 - `@peculiar/*` and `reflect-metadata`: `package.json`, the lock file, `BUNDLED` in `electron.vite.config.ts`, `credits.ts`, `CreditsPage.tsx`, `phone-credits.test.cjs`.
 - `out/phone` out of `electron-builder.yml` and `package-contents.test.cjs`, `build:phone` out of `build` and into CI as its own step.
-- `tools/phone-fixture/serve.cjs`, `demo-phone.cjs`, `check-package.cjs` and `live-approval.cjs` through the relay stand-in, and a test that no local port is opened.
+- `demo-phone.cjs`, `check-package.cjs` and `live-approval.cjs` through the relay stand-in, and a test that no local port is opened.
 
 **Done since: the push stand-in** (`tools/phone-fixture/push.cjs`) and `phone-alerts.test.cjs` use the fixed certificate in `tools/phone-fixture/loopback-cert.cjs`, not `cert.ts`. Checks: `phone-alerts`, `phone-app-alerts` and `phone-fixture` tests #2329 (102 pass). No legacy module is deleted yet.
 
+**Done since: the phone fixture** runs over the stand-in relay, and `phone-fixture.test.cjs` uses `PhoneConnection` as its phone. `serve.cjs` no longer loads `server.ts`, `cert.ts`, `addresses.ts` or `setupPage.ts`.
+- Checks: the test three times, #2344, #2345 and #2347 (17 pass, 19 s each); typecheck #2350. The built `out/phone` paired and showed the office in a real Chromium window, #2343 (a scratch script, not in the repository).
+- It prints `{"pairingUrl","until","appOrigin","relayOrigin","control","stop":{"pid","signal"}}`. Options: `--relay-port` (8787), `--app-port` (8788), `--control`, `--lang`, `--auto-pair`, `--push-to`. It always listens on 127.0.0.1.
+- The built app looks for its relay at port 8787 when its page is on loopback, so a browser needs the default `--relay-port`. The fixture serves the app with its own `_headers`, with this relay in `connect-src`.
+- **`--state` is gone too:** the stand-in keeps registrations in memory only, so a kept phone's route is unknown to the next run. To bring it back, the stand-in has to save them.
+- Test assertions dropped: the refused addresses, `--vpn` and `--bind` (options gone); `--state` (above); that the app's port closes on `sleep` and `quit` (the relay's side stays up, so it checks that the desktop is off the relay). The checks of each raw message and update number are now that the phone never had to connect again, which is what it does about a bad one.
+
+**`tools/demo-phone.cjs` is broken until it's converted** (`ci.yml` runs it). It has to:
+- Start `serve.cjs` with `--app-port 0 --control 0 --lang --push-to`, without `--address` and `--port`, and leave the relay's port at 8787.
+- Use `appOrigin` for `url`, and `pairingUrl` as it is for the camera's QR code. It is longer than the old one, so check that the fake camera still reads it.
+- Call `invite` instead of `code`, and open its `pairingUrl`, not `#/pair/<code>`. The address then has no hash left, where it expected `#/`.
+- Press Connect (`phone.pair.connect`) after a scan or an opened address, before the four digits.
+- Expect no "last contact" during `silence`: a relay phone has no beat to miss, so it stays connected.
+- Drop `ignore-certificate-errors` for the fixture's page. The push stand-in still has a certificate of its own.
+- Its part with the real app still uses the old address and code steps.
+
 **Notes for deleting the rest** (from reading; nothing below is done or tested):
-- Do the fixture first: `serve.cjs` is the last tool that needs `server.ts`. It has to start `startStandinRelay`, `createSessions` and `createRelayClient`, print an invitation URL in place of `code`, `setupUrl` and `rootFile`, and lose `--address`, `--bind`, `--port` and `--vpn`. The test's small phone speaks raw WebSocket messages, so it needs `PhoneConnection` as in `phone-relay-client.test.cjs`, which shows a view and not each message (`phone.got`). `drop` can be the stand-in's `forceClose`; `silence` patches `WebSocketServer`, which the stand-in relay also uses. `demo-phone.cjs` reads the old output.
 - `phone-server.test.cjs` up to line 475 drives `sessions.ts` without a server: move it to a file of its own. It signs in without an `authContext` (the old way); the relay always gives one, so the refused-signature and nonce tests need that way too.
 - `newCode`/`tryCode` are still used by the `pair` message in `sessions.ts` and `protocol.ts`, and by many tests (36 lines in `phone-devices.test.cjs` alone). The IPC call `phone:newCode` isn't one of them: it makes a relay invitation, and stays.
 - Steps to keep, by what `src/phone` returns: `ios.home`, `ios.open`, `ios.scan`, `ios.alerts`, `ios.alertsOff`, `ios.removeApp`, and `android.open`, `android.app`, `android.shortcut`, `android.alerts`, `android.alertsOff`, `android.removeApp`. The certificate ones are `download`, `install`, `trust`, `warning` and `removeTrust`. `App.tsx` also shows `native.phone.setup.title`, so that key stays; `setup.download`, `setup.fingerprint` and `setup.other` go, in all 11 languages.
