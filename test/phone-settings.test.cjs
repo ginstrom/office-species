@@ -476,3 +476,78 @@ test('relay-11: below the limit again, the phone is added and replaces nothing',
   kept.push({ phones: paired('a', 'b', 'd', 'e') });
   assert.equal(kept.replaces(), 'b');
 });
+
+/** The section as it is while something waits for the relay, or not. `answers`: what each call of the page answers. */
+function section(over, { pending = 0, answers = {} } = {}) {
+  const state = {
+    floor: false, on: true, registered: true, sealing: 'ready', relayStatus: 'connected', always: false,
+    phones: paired('p1'), waiting: null, pairing: null, test: null, ...over
+  };
+  const buttons = {};
+  const calls = [];
+  const sets = [];
+  let n = 0;
+  const { PhoneSection } = loadTs('src/renderer/src/components/settings/PhoneSection.tsx', {
+    react: {
+      ...React,
+      // The first is the section's state, the third how many calls wait.
+      useState(init) {
+        const at = n++;
+        const value = at === 0 ? state : at === 2 ? pending : typeof init === 'function' ? init() : init;
+        return [value, (next) => { sets.push([at, next]); }];
+      },
+      useEffect() {}, useRef: (v) => ({ current: v }), useCallback: (fn) => fn
+    },
+    'react-i18next': { useTranslation: () => ({ t: (key) => key, i18n: { language: 'en' } }) },
+    '../PixelButton': {
+      PixelButton: ({ children, disabled, onClick }) => {
+        buttons[children] = { disabled: disabled === true, onClick };
+        return React.createElement('button', { disabled, onClick }, children);
+      }
+    },
+    './classicChrome': { settingsKit: {} },
+    './classicBits': { classicInput: {} }
+  });
+  const was = global.window;
+  const cth = Object.fromEntries(['phoneEnable', 'phoneDisable', 'phoneNewCode', 'phoneRemove'].map((name) => [name, async () => {
+    calls.push(name);
+    return { state: { ...state, ...answers[name] } };
+  }]));
+  global.window = { cth };
+  renderToStaticMarkup(React.createElement(PhoneSection, { onShowKeepAwake() {} }));
+  return { buttons, calls, sets, restore: () => { global.window = was; } };
+}
+
+test('relay-11: turning off and Remove stay usable while something else waits, and nothing else does', (t) => {
+  const on = section({}, { pending: 1 });
+  t.after(on.restore);
+  assert.equal(on.buttons['common.on'].disabled, false, 'the switch turns off');
+  assert.equal(on.buttons['settings.phone.row.remove'].disabled, false);
+  for (const other of ['settings.phone.connectPhone', 'settings.phone.row.rename', 'settings.phone.reset']) {
+    assert.equal(on.buttons[other].disabled, true, other);
+  }
+  const off = section({ on: false }, { pending: 1 });
+  t.after(off.restore);
+  assert.equal(off.buttons['common.off'].disabled, true, 'turning on waits');
+  assert.equal(section({ on: false }).buttons['common.off'].disabled, false);
+});
+
+test('relay-11: the page counts what waits, so one answer does not free it for another', async (t) => {
+  const page = section({});
+  t.after(page.restore);
+  page.buttons['common.on'].onClick();
+  await new Promise(setImmediate);
+  let waits = 1; // something else
+  const seen = page.sets.filter(([at]) => at === 2).map(([, next]) => { waits = next(waits); return waits; });
+  assert.deepEqual(seen, [2, 1]);
+});
+
+test('relay-11: a code is asked for after turning on, unless phone access was turned off meanwhile', async (t) => {
+  for (const [on, expected] of [[true, ['phoneEnable', 'phoneNewCode']], [false, ['phoneEnable']]]) {
+    const page = section({ on: false, phones: [] }, { answers: { phoneEnable: { on } } });
+    t.after(page.restore);
+    page.buttons['settings.phone.connectPhone'].onClick();
+    await new Promise(setImmediate);
+    assert.deepEqual(page.calls, expected);
+  }
+});

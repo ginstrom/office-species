@@ -165,6 +165,8 @@ export function createPhone(host: PhoneHost): Phone {
   let ticks = 0;
   /** It was turned off, and the file still says on. */
   let unsavedOff = false;
+  /** How often the person has turned phone access off in this run: an Enable pressed before the last time is over. */
+  let turnedOff = 0;
   /** Phones no longer have Codex's and helpers' requests at the desk, and the file still says they do. */
   let unsavedAlways = false;
   /** The last full reset of this run: done, or not saved. */
@@ -445,23 +447,30 @@ export function createPhone(host: PhoneHost): Phone {
     // It can be opened now, and reaching the relay can take a while.
     error = undefined;
     await madeRelay.start();
+    // Turned off meanwhile.
+    if (relay !== madeRelay) {
+      await madeRelay.stop('off');
+      return;
+    }
     if (!detachSessions) detachSessions = madeSessions.attach();
     if (asleep || closed) {
       await madeRelay.stop(closed ? 'quit' : 'sleep');
     }
   }
 
+  /** Changes nothing here once it has waited: phone access may be on again by then. */
   async function halt(why: 'quit' | 'sleep' | 'off'): Promise<void> {
     if (why !== 'sleep') {
       if (timer) clearInterval(timer);
       timer = null;
     }
     closePairing();
-    await relay?.stop(why);
+    const stopped = relay?.stop(why);
     if (why !== 'sleep') {
       detachSessions?.();
       detachSessions = null;
     }
+    await stopped;
   }
 
   /** Writes an off that didn't stick, so that the next launch doesn't connect again. */
@@ -472,7 +481,9 @@ export function createPhone(host: PhoneHost): Phone {
     if (error === 'not-saved') error = undefined;
   }
 
-  async function off(): Promise<void> {
+  /** Off when it returns its promise: the person's Disable doesn't wait for its turn (`serial`), so an Enable, a new
+   *  code or a start can be under way, and finds its relay gone. Answers with what went wrong. */
+  async function off(): Promise<PhoneError | undefined> {
     if (file.on) {
       file = { ...file, on: false };
       unsavedOff = true;
@@ -481,15 +492,19 @@ export function createPhone(host: PhoneHost): Phone {
     test = null;
     saveOff();
     accessChanged();
-    await halt('off');
+    const halted = halt('off');
     view?.close();
     view = null;
     relay = null;
     sessions = null;
-    if (!unsavedOff) return;
-    error = 'not-saved';
-    timer = setInterval(() => void tick(), TICK_MS);
-    timer.unref();
+    const failed: PhoneError | undefined = unsavedOff ? 'not-saved' : undefined;
+    if (failed) {
+      error = failed;
+      timer = setInterval(() => void tick(), TICK_MS);
+      timer.unref();
+    }
+    await halted;
+    return failed;
   }
 
   async function tick(): Promise<void> {
@@ -519,9 +534,11 @@ export function createPhone(host: PhoneHost): Phone {
     }
   }
 
-  async function enable(): Promise<PhoneError | undefined> {
+  /** `pressed`: `turnedOff` when the person asked for it. */
+  async function enable(pressed: number): Promise<PhoneError | undefined> {
     if (host.floor) return 'floor';
     if (closed) return 'failed';
+    if (turnedOff !== pressed) return undefined;
     const phones = devices();
     const sealed = phones.state();
     if (sealed === 'no-sealing' || sealed === 'unreadable') return sealed;
@@ -534,6 +551,7 @@ export function createPhone(host: PhoneHost): Phone {
         relayOrigin: host.relayOrigin,
         pwaOrigin: host.pwaOrigin
       });
+      if (turnedOff !== pressed) return undefined;
       if (!reg.ok) return mapRelayError(reg.error);
     }
 
@@ -747,20 +765,25 @@ export function createPhone(host: PhoneHost): Phone {
   }
 
   /** A handler that changes something, and answers with how things are then. */
-  function action(channel: string, work: (arg: unknown, window: PhoneWindow) => PhoneError | undefined | Promise<PhoneError | undefined>,
+  function action(channel: string, work: (arg: unknown, window: PhoneWindow, pressed: number) => PhoneError | undefined | Promise<PhoneError | undefined>,
     order: <T>(run: () => Promise<T>) => Promise<T> = serial): void {
-    handle(channel, (window, arg) => order(async (): Promise<PhoneAnswer> => {
-      let failed: PhoneError | undefined;
-      try {
-        failed = await work(arg, window);
-      } catch {
-        log(`[phone] ${channel} failed`);
-        failed = 'failed';
-      }
-      push();
-      return { state: state(window), ...(failed ? { error: failed } : {}) };
-    }));
+    handle(channel, (window, arg) => {
+      const pressed = turnedOff;
+      return order(async (): Promise<PhoneAnswer> => {
+        let failed: PhoneError | undefined;
+        try {
+          failed = await work(arg, window, pressed);
+        } catch {
+          log(`[phone] ${channel} failed`);
+          failed = 'failed';
+        }
+        push();
+        return { state: state(window), ...(failed ? { error: failed } : {}) };
+      });
+    });
   }
+  /** The order of what takes access away: at once, whatever waits for the relay. */
+  const atOnce = <T>(run: () => Promise<T>): Promise<T> => run();
 
   /** From what is known already: with phone access off, nothing is asked of the keychain. So the count is 0 then,
    *  even with phones paired, as after a restart. Pressing the button reads the whole state and lists them. */
@@ -809,11 +832,11 @@ export function createPhone(host: PhoneHost): Phone {
   });
   handle('phone:glance', () => glance());
   handle('phone:record', (): RecordRow[] => (host.floor ? [] : commands().record()));
-  action('phone:enable', enable);
-  action('phone:disable', async () => {
-    await off();
-    return error;
-  });
+  action('phone:enable', (_arg, _window, pressed) => enable(pressed));
+  action('phone:disable', () => {
+    turnedOff++;
+    return off();
+  }, atOnce);
   action('phone:reset', async () => {
     if (host.floor) return 'floor';
     try {
@@ -824,17 +847,21 @@ export function createPhone(host: PhoneHost): Phone {
   });
   action('phone:newCode', async (_arg, window) => {
     if (host.floor) return 'floor';
-    if (!file.on || !relay) return 'failed';
+    // Turned off since it was asked for, which the answer says.
+    if (!file.on) return undefined;
+    if (!relay) return 'failed';
     take(window);
     pairingFailed = undefined;
-    const res = await relay.createInvitation(host.lang());
+    const asked = relay;
+    const res = await asked.createInvitation(host.lang());
     if (!res.ok) {
+      if (relay !== asked) return undefined;
       if (owner?.id === window.id) pairing = null;
       return mapRelayError(res.error);
     }
     const qr = await svg(res.url);
-    if (owner?.id !== window.id || !file.on) {
-      relay?.cancelInvitation();
+    if (owner?.id !== window.id || relay !== asked) {
+      asked.cancelInvitation();
       devices().endCode();
       return undefined;
     }
@@ -901,7 +928,7 @@ export function createPhone(host: PhoneHost): Phone {
     if (host.floor) return 'floor';
     const id = field(arg, 'id');
     return isString(id) ? saved(devices().remove(id)) : 'failed';
-  });
+  }, atOnce);
 
   return {
     start: () => serial(start),
