@@ -90,6 +90,8 @@ export interface DeviceStore {
   resetSent(routeId: string): void;
   /** Only for a full reset the person asked for: renames files the system won't open. A locked keyring leaves them. */
   setUnreadableAside(): void;
+  /** A registration at other addresses than `only` was on file and was dropped with its phones, and there is none since. */
+  dropped(): boolean;
   keys(): PhoneKeys;
   setKeys(k: PhoneKeys): void;
   /** For a channel the relay knows and this office doesn't. Removing a phone already does this. */
@@ -110,6 +112,8 @@ export interface DeviceStoreDeps {
   backend?: () => string | undefined;
   /** False: 'approve' can't be given, and one on file isn't shown to anything that asks. */
   remoteApprovals?: boolean;
+  /** Nothing on file about another relay or phone app is taken: not its registration, its phones or a reset it is owed. */
+  only?: { relayOrigin: string; pwaOrigin: string };
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -198,6 +202,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   let loaded = false;
   let closed = false;
   let damaged = false;
+  let elsewhere = false;
   /** Something was taken away that the file still holds. */
   let unsaved = false;
   /** Every phone was removed before the file could be opened. */
@@ -267,8 +272,11 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       const { devices: list } = phones;
       if (!Array.isArray(list) || list.length > PHONE_LIMITS.phones || !list.every(isDevice) || !isRecord(office.keys)) return null;
       if (office.keys.relay !== undefined && !isRelayConfig(office.keys.relay)) return null;
-      const { resets: owed = [] } = office;
-      if (!Array.isArray(owed) || !owed.every(isOwedReset)) return null;
+      const { resets: onFile = [] } = office;
+      if (!Array.isArray(onFile) || !onFile.every(isOwedReset)) return null;
+      const { only } = deps;
+      const owed = only ? onFile.filter((r) => r.relayOrigin === only.relayOrigin) : onFile;
+      if (owed.length < onFile.length) unsaved = true;
       const { push, relay, chain } = office.keys as PhoneKeys & { chain?: unknown };
       // 0.1.x served phones itself: it kept its certificate keys here (`chain`), and its phones have no channel.
       const phonesHere = list.filter((d) => d.channelId);
@@ -276,6 +284,12 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       if (old) unsaved = true;
       if (old && !relay) {
         log('[phone] the phones and keys of an older version were removed');
+        return { devices: [], keys: {}, resets: owed };
+      }
+      if (only && relay && (relay.relayOrigin !== only.relayOrigin || relay.pwaOrigin !== only.pwaOrigin)) {
+        elsewhere = true;
+        unsaved = true;
+        log('[phone] a registration at other addresses was removed with its phones');
         return { devices: [], keys: {}, resets: owed };
       }
       return { devices: phonesHere, keys: { ...(push ? { push } : {}), ...(relay ? { relay } : {}) }, resets: owed };
@@ -601,6 +615,11 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
           return;
         }
       }
+    },
+
+    dropped() {
+      ready();
+      return elsewhere && !keys.relay;
     },
 
     keys: () => {

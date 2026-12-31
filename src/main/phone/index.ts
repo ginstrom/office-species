@@ -69,6 +69,7 @@ export interface PhoneHost {
   /** ./origins.ts. There is no fallback here, and the environment isn't read. */
   relayOrigin: string;
   pwaOrigin: string;
+  builtIn?: true;
   fetch?: typeof fetch;
   connectSocket?: RelayClientDeps['connectSocket'];
   pingIntervalMs?: number;
@@ -188,7 +189,10 @@ export function createPhone(host: PhoneHost): Phone {
 
   function devices(): DeviceStore {
     if (store) return store;
-    store = createDeviceStore({ dir: host.dir, cipher: host.cipher, backend: host.backend, remoteApprovals, now, log });
+    store = createDeviceStore({
+      dir: host.dir, cipher: host.cipher, backend: host.backend, remoteApprovals, now, log,
+      ...(host.builtIn ? { only: { relayOrigin: host.relayOrigin, pwaOrigin: host.pwaOrigin } } : {})
+    });
     store.onChange((e) => {
       // Paired: clear QR panel for the owning window.
       if (e.what === 'added') {
@@ -263,7 +267,9 @@ export function createPhone(host: PhoneHost): Phone {
         ? 'error'
         : relay?.status() ?? 'off';
     const untold = sealed === 'ready' && lastReset !== 'not-saved' && devices().pendingResets().length > 0;
+    const setUpAgain = !on && sealed === 'ready' && lastReset === null && devices().dropped();
     const problem: PhoneError | undefined = error
+      ?? (setUpAgain ? 'not-registered' : undefined)
       ?? (relayStatus === 'error' ? 'failed' : relayStatus === 'quota-exceeded' ? 'quota-exceeded' : undefined);
     return {
       floor: host.floor,
@@ -534,6 +540,8 @@ export function createPhone(host: PhoneHost): Phone {
     }
   }
 
+  const register = (): ReturnType<RelayClient['register']> => ensureRelay().relay.register({ relayOrigin: host.relayOrigin, pwaOrigin: host.pwaOrigin });
+
   /** `pressed`: `turnedOff` when the person asked for it. */
   async function enable(pressed: number): Promise<PhoneError | undefined> {
     if (host.floor) return 'floor';
@@ -546,11 +554,7 @@ export function createPhone(host: PhoneHost): Phone {
     if (phones.state() !== 'ready') return 'not-saved';
 
     if (!phones.keys().relay) {
-      const { relay: madeRelay } = ensureRelay();
-      const reg = await madeRelay.register({
-        relayOrigin: host.relayOrigin,
-        pwaOrigin: host.pwaOrigin
-      });
+      const reg = await register();
       if (turnedOff !== pressed) return undefined;
       if (!reg.ok) return mapRelayError(reg.error);
     }
@@ -721,9 +725,15 @@ export function createPhone(host: PhoneHost): Phone {
       return;
     }
     if (!devices().keys().relay) {
-      await off();
-      error = 'not-registered';
-      return;
+      // The person had it on, at addresses this app doesn't use. An older version's files don't say yes to a relay.
+      const before = turnedOff;
+      const again = devices().dropped() && (await register()).ok;
+      if (turnedOff !== before || closed) return;
+      if (!again) {
+        await off();
+        error = 'not-registered';
+        return;
+      }
     }
     await startRelay();
   }
@@ -967,8 +977,8 @@ export function createPhone(host: PhoneHost): Phone {
         try {
           const sealed = devices().state();
           if (sealed === 'no-sealing' || sealed === 'unreadable') error = sealed;
-          else if (sealed !== 'ready' || !devices().keys().relay) return;
-          else await startRelay();
+          else if (sealed !== 'ready' || (!devices().keys().relay && !devices().dropped())) return;
+          else await open();
         } catch {
           log('[phone] phone access could not start again');
           error = 'failed';
