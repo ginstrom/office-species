@@ -30,6 +30,8 @@ export interface AlertOutbox {
   /** What a tapped alert was about, to the phone it went to. Empty: it was about several things. */
   opened(device: string, alertId: string): { need?: string; job?: string } | null;
   dropDevice(id: string): void;
+  /** One alert because the person asked for it: now, whoever is where, once. Its ID, or null if it didn't go. */
+  test(device: string): Promise<string | null>;
   /** Are decision alerts on and working? */
   canReach(device: string): boolean;
 }
@@ -368,6 +370,29 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
     if (asked !== undefined) for (const row of rows) Object.assign(row, { next: at + asked, wait: asked });
   }
 
+  /** Not in the outbox: it is about nothing, and is never tried again. */
+  async function test(device: string): Promise<string | null> {
+    const phone = deps.store.get(device);
+    const keys = deps.store.keys().push;
+    const origin = deps.origin();
+    const subscription = phone?.alerts.subscription;
+    if (!phone || !reachable(phone).length || !subscription?.endpoint || !subscription.keys || !keys || !origin) return null;
+    const id = newId();
+    const payload = JSON.stringify({
+      web_push: 8030,
+      notification: { title: TITLE, body: deps.text('alerts.test'), tag: id, navigate: `${origin}/#/open/${id}`, lang: deps.lang() },
+      app_badge: deps.people()
+    });
+    try {
+      await deps.send({ endpoint: subscription.endpoint, keys: subscription.keys as { p256dh: string; auth: string } }, payload,
+        { vapidDetails: { subject: SUBJECT, ...keys }, TTL: 60, urgency: 'high', topic: id, timeout: SEND_TIMEOUT_MS });
+      return id;
+    } catch (e) {
+      failed(e, phone, [], now(), undefined);
+      return null;
+    }
+  }
+
   /** The rows that are to be tried now, one list for each alert. */
   function due(events: Map<string, Event>, at: number): Row[][] {
     const state = load();
@@ -435,6 +460,7 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
       const [{ need, job }] = rows;
       return { ...(need ? { need } : {}), ...(job ? { job } : {}) };
     },
+    test,
     dropDevice(id) {
       const state = load();
       state.rows = state.rows.filter((r) => r.device !== id);

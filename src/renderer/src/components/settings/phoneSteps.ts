@@ -1,5 +1,5 @@
 /** What Settings → スマホ decides by itself. No React, so a test can load it. */
-import type { OwnCertificateChoice, PhoneError, PhoneState } from '@shared/phoneDesk';
+import type { OwnCertificateChoice, PhoneError, PhoneState, PhoneGlance, PhoneRow } from '@shared/phoneDesk';
 
 export type Step = 'address' | 'trust' | 'pair' | 'confirm';
 export const STEPS: Step[] = ['address', 'trust', 'pair', 'confirm'];
@@ -41,3 +41,20 @@ export const problemOf = (answered: PhoneError | null, state: { error?: PhoneErr
 /** An answered problem that the state also had, and no longer does, is over. */
 export const staleProblem = (answered: PhoneError | null, had: PhoneError | undefined, has: PhoneError | undefined): PhoneError | null =>
   (answered !== null && answered === had && has !== answered ? null : answered);
+
+/** How things are, as the title bar's button is told them. */
+export const glanceOf = (s: PhoneState): PhoneGlance => ({
+  floor: s.floor, on: s.on, problem: s.error !== undefined, phones: s.phones.length, connected: s.phones.filter((p) => p.connected).length
+});
+
+/** How the button is drawn and what it is called (a key of the language files). */
+export function buttonOf({ problem, phones, connected }: PhoneGlance): { mark: 'problem' | 'connected' | 'paired' | 'none'; label: string; count?: number } {
+  if (problem) return { mark: 'problem', label: 'phoneButton.problem' };
+  if (connected > 0) return { mark: 'connected', label: 'phoneButton.connected', count: connected };
+  return phones > 0 ? { mark: 'paired', label: 'phoneButton.phones' } : { mark: 'none', label: 'phoneButton.connect' };
+}
+
+/** Is there something to list? With nothing, the button goes to the settings. */
+export const opensList = (s: PhoneState): boolean => s.phones.length > 0 || s.error !== undefined;
+
+export const canTest = (phone: Pick<PhoneRow, 'alerts'>, on: boolean): boolean => on && !phone.alerts.stopped && phone.alerts.kinds.length > 0;

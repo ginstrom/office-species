@@ -1062,6 +1062,14 @@
         "commandAsk": "{{name}} will be able to give the bear work, answer questions, send agents instructions, and pause and stop them.",
         "approveAsk": "{{name}} will be able to allow or deny when an agent asks to run a command or the like. What you allow runs on this computer."
       },
+      "test": {
+        "send": "Send a test alert",
+        "hint": "Press the button, then lock your phone. The alert comes 10 seconds later.",
+        "waiting": "Lock your phone now. The alert goes out in 10 seconds.",
+        "sent": "It was sent. Tap it on the phone to confirm that it arrived.",
+        "opened": "It arrived. Alerts work.",
+        "failed": "It couldn't be sent. Check this computer's internet connection and try again."
+      },
       "removeAll": "Remove everything",
       "removeAllAsk": "This deletes every paired phone, the keys, the certificates and the record of commands from phones, and turns phone access off.",
       "error": {
@@ -3097,7 +3105,8 @@
       "alerts": {
         "decision": "Someone needs an answer",
         "failure": "A job didn't work out",
-        "delivery": "A job was delivered"
+        "delivery": "A job was delivered",
+        "test": "This is a test. Alerts reach this phone."
       },
       "task": "Task from the human",
       "reply": "Answer about “{{job}}”"
@@ -3836,5 +3845,17 @@
       "atLeastUnder_one": "less than {{amount}} known, one attempt’s price unknown",
       "atLeastUnder_other": "less than {{amount}} known, the price of {{count}} attempts unknown"
     }
+  },
+  "phoneButton": {
+    "connect": "Connect your phone",
+    "add": "Add a phone",
+    "phones": "Phones",
+    "problem": "Phone access has a problem",
+    "connected_one": "Phones: {{count}} connected",
+    "connected_other": "Phones: {{count}} connected",
+    "off": "Phone access is off.",
+    "turnOn": "Turn it on",
+    "settings": "Phone settings",
+    "full": "You can have {{count}} phones. Remove one to add another."
   }
 }

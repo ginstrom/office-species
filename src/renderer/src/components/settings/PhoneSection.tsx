@@ -15,7 +15,7 @@ import { PixelButton } from '../PixelButton';
 import { settingsKit } from './classicChrome';
 import { classicInput } from './classicBits';
 import { Disclosure } from './primitives';
-import { addressChoice, problemOf, showsCode, shownStep, staleProblem, STEP_AFTER_DECLINE, STEPS, type Step } from './phoneSteps';
+import { addressChoice, canTest, problemOf, showsCode, shownStep, staleProblem, STEP_AFTER_DECLINE, STEPS, type Step } from './phoneSteps';
 
 /** The guide's part about NetBird (phone-15 writes it). */
 const GUIDE = 'https://github.com/ginstrom/office-species/blob/main/docs/phone.md#netbird';
@@ -174,7 +174,7 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
       {state.phones.length > 0 && (
         <div style={{ ...column, alignSelf: 'stretch' }}>
           <div style={settingsKit.sectionHeadTight}>{t('settings.phone.phones')}</div>
-          {state.phones.map((phone) => <Phone key={phone.id} phone={phone} act={act} lang={i18n.language} />)}
+          {state.phones.map((phone) => <Phone key={phone.id} phone={phone} on={on} test={state.test} act={act} lang={i18n.language} />)}
         </div>
       )}
 
@@ -401,7 +401,7 @@ function ConfirmStep({ state, onPair, onDecline }: {
   );
 }
 
-function Phone({ phone, act, lang }: { phone: PhoneRow; act: Act; lang: string }) {
+function Phone({ phone, on, test, act, lang }: { phone: PhoneRow; on: boolean; test: PhoneState['test']; act: Act; lang: string }) {
   const { t } = useTranslation();
   const [asking, setAsking] = useState<Permission | 'remove' | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -449,6 +449,7 @@ function Phone({ phone, act, lang }: { phone: PhoneRow; act: Act; lang: string }
         <input type="checkbox" checked={has('approve')} disabled={!has('command')} onChange={(e) => permit('approve', e.target.checked)} />
         {t('settings.phone.permission.approve')}
       </label>
+      {canTest(phone, on) && <TestAlert id={phone.id} test={test} act={act} />}
       {asking === 'remove' && (
         <Confirm yes={t('settings.phone.row.remove')} onNo={() => setAsking(null)} onYes={() => { setAsking(null); void act(window.cth.phoneRemove(phone.id)); }}>
           {t('settings.phone.row.removeAsk', { name: phone.name })}
@@ -462,6 +463,22 @@ function Phone({ phone, act, lang }: { phone: PhoneRow; act: Act; lang: string }
           {t(asking === 'approve' ? 'settings.phone.permission.approveAsk' : 'settings.phone.permission.commandAsk', { name: phone.name })}
         </Confirm>
       )}
+    </div>
+  );
+}
+
+/** An alert on request, to see that they arrive. One at a time, for all the phones. */
+function TestAlert({ id, test, act }: { id: string; test: PhoneState['test']; act: Act }) {
+  const { t } = useTranslation();
+  const mine = test?.phone === id ? test.state : null;
+  return (
+    <div style={{ ...column, gap: 4 }}>
+      <span data-phone-test>
+        <PixelButton variant="secondary" size="sm" disabled={test?.state === 'waiting'} onClick={() => { void act(window.cth.phoneTestAlert(id)); }}>
+          {t('settings.phone.test.send')}
+        </PixelButton>
+      </span>
+      <p role="status" data-phone-test-state={mine ?? 'none'} style={small}>{t(`settings.phone.test.${mine ?? 'hint'}`)}</p>
     </div>
   );
 }

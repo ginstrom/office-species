@@ -50,6 +50,7 @@ import { AppOverlaySlot } from '@/components/AppSlots';
 import { StoppedToast } from '@/components/StoppedToast';
 import { ApprovalCard } from '@/components/ApprovalCard';
 import { MuteButton } from '@/components/SoundControls';
+import { PhoneButton } from '@/components/phone/PhoneButton';
 import { useOfficeSound } from '@/sound/useOfficeSound';
 import brandLogo from '@brand/logo.png?url';
 import { OWN_FRAME, windowBarRef } from '@/design/windowChrome';
@@ -489,6 +490,7 @@ export function App() {
             right hand push. */}
         <LimitsChip />
         <MuteButton config={config} style={TOP_BUTTON} />
+        <PhoneButton style={TOP_BUTTON} />
         {/* v0.3.4: theme + fullscreen live HERE (top right), not buried in the
             terminal header — and the theme darkens the whole app, terminals
             included (design/theme.ts + tokens.css dark block). */}
