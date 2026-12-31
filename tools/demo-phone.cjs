@@ -159,7 +159,7 @@ async function realApp({ appOrigin, relayOrigin }) {
   fs.mkdirSync(out, { recursive: true });
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-demo-app-'));
   const setup = {
-    code: 'ja', out, seconds: 240, workers: ['pig'], env: { OFFICE_SPECIES_RELAY_ORIGIN: relayOrigin, OFFICE_SPECIES_PWA_ORIGIN: appOrigin }, config: { keepWorkingOnClose: true, autoUpdate: false },
+    code: 'ja', out, seconds: 270, workers: ['pig'], env: { OFFICE_SPECIES_RELAY_ORIGIN: relayOrigin, OFFICE_SPECIES_PWA_ORIGIN: appOrigin }, config: { keepWorkingOnClose: true, autoUpdate: false },
     // Closes the app's window when a file says so, as its close button would, and says whether it can be seen.
     watch: (at) => {
       // The stand-in Claude says it has the options pausing and stopping go through, or neither would be offered.
@@ -406,6 +406,22 @@ async function realApp({ appOrigin, relayOrigin }) {
     assert.equal(digits(await phone.tell('js', { code: `document.querySelector('.digits').textContent` })), digits(check));
     await ui.shot('phone-confirm');
     await ui.run(`(() => { const box = document.querySelector('[data-phone-name]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, 'わたしのスマホ'); box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    // Whatever else changes meanwhile, the name typed stays. Each of these sends the window a new state.
+    const pushed = await ui.run(`(async () => {
+      let states = 0;
+      const stop = window.cth.onPhoneChanged(() => { states += 1; });
+      await window.cth.phoneAlways(true);
+      await window.cth.phoneAlways(false);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      stop();
+      return states;
+    })()`);
+    assert.ok(pushed >= 2, `the window was sent ${pushed} new states`);
+    assert.equal(await ui.run(`document.querySelector('[data-phone-name]').value`), 'わたしのスマホ', 'a new state erased the name typed');
+    // Comparing the digits may take longer than the 15 s a handshake has.
+    limit.at('20 s of comparing the digits');
+    await sleep(20_000);
+    assert.equal(digits(await phone.tell('js', { code: `document.querySelector('.digits')?.textContent ?? ''` })), digits(check), 'the phone gave up on the digits');
     await click('[data-phone-pair] button');
     await here('[data-phone-row]');
     await phone.tell('connects');
