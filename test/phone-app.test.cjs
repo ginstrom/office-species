@@ -153,6 +153,8 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
     rejectVersion: false,
     helloVersion: PHONE_PROTOCOL,
     dropBeforeWelcome: false,
+    /** Gone without closing its socket: it takes nothing in and says nothing. */
+    vanished: false,
     tamperExpected: false,
     tampered: 0,
     ws: null,
@@ -260,6 +262,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
       peer.pairSession = null;
     },
     async onFrame(frame) {
+      if (peer.vanished) return;
       if (frame.kind === 'open') peer.connections.set(frame.channelId, frame.connection);
       else if (peer.connections.get(frame.channelId) !== frame.connection) return;
       if (frame.channelId === relayProto.PAIR_CHANNEL_ID) {
@@ -374,6 +377,8 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
         const m = readFromPhone(raw);
         if (!m) return;
         peer.receivedFromPhone.push(m);
+        // As the real desktop does for any alert ID (takeAlertMessage in alerts.ts).
+        if (m.t === 'opened') peer.sendInner(chId, { t: 'open', alert: m.alert });
         if (m.t === 'auth') {
           peer.sendInner(chId, {
             t: 'welcome',
@@ -643,6 +648,133 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   p.connection.front(true);
   await until('reconnected', () => p.sockets.length === socketsBefore + 1 && p.view().link === 'connected');
   await until('front true again', () => peer.receivedFromPhone.filter((m) => m.t === 'front' && m.visible === true).length === 2);
+});
+
+// ── A desktop that vanishes without closing ──────────────────────────────────
+
+/** A connected phone with something to decide, and what it has sent since `front`. */
+async function watching(t) {
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay);
+  const p = createPhoneHarness(t, relay);
+  await p.connection.start({ invitation: (await peer.createInvitation()).parsed });
+  p.connection.confirmConnect();
+  await linked(p, 'connected');
+  await until('front', () => peer.receivedFromPhone.some((m) => m.t === 'front'));
+  const before = peer.receivedFromPhone.length;
+  const [channelId] = peer.devices.keys();
+  return { peer, p, channelId, sent: () => peer.receivedFromPhone.slice(before) };
+}
+const approval = {
+  id: 'approval-1', agent: 'bear', engine: 'claude', tool: 'Bash', at: 0, until: 9_999_999_999_999,
+  action: { digest: 'DIGEST', cwd: '/work', input: { command: 'ls' } }
+};
+const answered = (p) => until('the answer', () => p.view().lastContact === p.clock.now());
+
+test('a quiet connection is checked once a minute, and the answer changes nothing the person sees', async (t) => {
+  const { p, sent } = await watching(t);
+  const outcomes = [];
+  p.connection.onOutcome((m) => outcomes.push(m));
+  const { snapshot, can, opened } = p.view();
+
+  p.clock.advance(59_999);
+  await wait(50);
+  assert.deepEqual(sent(), []);
+  for (let minute = 1; minute <= 3; minute++) {
+    p.clock.advance(minute === 1 ? 1 : 60_000);
+    await answered(p);
+    assert.equal(sent().length, minute);
+    p.clock.advance(0);
+  }
+  // Not `front` (the person's presence), nor `command` or `ask` (the command record).
+  assert.deepEqual([...new Set(sent().map((m) => m.t))], ['opened']);
+  assert.deepEqual(outcomes, []);
+  assert.equal(p.view().link, 'connected');
+  assert.deepEqual({ snapshot: p.view().snapshot, can: p.view().can, opened: p.view().opened }, { snapshot, can, opened });
+  assert.equal(p.sockets.length, 2, 'pairing, and one connection');
+});
+
+test('anything the desktop sends starts the minute again', async (t) => {
+  const { peer, p, channelId, sent } = await watching(t);
+  p.clock.advance(50_000);
+  peer.sendInner(channelId, { t: 'update', n: ++peer.n, change: { needs: [], people: 3 } });
+  await answered(p);
+  p.clock.advance(59_999);
+  await wait(50);
+  assert.deepEqual(sent(), []);
+  p.clock.advance(1);
+  await answered(p);
+  assert.equal(sent().length, 1);
+});
+
+test('any message during a check is answer enough', async (t) => {
+  const { peer, p, channelId } = await watching(t);
+  peer.vanished = true;
+  p.clock.advance(60_000);
+  p.clock.advance(9_000);
+  peer.sendInner(channelId, { t: 'update', n: ++peer.n, change: { needs: [], people: 3 } });
+  await answered(p);
+  p.clock.advance(1_000);
+  await wait(50);
+  assert.equal(p.view().link, 'connected');
+});
+
+test('a desktop that vanished without closing is noticed: the saved view, no actions, then backoff', async (t) => {
+  const { peer, p, channelId } = await watching(t);
+  peer.sendInner(channelId, {
+    t: 'welcome', v: peer.helloVersion, time: Date.now(), can: ['command', 'approve'], n: peer.n,
+    snapshot: { ...peer.snapshot, approvals: [approval] },
+    alerts: { key: 'push-key', kinds: [], stopped: false }
+  });
+  await until('can decide', () => p.view().can.length === 2);
+  const heardAt = p.view().lastContact;
+  peer.vanished = true;
+
+  p.clock.advance(60_000);
+  p.clock.advance(9_999);
+  await wait(50);
+  assert.equal(p.view().link, 'connected');
+  p.clock.advance(1);
+  assert.equal(p.view().link, 'desktop-unavailable');
+  assert.equal(p.view().lastContact, heardAt);
+  assert.deepEqual(p.view().can, []);
+  assert.equal(p.view().snapshot.office.name, 'Relay Office');
+  assert.equal(p.view().snapshot.approvals.length, 1);
+  assert.equal(p.view().snapshot.approvals[0].action, undefined);
+  assert.equal(p.connection.send({ t: 'ask', ids: ['command-1'] }), false);
+  assert.equal(p.clock.waits().length, 1, 'only the wait to try again');
+
+  peer.vanished = false;
+  p.clock.advance(p.clock.waits()[0]);
+  await linked(p, 'connected');
+});
+
+test('a hidden phone sends no check, and looks at once when it is visible again', async (t) => {
+  const { peer, p, sent } = await watching(t);
+  p.connection.front(false);
+  await until('hidden', () => sent().length === 1);
+  p.clock.advance(600_000);
+  await wait(50);
+  assert.deepEqual(sent(), [{ t: 'front', visible: false }]);
+  assert.equal(p.view().link, 'connected');
+
+  peer.vanished = true;
+  p.connection.front(true);
+  assert.notEqual(p.view().link, 'connected');
+  assert.deepEqual(p.view().can, []);
+  await until('a new connection', () => p.sockets.length === 3 && p.sockets[2].readyState === WebSocket.OPEN);
+  p.clock.advance(15_000);
+  await linked(p, 'desktop-unavailable');
+});
+
+test('a check under way when the phone is hidden is dropped', async (t) => {
+  const { peer, p } = await watching(t);
+  peer.vanished = true;
+  p.clock.advance(60_000);
+  p.connection.front(false);
+  p.clock.advance(10_000);
+  assert.equal(p.view().link, 'connected');
+  assert.deepEqual(p.clock.waits(), []);
 });
 
 test('jittered backoff stays within 1s..60s and foreground/online reconnects immediately', async (t) => {

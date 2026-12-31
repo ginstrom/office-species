@@ -602,6 +602,9 @@ for (const where of ['the ticket', 'the socket']) {
   });
 }
 
+/** The one timer of a connected phone: when to ask whether a quiet desktop is still there. */
+const QUIET_MS = 60_000;
+
 /**
  * `hold()` keeps the desktop's next frame back until the relay has announced the phone's next
  * connection. The relay drops it there, because it carries the old connection's number. With
@@ -662,7 +665,7 @@ test('a close meant for the phone\'s old connection does not cost its new one a 
   await wait(50);
   assert.equal(phone.view().link, 'connected');
   assert.equal(phone.sockets.length, before + 1, 'one new connection');
-  assert.deepEqual(phone.clock.waits(), [], 'no backoff');
+  assert.deepEqual(phone.clock.waits(), [QUIET_MS], 'no backoff');
 });
 
 test('the phone\'s immediate retry is there again after each welcome', async (t) => {
@@ -685,7 +688,7 @@ test('the phone\'s immediate retry is there again after each welcome', async (t)
 
     await until(`${round} retry`, () => late.delivered() && phone.sockets.length === before + 2);
     await until(`connected after the ${round} retry`, () => phone.view().link === 'connected' && env.sessions.list().length === 1);
-    assert.deepEqual(phone.clock.waits(), [], `no backoff after the ${round} close`);
+    assert.deepEqual(phone.clock.waits(), [QUIET_MS], `no backoff after the ${round} close`);
   }
 });
 
@@ -708,7 +711,7 @@ test('data meant for the phone\'s old connection does not cost its new one a bac
   await wait(50);
   assert.equal(phone.view().link, 'connected');
   assert.equal(phone.sockets.length, before + 1, 'one new connection');
-  assert.deepEqual(phone.clock.waits(), [], 'no backoff');
+  assert.deepEqual(phone.clock.waits(), [QUIET_MS], 'no backoff');
 });
 
 test('the desktop drops frames that carry another connection\'s number', async (t) => {

@@ -12,7 +12,7 @@ const loadTs = require('./load-ts.cjs');
 const { pairPhone } = require('./phone-pairing.cjs');
 const { createPushService, toStandIn } = require('../tools/phone-fixture/push.cjs');
 
-const { createAlertOutbox, createSafePushSend, isPrivateOrLocalIp, makePushKeys, pushEndpointAllowed } = loadTs('src/main/phone/alerts.ts');
+const { createAlertOutbox, createSafePushSend, isPrivateOrLocalIp, makePushKeys, pushEndpointAllowed, takeAlertMessage } = loadTs('src/main/phone/alerts.ts');
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
 
@@ -615,6 +615,14 @@ test('opening an alert says what it was about, to the phone it was sent to', asy
   env.needs = [];
   env.outbox.check();
   assert.deepEqual(env.outbox.opened(a.id, mine), { need: 'need-b-1', job: 'job-1' });
+});
+
+// The phone app asks whether the desktop is still there with an ID nobody gave out (`STILL_THERE` in connection.ts).
+test('an alert ID nobody gave out is said back, and nothing more', (t) => {
+  const env = setup(t);
+  const said = [];
+  takeAlertMessage({ store: env.store, outbox: env.outbox }, { device: env.phones[0].id, send: (m) => said.push(m) }, { t: 'opened', alert: 'still-there' });
+  assert.deepEqual(said, [{ t: 'open', alert: 'still-there' }]);
 });
 
 test('canReach: decision alerts on, a subscription, and not stopped', (t) => {

@@ -52,6 +52,15 @@ const sodium: SodiumApi = (sodiumModule as unknown as { default?: SodiumApi }).d
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8', { fatal: true });
 const HANDSHAKE_TIMEOUT_MS = 15_000;
+/** Quiet for this long with the page visible: ask whether the desktop is still there. */
+const QUIET_MS = 60_000;
+/** Nothing at all for this long after asking: it isn't. */
+const ANSWER_MS = 10_000;
+/**
+ * The alert ID the question goes by. The desktop answers `opened` for any ID, and for one it never gave out
+ * it only says it back: nothing is recorded, and it doesn't count as the person being there, as `front` does.
+ */
+const STILL_THERE = 'still-there';
 
 export interface Clock {
   now(): number;
@@ -250,6 +259,8 @@ export class PhoneConnection {
   private pairingActive = false;
   private retryTimer: unknown = null;
   private handshakeTimer: unknown = null;
+  /** Runs out when the desktop has been quiet for too long, or hasn't answered. */
+  private quietTimer: unknown = null;
   private attempts = 0;
   /** A connection cut off before its handshake was retried at once; not again until a `welcome`. */
   private retriedAtOnce = false;
@@ -386,6 +397,7 @@ export class PhoneConnection {
     this.retryTimer = null;
     this.deps.clock.clearTimeout(this.handshakeTimer);
     this.handshakeTimer = null;
+    this.stopWatching();
     if (this.session) {
       this.session.destroy();
       this.session = null;
@@ -838,6 +850,27 @@ export class PhoneConnection {
     if (!this.pairingActive) {
       this.set({ lastContact: this.deps.clock.now() });
     }
+    this.watch();
+  }
+
+  private stopWatching(): void {
+    this.deps.clock.clearTimeout(this.quietTimer);
+    this.quietTimer = null;
+  }
+
+  /**
+   * A desktop that crashed or lost its network closes nothing, so a visible phone asks after a quiet minute.
+   * Each message heard starts the minute again, so this is one message a minute at most.
+   */
+  private watch(): void {
+    this.stopWatching();
+    if (!this.visible || this.state.link !== 'connected') return;
+    this.quietTimer = this.deps.clock.setTimeout(() => {
+      this.quietTimer = this.deps.clock.setTimeout(() => {
+        this.lost(this.isOffline() ? 'offline' : 'desktop-unavailable');
+      }, ANSWER_MS);
+      this.say({ t: 'opened', alert: STILL_THERE });
+    }, QUIET_MS);
   }
 
   private lost(reason: Exclude<Link, 'idle' | 'connecting' | 'connected' | 'replaced' | 'removed' | 'outdated'>): void {
@@ -925,6 +958,7 @@ export class PhoneConnection {
           alerts: m.alerts,
           lastContact: this.deps.clock.now()
         });
+        this.watch();
         this.say({ t: 'front', visible: this.visible });
         if (this.tapped) this.say({ t: 'opened', alert: this.tapped });
         await this.keep();
@@ -1046,6 +1080,7 @@ export class PhoneConnection {
         this.attempts = 0;
         void this.connect();
       } else if (transitioned) {
+        this.stopWatching();
         this.say({ t: 'front', visible });
       }
       return;
