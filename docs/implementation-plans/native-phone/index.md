@@ -96,3 +96,14 @@
 - **Reconnect test:** 5 desktops with 2 phones each, all dropped at once. All 15 came back, the last after 5.2 s, and the limits held.
 - **Idle cost:** `mobile/phase1/idle.cjs` holds one desktop and two phones for six hours, with one message an hour. Read the usage in the Cloudflare dashboard afterwards.
 - **Open:** the result, and what a phone in use costs.
+
+## What the relay branch hands to phase 2
+
+From the relay's final reviews (`phone-relay-main` at 7d20c8b). The phone app has to:
+
+- **Tie what it stores to the pairing's own key,** not only to the device ID. A hostile second computer could reuse an ID.
+- **Put a deadline on ticket requests.** The web app's code has none.
+- **Never delete a pairing on the relay's word** (401, 403, 404, 4003 or 4004). Say "refused" and try again every 60 seconds. Only the desktop's encrypted `bye: removed` deletes one.
+- **Stay within the limits:** 30 messages at once, then 2 a second, with stops counted separately, and 3,500 frames a day. Over the first the desktop sends `bye: quit`. Over the second the relay closes with 4029.
+- **Show `office.left`,** the number of finished jobs left out of a large view.
+- **Give the person about 2 minutes** to confirm the pairing code.
