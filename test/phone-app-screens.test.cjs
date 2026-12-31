@@ -15,7 +15,7 @@ const loadTs = require('./load-ts.cjs');
 const words = { t: (key) => key, i18n: { language: 'en' } };
 const snapshot = { office: { name: 'Made-up Office', lang: 'en' }, people: 0, needs: [], questions: [], approvals: [], jobs: [], agents: [], controls: [], features: {} };
 
-function render(install, view, { hash = '', commands } = {}) {
+function render(install, view, { hash = '', commands, alerts, kind = 'android' } = {}) {
   globalThis.location = { hash };
   const { App } = loadTs('src/phone/App.tsx', {
     'react-i18next': { useTranslation: () => words },
@@ -23,10 +23,14 @@ function render(install, view, { hash = '', commands } = {}) {
     '../faces': { Face: () => null },
     './i18n': { speak: async () => {}, setBear() {}, flavorNow: () => ({}) },
     '../i18n': { flavorNow: () => ({}) },
-    './platform': { platform: { kind: 'android', install: () => install } }
+    './platform': { platform: { kind, install: () => install } }
   });
   const state = { ready: true, device: 'd1', name: 'Phone', storage: 'ok', link: 'connected', closed: null, lastContact: 0, snapshot, can: [], lang: 'en', offset: 0, pairing: null, ...view };
-  return renderToStaticMarkup(React.createElement(App, { connection: { view: () => state, subscribe: () => () => {} }, commands: commands?.(state) }));
+  return renderToStaticMarkup(React.createElement(App, {
+    connection: { view: () => state, subscribe: () => () => {} },
+    commands: commands?.(state),
+    alerts
+  }));
 }
 const unpaired = { device: null, link: 'idle', snapshot: null };
 
@@ -41,6 +45,71 @@ test('a browser that can\'t be used is told so, and isn\'t offered pairing', () 
   const page = render({ state: 'unsupported', steps: [] }, unpaired);
   assert.match(page, /phone\.pair\.unsupported/);
   assert.doesNotMatch(page, /<input|phone\.pair\.scan/);
+});
+
+test('iOS Safari tab can pair first, and installed Home Screen app offers fresh QR scan hint', () => {
+  const safariConnect = render(
+    { state: 'needs-install', steps: ['ios.home', 'ios.open', 'ios.scan'] },
+    { ...unpaired, pairing: { step: 'confirm-connect' } },
+    { kind: 'ios' }
+  );
+  assert.match(safariConnect, /phone\.pair\.connectIntro/);
+  assert.match(safariConnect, /phone\.pair\.connect</);
+  assert.doesNotMatch(safariConnect, /phone\.pair\.installTitle/);
+
+  const installedUnpaired = render(
+    { state: 'ready', steps: [] },
+    unpaired,
+    { kind: 'ios' }
+  );
+  assert.match(installedUnpaired, /phone\.pair\.iosInstalledHint/);
+  assert.match(installedUnpaired, /phone\.pair\.scan/);
+});
+
+test('alerts are offered only after seeing the live office, and iOS Safari explains Add to Home Screen first', () => {
+  const fakeAlerts = (state) => ({
+    state: () => state,
+    subscribe: () => () => {},
+    set() {},
+    forget: async () => {},
+    dismissOffer() {}
+  });
+  const baseAlertState = { busy: false, on: [], stopped: false, problem: null, offerDismissed: false };
+  const liveView = { alerts: { key: 'vapid-pub', kinds: [], stopped: false } };
+
+  // Not offered while disconnected / stale / before welcome.
+  assert.doesNotMatch(render({ state: 'ready', steps: [] }, { ...liveView, link: 'offline' }, { alerts: fakeAlerts(baseAlertState) }), /data-alerts-offer/);
+  assert.doesNotMatch(render({ state: 'ready', steps: [] }, { link: 'connected', alerts: null }, { alerts: fakeAlerts(baseAlertState) }), /data-alerts-offer/);
+  assert.doesNotMatch(render({ state: 'ready', steps: [] }, liveView, { alerts: fakeAlerts({ ...baseAlertState, offerDismissed: true }) }), /data-alerts-offer/);
+
+  // Offered on live Home view for capable browsers.
+  const androidLive = render({ state: 'optional', steps: [] }, liveView, { alerts: fakeAlerts(baseAlertState) });
+  assert.match(androidLive, /data-alerts-offer/);
+  assert.match(androidLive, /phone\.alerts\.offerTitle/);
+  assert.match(androidLive, /phone\.alerts\.turnOn/);
+  assert.match(androidLive, /phone\.alerts\.notNow/);
+
+  // Permission denial renders guidance cleanly without hiding the office view.
+  const deniedLive = render(
+    { state: 'ready', steps: [] },
+    liveView,
+    { kind: 'ios', alerts: fakeAlerts({ ...baseAlertState, problem: { why: 'denied', steps: ['ios.alerts'] } }) }
+  );
+  assert.match(deniedLive, /phone\.alerts\.denied/);
+  assert.match(deniedLive, /native\.phone\.steps\.ios\.alerts/);
+  assert.match(deniedLive, /jobs\.closed|native\.tray\.jobs/);
+
+  // Non-standalone iOS Safari explains Add to Home Screen before requesting permission.
+  const safariLive = render(
+    { state: 'needs-install', steps: ['ios.home', 'ios.open', 'ios.scan'] },
+    liveView,
+    { kind: 'ios', alerts: fakeAlerts(baseAlertState) }
+  );
+  assert.match(safariLive, /data-alerts-offer/);
+  assert.match(safariLive, /phone\.alerts\.iosInstallTitle/);
+  assert.match(safariLive, /phone\.alerts\.iosInstallBody/);
+  assert.match(safariLive, /native\.phone\.steps\.ios\.home/);
+  assert.doesNotMatch(safariLive, /phone\.alerts\.turnOn/);
 });
 
 test('saved data that couldn\'t be deleted is reported', () => {
@@ -232,8 +301,8 @@ test('nothing sends on Enter, so the Enter that picks a kanji never does', () =>
 
 const model = loadTs('src/phone/model.ts');
 
-test('a code is used only where the app can be', () => {
-  assert.deepEqual(['ready', 'optional', 'needs-install', 'unsupported'].map((state) => model.mayPair({ state, steps: [] })), [true, true, false, false]);
+test('a code is used wherever a browser can pair, including iOS Safari before Add to Home Screen', () => {
+  assert.deepEqual(['ready', 'optional', 'needs-install', 'unsupported'].map((state) => model.mayPair({ state, steps: [] })), [true, true, true, false]);
 });
 
 test('the badge follows the office, and goes with it', () => {
@@ -363,12 +432,14 @@ test('open commands and sanitized view are kept with their own device only', asy
   assert.equal(replaced.open, undefined);
 });
 
-test('prefs store saves minimal UI preferences without pairing', async (t) => {
+test('prefs store saves minimal UI preferences without pairing and resets alertsOptIn on new pairing', async (t) => {
   globalThis.indexedDB = fakeIndexedDB();
   t.after(() => { delete globalThis.indexedDB; });
   const storage = loadTs('src/phone/storage.ts').createStorage();
   await storage.savePrefs({ lang: 'ja', alertsOptIn: true });
   assert.deepEqual(await storage.loadPrefs(), { lang: 'ja', alertsOptIn: true });
+  await storage.save(samplePairing('d1'));
+  assert.deepEqual(await storage.loadPrefs(), { lang: 'ja' });
 });
 
 // ── The service worker & Pages build ─────────────────────────────────────────

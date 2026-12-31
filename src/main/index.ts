@@ -64,6 +64,7 @@ import { BackgroundTray } from './backgroundTray';
 import { startAttention } from './attention';
 import { startApprovals } from './approvalDesk';
 import { hooksApprovals } from '../core/permissionHook';
+import { createSafePushSend } from './phone/alerts';
 import { createPhone } from './phone';
 import * as webpush from 'web-push';
 import { canHide, closeChoice, type CloseIntent, type CloseRequest } from '../shared/closeChoice';
@@ -1779,7 +1780,7 @@ const phone = createPhone({
     approvals,
     awaitingApproval: (agentId) => approvals.list().some((held) => held.agent === agentId)
   },
-  send: (to, payload, options) => webpush.sendNotification(to, payload, options),
+  send: createSafePushSend(webpush.sendNotification),
   desk: deskNow,
   tellsAway: () => approvals.tellsAway(),
   accessChanged: () => approvals.look(),

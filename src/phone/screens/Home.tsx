@@ -1,5 +1,5 @@
 /** The one page you see first: who's waiting, what's being done, and what came of it. */
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Need } from '../../shared/attention';
 import { inOneLine } from '../../shared/showAction';
@@ -7,12 +7,52 @@ import type { PhoneJob, PhoneSnapshot } from '../../shared/phone/protocol';
 import { Face } from '../faces';
 import { flavorNow } from '../i18n';
 import { atWork, homeLists, jobHeld, nameOf, questionOf } from '../model';
+import type { PhonePlatform } from '../platform/types';
 import { hrefOf } from '../routes';
 import { Said, useTime } from '../text';
 import { TellBear } from './Commands';
 import { BehindLine, HeldLine, heldTag } from './Held';
+import { AlertProblemNotice, Steps, type AlertSwitches } from './Settings';
 
-export function Home({ snapshot }: { snapshot: PhoneSnapshot }) {
+export interface AlertsOfferProps {
+  alerts: AlertSwitches;
+  install: ReturnType<PhonePlatform['install']>;
+  kind: PhonePlatform['kind'];
+}
+
+function AlertsOffer({ alerts, install, kind }: AlertsOfferProps) {
+  const { t } = useTranslation();
+  const state = useSyncExternalStore((cb) => alerts.subscribe(cb), () => alerts.state(), () => alerts.state());
+  if (state.on.length > 0 || state.stopped || state.offerDismissed || install.state === 'unsupported') return null;
+  if (kind === 'ios' && install.state === 'needs-install') {
+    return (
+      <section className="notice" data-alerts-offer>
+        <h2>{t('phone.alerts.iosInstallTitle')}</h2>
+        <p>{t('phone.alerts.iosInstallBody')}</p>
+        <Steps ids={install.steps} />
+        {alerts.dismissOffer && (
+          <button type="button" onClick={() => alerts.dismissOffer!()}>{t('phone.alerts.notNow')}</button>
+        )}
+      </section>
+    );
+  }
+  return (
+    <section className="notice" data-alerts-offer>
+      <h2>{t('phone.alerts.offerTitle')}</h2>
+      <p>{t('phone.alerts.offerBody')}</p>
+      <div className="actions">
+        <button type="button" disabled={state.busy} onClick={() => alerts.set('decision', true)}>{t('phone.alerts.turnOn')}</button>
+        <a href="#/settings">{t('phone.settings.title')}</a>
+        {alerts.dismissOffer && (
+          <button type="button" onClick={() => alerts.dismissOffer!()}>{t('phone.alerts.notNow')}</button>
+        )}
+      </div>
+      {state.problem && state.problem.why !== 'needs-install' && <AlertProblemNotice problem={state.problem} />}
+    </section>
+  );
+}
+
+export function Home({ snapshot, alertsOffer }: { snapshot: PhoneSnapshot; alertsOffer?: AlertsOfferProps }) {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
   const { waiting, cutOff, active, recent, earlier } = homeLists(snapshot);
@@ -34,6 +74,7 @@ export function Home({ snapshot }: { snapshot: PhoneSnapshot }) {
         </section>
       )}
       <TellBear snapshot={snapshot} />
+      {alertsOffer && <AlertsOffer {...alertsOffer} />}
       <section>
         <h2>{t('native.tray.jobs', { count: active.length })}</h2>
         <ul className="list">

@@ -148,6 +148,7 @@
     "pair": {
       "title": "Connect to your computer",
       "intro": "On your computer, open Settings, then Phone, and scan the QR code shown there.",
+      "iosInstalledHint": "Already paired in Safari? Scan a new QR code here and choose Replace existing phone on your computer so the old Safari pairing is removed.",
       "scan": "Scan the QR code",
       "noCamera": "The camera can't be used. Type the code below.",
       "otherCode": "That isn't a code for this office.",
@@ -200,7 +201,13 @@
       "denied": "Notifications aren't allowed.",
       "unsupported": "This browser can't get alerts.",
       "stopped": "Alerts have stopped. Press a switch to turn them on again.",
-      "androidOff": "If nothing arrives, check Android's notification settings for Chrome. This app can't tell when they're turned off there."
+      "androidOff": "If nothing arrives, check Android's notification settings for Chrome. This app can't tell when they're turned off there.",
+      "offerTitle": "Get alerts on this phone",
+      "offerBody": "Office Species can notify you when someone needs an answer or a job finishes.",
+      "turnOn": "Turn on alerts",
+      "notNow": "Not now",
+      "iosInstallTitle": "Add to Home Screen for alerts",
+      "iosInstallBody": "On iPhone, alerts only work when Office Species is opened from the Home Screen. Add it first, then scan a fresh QR code inside the installed app and choose Replace existing phone on your computer."
     },
     "command": {
       "tell": {

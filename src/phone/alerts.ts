@@ -20,11 +20,12 @@ export interface AlertsState {
   /** Turned on, and nothing can arrive: a tap sets it up again. */
   stopped: boolean;
   problem: AlertProblem | null;
+  offerDismissed: boolean;
 }
 
 export interface AlertsDeps {
   connection: {
-    view(): PhoneView;
+    view(): Pick<PhoneView, 'link' | 'alerts'> & Partial<Pick<PhoneView, 'device'>>;
     subscribe(cb: () => void): () => void;
     setAlerts(kinds: AlertKind[], subscription: PushSubscriptionJSON | null): void;
   };
@@ -36,6 +37,8 @@ export interface AlertsDeps {
   clear(): void;
   /** Give up the subscription itself. */
   unsubscribe(): Promise<void>;
+  /** Minimal UI preference persistence (`alertsOptIn`). */
+  prefs?: { get(): boolean | undefined; set(optIn: boolean): void };
 }
 
 /** The permission question is inside it, so there is time to read it. */
@@ -55,15 +58,28 @@ export class PhoneAlerts {
   private known: PushSubscriptionJSON | null = null;
   /** Rises at each tap, so that what was being looked up before it is not sent after it. */
   private taps = 0;
+  private offerDismissed: boolean;
   private current: AlertsState;
 
   constructor(private deps: AlertsDeps) {
+    this.offerDismissed = this.deps.prefs?.get() === false;
     this.current = this.worked();
     deps.connection.subscribe(() => this.changed());
     this.changed();
   }
 
   state(): AlertsState { return this.current; }
+
+  syncOfferPref(optIn: boolean | undefined): void {
+    this.offerDismissed = optIn === false;
+    this.update();
+  }
+
+  dismissOffer(): void {
+    this.offerDismissed = true;
+    this.deps.prefs?.set(false);
+    this.update();
+  }
 
   subscribe(cb: () => void): () => void {
     this.listeners.add(cb);
@@ -73,7 +89,7 @@ export class PhoneAlerts {
   private worked(): AlertsState {
     const alerts = this.deps.connection.view().alerts;
     const stopped = !!alerts?.kinds.length && (alerts.stopped || this.lost);
-    return { busy: this.busy, on: stopped ? [] : alerts?.kinds ?? [], stopped, problem: this.problem };
+    return { busy: this.busy, on: stopped ? [] : alerts?.kinds ?? [], stopped, problem: this.problem, offerDismissed: this.offerDismissed };
   }
 
   private update(): void {
@@ -84,7 +100,8 @@ export class PhoneAlerts {
   }
 
   private changed(): void {
-    const { link, alerts } = this.deps.connection.view();
+    const { link, alerts, device } = this.deps.connection.view();
+    if (device === null) this.offerDismissed = false;
     if (alerts !== this.heard) {
       this.heard = alerts;
       // The office's answer to what was sent: it takes only Apple's and Google's push services.
@@ -141,8 +158,8 @@ export class PhoneAlerts {
 
   /** A tap on a switch. Turning on has to ask before anything is awaited, while the tap counts. */
   set(kind: AlertKind, on: boolean): void {
-    const alerts = this.deps.connection.view().alerts;
-    if (!alerts || this.busy) return;
+    const { alerts, link } = this.deps.connection.view();
+    if (!alerts || this.busy || link !== 'connected') return;
     const others = this.wanted().filter((k) => k !== kind);
     this.taps++;
     this.problem = null;
@@ -167,6 +184,8 @@ export class PhoneAlerts {
         return;
       }
       this.lost = false;
+      this.offerDismissed = false;
+      this.deps.prefs?.set(true);
       this.send(kinds, answer.subscription);
     } catch {
       this.problem = { why: 'failed', steps: [] };
@@ -188,6 +207,8 @@ export class PhoneAlerts {
   async forget(): Promise<void> {
     this.taps++;
     this.known = null;
+    this.offerDismissed = false;
+    this.update();
     await this.limited(this.deps.unsubscribe()).catch(() => {});
   }
 }

@@ -89,8 +89,8 @@ export function questionOf(questions: readonly PhoneQuestion[], need: Need): Pho
   return found.find((q) => q.agent === need.agent) ?? (found.length === 1 ? found[0] : undefined);
 }
 
-/** May a code be used here? One used where the app can't stay would be wasted. */
-export const mayPair = ({ state }: ReturnType<PhonePlatform['install']>): boolean => state === 'ready' || state === 'optional';
+/** May a code be used here? Any supported phone browser (including iOS Safari before Add to Home Screen) can pair. */
+export const mayPair = ({ state }: ReturnType<PhonePlatform['install']>): boolean => state !== 'unsupported';
 
 /** What the app's icon should count, or null to leave it as it is. */
 export function badgeFor({ ready, device, link, snapshot }: PhoneView): number | null {

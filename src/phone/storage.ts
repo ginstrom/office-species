@@ -157,6 +157,20 @@ export function createStorage(): PhoneStorage {
     });
   }
 
+  /** Clear `alertsOptIn` when pairing changes or is forgotten while keeping `lang`. */
+  function resetAlertsPrefOnTx(tx: IDBTransaction): void {
+    const prefsStore = tx.objectStore(STORE_PREFS);
+    prefsStore.delete(KEY_OPEN);
+    const readUi = prefsStore.get(KEY_UI);
+    readUi.onsuccess = () => {
+      const prev = readUi.result as PhonePrefs | undefined;
+      if (prev && typeof prev === 'object' && 'alertsOptIn' in prev) {
+        const { alertsOptIn: _, ...rest } = prev;
+        prefsStore.put(rest, KEY_UI);
+      }
+    };
+  }
+
   return {
     async load() {
       const tx = await begin([STORE_PAIRING, STORE_VIEW, STORE_PREFS], 'readonly');
@@ -190,7 +204,7 @@ export function createStorage(): PhoneStorage {
       const tx = await begin([STORE_PAIRING, STORE_VIEW, STORE_PREFS], 'readwrite');
       tx.objectStore(STORE_PAIRING).put(pairing, KEY_CURRENT);
       tx.objectStore(STORE_VIEW).delete(KEY_LAST);
-      tx.objectStore(STORE_PREFS).delete(KEY_OPEN);
+      resetAlertsPrefOnTx(tx);
       await finishTx(tx, () => undefined);
     },
 
@@ -237,7 +251,7 @@ export function createStorage(): PhoneStorage {
         }
         tx.objectStore(STORE_PAIRING).delete(KEY_CURRENT);
         tx.objectStore(STORE_VIEW).delete(KEY_LAST);
-        tx.objectStore(STORE_PREFS).delete(KEY_OPEN);
+        resetAlertsPrefOnTx(tx);
         deleted = true;
       };
       return finishTx(tx, () => deleted);

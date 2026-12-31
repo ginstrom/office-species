@@ -47,7 +47,10 @@ function useOpened(route: Route, view: PhoneView, connection: PhoneConnection): 
 
 function Page({ route, view, connection, alerts }: { route: Route; view: PhoneView; connection: PhoneConnection; alerts?: AlertSwitches }) {
   const { snapshot } = view;
-  if (route.page === 'settings') return <Settings view={view} kind={platform.kind} alerts={alerts} forget={() => { location.hash = '#/'; void alerts?.forget(); void connection.forget(); }} />;
+  const install = platform.install();
+  if (route.page === 'settings') {
+    return <Settings view={view} kind={platform.kind} install={install} alerts={alerts} forget={() => { location.hash = '#/'; void alerts?.forget(); void connection.forget(); }} />;
+  }
   if (!snapshot) return null;
   if (route.page === 'job') {
     const job = snapshot.jobs.find((j) => j.id === route.id);
@@ -59,7 +62,8 @@ function Page({ route, view, connection, alerts }: { route: Route; view: PhoneVi
   }
   if (route.page === 'approval') return <ApprovalPage key={route.id} id={route.id} snapshot={snapshot} />;
   if (route.page === 'question') return <QuestionPage id={route.id} snapshot={snapshot} />;
-  return <Home snapshot={snapshot} />;
+  const alertsOffer = alerts && view.link === 'connected' && view.alerts ? { alerts, install, kind: platform.kind } : undefined;
+  return <Home snapshot={snapshot} alertsOffer={alertsOffer} />;
 }
 
 export function App({ connection, commands, alerts }: { connection: PhoneConnection; commands?: PhoneCommands; alerts?: AlertSwitches }) {

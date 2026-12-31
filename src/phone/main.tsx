@@ -36,11 +36,13 @@ const relayOrigin = deriveRelayOrigin(
   typeof __RELAY_ORIGIN__ === 'string' ? __RELAY_ORIGIN__ : undefined
 );
 
+const storage = createStorage();
+
 const connection = new PhoneConnection({
   socket: (url, protocols) => new WebSocket(url, protocols) as unknown as SocketLike,
   fetch: (input, init) => fetch(input, init),
   clock: { now: Date.now, setTimeout: (cb, ms) => window.setTimeout(cb, ms), clearTimeout: (id) => window.clearTimeout(id as number) },
-  storage: createStorage(),
+  storage,
   origin: location.origin,
   relayOrigin,
   kind: platform.kind,
@@ -77,6 +79,8 @@ const commands = new PhoneCommands({
   }
 });
 
+let alertsOptInPref: boolean | undefined;
+
 const alerts = new PhoneAlerts({
   connection,
   platform,
@@ -89,11 +93,21 @@ const alerts = new PhoneAlerts({
       .then((shown) => { for (const notification of shown) notification.close(); })
       .catch(() => {});
   },
-  unsubscribe: dropSubscription
+  unsubscribe: dropSubscription,
+  prefs: {
+    get: () => alertsOptInPref,
+    set: (optIn) => {
+      alertsOptInPref = optIn;
+      void storage.savePrefs({ alertsOptIn: optIn }).catch(() => {});
+    }
+  }
 });
 
 async function start(): Promise<void> {
   await startI18n();
+  const prefs = await storage.loadPrefs().catch(() => ({} as { alertsOptIn?: boolean }));
+  alertsOptInPref = prefs.alertsOptIn;
+  alerts.syncOfferPref(prefs.alertsOptIn);
   const canPair = mayPair(platform.install());
   // Before it connects, so that the first thing the office hears is right.
   connection.front(document.visibilityState === 'visible');

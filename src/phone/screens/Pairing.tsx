@@ -31,16 +31,6 @@ export function PairingScreen({ pairing, paired, platform, connect, scanned, can
       </article>
     );
   }
-  // A code used in a browser tab would be wasted: the installed app doesn't share its storage.
-  if (install.state === 'needs-install') {
-    return (
-      <article>
-        <h1>{t('phone.pair.installTitle')}</h1>
-        <p>{t('phone.pair.install')}</p>
-        <Steps ids={install.steps} />
-      </article>
-    );
-  }
   if (pairing?.step === 'confirm-connect') {
     return (
       <article>
@@ -80,6 +70,9 @@ export function PairingScreen({ pairing, paired, platform, connect, scanned, can
       <h1>{t('phone.pair.title')}</h1>
       {pairing?.step === 'failed' && <p className="notice" role="alert">{t(`phone.pair.failed.${pairing.why}`)}</p>}
       <p>{t('phone.pair.intro')}</p>
+      {platform.kind === 'ios' && install.state === 'ready' && !paired && (
+        <p className="quiet">{t('phone.pair.iosInstalledHint')}</p>
+      )}
       <Scanner found={scanned} />
       {paired && <button type="button" onClick={cancel}>{t('common.cancel')}</button>}
     </article>
