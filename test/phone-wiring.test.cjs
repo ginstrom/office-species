@@ -730,6 +730,25 @@ for (const [what, answer] of [
   });
 }
 
+test('quitting while the relay is told of a full reset: it is told at the next start, and nothing is noted after that', async (t) => {
+  const { env, net, old } = await resettable(t);
+  const marker = path.join(env.dir, 'reset-owed');
+  let noted;
+  net.answer = () => { noted = fs.existsSync(marker); return new Promise(() => {}); };
+  void env.call('phone:reset');
+  await until('the relay is asked', () => net.resets.length === 1);
+  assert.equal(noted, true, 'noted before the relay is asked');
+  await env.phone.stop('quit');
+  assert.equal(env.store().pendingResets().length, 1);
+
+  net.answer = null;
+  await env.make().start();
+  await until('the relay was told', () => env.store().pendingResets().length === 0);
+  assert.equal(net.resets.length, 2);
+  assert.equal(net.resets[1][1], `Bearer ${old.desktopToken}`);
+  await until('nothing is noted', () => !fs.existsSync(marker));
+});
+
 test('after an untold reset phone access can be turned on again, and the old route is still told', async (t) => {
   const { env, relay, net, old } = await resettable(t);
   net.answer = status(500);

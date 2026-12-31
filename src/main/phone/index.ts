@@ -574,6 +574,17 @@ export function createPhone(host: PhoneHost): Phone {
     return undefined;
   }
 
+  /** Leaves word for the next start while the relay is owed a reset, and takes it back once nothing is owed. */
+  function noteOwed(phones: DeviceStore): void {
+    const marker = join(host.dir, RESET_OWED);
+    try {
+      if (phones.pendingResets().length > 0) writeFileSync(marker, '', { mode: 0o600 });
+      else if (phones.state() === 'ready') rmSync(marker, { force: true });
+    } catch {
+      log('[phone] a reset still owed to the relay could not be noted');
+    }
+  }
+
   /** Sends the relay the resets it is owed, and tries those that fail again later. */
   async function tellResets(): Promise<void> {
     if (telling || closed) return;
@@ -583,6 +594,8 @@ export function createPhone(host: PhoneHost): Phone {
     const phones = devices();
     const waits: number[] = [];
     try {
+      // The app can quit before the relay answers.
+      noteOwed(phones);
       await Promise.all(phones.pendingResets().map(async (owed) => {
         const told = await postReset(host.fetch ?? fetch, owed);
         if (told.done) phones.resetSent(owed.routeId);
@@ -590,11 +603,9 @@ export function createPhone(host: PhoneHost): Phone {
       }));
       // Forgotten meanwhile: nothing of it may be written again.
       if (store !== phones || closed) return;
-      const marker = join(host.dir, RESET_OWED);
-      if (phones.pendingResets().length > 0) writeFileSync(marker, '', { mode: 0o600 });
-      else if (phones.state() === 'ready') rmSync(marker, { force: true });
+      noteOwed(phones);
     } catch {
-      log('[phone] a reset still owed to the relay could not be noted');
+      log('[phone] the relay could not be told of a reset');
     } finally {
       telling = false;
       // Also one that was added while this ran.
@@ -617,6 +628,8 @@ export function createPhone(host: PhoneHost): Phone {
     if (asked) phones.setUnreadableAside();
     const removed = phones.removeAll();
     phones.rotateRelay();
+    // At once: the app can quit before the rest is done.
+    noteOwed(phones);
     phones.setKeys({});
     const savedAll = removed && Object.keys(phones.keys()).length === 0;
     await off();
