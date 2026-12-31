@@ -22,6 +22,10 @@ const { redactSecrets } = loadTs('src/shared/redactSecrets.ts');
 
 const SERVE = path.resolve(__dirname, '..', 'tools/phone-fixture/serve.cjs');
 
+// Every test starts the fixture. The first start compiles its TypeScript, and the others use that.
+const COMPILED = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-fixture-compiled-'));
+test.after(() => fs.rmSync(COMPILED, { recursive: true, force: true }));
+
 /** Its own temporary and home folders, so what it leaves behind can be seen. */
 function sandbox(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-fixture-'));
@@ -38,7 +42,7 @@ function sandbox(t) {
   const home = path.join(dir, 'home');
   fs.mkdirSync(tmp);
   fs.mkdirSync(home);
-  return { dir, tmp, home, running, env: { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp, HOME: home, USERPROFILE: home } };
+  return { dir, tmp, home, running, env: { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp, HOME: home, USERPROFILE: home, LOAD_TS_CACHE: COMPILED } };
 }
 
 function run(box, args) {
