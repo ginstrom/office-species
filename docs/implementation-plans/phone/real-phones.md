@@ -2,7 +2,7 @@
 
 Everything that needs you, in two sittings. An emulator can't stand in for any of it. Agents may correct the instructions, but only a person fills in a result. Write down what happened, even when it worked.
 
-**You need:** an iPhone and an Android phone, and this Mac. For the second sitting, also a VPN on all three. Each test page has a README with its command, steps and clean-up: [iPhone](../../../tools/phone-ios/s1/README.md), and [Android](../../../tools/phone-android/s2/README.md).
+**You need:** an iPhone and an Android phone, and this Mac. For the second sitting, also a VPN on all three. The test pages and their READMEs (`tools/phone-ios/s1` and `tools/phone-android/s2`) were deleted with the LAN code; they are in the git history before `8192065`.
 
 ## First sitting: two test pages, about 30 minutes
 
@@ -10,7 +10,7 @@ As early as possible. It decides whether iPhone alerts can work this way at all.
 
 ### iPhone (S1), about 20 minutes
 
-Follow [the iPhone README](../../../tools/phone-ios/s1/README.md). In short:
+Follow the iPhone README, `tools/phone-ios/s1/README.md`. In short:
 
 1. On the Mac, start the test page. It shows an address, a QR code and a certificate file (`.mobileconfig`).
 2. Send the file to the iPhone with AirDrop. Install it from Settings → Profile Downloaded, then turn on full trust for it under General → About → Certificate Trust Settings.
