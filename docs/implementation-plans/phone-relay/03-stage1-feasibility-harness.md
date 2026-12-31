@@ -71,7 +71,7 @@ Execute and record every Stage 1 exit check in `stage1-feasibility-report.md`:
 - **Delivered:**
   - `relay/feasibility/desktop-sim.mjs`: Synthetic desktop client registering via `X-Invite-Code`, minting `desktop`/`pair`/`phone` tickets, outputting QR URL with explicit manual-scan warning (and excluding secrets/tokens/payloads from normal logs), completing `IKpsk1` pairing + `KK` reconnect handshakes, exchanging encrypted echo/probe frames, sending edge `ping`/`pong`, and reconnecting with jittered exponential backoff (`1s..60s`).
   - `relay/feasibility/pwa/`: Minimal static feasibility PWA (`index.html`, `styles.css`, `app.ts`, `client.ts`, `_headers`, `tsconfig.json`, `build.mjs`) with strict CSP (`default-src 'none'; script-src 'self' 'wasm-unsafe-eval'`, `Referrer-Policy: no-referrer`, zero third-party scripts), immediate fragment stripping via `history.replaceState` before network/crypto work, `Sec-WebSocket-Protocol: officespecies-v1, ticket.<ticket>` upgrade, `IKpsk1` pairing + `KK` reconnect with IndexedDB persistence, edge `ping` -> `pong`, encrypted echo RTT display, and jittered backoff reconnect.
-  - `relay/package.json`: Added `build:feasibility`, expanded `typecheck` to include `feasibility/pwa/tsconfig.json`, and updated `test` to run both `vitest run` and `node --test test/feasibility.test.mjs`.
+  - `relay/package.json` & `relay/vitest.config.ts`: Added `build:feasibility`, included `feasibility/pwa/tsconfig.json` in `typecheck`, scoped `vitest` to `test/relay.test.ts`, and added `node --test test/feasibility.test.mjs` to `npm test`.
   - `docs/implementation-plans/phone-relay/stage1-feasibility-report.md`: Structured Stage 1 deploy runbook and blank measurement tables for all 6 exit checks.
 - **Verification commands & exit codes:**
   - `cd relay && npm run typecheck && npm run build:feasibility && npm test` — exited `0`:
@@ -82,4 +82,15 @@ Execute and record every Stage 1 exit check in `stage1-feasibility-report.md`:
   - `npm run typecheck && npm run check:locales && node --test test/phone-relay-crypto.test.cjs` — exited `0` (`typecheck:node`, `typecheck:web`, `check:locales` EN/JA complete, `9/9` crypto/wire contract tests passed).
 - **Pending (manual Cloudflare staging & physical device execution):**
   - Staging Worker (`relay-staging.<domain>`) and Pages (`phone-staging.<domain>`) deployment and all 6 real-device checks on physical iPhone & Android in `stage1-feasibility-report.md` remain unchecked pending Cloudflare credentials and hardware testing.
+
+### Review Fix Round (`5b1ad4c`)
+
+- **Fixes applied:**
+  - `.github/workflows/relay-ci.yml`: Added `src/shared/phone/noise.ts` to `paths:` triggers, cached root `package-lock.json` alongside `relay/package-lock.json`, installed root shared dependencies (`npm ci --ignore-scripts` at `.`), and added `npm run build:feasibility`.
+  - `relay/feasibility/pwa/client.ts` & `relay/feasibility/pwa/app.ts`: Added in-flight `connecting` guard and `readyState === 0 || readyState === 1` check in `triggerImmediateReconnectIfNeeded()`, added `startAutoConnect()` so initial/triggered renewal failures set `phase: 'error'` and schedule jittered backoff retry, and updated `app.ts` to call `client.startAutoConnect()`.
+  - `relay/feasibility/desktop-sim.mjs`: Consumed `this.pairingSecret = null` before `await this.mintTicket('phone')` so concurrent `IKpsk1` `msg1` frames cannot mint duplicate phone channels.
+  - `relay/test/feasibility.test.mjs`: Added unit tests covering in-flight reconnect/renewal guards + retry scheduling and single-use `pairingSecret` consumption.
+- **Verification commands & exit codes after `5b1ad4c` edits:**
+  - `cd relay && npm run typecheck && npm run build:feasibility && npm test` — exited `0` (`vitest run`: `9/9` passed; `node --test test/feasibility.test.mjs`: `7/7` passed).
+  - `npm run typecheck && npm run check:locales` — exited `0`.
 
