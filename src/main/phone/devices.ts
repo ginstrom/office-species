@@ -28,7 +28,7 @@ import type { SecretCipher } from '../../core/secrets';
 import type { SecretUse } from '../../core/sealedSecrets';
 import { PHONE_LIMITS } from '../../shared/phone/limits';
 import type { AlertKind, Permission, PhoneKind } from '../../shared/phone/protocol';
-import { encodeRelayInvitation } from '../../shared/phone/relayProtocol';
+import { decodeBase64UrlExact, encodeRelayInvitation } from '../../shared/phone/relayProtocol';
 import { createSealedStore } from '../sealedStore';
 
 export interface PhoneDevice {
@@ -376,7 +376,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       if (!ready()) return null;
       clearExpiredInvitation();
       if (!invitation || pending !== null) return null;
-      if (!isRecord(phone) || !isNonEmptyString(phone.publicKey) || Buffer.from(phone.publicKey, 'base64url').byteLength === 0) return null;
+      if (!isRecord(phone) || !isNonEmptyString(phone.publicKey) || !decodeBase64UrlExact(phone.publicKey)) return null;
       if (phone.kind !== 'ios' && phone.kind !== 'android' && phone.kind !== 'other') return null;
       if (typeof phone.verificationCode !== 'string' || !/^\d{4,8}$/.test(phone.verificationCode)) return null;
       pending = {
@@ -416,10 +416,10 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       pending = null;
       invitation = null;
       for (const { id } of old) {
-        log(`[phone] removed ${id}`);
+        log('[phone] removed');
         emit('removed', id);
       }
-      log(`[phone] paired ${device.id}`);
+      log('[phone] paired');
       emit('added', device.id);
       return structuredClone(device);
     },
@@ -443,7 +443,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       const ok = narrows ? takeAway(next) : write(next, keys);
       if (ok) devices = next;
       if (changed && (ok || narrows)) {
-        log(`[phone] permitted ${id}: ${want.join(', ') || 'read only'}`);
+        log(`[phone] permitted: ${want.join(', ') || 'read only'}`);
         emit('permissions', id);
       }
       return ok;
@@ -456,7 +456,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       const next = replaced({ ...device, name: clean });
       if (!write(next, keys)) return false;
       devices = next;
-      log(`[phone] renamed ${id}`);
+      log('[phone] renamed');
       emit('name', id);
       return true;
     },
@@ -478,7 +478,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     remove(id) {
       if (!find(id)) return false;
       const ok = takeAway(devices.filter((d) => d.id !== id));
-      log(`[phone] removed ${id}`);
+      log('[phone] removed');
       emit('removed', id);
       return ok;
     },
@@ -492,7 +492,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       const gone = devices;
       const ok = takeAway([]);
       for (const { id } of gone) {
-        log(`[phone] removed ${id}`);
+        log('[phone] removed');
         emit('removed', id);
       }
       return ok;
@@ -515,8 +515,8 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       if (gone.length > 0 || unsaved) {
         takeAway([]);
       }
+      log('[phone] rotated relay');
       for (const { id } of gone) {
-        log(`[phone] removed ${id}`);
         emit('removed', id);
       }
     },

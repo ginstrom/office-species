@@ -378,8 +378,10 @@ test('no log line holds a private value', (t) => {
   env.store.setKeys({ push: { publicKey: 'PUSHPUBLIC', privateKey: 'PUSHPRIVATE' } });
   env.store.remove(id);
   const all = env.lines.join('\n');
-  for (const word of ['paired', 'renamed', 'permitted', 'removed']) assert.match(all, new RegExp(`${word}.*${id}`));
-  for (const value of [code, got.request, asking.publicKey, asking.nonce, 'Secretname', 'Othername', 'ENDPOINT', 'P256', 'AUTH', 'PUSHPRIVATE']) {
+  for (const line of ['[phone] paired', '[phone] permitted: command', '[phone] renamed', '[phone] removed']) {
+    assert.equal(all.includes(line), true, line);
+  }
+  for (const value of [id, code, got.request, asking.publicKey, asking.nonce, 'Secretname', 'Othername', 'ENDPOINT', 'P256', 'AUTH', 'PUSHPRIVATE']) {
     assert.equal(all.includes(value), false, value);
   }
 });
@@ -676,8 +678,14 @@ test('beginCandidate allows one pending candidate at a time and expires or inval
   const pk2 = randomBytes(32).toString('base64url');
   assert.equal(env.store.beginCandidate({ publicKey: pk1, kind: 'ios', verificationCode: '042918' }), null);
 
-  // One pending candidate at a time
+  // Malformed base64url publicKey is rejected cleanly
   env.store.newInvitation('ticket_pair_001', 'en');
+  for (const badKey of ['', '!!!not-base64url!!!', 'abcd+efg/', 'abc=']) {
+    assert.equal(env.store.beginCandidate({ publicKey: badKey, kind: 'ios', verificationCode: '042918' }), null);
+  }
+  assert.equal(env.store.waiting(), null);
+
+  // One pending candidate at a time
   const first = env.store.beginCandidate({ publicKey: pk1, kind: 'ios', verificationCode: '042918' });
   assert.deepEqual(first, { request: first.request, check: '042918' });
   assert.deepEqual(env.store.waiting(), { request: first.request, check: '042918', kind: 'ios' });
@@ -819,7 +827,7 @@ test('rotateRelay clears invitations, revokes all devices, and clears relay cred
   assert.deepEqual(env.open().keys(), { push });
 });
 
-test('relay logs never leak invitation URLs, secrets, tokens, verification codes, or channelIds', (t) => {
+test('relay logs never leak invitation URLs, secrets, tokens, verification codes, device IDs, or channelIds', (t) => {
   const env = office(t);
   const relay = relayConfig();
   env.store.setKeys({ relay });
@@ -832,6 +840,9 @@ test('relay logs never leak invitation URLs, secrets, tokens, verification codes
   env.store.rotateRelay();
 
   const all = env.lines.join('\n');
+  for (const action of ['[phone] paired', '[phone] permitted: command', '[phone] renamed', '[phone] rotated relay']) {
+    assert.equal(all.includes(action), true, `missing log action ${action}`);
+  }
   const secretB64u = Buffer.from(inv.secret).toString('base64url');
   for (const sensitive of [
     inv.url,
@@ -843,6 +854,7 @@ test('relay logs never leak invitation URLs, secrets, tokens, verification codes
     '482913',
     cand.request,
     pk,
+    device.id,
     device.channelId,
     'Alice iPhone',
     'Renamed iPhone'
