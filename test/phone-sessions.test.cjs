@@ -260,6 +260,19 @@ test('protocol version negotiation rejects downgraded or disjoint auth versions 
   assert.equal(compatible.last().v, PHONE_PROTOCOL);
 });
 
+test('a sign-in without a version is told so, however good its proof', (t) => {
+  const env = room(t);
+  const who = pairDirect(env.store);
+  const phone = env.connect(who);
+  const { v: _v, minV: _minV, ...unversioned } = authFor(who, phone);
+  phone.say(unversioned);
+  assert.deepEqual(phone.link.out.slice(1), [{ t: 'bye', why: 'version' }]);
+  assert.ok(phone.link.ended);
+  assert.equal(env.sessions.list().length, 0);
+  // The version was all that was wrong with it.
+  assert.equal(env.signIn(who).last().t, 'welcome');
+});
+
 test('a phone that does not read is dropped once too much is waiting', (t) => {
   const env = room(t);
   const phone = env.signIn(pairDirect(env.store));
