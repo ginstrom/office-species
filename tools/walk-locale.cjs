@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { ROOT, launch, sleep, words } = require('./app-driver.cjs');
+const { standIns } = require('./phone-stand-ins.cjs');
 const loadTs = require('../test/load-ts.cjs');
 
 const { pseudoTree, PSEUDO_LANGUAGE } = loadTs('src/shared/locales.ts');
@@ -27,7 +28,7 @@ const OUT = path.join(ROOT, 'out', 'walk', code);
 /** Names, paths, keyboard keys and examples: the same in every language. */
 const SAME = new Set(`opus sonnet fable haiku model Office Species Claude Code Codex Grok Kimi Antigravity Qwen OpenCode Crush Copilot Cursor Gemini Anthropic OpenAI Google
   OpenRouter Groq GitHub Slack Telegram Linear Webhook Docker Node Python MemPalace MCP Opus Sonnet Haiku Fable GPT Codex Pro Flash Lite Mini Max
-  xAI IDE JSON REST API HTTP HTTPS URL CLI GPU CPU RAM npm npx git gh uv uvx brew claude codex pty god api stand-in agent smoke office tmp var folders
+  iPhone Android xAI IDE JSON REST API HTTP HTTPS URL CLI GPU CPU RAM npm npx git gh uv uvx brew claude codex pty god api stand-in agent smoke office tmp var folders
   low medium high xhigh max ultra
   Esc Ctrl Shift Cmd HEAD Issue tok main px Aa ab sk xoxb xapp MY_API_TOKEN com example https http localhost Ollama Composer Auto`.split(/\s+/));
 
@@ -98,7 +99,7 @@ const escape = async (ui) => {
 const languageOnly = pseudo || code !== 'ja' ? { language: code } : null; // Japanese has to come without being asked for
 
 /** Loaded before the app: writes down its menus, its windows' titles and its dialogs. */
-const watch = (at) => `
+const watch = (at) => `${standIns({ netbird: at('netbird') })}
 const { app, BrowserWindow, dialog, Menu } = require('electron');
 process.on('SIGUSR2', () => BrowserWindow.getAllWindows()[0]?.close());
 const say = (what, text) => text && require('node:fs').appendFileSync(${JSON.stringify(at('native'))}, JSON.stringify([what, String(text)]) + '\\n');
@@ -191,14 +192,17 @@ async function office() {
     for (const [section, key] of [['general', 'settings.nav.general'], ['prerequisites', 'settings.nav.prerequisites'], ['agents', 'settings.nav.agentsModels'], ['autonomy', 'settings.nav.autonomyBudgets'], ['integrations', 'integrations.screen.title'], ['mcp', 'settings.nav.mcpServers'], ['voice', 'settings.nav.voice'], ['memory', 'settings.nav.memoryKnowledge'], ['phone', 'settings.nav.phone'], ['credits', 'settings.nav.credits']]) {
       await press(ui, key);
       await look(ui, `settings-${section}`);
-      // The first step of phone setup. Nothing is turned on: no address is chosen.
-      if (section === 'phone') {
-        await ui.until('the phone switch', () => ui.run(`(() => { const b = document.querySelector('[data-phone-switch] button'); b?.click(); return !!b; })()`));
-        await ui.until('the addresses', () => ui.run(`!!document.querySelector('[data-phone-use], [data-phone-unsealed]')`));
-        await look(ui, 'settings-phone-address');
-      }
     }
     await press(ui, 'settings.close');
+    // The start of phone setup. Nothing is turned on: there's no NetBird here. Without a keyring there's only the reason.
+    await ui.until('the phone button', () => ui.run(`(() => { const b = document.querySelector('[data-phone-button]'); b?.click(); return !!b; })()`));
+    await ui.until('phone setup', () => ui.run(`!!document.querySelector('[data-phone-kind], [data-phone-error="no-sealing"]')`));
+    await look(ui, 'phone-setup');
+    if (await ui.run(`(() => { const b = document.querySelector('[data-phone-kind="ios"] button'); b?.click(); return !!b; })()`)) {
+      await ui.until('the network step', () => ui.run(`!!document.querySelector('[data-phone-netbird="missing"]')`));
+      await look(ui, 'phone-setup-network');
+    }
+    await press(ui, 'phoneSetup.later');
     await press(ui, 'agentStrip.addAgent');
     await look(ui, 'add-agent');
     for (const section of ['workspace', 'engine', 'briefing']) {
