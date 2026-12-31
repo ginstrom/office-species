@@ -22,6 +22,7 @@
     "expo": "58.1.5",
     "expo-build-properties": "58.0.12",
     "expo-crypto": "58.0.9",
+    "expo-notifications": "58.1.12",
     "react": "19.3.0",
     "react-native": "0.88.2",
     "salty-crypto": "1.0.0-rc.4"

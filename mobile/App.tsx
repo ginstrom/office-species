@@ -2,6 +2,7 @@ import {
   BiometricStrength, createKeysWithOptions, InputEncoding, isKeyValid, isSensorAvailable, sign, signWithOptions
 } from '@sbaiahmed1/react-native-biometrics';
 import { requireNativeModule } from 'expo';
+import { getDevicePushTokenAsync, requestPermissionsAsync, setNotificationHandler } from 'expo-notifications';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
@@ -16,6 +17,11 @@ const IDENTITY = 'office-species-identity';
 const AUTHORIZE = 'office-species-authorize';
 const ACTION = 'Bash\n/Users/me/project\ngit push';
 const BIG = 200_000;
+
+// Show it while the app is open too.
+setNotificationHandler({
+  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false })
+});
 
 const KeyLevel = requireNativeModule<{ read(alias: string): Record<string, unknown> | null }>('KeyLevel');
 
@@ -96,7 +102,7 @@ export default function App() {
       const send = (m: object): void => ws.send(session!.encrypt(new TextEncoder().encode(JSON.stringify(m))) as Uint8Array<ArrayBuffer>);
       ws.onerror = () => log('No connection to the desk');
       ws.onclose = (e) => log(`Closed ${e.code}`);
-      ws.onmessage = async ({ data }) => {
+      const receive = async ({ data }: MessageEvent): Promise<void> => {
         if (typeof data === 'string') {
           const invite = JSON.parse(data) as { desktopKey: string; secret: string; routeId: string };
           desktopKey = bytes(invite.desktopKey);
@@ -137,8 +143,17 @@ export default function App() {
             bigFrom = now();
             send({ t: 'big', text: 'x'.repeat(BIG) });
           }
-        } else if (m.t === 'big') log(`200 KB there and back: ${round(now() - bigFrom)} ms`);
+        } else if (m.t === 'big') {
+          log(`200 KB there and back: ${round(now() - bigFrom)} ms`);
+          const { granted } = await requestPermissionsAsync();
+          if (!granted) return log('Notifications not allowed');
+          // Apple's or Google's own token. Expo's push service isn't used.
+          const push = await getDevicePushTokenAsync();
+          send({ t: 'push', os: push.type, token: push.data });
+          log('Ready for a notification');
+        }
       };
+      ws.onmessage = (event) => { receive(event).catch((e: unknown) => log(`FAILED: ${String(e)}`)); };
     };
     go().catch((e: unknown) => log(`FAILED: ${String(e)}`));
     return () => socket?.close();

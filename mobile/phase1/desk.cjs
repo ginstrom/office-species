@@ -4,6 +4,7 @@
  * noise.ts and Node's crypto. Listens on this computer only, unless HOST says otherwise. For a phone on USB or adb: adb reverse tcp:8799 tcp:8799
  */
 const crypto = require('node:crypto');
+const fs = require('node:fs');
 // The desktop's own copy: React Native brings an older one.
 const { WebSocketServer } = require('../../node_modules/ws');
 const noise = require('../../test/load-ts.cjs')('src/shared/phone/noise.ts');
@@ -66,6 +67,11 @@ server.on('connection', (socket, request) => {
         say('authorization', { good, otherAction, otherSession, promptMs: m.ms });
         challenge = b64(crypto.randomBytes(32));
         return send({ t: 'checked', good, challenge });
+      }
+      if (m.t === 'push') {
+        // The token can receive notifications, so it goes to a file and not to the log.
+        if (process.env.TOKENS) fs.appendFileSync(process.env.TOKENS, `${JSON.stringify({ os: m.os, token: m.token })}\n`, { mode: 0o600 });
+        return say('push token', { os: m.os, length: m.token.length });
       }
       if (m.t === 'big') return send({ t: 'big', size: m.text.length, text: m.text });
     } catch (e) {

@@ -4,3 +4,4 @@ node_modules/
 /ios/
 dist/
 build/
+google-services.json

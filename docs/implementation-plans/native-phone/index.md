@@ -64,6 +64,7 @@
 | Reconnecting, both ends on the phone | 159 ms |
 | Encrypt and decrypt 200 KB | 66 ms |
 | Two approvals with a real fingerprint, in separate sessions | both signed, and Node accepts them |
+| Cancel | nothing signed, `USER_CANCELLED` |
 
 **Results on an iPhone 16e, iOS 27.2.1, release build**
 
@@ -80,7 +81,6 @@
 
 - **For the app:** create the keys once, with `failIfExists`. The test app makes new ones at each start. When it started twice at the same moment, each copy replaced the other's keys and one session was rightly refused.
 - **Not tested on real hardware:** Cancel on the iPhone, and a new face or fingerprint on either phone. Both work on the Android emulator.
-- **Open:** Cancel on the Pixel.
 
 ### native-04: push gateway
 
