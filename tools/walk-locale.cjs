@@ -131,7 +131,7 @@ async function switchLanguage(ui) {
     const title = next === code ? say('onboarding.persona.technicalTitle') : words(next).onboarding.persona.technicalTitle;
     await ui.until(`the ${next} button`, () => ui.run(`(() => { const b = document.querySelector('button[lang="${next}"]'); b?.click(); return !!b; })()`));
     await ui.until(`the first screen in ${next}`, () => ui.run(`document.body.textContent.includes(${JSON.stringify(title)})`));
-    await ui.until(`${next} to be saved`, async () => JSON.parse(fs.readFileSync(ui.at('data', 'config.json'), 'utf8')).language === next);
+    await ui.until(`${next} to be saved`, async () => JSON.parse(fs.readFileSync(ui.at('user', 'data', 'config.json'), 'utf8')).language === next);
   }
 }
 
@@ -164,8 +164,8 @@ function pastTemps(at) {
     row('a', { chain: 'a', attempt: 1, level: 'routine', model: 'haiku', stuck: true, ok: false, usd: 0.12, usdFrom: 'list-price' }),
     row('old', { result: 'token-cap', ok: false })
   ];
-  fs.mkdirSync(path.dirname(at('data', 'x')), { recursive: true });
-  fs.writeFileSync(at('data', 'worker-history.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  fs.mkdirSync(path.dirname(at('user', 'data', 'x')), { recursive: true });
+  fs.writeFileSync(at('user', 'data', 'worker-history.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
 }
 
 /** An office that's already set up. */

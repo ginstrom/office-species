@@ -61,6 +61,14 @@ async function main(ui) {
   await send('Browser.close').catch(() => {});
   await Promise.race([new Promise((resolve) => app.once('exit', resolve)), sleep(5000)]);
 
+  // Our files are in a folder of their own, and Chromium's are beside it (#54).
+  const beside = fs.readdirSync(at('user'));
+  const ours = beside.filter((name) => /^(config|harness|floor-numbers|agent-|integration-|git-private|knowledge|phone|slack-|trigger-|worker-|last-run|levels|start-oks|model-catalog|skill-catalog|run-watches|updater)/.test(name));
+  if (ours.length) throw new Error(`these belong in the data folder: ${ours.join(', ')}`);
+  for (const name of ['config.json', 'harness.db', 'floor-numbers.json']) {
+    if (!fs.existsSync(at('user', 'data', name))) throw new Error(`no ${name} in the data folder`);
+  }
+
   const read = (name) => (fs.existsSync(at(name)) ? fs.readFileSync(at(name), 'utf8') : '');
   const netlog = [...read('net.json').matchAll(/"(?:url|host)":"(?:[a-z]+:\/\/)?([\w.-]+)/g)].map((m) => m[1]);
   const hosts = [...new Set([...read('hosts').split('\n'), ...netlog])].filter((h) => h && !/^(localhost|127\.|::1)/.test(h));

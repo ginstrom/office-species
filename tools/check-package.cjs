@@ -38,11 +38,12 @@ const { hiveSockPath, privateRootOf } = loadTs('src/main/hivePrivate.ts');
 const { listAddresses } = loadTs('src/main/phone/addresses.ts');
 const UPSTREAM = /munder|harnessmd|chaitanyagiri|posthog/i;
 const REAL_HOME = os.homedir();
-/** Where the app keeps its settings, in a home folder. */
-const DATA = process.platform === 'darwin' ? 'Library/Application Support/office-species' : '.config/office-species';
+/** Where the app keeps its settings, in a home folder. Chromium's own files are in the folder above. */
+const USER = process.platform === 'darwin' ? 'Library/Application Support/office-species' : '.config/office-species';
+const DATA = `${USER}/data`;
 const FENCE = `(version 1)(allow default)
 (deny file-write* (subpath ${JSON.stringify(REAL_HOME)}))
-(deny file-read* (subpath ${JSON.stringify(path.join(REAL_HOME, DATA))}))`;
+(deny file-read* (subpath ${JSON.stringify(path.join(REAL_HOME, USER))}))`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The licence files, and the lines in them that have to be there. */
@@ -191,6 +192,10 @@ async function main([program, ...before]) {
     if (open.length) throw new Error(`with phone access off, it listens on ${open.join(', ')}`);
     if (fs.readdirSync(at(DATA, 'phone')).join() !== 'office.json') throw new Error('with phone access off, it made phone files');
     console.log('ok  phone access off opens no port');
+    for (const name of ['config.json', 'harness.db']) {
+      if (!fs.existsSync(at(DATA, name)) || fs.existsSync(at(USER, name))) throw new Error(`${name} isn't in the data folder alone`);
+    }
+    console.log('ok  its files are in the data folder');
     await running.quit();
     const net_ = fs.existsSync(at('net.json')) ? fs.readFileSync(at('net.json'), 'utf8') : '';
     if (!net_) throw new Error('no network log was written');

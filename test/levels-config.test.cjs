@@ -19,7 +19,7 @@ const { readConfig, writeConfig } = loadTs('src/main/config.ts');
 
 test.after(() => fs.rmSync(userData, { recursive: true, force: true }));
 
-const saved = () => JSON.parse(fs.readFileSync(path.join(userData, 'config.json'), 'utf8'));
+const saved = () => JSON.parse(fs.readFileSync(path.join(userData, 'data', 'config.json'), 'utf8'));
 
 test('levels are cleaned when written', () => {
   writeConfig({ levels: { allowed: 'everything', claude: { routine: { model: '--x', effort: 'low' } }, other: 1 } });
@@ -28,13 +28,13 @@ test('levels are cleaned when written', () => {
 
 test('a damaged "levels" edited by hand is cleaned when read', () => {
   writeConfig({});
-  fs.writeFileSync(path.join(userData, 'config.json'), JSON.stringify({ ...saved(), levels: 'nonsense' }));
+  fs.writeFileSync(path.join(userData, 'data', 'config.json'), JSON.stringify({ ...saved(), levels: 'nonsense' }));
   assert.deepEqual(readConfig().levels, { allowed: 'normal' });
 });
 
 test('a config with no levels gets none', () => {
   const rest = { ...saved() };
   delete rest.levels;
-  fs.writeFileSync(path.join(userData, 'config.json'), JSON.stringify(rest));
+  fs.writeFileSync(path.join(userData, 'data', 'config.json'), JSON.stringify(rest));
   assert.equal(readConfig().levels, undefined);
 });

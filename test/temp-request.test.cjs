@@ -375,5 +375,19 @@ test('an agent\'s Write tool can\'t change what a person set or approved, even w
   const { args } = await h.hive.ensureAgent({ id: 'ada', name: 'Ada', provider: 'claude', cwd: path.join(h.home, 'office') });
   const settings = args[args.indexOf('--settings') + 1];
   const { permissions } = JSON.parse(settings.startsWith('{') ? settings : fs.readFileSync(settings, 'utf8'));
-  for (const file of ['config.json', 'agent-launches.json', 'levels.json']) assert.ok(permissions.deny.includes(`Edit(/${path.join(h.home, file)})`), file);
+  assert.ok(permissions.deny.includes(`Edit(/${path.join(h.home, 'data')}/**)`), 'our folder can be written');
+  assert.ok(!permissions.deny.includes(`Edit(/${h.home}/**)`), 'the agent can\'t write in its own folder');
+});
+
+test('and when the agent works inside our own folder, its files are denied by name', async (t) => {
+  const h = await office(t);
+  require('./office-paths.cjs')(h.home);
+  const cwd = path.join(h.home, 'data', 'office');
+  fs.mkdirSync(cwd, { recursive: true });
+  const { args } = await h.hive.ensureAgent({ id: 'ada', name: 'Ada', provider: 'claude', cwd });
+  const settings = args[args.indexOf('--settings') + 1];
+  const { permissions } = JSON.parse(settings.startsWith('{') ? settings : fs.readFileSync(settings, 'utf8'));
+  for (const file of ['config.json', 'integration-secrets.json', 'agent-launches.json', 'start-oks.json', 'levels.json', 'phone/**', 'git-private/**', 'harness.db*']) {
+    assert.ok(permissions.deny.includes(`Edit(/${path.join(h.home, 'data', file)})`), file);
+  }
 });

@@ -1,4 +1,4 @@
-import { officePaths } from '../core/paths';
+import { officeData } from '../core/paths';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
@@ -638,9 +638,9 @@ const DEFAULTS: HarnessConfig = {
 };
 
 function configPath(): string {
-  // The folder is the host's (src/core/paths.ts): Electron's userData in the
-  // app. No electron import here.
-  return join(officePaths().userData(), 'config.json');
+  // The folder is the host's (src/core/paths.ts): `data` in Electron's
+  // userData in the app. No electron import here.
+  return join(officeData(), 'config.json');
 }
 
 /** The saved file's modification time (to the nanosecond) and size, or null

@@ -122,7 +122,7 @@ require('node:fs').writeFileSync(process.env.HOME + '/shell', String(c.pid)); se
     await o.hook('pig', 'PreToolUse', { tool_name: 'Bash', tool_input: {} });
     const shell = Number(fs.readFileSync(o.at('shell'), 'utf8'));
     const there = () => { try { process.kill(shell, 0); return true; } catch { return false; } };
-    await o.until('its command to be noted', async () => fs.readFileSync(o.at('data', 'agent-commands.json'), 'utf8').includes(`"pid":${shell},`));
+    await o.until('its command to be noted', async () => fs.readFileSync(o.at('user', 'data', 'agent-commands.json'), 'utf8').includes(`"pid":${shell},`));
     await o.reaches('job-1', 'taken');
     await o.hook('pig', 'PostToolUse', { tool_name: 'Bash', tool_input: {}, tool_response: '' });
     await o.wake('colt');

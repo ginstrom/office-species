@@ -1,6 +1,7 @@
 import { app, dialog, type BrowserWindow, type WebContents } from 'electron';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { officePaths } from '../core/paths';
 import { nativeText } from '../shared/language';
 
 /**
@@ -164,10 +165,9 @@ export function logQuitPromptDecision(
   return ok;
 }
 
-/** Where the diagnostics land. Under userData because that is the only
- *  directory a packaged build reliably owns AND the user can be pointed at. */
+/** Where the diagnostics land: with the other logs, where the user can be pointed. */
 export function healthLogPath(): string {
-  return join(app.getPath('userData'), 'logs', 'renderer-health.log');
+  return join(officePaths().logs(), 'renderer-health.log');
 }
 
 /** Append one line of diagnostics. Best-effort in every sense: this runs on

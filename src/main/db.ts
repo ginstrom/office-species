@@ -9,7 +9,7 @@
  *
  * Lives in the Electron MAIN process (better-sqlite3 is native + synchronous);
  * the renderer reaches it over IPC. The DB file sits next to config.json under
- * officePaths().userData(). WAL mode so reads never block the single writer.
+ * officeData(). WAL mode so reads never block the single writer.
  *
  * Schema evolves via PRAGMA user_version migrations: an ordered array where
  * migration N runs when user_version < N+1, then bumps it. NEVER edit a shipped
@@ -18,7 +18,7 @@
  * they are deliberately NOT built in v1.
  */
 import Database from 'better-sqlite3';
-import { officePaths } from '../core/paths';
+import { officeData } from '../core/paths';
 import { join } from 'node:path';
 import { COMMAND_HISTORY_LIMIT } from '../shared/retention';
 
@@ -73,7 +73,7 @@ const MIGRATIONS: Array<(db: Database.Database) => void> = [
 export class PersistStore {
   private db: Database.Database | null = null;
 
-  /** @param dbPath  Override the DB location (tests). Defaults to userData/harness.db. */
+  /** @param dbPath  Override the DB location (tests). Defaults to harness.db in the data folder. */
   constructor(private dbPath?: string) {}
 
   /** Open (creating if needed) and migrate the DB. Idempotent — a second call is
@@ -81,7 +81,7 @@ export class PersistStore {
    *  callers should guard so a DB failure can't crash app startup. */
   open(): void {
     if (this.db) return;
-    const path = this.dbPath ?? join(officePaths().userData(), 'harness.db');
+    const path = this.dbPath ?? join(officeData(), 'harness.db');
     const db = new Database(path);
     db.pragma('journal_mode = WAL');
     db.pragma('synchronous = NORMAL');

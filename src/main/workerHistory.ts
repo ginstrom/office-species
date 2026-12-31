@@ -14,7 +14,7 @@
  * a half-written last line loses that line, not the file (shared/workerHistory.ts
  * `parseWorkerHistory` skips what does not parse; the test proves it).
  */
-import { officePaths } from '../core/paths';
+import { officeData } from '../core/paths';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -24,7 +24,7 @@ import {
 } from '../shared/workerHistory';
 
 function historyPath(): string {
-  return join(officePaths().userData(), 'worker-history.jsonl');
+  return join(officeData(), 'worker-history.jsonl');
 }
 
 function readAll(): WorkerHistoryEntry[] {

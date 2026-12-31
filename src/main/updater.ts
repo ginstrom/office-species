@@ -3,6 +3,7 @@ import type { WebContents } from 'electron';
 import { request as httpsRequest } from 'node:https';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { officeData, officePaths } from '../core/paths';
 import { readConfig } from './config';
 import { DEFAULT_DROP_HTML } from '../shared/releaseDrop';
 import { reduceStatus, isNewer, REPO, shouldShowReleaseDrop, type UpdateStatus } from '../shared/updateState';
@@ -22,7 +23,7 @@ import { reduceStatus, isNewer, REPO, shouldShowReleaseDrop, type UpdateStatus }
  * Settings → General) and on `app.isPackaged`, so dev runs never poll.
  *
  * Every failure is shown to the renderer AND appended to `updater.log` in
- * userData, so a check that stops working leaves a trace.
+ * the logs folder, so a check that stops working leaves a trace.
  */
 
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6h
@@ -42,13 +43,13 @@ let inflight: Promise<{ ok: boolean; error?: string }> | null = null;
 /** A redirect is logged once per run, not on every 6 hour check. */
 let redirectLogged = false;
 
-/** Append-only breadcrumb trail in userData. The whole point of this file's
+/** Append-only breadcrumb trail in the logs folder. The whole point of this file's
  *  existence is that the last failure left no trace anywhere. */
 function logLine(msg: string): void {
   const line = `[${new Date().toISOString()}] ${msg}\n`;
   console.log('[updater]', msg);
   try {
-    const dir = app.getPath('userData');
+    const dir = officePaths().logs();
     mkdirSync(dir, { recursive: true });
     appendFileSync(join(dir, 'updater.log'), line);
   } catch { /* logging must never take the app down */ }
@@ -325,7 +326,7 @@ export function initUpdateNotice(getWebContents: () => WebContents | null): void
   // fetch failing just means no page, never a broken boot.
   if (!previewPath) {
     try {
-      const stampFile = join(app.getPath('userData'), 'last-run-version');
+      const stampFile = join(officeData(), 'last-run-version');
       let previous: string | null = null;
       try { previous = readFileSync(stampFile, 'utf8').trim() || null; } catch { /* first run */ }
       const current = app.getVersion();
@@ -336,7 +337,7 @@ export function initUpdateNotice(getWebContents: () => WebContents | null): void
       let stamped = false;
       if (previous !== current) {
         try {
-          mkdirSync(app.getPath('userData'), { recursive: true });
+          mkdirSync(officeData(), { recursive: true });
           writeFileSync(stampFile, current + '\n', 'utf8');
           stamped = true;
         } catch (e) {
