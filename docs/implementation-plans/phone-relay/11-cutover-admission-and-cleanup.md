@@ -100,14 +100,11 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 **Deviation, decided by the user:** no upgrade migration. 0.2.0 starts afresh, and since #86 the app doesn't read 0.1.x's files. An old-format phone file in the current data folder only has to leave phone access off, without a crash or a leak.
 
 **Left, desktop half:**
-- The test for that old-format file. By reading, not yet tested: `start()` turns access off with `not-registered` when `keys.relay` is missing, but `keys.chain` (old certificate keys) stays in the sealed file.
-- Delete `addresses.ts`, `cert.ts`, `setupPage.ts`, `server.ts`, `src/shared/phone/trust*.ts`, `PhoneKeys.chain`, `newCode`/`tryCode` if nothing else uses them, both ports and `setupMs`, and the old locale keys.
-- `trust*.ts` also hold the steps `src/phone` shows (`alerts.ts`, `platform/*`, `screens/Settings.tsx`): keep the steps that aren't about certificates.
-- `cert.ts` is also used by `tools/phone-fixture/push.cjs` (which `phone-alerts` and `phone-app-alerts` tests need), `tools/phone-ios`, `tools/phone-android`, and the tests of S1, S2, the platforms and the alerts.
-- The first part of `phone-server.test.cjs` (up to line 475) tests sessions and pairing, not the server: keep what the relay path still has.
-- `@peculiar/*` and `reflect-metadata`: `package.json`, the lock file, `BUNDLED` in `electron.vite.config.ts`, `credits.ts`, `CreditsPage.tsx`, `phone-credits.test.cjs`.
+- The LAN `pair` message, and `newCode`/`tryCode` with it.
 - `out/phone` out of `electron-builder.yml` and `package-contents.test.cjs`, `build:phone` out of `build` and into CI as its own step.
-- `demo-phone.cjs`, `check-package.cjs` and `live-approval.cjs` through the relay stand-in, and a test that no local port is opened.
+- `demo-phone.cjs` and `live-approval.cjs` through the relay stand-in.
+- **Run `check-package.cjs` on a packaged app** (macOS and Linux). It was changed but only parsed, not run.
+- Docs still name the deleted files, tools and ports: `docs/phone.md`, `docs/phone-iphone.md`, `docs/architecture/phone.md` and the designs.
 
 **Done since: the push stand-in** (`tools/phone-fixture/push.cjs`) and `phone-alerts.test.cjs` use the fixed certificate in `tools/phone-fixture/loopback-cert.cjs`, not `cert.ts`. Checks: `phone-alerts`, `phone-app-alerts` and `phone-fixture` tests #2329 (102 pass). No legacy module is deleted yet.
 
@@ -127,11 +124,16 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 - Drop `ignore-certificate-errors` for the fixture's page. The push stand-in still has a certificate of its own.
 - Its part with the real app still uses the old address and code steps.
 
-**Notes for deleting the rest** (from reading; nothing below is done or tested):
-- `phone-server.test.cjs` up to line 475 drives `sessions.ts` without a server: move it to a file of its own. It signs in without an `authContext` (the old way); the relay always gives one, so the refused-signature and nonce tests need that way too.
+**Done since: the LAN and certificate code is gone.** The four modules in `src/main/phone`, `trust*.ts`, both ports and `setupMs`, `tools/phone-ios/s1`, `tools/phone-android/s2`, both `forged-check.cjs`, `@peculiar/*`, `reflect-metadata` and their credits, and the certificate and address words in all 11 languages.
+- The steps the phone still shows are in `src/phone/steps.ts`.
+- `check-package.cjs` checks that the app opens no port others can reach, with phone access off and with an old settings file that says on. It no longer looks at the phone app's files.
+- An old-format phone file leaves access off (`not-registered`). `devices.ts` drops every key but `push` and `relay` the first time it opens the sealed file, and `office.json` loses `address`, `port` and `own`. With access off in the old file, the sealed file isn't opened at start, so its old keys stay until something opens it.
+- An old paired phone stays in the list and takes one of the 5 places until it's removed.
+- Tests moved: the session and pairing rules are now `phone-sessions.test.cjs`. The limit on connections was proved over the local socket, and is now also proved over the relay in `phone-relay-client.test.cjs` (it fails without the check, #2362).
+- Tests dropped, with what they tested: certificates, TLS, addresses, ports, the setup page, serving the app's files, HTTP Host and Origin, raw sockets and pings, the iPhone profile, and the S1 and S2 trial tools. The relay tests already cover a removed phone, the 64 KB limit and the goodbye on stop.
+- Checks: typecheck #2367, check:locales #2360, check:licenses #2369, affected tests #2361 (311 pass) and #2368 (490 pass), build #2370.
+
+**Notes for the rest:**
+- `phone-sessions.test.cjs` signs in without an `authContext` (the old way); the relay always gives one, so the refused-signature and nonce tests need that way too.
 - `newCode`/`tryCode` are still used by the `pair` message in `sessions.ts` and `protocol.ts`, and by many tests (36 lines in `phone-devices.test.cjs` alone). The IPC call `phone:newCode` isn't one of them: it makes a relay invitation, and stays.
-- Steps to keep, by what `src/phone` returns: `ios.home`, `ios.open`, `ios.scan`, `ios.alerts`, `ios.alertsOff`, `ios.removeApp`, and `android.open`, `android.app`, `android.shortcut`, `android.alerts`, `android.alertsOff`, `android.removeApp`. The certificate ones are `download`, `install`, `trust`, `warning` and `removeTrust`. `App.tsx` also shows `native.phone.setup.title`, so that key stays; `setup.download`, `setup.fingerprint` and `setup.other` go, in all 11 languages.
-- Tests that go with `cert.ts`: `phone-cert`, `phone-ios-s1`, `phone-android-s2`, and the certificate parts of `phone-ios-platform`, `phone-android-platform`, `phone-protocol` and `phone-text`. The tools `phone-ios/s1`, `phone-android/s2` and both `forged-check.cjs` exist only for the certificates.
-- `check-package.cjs` loads `addresses.ts` and connects to a local port, and `packages.yml` and `release.cjs` run it. It breaks when `addresses.ts` goes, so change it in the same commit.
-- Drop `keys.chain` where `devices.ts` reads the file, and only once `server.ts` is gone, because that still keeps its certificate there.
 - `ci.yml` runs `demo-phone.cjs`, which needs `out/phone`: put the `build:phone` step before it when `build` stops making it.
