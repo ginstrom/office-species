@@ -1,0 +1,133 @@
+# Office Species relay
+
+A Cloudflare Worker with two SQLite Durable Object classes. It passes encrypted frames between a desktop and its phones.
+
+| Environment | Worker | Relay host | Phone web app origin |
+| --- | --- | --- | --- |
+| staging | `office-species-relay-staging` | `relay-staging.officespecies.com` | `https://phone-staging.officespecies.com` |
+| production | `office-species-relay` | `relay.officespecies.com` | `https://phone.officespecies.com` |
+
+## Deploy
+
+Run these in `relay/`. **Always pass `--env`.** Without it, wrangler uses the local-only settings at the top of `wrangler.toml`.
+
+The relay hosts are custom domains. The `officespecies.com` zone must be in the Cloudflare account you log in to.
+
+First staging:
+
+```sh
+npm ci
+npm run typecheck && npm test
+npx wrangler deploy --env staging
+npx wrangler secret put TICKET_SIGNING_KEY --env staging   # first time only
+curl https://relay-staging.officespecies.com/v1/health     # {"ok":true}
+npm run load:reconnect -- --origin https://relay-staging.officespecies.com
+```
+
+Then production, after staging works:
+
+```sh
+npx wrangler deploy --env production
+npx wrangler secret put TICKET_SIGNING_KEY --env production   # first time only
+curl https://relay.officespecies.com/v1/health
+```
+
+### Secrets
+
+There is one: `TICKET_SIGNING_KEY`. It signs tickets and hashes addresses.
+
+- At least 32 random characters. `openssl rand -base64 48` makes one.
+- Use a different one for staging and production.
+- Never commit it. Paste it when `secret put` asks.
+- Until it is set, nobody can register or connect. The health check still answers.
+- Changing it voids tickets already issued. Clients ask for new ones. Registrations and pairings stay.
+
+### Release the Worker and the desktop together
+
+The frame envelope between them is version `0x02`. A desktop and a Worker on different envelope versions can't talk. When the envelope changes, deploy the Worker and ship the desktop release at the same time.
+
+### A deploy drops every connection
+
+Desktops and phones reconnect by themselves.
+
+## Limits and launch
+
+Two vars in `wrangler.toml` can be raised. Change them under `[env.<name>.vars]`, then deploy that environment.
+
+| Var | Default | What it does |
+| --- | --- | --- |
+| `REGISTRATION_DAILY_LIMIT` | 200 | New desktops per UTC day, for everyone together. |
+| `DAILY_REQUEST_ALLOWANCE` | 100000 | The day's requests the warnings are measured against. |
+
+For a launch, raise `REGISTRATION_DAILY_LIMIT`.
+
+`DAILY_REQUEST_ALLOWANCE` does not change what Cloudflare allows. Raise it only if the account's plan allows more. Otherwise the warnings come too late.
+
+The other limits are in `src/admission.ts`:
+
+- 5 registrations an hour and 20 a day from one address. An IPv6 `/64` counts as one address. People behind one office or event network share this.
+- 20 desktop and 60 phone handshakes a minute per route.
+- 21 sockets per route.
+
+As the day's use goes up:
+
+- At 50%: a warning.
+- At 75%: a warning. Registration stops at a quarter of `REGISTRATION_DAILY_LIMIT`.
+- At 90%: a warning. Registration closes.
+
+Desktops already registered keep working.
+
+## Warnings
+
+The warnings are in the Worker's logs: Cloudflare dashboard, Workers & Pages, the Worker, Logs. Search for `budget_warning`.
+
+```json
+{"event":"budget_warning","percent":75,"workerRequests":75000,"objectRequests":41000}
+```
+
+Each is logged once per UTC day. **Nothing sends a message.** Someone has to look, above all during a launch.
+
+Cloudflare can email a usage notification, but that needs a paid plan.
+
+`wrangler tail` shows the same lines. It also shows request URLs, which contain route IDs. Prefer the dashboard.
+
+### What the Worker can't measure
+
+The counts are an estimate for this one Worker, from 1 request in 50.
+
+- **Account-wide use.** Staging, production and any other Worker may share the account's allowance. Each relay sees only itself.
+- **GB-seconds** of Durable Object time.
+
+Check both in the Cloudflare dashboard.
+
+## Kill switch
+
+It stops new registrations and new pairing. Paired phones and registered desktops keep working.
+
+Set `PAIRING_KILL_SWITCH = "true"` under `[env.<name>.vars]` in `wrangler.toml`, then deploy that environment. Set it back to `"false"` the same way.
+
+A change made only in the dashboard is lost at the next deploy.
+
+## Rollback
+
+```sh
+npx wrangler deployments list --env production
+npx wrangler rollback <version-id> --env production
+```
+
+- **A rollback can't cross a Durable Object class migration.** You can't go back to a version from before a `[[migrations]]` tag that has been deployed, such as `v2`, which added `AdmissionDO`. Fix forward instead.
+- A rollback does not undo stored data.
+- Don't roll back across an envelope version change. The released desktops would stop working.
+
+## Local
+
+```sh
+npm run dev:local        # stand-in relay, phone page and a desktop simulator
+npm run load:reconnect   # reconnect storm against the stand-in
+```
+
+The stand-in decides who gets in the same way the Worker does. It is not the Worker: it counts every request and keeps nothing.
+
+`load:reconnect` drops every desktop and phone at once and times their return. It also checks the caps, the warnings and the throttling. It exits non-zero if a check fails. Options: `--desktops`, `--phones`, `--deadline` (seconds).
+
+With `--origin` it runs against a deployed relay. That relay allows **5 registrations an hour per address**, so it uses 5 desktops and can run about once an hour. It counts against that day's limits. Use staging. It can't check the warnings there.
