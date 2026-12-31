@@ -163,6 +163,18 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
         </p>
       )}
 
+      {!state.floor && state.reset && (
+        <p role="status" data-phone-reset={state.reset} style={body}>{t(`settings.phone.resetResult.${state.reset}`)}</p>
+      )}
+
+      {!state.floor && state.pairingFailed && (
+        <p role="alert" data-phone-pairing-failed style={{ ...body, color: 'var(--cth-danger-700, #a4262c)' }}>
+          {state.pairingFailed.replaced.length > 0
+            ? t('settings.phone.pairingFailed.replaced', { names: new Intl.ListFormat(i18n.language).format(state.pairingFailed.replaced) })
+            : t('settings.phone.pairingFailed.alone')}
+        </p>
+      )}
+
       {!state.floor && on && (
         <p style={small} data-phone-relay-status={state.relayStatus}>
           {t(`settings.phone.relayStatus.${state.relayStatus}`)}

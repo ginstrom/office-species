@@ -37,7 +37,7 @@ import {
   RELAY_PROTOCOL_VERSION,
   type RelayFrame
 } from '../../shared/phone/relayProtocol';
-import { samePublicKey, type DeviceChange, type DeviceStore, type PhoneRelayConfig } from './devices';
+import { samePublicKey, type DeviceChange, type DeviceStore, type OwedReset, PhoneRelayConfig } from './devices';
 import type { ByeWhy, Connection, Link, Sessions } from './sessions';
 
 export type RelayStatus =
@@ -105,10 +105,11 @@ export interface RelayClient {
   createInvitation(lang: string): Promise<{ ok: true; url: string; until: number } | { ok: false; error: RelayClientError }>;
   cancelInvitation(): void;
   revokeChannel(channelId: string): Promise<boolean>;
-  reset(): Promise<{ ok: true } | { ok: false; error: RelayClientError }>;
   status(): RelayStatus;
   onStatus(cb: (status: RelayStatus) => void): () => void;
   onPairing(cb: () => void): () => void;
+  /** A phone the person let in never got its credentials, and is gone again. `replaced`: the names of the phones that went for it. */
+  onPairingFailed(cb: (replaced: string[]) => void): () => void;
 }
 
 const WS_OPEN = 1;
@@ -118,6 +119,8 @@ const DEFAULT_PONG_TIMEOUT_MS = 10_000;
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
 const BUFFER_LIMIT = 8 * 1024 * 1024;
 const REVOKE_RETRY_MS = 60_000;
+/** How long the relay has for an HTTP call, its body included, and to take up the desktop's connection. */
+const RELAY_DEADLINE_MS = 15_000;
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8', { fatal: true });
@@ -127,6 +130,24 @@ const RETRY_AFTER_MAX_MS = 3_600_000;
 /** The wait a `Retry-After` in seconds asks for, which is what our relay sends. */
 const retryAfterMs = (header: string | null | undefined): number =>
   (header && /^\d+$/.test(header) ? Math.min(RETRY_AFTER_MAX_MS, Number(header) * 1000) : 0);
+
+/** No answer by then is no answer: the person may be waiting for it. */
+const RESET_TIMEOUT_MS = 10_000;
+
+/** Tells the relay to end a route that is given up here. Done, too, when the relay has no such route for this token. */
+export async function postReset(fetchFn: typeof fetch, owed: OwedReset): Promise<{ done: true } | { done: false; waitMs: number }> {
+  try {
+    const res = await fetchFn(`${owed.relayOrigin}/v1/reset?route=${encodeURIComponent(owed.routeId)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${owed.desktopToken}` },
+      signal: AbortSignal.timeout(RESET_TIMEOUT_MS)
+    });
+    if (res.ok || res.status === 401 || res.status === 404) return { done: true };
+    return { done: false, waitMs: retryAfterMs(res.headers.get('Retry-After')) };
+  } catch {
+    return { done: false, waitMs: 0 };
+  }
+}
 
 /**
  * Compute jittered exponential backoff strictly bounded within [1s, 60s] (`R2`). The first waits spread up to
@@ -202,6 +223,13 @@ interface PendingPair {
   pairSession: NoiseSession;
 }
 
+/** A phone the person let in, until its credentials are sent. */
+interface UnfinishedPairing {
+  deviceId: string;
+  replaced: string[];
+  pairSession: NoiseSession;
+}
+
 export function createRelayClient(deps: RelayClientDeps): RelayClient {
   const { store, sessions } = deps;
   const fetchFn = deps.fetch ?? fetch;
@@ -224,6 +252,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   let retryTimer: unknown = null;
   let pingTimer: unknown = null;
   let pongTimer: unknown = null;
+  let upgradeTimer: unknown = null;
   let detachStore: (() => void) | null = null;
 
   let activeInvitation: { secret: Uint8Array; until: number } | null = null;
@@ -231,6 +260,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   let pairHs: NoiseHandshake | null = null;
   let pairHsTimer: unknown = null;
   let pendingPair: PendingPair | null = null;
+  const unfinished = new Set<UnfinishedPairing>();
 
   const channels = new Map<string, PhoneChannelState>();
   const deviceChannelMap = new Map<string, string>(); // device.id -> device.channelId
@@ -241,6 +271,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
   const statusListeners = new Set<(status: RelayStatus) => void>();
   const pairingListeners = new Set<() => void>();
+  const pairingFailedListeners = new Set<(replaced: string[]) => void>();
 
   function emitStatus(next: RelayStatus): void {
     if (currentStatus === next) return;
@@ -276,6 +307,30 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     if (pongTimer !== null) {
       cancelTimer(pongTimer);
       pongTimer = null;
+    }
+    clearUpgradeTimer();
+  }
+
+  function clearUpgradeTimer(): void {
+    if (upgradeTimer === null) return;
+    cancelTimer(upgradeTimer);
+    upgradeTimer = null;
+  }
+
+  /** What `call` gives within the deadline, or else `late`. A call given up goes on for nothing, so it must only answer, and change nothing. */
+  async function withinDeadline<T>(call: (signal: AbortSignal) => Promise<T>, late: T): Promise<T> {
+    const abort = new AbortController();
+    let timer: unknown;
+    const deadline = new Promise<T>((resolve) => {
+      timer = scheduleTimer(() => {
+        resolve(late);
+        abort.abort();
+      }, RELAY_DEADLINE_MS);
+    });
+    try {
+      return await Promise.race([call(abort.signal), deadline]);
+    } finally {
+      cancelTimer(timer);
     }
   }
 
@@ -324,10 +379,16 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection: pendingPair.connection, kind: 'data', payload: ct });
       } catch { /* ignore */ }
       pendingPair.pairSession.destroy();
+      // Nobody is there to be let in any more, so nobody may be confirmed.
+      store.decline(pendingPair.request);
       pendingPair = null;
       emitPairing();
     }
-    if (sendCloseFrame && pairConnection !== null) closeConnection(PAIR_CHANNEL_ID, pairConnection);
+    if (sendCloseFrame && pairConnection !== null) {
+      closeConnection(PAIR_CHANNEL_ID, pairConnection);
+      // The relay doesn't report a close that was asked for here.
+      pairConnection = null;
+    }
   }
 
   /** Closes this one connection, and never a newer one on the same channel. */
@@ -399,14 +460,19 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     } catch { /* ignore */ }
   }
 
-  async function mintTicket(
+  type Minted =
+    | { ok: true; ticket: string; expiresAt: number; renewalToken?: string }
+    | { ok: false; error: RelayClientError; terminal: boolean; waitMs?: number };
+
+  const mintTicket = (config: PhoneRelayConfig, role: 'desktop' | 'pair' | 'phone', channelId?: string): Promise<Minted> =>
+    withinDeadline<Minted>((signal) => askForTicket(signal, config, role, channelId), { ok: false, error: 'unavailable', terminal: false });
+
+  async function askForTicket(
+    signal: AbortSignal,
     config: PhoneRelayConfig,
     role: 'desktop' | 'pair' | 'phone',
     channelId?: string
-  ): Promise<
-    | { ok: true; ticket: string; expiresAt: number; renewalToken?: string }
-    | { ok: false; error: RelayClientError; terminal: boolean; waitMs?: number }
-  > {
+  ): Promise<Minted> {
     let res: Response;
     try {
       res = await fetchFn(`${config.relayOrigin}/v1/tickets`, {
@@ -419,7 +485,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
           routeId: config.routeId,
           role,
           ...(channelId ? { channelId } : {})
-        })
+        }),
+        signal
       });
     } catch {
       return { ok: false, error: 'unavailable', terminal: false };
@@ -457,19 +524,23 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   }
 
   async function postRevoke(config: PhoneRelayConfig, channelId: string): Promise<boolean> {
-    try {
-      const res = await fetchFn(
-        `${config.relayOrigin}/v1/channels/${encodeURIComponent(channelId)}/revoke?route=${encodeURIComponent(config.routeId)}`,
-        {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${config.desktopToken}` }
-        }
-      );
-      if (res.ok) store.revokeSent(config.routeId, channelId);
-      return res.ok;
-    } catch {
-      return false;
-    }
+    const done = await withinDeadline(async (signal) => {
+      try {
+        const res = await fetchFn(
+          `${config.relayOrigin}/v1/channels/${encodeURIComponent(channelId)}/revoke?route=${encodeURIComponent(config.routeId)}`,
+          {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${config.desktopToken}` },
+            signal
+          }
+        );
+        return res.ok;
+      } catch {
+        return false;
+      }
+    }, false);
+    if (done) store.revokeSent(config.routeId, channelId);
+    return done;
   }
 
   /** Tells the relay which phones are gone. What fails stays in the store, and `tick` tries again. */
@@ -545,6 +616,13 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     }
     socket = ws;
     let limited: { waitMs: number } | null = null;
+    upgradeTimer = scheduleTimer(() => {
+      upgradeTimer = null;
+      if (!running || mine !== generation) return;
+      log('[phone] relay did not take up the connection');
+      // Its `close` follows, which tries again.
+      forceCloseSocket();
+    }, RELAY_DEADLINE_MS);
 
     ws.on('unexpected-response', (_req, res) => {
       if (res.statusCode === 429 || res.statusCode === 503) limited = { waitMs: retryAfterMs(res.headers['retry-after']) };
@@ -554,7 +632,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     });
 
     ws.on('open', () => {
-      if (!running || mine !== generation) return;
+      if (!running || mine !== generation || socket !== ws) return;
+      clearUpgradeTimer();
       hasOpenedOnce = true;
       attempts = 0;
       emitStatus('connected');
@@ -1054,44 +1133,57 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       pendingPair = null;
       emitPairing();
 
+      const pairing: UnfinishedPairing = { deviceId: device.id, replaced: e.replaced ?? [], pairSession: confirmed.pairSession };
+      unfinished.add(pairing);
+      const mine = generation;
       const config = store.keys().relay;
-      if (!config) {
-        confirmed.pairSession.destroy();
-        closeConnection(PAIR_CHANNEL_ID, confirmed.connection);
-        return;
-      }
-
       // The relay counts phones it wasn't told are gone, and would refuse this one for them.
-      if (config.pendingRevokes) flushPendingRevokes();
+      if (config?.pendingRevokes) flushPendingRevokes();
       void enqueueChannelOp(async () => {
-        try {
-          const minted = await mintTicket(config, 'phone', device.channelId);
-          if (!minted.ok || !minted.renewalToken) {
-            try {
-              const failCt = confirmed.pairSession.encrypt(textEncoder.encode(JSON.stringify({ t: 'no', why: 'declined' })));
-              sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection: confirmed.connection, kind: 'data', payload: failCt });
-            } catch { /* ignore */ }
-            closeConnection(PAIR_CHANNEL_ID, confirmed.connection);
-            return;
+        if (!unfinished.has(pairing)) return;
+        const minted = config ? await mintTicket(config, 'phone', device.channelId) : null;
+        // Stopped meanwhile: it has failed already.
+        if (!unfinished.has(pairing)) return;
+        const here = mine === generation && pairConnection === confirmed.connection;
+        const send = (message: object): boolean => {
+          try {
+            const payload = confirmed.pairSession.encrypt(textEncoder.encode(JSON.stringify(message)));
+            return sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection: confirmed.connection, kind: 'data', payload });
+          } catch {
+            return false;
           }
-          const payload = textEncoder.encode(
-            JSON.stringify({
-              type: 'paired',
-              channelId: device.channelId,
-              phoneTicket: minted.ticket,
-              expiresAt: minted.expiresAt,
-              renewalToken: minted.renewalToken,
-              deviceId: device.id,
-              deviceName: device.name,
-              protocolVersion: RELAY_PROTOCOL_VERSION
-            })
-          );
-          const ct = confirmed.pairSession.encrypt(payload);
-          sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection: confirmed.connection, kind: 'data', payload: ct });
-        } finally {
+        };
+        if (here && minted?.ok && minted.renewalToken && send({
+          type: 'paired',
+          channelId: device.channelId,
+          phoneTicket: minted.ticket,
+          expiresAt: minted.expiresAt,
+          renewalToken: minted.renewalToken,
+          deviceId: device.id,
+          deviceName: device.name,
+          protocolVersion: RELAY_PROTOCOL_VERSION
+        })) {
+          unfinished.delete(pairing);
           confirmed.pairSession.destroy();
+          return;
         }
+        if (here) {
+          send({ t: 'no', why: 'declined' });
+          closeConnection(PAIR_CHANNEL_ID, confirmed.connection);
+        }
+        failPairing(pairing);
       });
+    }
+  }
+
+  /** The phone never got what it needs to come back, so it isn't kept. */
+  function failPairing(pairing: UnfinishedPairing): void {
+    unfinished.delete(pairing);
+    pairing.pairSession.destroy();
+    log('[phone] pairing failed');
+    if (store.get(pairing.deviceId)) store.remove(pairing.deviceId);
+    for (const cb of [...pairingFailedListeners]) {
+      try { cb(pairing.replaced); } catch { log('[phone] relay pairing listener failed'); }
     }
   }
 
@@ -1143,33 +1235,26 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       await readyNoise();
       const desktopKeys = generateStaticKeyPair();
 
-      let res: Response;
-      try {
-        res = await fetchFn(`${normalizedRelay}/v1/register`, { method: 'POST' });
-      } catch {
-        return { ok: false, error: 'unavailable' };
-      }
-
-      // Every limit says the same to the person, whatever its code: registration_*, pairing_disabled, or a newer one.
-      if (res.status === 429 || res.status === 503) return { ok: false, error: 'try-later' };
-      if (!res.ok) return { ok: false, error: 'unavailable' };
-
-      let body: { routeId?: unknown; desktopToken?: unknown };
-      try {
-        body = (await res.json()) as { routeId?: unknown; desktopToken?: unknown };
-      } catch {
-        return { ok: false, error: 'unavailable' };
-      }
-      if (typeof body.routeId !== 'string' || typeof body.desktopToken !== 'string') {
-        return { ok: false, error: 'unavailable' };
-      }
+      type Answer = { routeId: string; desktopToken: string } | { error: RelayClientError };
+      const answer = await withinDeadline<Answer>(async (signal) => {
+        try {
+          const res = await fetchFn(`${normalizedRelay}/v1/register`, { method: 'POST', signal });
+          // Every limit says the same to the person, whatever its code: registration_*, pairing_disabled, or a newer one.
+          if (res.status === 429 || res.status === 503) return { error: 'try-later' };
+          if (!res.ok) return { error: 'unavailable' };
+          const { routeId, desktopToken } = (await res.json()) as { routeId?: unknown; desktopToken?: unknown };
+          if (typeof routeId === 'string' && typeof desktopToken === 'string') return { routeId, desktopToken };
+        } catch { /* no answer, or none that can be read */ }
+        return { error: 'unavailable' };
+      }, { error: 'unavailable' });
+      if ('error' in answer) return { ok: false, error: answer.error };
 
       const config: PhoneRelayConfig = {
         version: 2,
-        routeId: body.routeId,
+        routeId: answer.routeId,
         desktopPublicKey: encodeBase64Url(desktopKeys.publicKey),
         desktopSecretKey: encodeBase64Url(desktopKeys.secretKey),
-        desktopToken: body.desktopToken,
+        desktopToken: answer.desktopToken,
         relayOrigin: normalizedRelay,
         pwaOrigin: normalizedPwa
       };
@@ -1203,6 +1288,10 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       forceCloseSocket();
       detachStore?.();
       detachStore = null;
+      for (const pairing of [...unfinished]) {
+        deviceChannelMap.delete(pairing.deviceId);
+        failPairing(pairing);
+      }
       emitStatus('off');
     },
 
@@ -1251,30 +1340,6 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
     revokeChannel,
 
-    async reset() {
-      const config = store.state() === 'ready' ? store.keys().relay : undefined;
-      if (config) {
-        let res: Response;
-        try {
-          res = await fetchFn(`${config.relayOrigin}/v1/reset?route=${encodeURIComponent(config.routeId)}`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${config.desktopToken}` }
-          });
-        } catch {
-          return { ok: false, error: 'unavailable' };
-        }
-        if (res.status === 429) return { ok: false, error: 'quota-exceeded' };
-        if (!res.ok && res.status !== 401 && res.status !== 404) {
-          return { ok: false, error: 'unavailable' };
-        }
-      }
-      revokeRetryAt = null;
-      await this.stop('off');
-      store.rotateRelay();
-      deviceChannelMap.clear();
-      return { ok: true };
-    },
-
     status: () => currentStatus,
 
     onStatus(cb) {
@@ -1285,6 +1350,11 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     onPairing(cb) {
       pairingListeners.add(cb);
       return () => { pairingListeners.delete(cb); };
+    },
+
+    onPairingFailed(cb) {
+      pairingFailedListeners.add(cb);
+      return () => { pairingFailedListeners.delete(cb); };
     }
   };
 }

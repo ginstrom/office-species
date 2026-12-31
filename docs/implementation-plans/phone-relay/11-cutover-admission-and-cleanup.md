@@ -282,3 +282,9 @@ Commits `fd95294` to `3f35410`. [relay/README.md](../../../relay/README.md) has 
 - Also fixed: a phone's command still being checked wrote `commands.jsonl` again in the same way. The command gate is now closed there too, and the command isn't run.
 - Phone access can be used again in the same run: the next use makes a new store, outbox and gate. Tested with a new pairing, whose phone and alerts are saved and which a late 410 for the old phone leaves alone.
 - Checks before the commit: red #2613 (6 failures), green #2614 (99 pass). The runs on the committed head are in the worker's report.
+
+**Done since: "Full reset" holds here at once, whatever the relay says.** Before, it stopped when the relay was offline or answered 429 or 500, and left every phone in.
+- Sessions end (the phones are told they were removed), then phones, keys and files go, and only then is the relay told, for 10 s at most. `RelayClient.reset()` is gone: `index.ts` does the local part, and `postReset` in `relayClient.ts` tells the relay.
+- A reset the relay hasn't had is kept in the sealed store beside the keys (`pendingResets`: origin, route, token). It is sent again a minute later, or when `Retry-After` says, and at the next start. An empty file `phone/reset-owed` makes that start open the keychain although access is off. It is dropped on success, 401 or 404.
+- `PhoneState.reset` is `done` or `untold`, each with its text in Settings (EN, JA). `forget()` deletes the folder first, then tries once from memory.
+- Checks: red #2688, green #2703. The runs on the committed head are in the worker's report.

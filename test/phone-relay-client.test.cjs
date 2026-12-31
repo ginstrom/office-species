@@ -16,7 +16,7 @@ const loadTs = require('./load-ts.cjs');
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
 const { createSessions } = loadTs('src/main/phone/sessions.ts');
-const { createRelayClient, computeJitteredBackoffMs } = loadTs('src/main/phone/relayClient.ts');
+const { createRelayClient, computeJitteredBackoffMs, postReset } = loadTs('src/main/phone/relayClient.ts');
 const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
 const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL } = loadTs('src/shared/phone/protocol.ts');
@@ -146,6 +146,7 @@ function createDesktopEnv(t, relay, over = {}) {
     statuses: [],
     messages: [],
     pairings: 0,
+    failed: [],
     sessionChanges: 0,
     n: 0,
     snapshot: over.snapshot ?? sampleSnapshot('en')
@@ -181,6 +182,7 @@ function createDesktopEnv(t, relay, over = {}) {
   });
   env.client.onStatus((st) => env.statuses.push(st));
   env.client.onPairing(() => env.pairings++);
+  env.client.onPairingFailed?.((replaced) => env.failed.push(replaced));
   t.after(() => env.client.stop('off'));
   return env;
 }
@@ -485,9 +487,13 @@ test('register, outbound WS auth without Origin/Cookie, status transitions, and 
   phone.connection.send({ t: 'command', id: 'cmd_secret_123', expires: Date.now() + 10_000, do: { a: 'tell-bear', text: 'super secret bear instruction' } });
   await until('command arrived', () => env.messages.length === 1);
 
-  // Reset clears relay route and rotates local store
-  const reset = await env.client.reset();
-  assert.deepEqual(reset, { ok: true });
+  // Reset clears relay route and rotates local store, then tells the relay
+  await env.client.stop('removed');
+  env.store.rotateRelay();
+  const [owed] = env.store.pendingResets();
+  assert.equal(owed.routeId, ok.config.routeId);
+  assert.deepEqual(await postReset(fetch, owed), { done: true });
+  assert.deepEqual(await postReset(fetch, owed), { done: true }, 'its token is void now');
   assert.equal(env.client.status(), 'off');
   assert.equal(env.store.list().length, 0);
   assert.equal(env.store.keys().relay, undefined);
@@ -606,6 +612,155 @@ for (const where of ['the ticket', 'the socket']) {
     assert.equal(tries, 2);
   });
 }
+
+const HTTP_DEADLINE_MS = 15_000;
+
+/** A fetch that can leave the calls to one path unanswered, or answered without the end of the body. */
+function stallingFetch() {
+  const box = { path: null, body: false, signals: [], finish: [] };
+  box.fetch = async (url, init) => {
+    if (!box.path || !new URL(url).pathname.endsWith(box.path)) return fetch(url, init);
+    box.signals.push(init.signal);
+    const res = await fetch(url, { ...init, signal: undefined });
+    const text = await res.text();
+    const late = new Promise((resolve) => { box.finish.push(resolve); });
+    if (!box.body) await late;
+    return new Response(new ReadableStream({
+      async start(c) {
+        await late;
+        c.enqueue(textEncoder.encode(text));
+        c.close();
+      }
+    }), { status: res.status });
+  };
+  return box;
+}
+
+for (const body of [false, true]) {
+  const how = body ? 'whose answer never ends' : 'that never answers';
+
+  test(`registering at a relay ${how} gives up after 15 s, and a late answer changes nothing`, async (t) => {
+    const relay = await startRelay(t);
+    const stall = Object.assign(stallingFetch(), { path: '/v1/register', body });
+    const env = createDesktopEnv(t, relay, { fetch: stall.fetch });
+    let result = null;
+    void env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN }).then((r) => { result = r; });
+    await until('under way', () => stall.finish.length === 1);
+    env.clock.advance(HTTP_DEADLINE_MS - 1);
+    await wait(30);
+    assert.equal(result, null);
+    env.clock.advance(1);
+    await until('given up', () => result);
+    assert.deepEqual(result, { ok: false, error: 'unavailable' });
+    assert.equal(stall.signals[0].aborted, true);
+    stall.finish[0]();
+    await wait(30);
+    assert.equal(env.store.keys().relay, undefined);
+    assert.deepEqual(env.clock.waits(), []);
+  });
+
+  test(`a ticket from a relay ${how} is given up after 15 s, and asked for again`, async (t) => {
+    const relay = await startRelay(t);
+    const box = holdableSocket();
+    const stall = Object.assign(stallingFetch(), { body });
+    const env = createDesktopEnv(t, relay, { fetch: stall.fetch, clientDeps: { connectSocket: box.connectSocket } });
+    await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+    stall.path = '/v1/tickets';
+    void env.client.start();
+    await until('under way', () => stall.finish.length === 1);
+    env.clock.advance(HTTP_DEADLINE_MS);
+    await until('given up', () => env.client.status() === 'unavailable');
+    assert.equal(stall.signals[0].aborted, true);
+    assert.deepEqual(env.clock.waits(), [3000]);
+    stall.finish[0]();
+    await wait(30);
+    assert.equal(box.sockets, 0);
+
+    stall.path = null;
+    env.clock.advance(3000);
+    await until('connected', () => env.client.status() === 'connected');
+    assert.equal(box.sockets, 1);
+    assert.deepEqual(env.clock.waits(), [], 'an answer in time leaves no timer');
+  });
+}
+
+test('a revoke the relay never answers is given up after 15 s, and stays owed', async (t) => {
+  const relay = await startRelay(t);
+  const stall = stallingFetch();
+  const env = createDesktopEnv(t, relay, { fetch: stall.fetch });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  const { device } = await pairPhoneEndToEnd(t, relay, env, 'Lost Phone');
+  stall.path = '/revoke';
+  env.store.remove(device.id);
+  await until('under way', () => stall.finish.length === 1);
+  env.clock.advance(HTTP_DEADLINE_MS);
+  await until('given up', () => stall.signals[0].aborted);
+  stall.finish[0]();
+  await wait(30);
+  assert.deepEqual(env.store.keys().relay.pendingRevokes, [device.channelId]);
+
+  stall.path = null;
+  env.clock.advance(60_000);
+  env.client.tick();
+  await until('the relay has it', () => env.store.keys().relay.pendingRevokes === undefined);
+});
+
+test('a new phone whose ticket never comes is gone again after 15 s', async (t) => {
+  const relay = await startRelay(t);
+  const stall = stallingFetch();
+  const env = createDesktopEnv(t, relay, { fetch: stall.fetch });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  const { phone, waiting } = await phoneAsking(t, relay, env);
+  stall.path = '/v1/tickets';
+  env.store.confirm(waiting.request, 'New Phone');
+  await until('under way', () => stall.finish.length === 1);
+  env.clock.advance(HTTP_DEADLINE_MS);
+  await until('the person is told', () => env.failed.length === 1);
+  assert.deepEqual(env.store.list(), []);
+  await until('the phone is told', () => phone.view().pairing?.step === 'failed');
+  stall.finish[0]();
+  await wait(30);
+  assert.equal(await phone.storage.load(), null);
+  assert.equal(env.failed.length, 1);
+});
+
+test('a connection the relay never takes up is given up after 15 s, and tried again', async (t) => {
+  const relay = await startRelay(t);
+  const net = require('node:net');
+  const sockets = new Set();
+  const silent = net.createServer((s) => { sockets.add(s); s.resume(); s.on('error', () => {}); s.on('close', () => sockets.delete(s)); });
+  await new Promise((done) => silent.listen(0, '127.0.0.1', done));
+  t.after(() => { for (const s of sockets) s.destroy(); silent.close(); });
+  let hang = true;
+  let tries = 0;
+  const env = createDesktopEnv(t, relay, { clientDeps: { connectSocket: (url, headers) => {
+    tries++;
+    const ws = new WebSocket(hang ? `ws://127.0.0.1:${silent.address().port}` : url, { headers, autoPong: false });
+    ws.binaryType = 'arraybuffer';
+    return ws;
+  } } });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('the relay is asked', () => sockets.size === 1);
+  assert.deepEqual(env.clock.waits(), [HTTP_DEADLINE_MS]);
+  env.clock.advance(HTTP_DEADLINE_MS);
+  await until('given up', () => env.client.status() === 'unavailable');
+  assert.deepEqual(env.clock.waits(), [3000]);
+
+  env.clock.advance(3000);
+  await until('asked again', () => tries === 2 && sockets.size === 1);
+  await env.client.stop('sleep');
+  assert.deepEqual(env.clock.waits(), [], 'stop() leaves no timer');
+
+  hang = false;
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  assert.deepEqual(env.clock.waits(), [], 'nor does a connection');
+});
 
 /** The one timer of a connected phone: when to ask whether a quiet desktop is still there. */
 const QUIET_MS = 60_000;
@@ -784,7 +939,61 @@ test('a session that ends late does not close the phone\'s next connection', asy
   assert.equal(phone.sockets.length, before);
 });
 
-test('credentials minted for one pairing connection never reach the next one', async (t) => {
+/** The desktop's own socket: `deliver` hands the client a frame as if the relay had sent it. */
+function tappedSocket() {
+  const box = { ws: null, deliver: null, broken: false };
+  box.connectSocket = (url, headers) => {
+    const ws = new WebSocket(url, { headers, autoPong: false });
+    ws.binaryType = 'arraybuffer';
+    const send = ws.send.bind(ws);
+    ws.send = (data) => {
+      if (box.broken) throw new Error('broken');
+      send(data);
+    };
+    box.ws = ws;
+    box.deliver = (frame) => ws.emit('message', relayProto.encodeRelayFrame(frame), true);
+    return ws;
+  };
+  return box;
+}
+
+/** A phone that has done its handshake and waits for the person's yes. */
+async function phoneAsking(t, relay, env) {
+  const inv = await env.client.createInvitation('en');
+  assert.equal(inv.ok, true, JSON.stringify(inv));
+  const phone = createPhoneHarness(t, relay.relayOrigin);
+  await phone.connection.start({ invitation: captureAndStripInvitation(inv.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  phone.connection.confirmConnect();
+  return { phone, waiting: await until('waiting candidate', () => env.store.waiting()) };
+}
+
+for (const [what, drop] of [
+  ['another phone opens the pairing connection', (box) => box.deliver({ channelId: relayProto.PAIR_CHANNEL_ID, connection: 4_000_000, kind: 'open' })],
+  ['the desktop\'s connection drops', (box) => box.ws.terminate()]
+]) {
+  test(`when ${what}, the request goes, and confirming it then adds and replaces nothing`, async (t) => {
+    const relay = await startRelay(t);
+    const box = tappedSocket();
+    const env = createDesktopEnv(t, relay, { clientDeps: { connectSocket: box.connectSocket } });
+    await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+    await env.client.start();
+    await until('connected', () => env.client.status() === 'connected');
+    const { device: old } = await pairPhoneEndToEnd(t, relay, env, 'Old Phone');
+    const { waiting } = await phoneAsking(t, relay, env);
+
+    const seen = [];
+    env.client.onPairing(() => {
+      seen.push([env.store.waiting(), env.store.confirm(waiting.request, 'Ghost', { replaceId: old.id })]);
+    });
+    drop(box);
+    await until('the windows are told', () => seen.length > 0);
+    assert.deepEqual(seen[0], [null, null]);
+    assert.deepEqual(env.store.list().map((d) => d.id), [old.id]);
+    assert.equal(env.store.keys().relay.pendingRevokes, undefined);
+  });
+}
+
+test('credentials minted for one pairing connection never reach the next one, and that pairing has failed', async (t) => {
   const relay = await startRelay(t);
   const mal = await startMaliciousRelayProxy(t, relay);
   let release = null;
@@ -807,6 +1016,7 @@ test('credentials minted for one pairing connection never reach the next one', a
   const waiting = await until('waiting candidate', () => env.store.waiting());
   env.store.confirm(waiting.request, 'First Phone');
   await until('mint under way', () => release);
+  assert.equal(env.store.list().length, 1);
 
   const first = mal.connectionOf(relayProto.PAIR_CHANNEL_ID);
   const second = new WebSocket(
@@ -820,10 +1030,74 @@ test('credentials minted for one pairing connection never reach the next one', a
   await until('second pairing connection', () => mal.connectionOf(relayProto.PAIR_CHANNEL_ID) !== first);
   const sent = mal.wireLog.length;
   release();
-  const late = await until('credentials sent', () => mal.wireLog.slice(sent).find((w) => w.dir === 'd-raw' && w.frame?.channelId === relayProto.PAIR_CHANNEL_ID && w.frame.kind === 'data'));
-  assert.equal(late.frame.connection, first);
+  await until('the pairing has failed', () => env.failed.length > 0);
   await wait(50);
+  assert.equal(mal.wireLog.slice(sent).some((w) => w.dir === 'd-raw' && w.frame?.channelId === relayProto.PAIR_CHANNEL_ID && w.frame.kind === 'data'), false);
   assert.deepEqual(received, []);
+  assert.deepEqual(env.failed, [[]]);
+  assert.deepEqual(env.store.list(), []);
+});
+
+for (const { what, answer, before, asked } of [
+  { what: 'the relay gives it no ticket', answer: () => new Response('{}', { status: 503 }) },
+  { what: 'its ticket can\'t be renewed', answer: () => Response.json({ ticket: 'ticket', expiresAt: 1 }, { status: 201 }) },
+  { what: 'the desktop connects again meanwhile', before: async (env) => {
+    env.client.reconnectNow();
+    await until('connected again', () => env.statuses.at(-1) === 'connected' && env.statuses.at(-2) === 'reconnecting');
+  } },
+  { what: 'its credentials can\'t be sent', before: (env, box) => { box.broken = true; } },
+  { what: 'the person asks for a new code meanwhile', before: (env) => env.client.createInvitation('en') },
+  { what: 'the desktop stops meanwhile', asked: 'stop', before: (env) => env.client.stop('quit') }
+]) {
+  test(`a new phone is gone again when ${what}, and the person is told which phone went for it`, async (t) => {
+    const relay = await startRelay(t);
+    const box = tappedSocket();
+    let hold = false;
+    let release = null;
+    const env = createDesktopEnv(t, relay, {
+      clientDeps: { connectSocket: box.connectSocket },
+      fetch: async (url, init) => {
+        if (!hold || !String(url).endsWith('/v1/tickets') || JSON.parse(init.body).role !== 'phone') return fetch(url, init);
+        await new Promise((resolve) => { release = resolve; });
+        return answer ? answer() : fetch(url, init);
+      }
+    });
+    await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+    await env.client.start();
+    await until('connected', () => env.client.status() === 'connected');
+    const { device: old } = await pairPhoneEndToEnd(t, relay, env, 'Old Phone');
+    const { phone, waiting } = await phoneAsking(t, relay, env);
+    hold = true;
+    const device = env.store.confirm(waiting.request, 'New Phone', { replaceId: old.id });
+    await until('the mint is under way', () => release);
+    assert.deepEqual(env.store.list().map((d) => d.id), [device.id]);
+
+    const stopping = before?.(env, box);
+    if (asked === 'stop') {
+      // Nothing waits for more than this when the app quits.
+      assert.deepEqual(env.store.list(), []);
+      assert.ok(env.store.keys().relay.pendingRevokes.includes(device.channelId));
+    }
+    await stopping;
+    release();
+    await until('the person is told', () => env.failed.length > 0);
+    await wait(50);
+    assert.deepEqual(env.failed, [['Old Phone']]);
+    assert.deepEqual(env.store.list(), []);
+    assert.equal(await phone.storage.load(), null, 'the phone has nothing to come back with');
+  });
+}
+
+test('a phone that has its credentials stays when the desktop stops', async (t) => {
+  const relay = await startRelay(t);
+  const env = createDesktopEnv(t, relay);
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  const { device } = await pairPhoneEndToEnd(t, relay, env, 'Kept Phone');
+  await env.client.stop('quit');
+  assert.deepEqual(env.store.list().map((d) => d.id), [device.id]);
+  assert.deepEqual(env.failed, []);
 });
 
 test('a desktop that keeps closing the phone\'s channel gets one immediate retry, then backoff', async (t) => {
