@@ -1178,6 +1178,148 @@ test('pairing decline, cancelInvitation, stop(sleep), pong timeout, and BUFFER_L
   await until('reconnecting after pong timeout', () => mockEnv.client.status() === 'reconnecting');
 });
 
+/** The desktop's socket, whose incoming frames can be kept back and handed over later, even after it closed. */
+function holdableSocket() {
+  const held = [];
+  const box = { sent: 0, sockets: 0, holdFrom: () => false, held, release: () => { for (const go of held) go(); } };
+  box.connectSocket = (url, headers) => {
+    const ws = new WebSocket(url, { headers, autoPong: false });
+    ws.binaryType = 'arraybuffer';
+    box.sockets++;
+    return {
+      get readyState() { return ws.readyState; },
+      get bufferedAmount() { return ws.bufferedAmount; },
+      send: (data) => { box.sent++; ws.send(data); },
+      close: (code, reason) => ws.close(code, reason),
+      terminate: () => ws.terminate(),
+      on: (event, cb) => ws.on(event, event !== 'message' ? cb : (data, isBinary) => {
+        const frame = isBinary && relayProto.decodeRelayFrame(new Uint8Array(data));
+        // Once one is kept back, so is everything after it.
+        if (held.length || (frame && box.holdFrom(frame))) held.push(() => cb(data, isBinary));
+        else cb(data, isBinary);
+      })
+    };
+  };
+  return box;
+}
+
+for (const { what, pairing, kind, nth } of [
+  { what: 'a paired phone that just connected', kind: 'open', nth: 1 },
+  { what: 'a paired phone in its handshake', kind: 'data', nth: 1 },
+  { what: 'a paired phone about to sign in', kind: 'data', nth: 2 },
+  { what: 'a new phone that just connected', pairing: true, kind: 'open', nth: 1 },
+  { what: 'a new phone in its pairing handshake', pairing: true, kind: 'data', nth: 1 }
+]) {
+  test(`once stop() has begun, ${what} does not get in`, async (t) => {
+    const relay = await startRelay(t);
+    const box = holdableSocket();
+    const env = createDesktopEnv(t, relay, { clientDeps: { connectSocket: box.connectSocket } });
+    await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+    await env.client.start();
+    await until('connected', () => env.client.status() === 'connected');
+
+    // Counted from the phone's next connection: its old one may still be talking.
+    let opened = false;
+    let seen = 0;
+    const holdFrom = (channelId) => {
+      box.holdFrom = (frame) => {
+        if (frame.channelId !== channelId) return false;
+        opened ||= frame.kind === 'open';
+        return opened && frame.kind === kind && ++seen === nth;
+      };
+    };
+    if (pairing) {
+      const inv = await env.client.createInvitation('en');
+      const phone = createPhoneHarness(t, relay.relayOrigin);
+      holdFrom(relayProto.PAIR_CHANNEL_ID);
+      await phone.connection.start({ invitation: captureAndStripInvitation(inv.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+      phone.connection.confirmConnect();
+    } else {
+      const { phone, device } = await pairPhoneEndToEnd(t, relay, env);
+      phone.connection.front(false);
+      holdFrom(device.channelId);
+      phone.connection.front(true);
+    }
+    await until('the phone\'s frame is kept back', () => box.held.length > 0);
+    if (!pairing) await until('the old session is over', () => env.sessions.list().length === 0);
+
+    let connects = 0;
+    const { connect, end } = env.sessions;
+    env.sessions.connect = (...args) => { connects++; return connect(...args); };
+    const welcomes = env.n;
+    const nobodyIn = () => {
+      const sent = box.sent;
+      box.release();
+      assert.equal(box.sent, sent, 'the phone gets no answer');
+      assert.equal(connects, 0, 'no handshake completes');
+      assert.equal(env.n, welcomes, 'nobody is shown the office');
+      assert.equal(env.sessions.list().length, 0);
+      assert.equal(env.store.waiting(), null);
+    };
+    // While stop() is saying goodbye the socket is still open.
+    let during = 0;
+    env.sessions.end = (why) => { during++; nobodyIn(); end(why); };
+    const stopped = env.client.stop('off');
+    env.sessions.end = end;
+    assert.equal(during, 1);
+    nobodyIn();
+    await stopped;
+    nobodyIn();
+    assert.equal(env.client.status(), 'off');
+  });
+}
+
+test('a ticket that arrives after stop() has begun connects nobody', async (t) => {
+  const relay = await startRelay(t);
+  const box = holdableSocket();
+  let slow = 'desktop';
+  let release = null;
+  let answered = 0;
+  const env = createDesktopEnv(t, relay, {
+    clientDeps: { connectSocket: box.connectSocket },
+    fetch: async (url, init) => {
+      const wanted = String(url).endsWith('/v1/tickets') && JSON.parse(init.body).role === slow;
+      if (wanted) await new Promise((resolve) => { release = resolve; });
+      const res = await fetch(url, init);
+      if (wanted) answered++;
+      return res;
+    }
+  });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+
+  // The desktop's own ticket.
+  const starting = env.client.start();
+  await until('the desktop asks for its ticket', () => release);
+  await env.client.stop('sleep');
+  release();
+  await starting;
+  assert.equal(answered, 1);
+  assert.equal(box.sockets, 0);
+  assert.equal(env.client.status(), 'off');
+
+  // The ticket of a phone the person just let in.
+  slow = 'phone';
+  release = null;
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+  const inv = await env.client.createInvitation('en');
+  const phone = createPhoneHarness(t, relay.relayOrigin);
+  await phone.connection.start({ invitation: captureAndStripInvitation(inv.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  phone.connection.confirmConnect();
+  const waiting = await until('waiting candidate', () => env.store.waiting());
+  env.store.confirm(waiting.request, 'Late Phone');
+  await until('the phone\'s ticket is asked for', () => release);
+  await env.client.stop('off');
+  const { sent } = box;
+  release();
+  await until('the ticket arrives', () => answered === 2);
+  await wait(50);
+  assert.equal(box.sent, sent);
+  assert.equal(box.sockets, 1);
+  assert.equal(env.sessions.list().length, 0);
+  assert.equal((await phone.storage.load()), null, 'the phone has nothing to come back with');
+});
+
 test('decoded payload size limit (64 KB + 1) and invalid inner JSON drop the channel before dispatch', async (t) => {
   const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
