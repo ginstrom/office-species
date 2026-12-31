@@ -155,6 +155,8 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
     dropBeforeWelcome: false,
     /** Gone without closing its socket: it takes nothing in and says nothing. */
     vanished: false,
+    /** Hears the phone, and its answers get lost. */
+    unheard: false,
     tamperExpected: false,
     tampered: 0,
     ws: null,
@@ -378,7 +380,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
         if (!m) return;
         peer.receivedFromPhone.push(m);
         // As the real desktop does for any alert ID (takeAlertMessage in alerts.ts).
-        if (m.t === 'opened') peer.sendInner(chId, { t: 'open', alert: m.alert });
+        if (m.t === 'opened' && !peer.unheard) peer.sendInner(chId, { t: 'open', alert: m.alert });
         if (m.t === 'auth') {
           peer.sendInner(chId, {
             t: 'welcome',
@@ -653,10 +655,10 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
 // ── A desktop that vanishes without closing ──────────────────────────────────
 
 /** A connected phone with something to decide, and what it has sent since `front`. */
-async function watching(t) {
+async function watching(t, options) {
   const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   const peer = await startDesktopPeer(t, relay);
-  const p = createPhoneHarness(t, relay);
+  const p = createPhoneHarness(t, relay, options);
   await p.connection.start({ invitation: (await peer.createInvitation()).parsed });
   p.connection.confirmConnect();
   await linked(p, 'connected');
@@ -776,6 +778,120 @@ test('a check under way when the phone is hidden is dropped', async (t) => {
   assert.equal(p.view().link, 'connected');
   assert.deepEqual(p.clock.waits(), []);
 });
+
+test('a phone that froze after its check asks once more, and an answer to that keeps the connection', async (t) => {
+  const { peer, p, sent } = await watching(t);
+  peer.unheard = true;
+  p.clock.advance(60_000);
+  await until('the check', () => sent().length === 1);
+  peer.unheard = false;
+  p.clock.advance(600_000);
+  assert.equal(p.view().link, 'connected');
+  await answered(p);
+  assert.deepEqual(sent().map((m) => m.t), ['opened', 'opened']);
+  p.clock.advance(59_999);
+  await wait(50);
+  assert.equal(p.view().link, 'connected');
+  assert.equal(sent().length, 2, 'then a quiet minute again');
+  assert.equal(p.sockets.length, 2, 'pairing, and one connection');
+});
+
+test('a phone that froze after its check gives up at a second silence, however long that was', async (t) => {
+  for (const silence of [10_000, 600_000]) {
+    const { peer, p } = await watching(t);
+    peer.vanished = true;
+    p.clock.advance(60_000);
+    p.clock.advance(15_001);
+    assert.equal(p.view().link, 'connected');
+    p.clock.advance(9_999);
+    assert.equal(p.view().link, 'connected');
+    p.clock.advance(silence - 9_999);
+    assert.equal(p.view().link, 'desktop-unavailable');
+  }
+});
+
+test('a check timer that is only a little late is not a freeze', async (t) => {
+  const { peer, p } = await watching(t);
+  peer.vanished = true;
+  p.clock.advance(60_000);
+  p.clock.advance(15_000);
+  assert.equal(p.view().link, 'desktop-unavailable');
+});
+
+// ── A storage write that stalls ──────────────────────────────────────────────
+
+/** Storage whose writes of the view wait to be let through, once `stall` is set. */
+function stallingStorage() {
+  const storage = memoryStorage();
+  const { keep } = storage;
+  const held = [];
+  return Object.assign(storage, {
+    stall: false, held, asked: 0, running: 0, most: 0,
+    async keep(deviceId, view) {
+      this.asked++;
+      this.most = Math.max(this.most, ++this.running);
+      try {
+        if (this.stall) await new Promise((resolve, reject) => held.push({ resolve, reject }));
+        await keep.call(this, deviceId, view);
+      } finally {
+        this.running--;
+      }
+    }
+  });
+}
+
+/** A connected phone with one write that stalls and, behind it, newer views than that one has. */
+async function stalled(t) {
+  const storage = stallingStorage();
+  const env = await watching(t, { storage });
+  const people = (n) => env.peer.sendInner(env.channelId, { t: 'update', n: ++env.peer.n, change: { needs: [], people: n } });
+  await until('the first view is kept', () => storage.peek().view && storage.running === 0);
+  storage.stall = true;
+  storage.asked = 0;
+  for (const n of [1, 2, 3]) people(n);
+  await until('the last update is shown', () => env.p.view().snapshot.people === 3);
+  assert.equal(storage.asked, 1);
+  return { ...env, storage, people };
+}
+
+test('a stalled write holds nothing up: updates show in order, checks are answered, the latest view is written', async (t) => {
+  const { p, storage, people, sent } = await stalled(t);
+  p.clock.advance(60_000);
+  await answered(p);
+  p.clock.advance(10_000);
+  assert.equal(p.view().link, 'connected');
+  assert.equal(sent().filter((m) => m.t === 'opened').length, 1);
+  people(4);
+  await until('the next update', () => p.view().snapshot.people === 4);
+
+  storage.stall = false;
+  storage.held[0].resolve();
+  await until('the latest view is kept', () => storage.peek().view.snapshot.people === 4);
+  assert.deepEqual([storage.asked, storage.most], [2, 1], 'the views between are not written, and never two at once');
+});
+
+for (const [what, go] of [
+  ['forgotten', async ({ p }) => { await p.connection.forget(); }],
+  ['removed', async ({ p, peer, channelId }) => {
+    peer.sendInner(channelId, { t: 'bye', why: 'removed' });
+    await linked(p, 'removed');
+  }]
+]) {
+  test(`a phone ${what} during a stalled write leaves no view, whether the write then ends well or not`, async (t) => {
+    for (const end of ['resolve', 'reject']) {
+      const env = await stalled(t);
+      const { p, storage } = env;
+      await go(env);
+      storage.stall = false;
+      storage.held[0][end](new Error('refused'));
+      await until('the write is over', () => storage.running === 0);
+      await wait(20);
+      assert.equal(storage.asked, 1, 'the waiting view is dropped');
+      assert.deepEqual(storage.peek(), { pairing: null, view: null, open: null });
+      assert.deepEqual([p.view().device, p.view().snapshot, p.view().storage], [null, null, 'ok']);
+    }
+  });
+}
 
 test('jittered backoff stays within 1s..60s and foreground/online reconnects immediately', async (t) => {
   for (let attempt = 0; attempt < 15; attempt++) {

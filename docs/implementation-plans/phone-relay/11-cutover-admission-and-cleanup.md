@@ -187,6 +187,9 @@ Covers `R3` (public admission controls: per-IP registration rate limits, strict 
 - `phone.forget()` always deletes the whole phone folder, so files that "Full reset" set aside go too. This replaces "no later reset deletes it" above: another "Full reset" still keeps them, the app's own reset doesn't. Checks: red #2550, green #2552.
 - "Full reset" of files the system won't open asks its own question (`resetAskUnreadable`, EN and JA). Checks: red #2553, green #2555, check:locales #2556.
 
-**Left from the same review, not started:**
-- `connection.ts`: a false "can't reach" when the phone froze after its check, or when a storage write stalls. The frozen case needs one more check when far more than 10 s passed. For storage, `receive` should stop awaiting `keep()`: write the latest view on its own, one write at a time, and drop a waiting write when the phone is forgotten or removed.
-- `index.ts`: the `unreadable` error stays after the permissions are corrected. A small retry looks possible: on `phone:state`, when access is on, the error is `unreadable` and the store is no longer so, run the part of `start()` after `readOfficeFile` through `serial`, without waiting for it, then `push()`. `startRelay` should clear the error too, since `resume` reaches it.
+**Done since: the other two review findings.**
+- `index.ts`: `phone:state` (phone settings opened, or the phone button pressed) opens the store and starts the relay when `unreadable` or `no-sealing` no longer holds. The answer doesn't wait for it, one runs at a time, and none with access off. Turning access off and on already did this, and now has a test. The retry asks the keychain only after `phone:state` itself found it open, never on a timer.
+- Also there: `resume` sets the error when the store can't be opened on waking. Before, it said nothing, so nothing could be retried.
+- `connection.ts`: when more than 15 s really passed at the end of the 10 s wait, the phone asks once more. A second silence is a lost connection.
+- `connection.ts`: `receive` no longer waits for the view to be saved. One write runs at a time, only the latest view waits, and a forgotten or removed phone's is dropped. For a write already running, `PhoneStorage.keep` saves only for the phone still paired; its end no longer changes `storage` for a phone that is gone.
+- Checks: `index.ts` red #2561, green #2568; `connection.ts` red #2579, green #2578; typecheck of `index.ts` #2564. The runs on the committed head are in the worker's report.

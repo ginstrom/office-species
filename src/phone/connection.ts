@@ -56,6 +56,8 @@ const HANDSHAKE_TIMEOUT_MS = 15_000;
 const QUIET_MS = 60_000;
 /** Nothing at all for this long after asking: it isn't. */
 const ANSWER_MS = 10_000;
+/** The wait for an answer really took longer than this: the phone was frozen, and its silence says nothing. */
+const FROZEN_MS = 15_000;
 /**
  * The alert ID the question goes by. The desktop answers `opened` for any ID, and for one it never gave out
  * it only says it back: nothing is recorded, and it doesn't count as the person being there, as `front` does.
@@ -273,6 +275,9 @@ export class PhoneConnection {
   private visible = true;
   private tapped: string | null = null;
   private inbox: Promise<unknown> = Promise.resolve();
+  /** The latest view, waiting for the write before it. */
+  private unkept: { deviceId: string; view: SavedView } | null = null;
+  private keeping = false;
 
   constructor(private deps: ConnectionDeps) {}
 
@@ -869,12 +874,17 @@ export class PhoneConnection {
   private watch(): void {
     this.stopWatching();
     if (!this.visible || this.state.link !== 'connected') return;
+    this.quietTimer = this.deps.clock.setTimeout(() => this.askStillThere(true), QUIET_MS);
+  }
+
+  /** `again`: a phone that was frozen while it waited may ask once more. */
+  private askStillThere(again: boolean): void {
+    const askedAt = this.deps.clock.now();
     this.quietTimer = this.deps.clock.setTimeout(() => {
-      this.quietTimer = this.deps.clock.setTimeout(() => {
-        this.lost(this.isOffline() ? 'offline' : 'desktop-unavailable');
-      }, ANSWER_MS);
-      this.say({ t: 'opened', alert: STILL_THERE });
-    }, QUIET_MS);
+      if (again && this.deps.clock.now() - askedAt > FROZEN_MS) this.askStillThere(false);
+      else this.lost(this.isOffline() ? 'offline' : 'desktop-unavailable');
+    }, ANSWER_MS);
+    this.say({ t: 'opened', alert: STILL_THERE });
   }
 
   private lost(reason: Exclude<Link, 'idle' | 'connecting' | 'connected' | 'replaced' | 'removed' | 'outdated'>): void {
@@ -965,7 +975,7 @@ export class PhoneConnection {
         this.watch();
         this.say({ t: 'front', visible: this.visible });
         if (this.tapped) this.say({ t: 'opened', alert: this.tapped });
-        await this.keep();
+        this.keep();
         return true;
       }
       case 'update': {
@@ -978,7 +988,7 @@ export class PhoneConnection {
         this.n = m.n;
         const next = applied(snapshot, m.change);
         this.set({ snapshot: next, lang: next.office.lang });
-        await this.keep();
+        this.keep();
         return false;
       }
       case 'beat':
@@ -1014,20 +1024,38 @@ export class PhoneConnection {
     }
   }
 
-  private async keep(): Promise<void> {
+  /** Saves the view without holding up the messages behind it: a write can stall. */
+  private keep(): void {
     const { snapshot, can, lang, lastContact } = this.state;
     if (!this.saved || !snapshot || this.state.link !== 'connected') return;
-    try {
-      await this.deps.storage.keep(this.saved.pairing.deviceId, {
+    this.unkept = {
+      deviceId: this.saved.pairing.deviceId,
+      view: {
         snapshot: withoutActions(snapshot),
         can,
         lang: lang ?? snapshot.office.lang,
         at: lastContact ?? this.deps.clock.now()
-      });
-      if (this.state.storage === 'refused') this.set({ storage: 'ok' });
-    } catch {
-      this.set({ storage: 'refused' });
+      }
+    };
+    if (!this.keeping) void this.writeViews();
+  }
+
+  /** One write at a time. One that ends after its phone was forgotten saved nothing (`PhoneStorage.keep`), and says nothing. */
+  private async writeViews(): Promise<void> {
+    this.keeping = true;
+    while (this.unkept) {
+      const { deviceId, view } = this.unkept;
+      this.unkept = null;
+      let storage: PhoneView['storage'] = 'ok';
+      try {
+        await this.deps.storage.keep(deviceId, view);
+      } catch {
+        storage = 'refused';
+      }
+      if (this.saved?.pairing.deviceId !== deviceId) continue;
+      if (storage === 'refused' || this.state.storage === 'refused') this.set({ storage });
     }
+    this.keeping = false;
   }
 
   private unpaired(link: Link): void {
@@ -1038,6 +1066,7 @@ export class PhoneConnection {
   private async removed(): Promise<void> {
     const deviceId = this.saved?.pairing.deviceId;
     this.drop();
+    this.unkept = null;
     if (deviceId === undefined) return;
     let mine = true;
     try {
@@ -1143,6 +1172,7 @@ export class PhoneConnection {
     this.stagedInvitation = null;
     this.pairingActive = false;
     this.drop();
+    this.unkept = null;
     try {
       await this.deps.storage.forget();
     } catch {

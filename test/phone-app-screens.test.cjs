@@ -430,6 +430,19 @@ test('open commands and sanitized view are kept with their own device only', asy
   assert.equal(replaced.open, undefined);
 });
 
+test('a view still being written when the phone is forgotten is not left behind', async (t) => {
+  const indexed = fakeIndexedDB();
+  globalThis.indexedDB = indexed;
+  t.after(() => { delete globalThis.indexedDB; });
+  const storage = loadTs('src/phone/storage.ts').createStorage();
+  const view = { snapshot, can: [], lang: 'en', at: 123 };
+  await storage.save(samplePairing('d1'));
+  await Promise.all([storage.keep('d1', view), storage.forget('d1')]);
+  assert.equal(indexed.stores.get('view').get('last'), undefined);
+  await Promise.all([storage.forget('d1'), storage.keep('d1', view)]);
+  assert.equal(indexed.stores.get('view').get('last'), undefined);
+});
+
 test('prefs store saves minimal UI preferences without pairing and resets alertsOptIn on new pairing', async (t) => {
   globalThis.indexedDB = fakeIndexedDB();
   t.after(() => { delete globalThis.indexedDB; });
