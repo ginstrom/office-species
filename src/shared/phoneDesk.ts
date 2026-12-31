@@ -18,8 +18,7 @@ export type RelayStatus =
 export type PhoneError =
   | 'no-sealing'
   | 'damaged'
-  | 'invalid-invite'
-  | 'invite-used'
+  | 'try-later'
   | 'quota-exceeded'
   | 'unavailable'
   | 'pairing-disabled'
@@ -30,10 +29,6 @@ export type PhoneError =
 
 /** For the button in the title bar. Asking for it doesn't start anything. */
 export interface PhoneGlance { floor: boolean; on: boolean; problem: boolean; phones: number; connected: number }
-
-export interface EnableChoice {
-  inviteCode?: string;
-}
 
 export interface ConfirmChoice {
   request: string;

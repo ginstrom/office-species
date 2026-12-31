@@ -496,7 +496,7 @@ test('relay Web Push flow: encrypted subscription exchange, fixed PWA origin, st
   t.after(() => service.close());
   const webpush = await import('web-push');
   const { startStandinRelay } = await import('../relay/local/standin.mjs');
-  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['BETA-PUSH-1'] });
+  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN });
   t.after(() => relay.close());
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-app-alerts-'));
@@ -555,7 +555,7 @@ test('relay Web Push flow: encrypted subscription exchange, fixed PWA origin, st
 
   const client = createRelayClient({ store, sessions, pingIntervalMs: 0, now: () => nowMs, log: () => {} });
   t.after(() => client.stop('quit'));
-  const reg = await client.register({ inviteCode: 'BETA-PUSH-1', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  const reg = await client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   assert.equal(reg.ok, true);
   await client.start();
   await until('desktop connected to relay', () => client.status() === 'connected');

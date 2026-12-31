@@ -1008,8 +1008,6 @@
       "asleep": "Nothing reaches a phone while the computer sleeps.",
       "keepAwake": "Open the keep-awake setting",
       "connectPhone": "Connect a phone",
-      "inviteCodeLabel": "Beta invite code",
-      "inviteCodePlaceholder": "Enter invite code",
       "enable": "Enable phone access",
       "relayStatus": {
         "off": "Off",
@@ -1119,12 +1117,11 @@
       "error": {
         "no-sealing": "This computer cannot keep keys encrypted, so setup cannot go on. On Linux, install gnome-keyring or KWallet, unlock it, and start the app again.",
         "damaged": "The list of phones was damaged. It was set aside and phone access was turned off. Enable it again to set up.",
-        "invalid-invite": "That beta invite code is not valid.",
-        "invite-used": "That beta invite code has already been used.",
+        "try-later": "New phone setups are limited right now. Try again later.",
         "quota-exceeded": "The relay quota has been exceeded. Try again later.",
         "unavailable": "Could not reach the relay. Check your connection and try again.",
         "pairing-disabled": "Pairing is temporarily disabled on the relay.",
-        "not-registered": "This computer is not registered with the relay yet. Enter a beta invite code to enable phone access.",
+        "not-registered": "Phone access is not set up on this computer yet. Turn it on to set it up.",
         "no-address": "That address cannot be used.",
         "port": "The port could not be opened. Check that no other app is using it.",
         "certificate": "The certificate could not be made.",

@@ -53,8 +53,8 @@ export type RelayClientError =
   | 'no-sealing'
   | 'not-saved'
   | 'not-registered'
-  | 'invalid-invite'
-  | 'invite-used'
+  /** The relay limits new registrations for now. */
+  | 'try-later'
   | 'quota-exceeded'
   | 'unavailable'
   | 'pairing-disabled'
@@ -71,6 +71,8 @@ export interface RelaySocketLike {
   on(event: 'message', cb: (data: unknown, isBinary: boolean) => void): unknown;
   on(event: 'close', cb: (code: number, reason: Buffer) => void): unknown;
   on(event: 'error', cb: (err: Error) => void): unknown;
+  /** The relay answered the upgrade with something else. Whoever listens has to end the socket. */
+  on(event: 'unexpected-response', cb: (req: unknown, res: { statusCode?: number; headers: { 'retry-after'?: string } }) => void): unknown;
 }
 
 export interface RelayClientDeps {
@@ -93,7 +95,6 @@ export interface RelayClientDeps {
 
 export interface RelayClient {
   register(opts: {
-    inviteCode: string;
     relayOrigin: string;
     pwaOrigin: string;
   }): Promise<{ ok: true; config: PhoneRelayConfig } | { ok: false; error: RelayClientError }>;
@@ -119,6 +120,12 @@ const BUFFER_LIMIT = 8 * 1024 * 1024;
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8', { fatal: true });
+
+/** No relay can keep the desktop away for longer than this. */
+const RETRY_AFTER_MAX_MS = 3_600_000;
+/** The wait a `Retry-After` in seconds asks for, which is what our relay sends. */
+const retryAfterMs = (header: string | null | undefined): number =>
+  (header && /^\d+$/.test(header) ? Math.min(RETRY_AFTER_MAX_MS, Number(header) * 1000) : 0);
 
 /** Compute jittered exponential backoff strictly bounded within [1s, 60s] (`R2`). */
 export function computeJitteredBackoffMs(attempt: number, randomFn: () => number = Math.random): number {
@@ -391,7 +398,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     channelId?: string
   ): Promise<
     | { ok: true; ticket: string; expiresAt: number; renewalToken?: string }
-    | { ok: false; error: RelayClientError; terminal: boolean }
+    | { ok: false; error: RelayClientError; terminal: boolean; waitMs?: number }
   > {
     let res: Response;
     try {
@@ -411,12 +418,13 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       return { ok: false, error: 'unavailable', terminal: false };
     }
 
-    if (res.status === 429) return { ok: false, error: 'quota-exceeded', terminal: false };
+    const waitMs = retryAfterMs(res.headers.get('Retry-After'));
+    if (res.status === 429) return { ok: false, error: 'quota-exceeded', terminal: false, waitMs };
     if (res.status === 503) {
       let bodyErr: string | undefined;
       try { bodyErr = ((await res.json()) as { error?: string }).error; } catch { /* ignore */ }
-      if (bodyErr === 'pairing_disabled') return { ok: false, error: 'pairing-disabled', terminal: false };
-      return { ok: false, error: 'unavailable', terminal: false };
+      if (bodyErr === 'pairing_disabled') return { ok: false, error: 'pairing-disabled', terminal: false, waitMs };
+      return { ok: false, error: 'unavailable', terminal: false, waitMs };
     }
     if (res.status === 401 || res.status === 403 || res.status === 404) {
       return { ok: false, error: 'error', terminal: true };
@@ -472,9 +480,10 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     }
   }
 
-  function scheduleReconnect(mine: number, nextStatus?: RelayStatus): void {
+  /** `atLeastMs`: what the relay asked for. */
+  function scheduleReconnect(mine: number, nextStatus?: RelayStatus, atLeastMs = 0): void {
     if (!running || mine !== generation || retryTimer !== null) return;
-    const waitMs = computeJitteredBackoffMs(attempts++, random);
+    const waitMs = Math.max(atLeastMs, computeJitteredBackoffMs(attempts++, random));
     emitStatus(nextStatus ?? (hasOpenedOnce ? 'reconnecting' : 'unavailable'));
     retryTimer = scheduleTimer(() => {
       retryTimer = null;
@@ -517,7 +526,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         emitStatus('error');
         return;
       }
-      scheduleReconnect(mine, minted.error === 'quota-exceeded' ? 'quota-exceeded' : 'unavailable');
+      scheduleReconnect(mine, minted.error === 'quota-exceeded' ? 'quota-exceeded' : 'unavailable', minted.waitMs);
       return;
     }
 
@@ -530,6 +539,14 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       return;
     }
     socket = ws;
+    let limited: { waitMs: number } | null = null;
+
+    ws.on('unexpected-response', (_req, res) => {
+      if (res.statusCode === 429 || res.statusCode === 503) limited = { waitMs: retryAfterMs(res.headers['retry-after']) };
+      // Its `close` follows, which tries again.
+      if (ws.terminate) ws.terminate();
+      else ws.close();
+    });
 
     ws.on('open', () => {
       if (!running || mine !== generation) return;
@@ -591,7 +608,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         return;
       }
       log('[phone] relay disconnected');
-      scheduleReconnect(mine);
+      if (limited) scheduleReconnect(mine, 'quota-exceeded', limited.waitMs);
+      else scheduleReconnect(mine);
     });
 
     ws.on('error', () => {
@@ -1101,7 +1119,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   }
 
   return {
-    async register({ inviteCode, relayOrigin, pwaOrigin }) {
+    async register({ relayOrigin, pwaOrigin }) {
       const sealedState = store.state();
       if (sealedState === 'no-sealing') return { ok: false, error: 'no-sealing' };
       if (sealedState !== 'ready') return { ok: false, error: 'not-saved' };
@@ -1120,20 +1138,13 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
       let res: Response;
       try {
-        res = await fetchFn(`${normalizedRelay}/v1/register`, {
-          method: 'POST',
-          headers: { 'X-Invite-Code': inviteCode }
-        });
+        res = await fetchFn(`${normalizedRelay}/v1/register`, { method: 'POST' });
       } catch {
         return { ok: false, error: 'unavailable' };
       }
 
-      if (res.status === 429) return { ok: false, error: 'quota-exceeded' };
-      if (res.status === 403) {
-        let errCode: string | undefined;
-        try { errCode = ((await res.json()) as { error?: string }).error; } catch { /* ignore */ }
-        return { ok: false, error: errCode === 'invite_used' ? 'invite-used' : 'invalid-invite' };
-      }
+      // Every limit says the same to the person, whatever its code: registration_*, pairing_disabled, or a newer one.
+      if (res.status === 429 || res.status === 503) return { ok: false, error: 'try-later' };
       if (!res.ok) return { ok: false, error: 'unavailable' };
 
       let body: { routeId?: unknown; desktopToken?: unknown };

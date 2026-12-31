@@ -4,10 +4,6 @@ import { hasProblem } from '@shared/phoneDesk';
 import type { Permission } from '@shared/phone/protocol';
 import { PHONE_LIMITS } from '@shared/phone/limits';
 
-/** Whether the first-time beta invite code input must be shown before enabling. */
-export const needsInviteCode = (state: Pick<PhoneState, 'on' | 'registered'>): boolean =>
-  !state.on && !state.registered;
-
 /** Whether the 2-minute pairing QR area can be shown. */
 export const canShowPairQr = (state: Pick<PhoneState, 'floor' | 'sealing' | 'on' | 'waiting'>): boolean =>
   !state.floor && state.sealing === 'ready' && state.on && !state.waiting;

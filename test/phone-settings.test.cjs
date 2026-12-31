@@ -10,7 +10,6 @@ const { renderToStaticMarkup } = require('react-dom/server');
 const loadTs = require('./load-ts.cjs');
 
 const {
-  needsInviteCode,
   canShowPairQr,
   defaultReplaceId,
   replaceOptions,
@@ -28,12 +27,6 @@ const {
   opensList,
   canTest
 } = loadTs('src/renderer/src/components/settings/phoneSteps.ts');
-
-test('invite code is required only on first enable before registration', () => {
-  assert.equal(needsInviteCode({ on: false, registered: false }), true);
-  assert.equal(needsInviteCode({ on: false, registered: true }), false);
-  assert.equal(needsInviteCode({ on: true, registered: true }), false);
-});
 
 test('QR pairing can only show when enabled, sealed, not an extra floor, and not waiting for confirm', () => {
   assert.equal(canShowPairQr({ floor: false, sealing: 'ready', on: true, waiting: null }), true);
@@ -72,7 +65,7 @@ test('an answered problem goes when the state that had it no longer does', () =>
   assert.equal(staleProblem('not-saved', 'not-saved', undefined), null);
   assert.equal(staleProblem('not-saved', 'not-saved', 'not-saved'), 'not-saved');
   // One the state never carried stays until the person does something else.
-  assert.equal(staleProblem('invalid-invite', undefined, undefined), 'invalid-invite');
+  assert.equal(staleProblem('try-later', undefined, undefined), 'try-later');
   assert.equal(staleProblem(null, 'damaged', undefined), null);
 });
 
@@ -255,15 +248,13 @@ function phoneList(over = {}) {
   return { html, buttons, calls, restore: () => Object.assign(global, was) };
 }
 
-test('"Turn it on" turns a registered office on, and otherwise opens the phone settings', async (t) => {
-  const registered = phoneList();
-  t.after(registered.restore);
-  await registered.buttons['phoneButton.turnOn']();
-  assert.deepEqual(registered.calls, [['enable']]);
-
-  const not = phoneList({ registered: false });
-  await not.buttons['phoneButton.turnOn']();
-  assert.deepEqual(not.calls, ['Phone']);
+test('"Turn it on" turns phone access on, registered or not, and sends nothing with it', async (t) => {
+  for (const registered of [true, false]) {
+    const list = phoneList({ registered });
+    t.after(list.restore);
+    await list.buttons['phoneButton.turnOn']();
+    assert.deepEqual(list.calls, [['enable']]);
+  }
 
   assert.equal(phoneList({ on: true, relayStatus: 'connected' }).buttons['phoneButton.turnOn'], undefined);
 });

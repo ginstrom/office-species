@@ -48,11 +48,11 @@ const settle = () => new Promise((r) => setTimeout(r, 60));
 /** On, with a phone on the list. */
 async function paired(t, over) {
   const { startStandinRelay } = await import('../relay/local/standin.mjs');
-  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['BETA-1'] });
+  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN });
   t.after(() => relay.close());
   const env = app(t, { relayOrigin: relay.relayOrigin, ...over });
   env.relay = relay;
-  assert.equal((await env.call('phone:enable', { inviteCode: 'BETA-1' })).error, undefined);
+  assert.equal((await env.call('phone:enable')).error, undefined);
   const store = env.phone.store();
   store.newInvitation(randomBytes(32).toString('base64url'), 'en');
   const got = store.beginCandidate({ publicKey: randomBytes(32).toString('base64url'), kind: 'ios', verificationCode: '123456' });

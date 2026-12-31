@@ -443,24 +443,38 @@ async function startMaliciousRelayProxy(t, innerRelay) {
 
 // ── Tests ────────────────────────────────────────────────────────────────────
 
+test('registering sends no invite code, and a limited relay says to try later', async (t) => {
+  const answers = [];
+  const asked = [];
+  const env = createDesktopEnv(t, { relayOrigin: 'https://relay.example' }, {
+    fetch: async (url, init) => {
+      asked.push([url, init]);
+      return answers.shift();
+    }
+  });
+  const register = () => env.client.register({ relayOrigin: 'https://relay.example', pwaOrigin: PWA_ORIGIN });
+  const refusals = [[429, 'registration_rate_limited'], [503, 'registration_daily_limit'], [503, 'registration_budget'],
+    [503, 'registration_unavailable'], [503, 'pairing_disabled'], [429, 'not_known_yet'], [503, 'not_known_yet']];
+  for (const [status, error] of refusals) {
+    answers.push(new Response(JSON.stringify({ error }), { status, headers: { 'Retry-After': '60' } }));
+    assert.deepEqual(await register(), { ok: false, error: 'try-later' }, error);
+  }
+  answers.push(new Response('<html>', { status: 503 }), new Response('', { status: 500 }));
+  assert.deepEqual(await register(), { ok: false, error: 'try-later' });
+  assert.deepEqual(await register(), { ok: false, error: 'unavailable' });
+  assert.equal(env.store.keys().relay, undefined);
+  for (const [, init] of asked) assert.equal(new Headers(init.headers).has('X-Invite-Code'), false);
+});
+
 test('register, outbound WS auth without Origin/Cookie, status transitions, and C-LOGGING redaction', async (t) => {
-  const relay = await startRelay(t, { inviteCodes: ['beta-01'] });
+  const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
 
-  // Invalid invite rejected without persisting relay config
-  const bad = await env.client.register({ inviteCode: 'wrong-code', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
-  assert.deepEqual(bad, { ok: false, error: 'invalid-invite' });
-  assert.equal(env.store.keys().relay, undefined);
-
-  // Valid invite registers and saves PhoneRelayConfig v2
-  const ok = await env.client.register({ inviteCode: 'beta-01', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  // Registering takes no code, and saves PhoneRelayConfig v2
+  const ok = await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   assert.equal(ok.ok, true);
   assert.equal(ok.config.version, 2);
   assert.equal(env.store.keys().relay.routeId, ok.config.routeId);
-
-  // Second registration with same single-use invite fails
-  const reused = await env.client.register({ inviteCode: 'beta-01', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
-  assert.deepEqual(reused, { ok: false, error: 'invite-used' });
 
   // Connect outbound WebSocket and send a paired phone message
   await env.client.start();
@@ -506,9 +520,9 @@ test('jittered backoff stays within 1s..60s, handles 429/503, and reconnectNow w
     }
   }
 
-  const relay = await startRelay(t, { inviteCodes: ['beta-sleep', 'beta-sleep-err'] });
+  const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay, { random: () => 1 });
-  await env.client.register({ inviteCode: 'beta-sleep', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -539,13 +553,54 @@ test('jittered backoff stays within 1s..60s, handles 429/503, and reconnectNow w
       return fetch(url, init);
     }
   });
-  await errEnv.client.register({ inviteCode: 'beta-sleep-err', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await errEnv.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await errEnv.client.start();
   await until('quota-exceeded', () => errEnv.client.status() === 'quota-exceeded');
   mintStatus = 503;
   errEnv.clock.advance(1000);
   await until('unavailable', () => errEnv.client.status() === 'unavailable');
 });
+
+for (const where of ['the ticket', 'the socket']) {
+  test(`a limit on ${where} waits as long as the relay's Retry-After says, an hour at most`, async (t) => {
+    let retryAfter = '120';
+    let tries = 0;
+    const refuse = (req, res) => {
+      if (where === 'the socket' && req.url.startsWith('/v1/tickets')) {
+        res.writeHead(201, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ticket: 'ticket', expiresAt: Date.now() + 30_000 }));
+        return;
+      }
+      tries++;
+      const body = JSON.stringify({ error: where === 'the socket' ? 'route_socket_limit' : 'route_handshake_limit' });
+      if (res.writeHead) res.writeHead(429, { 'Retry-After': retryAfter }).end(body);
+      else res.end(`HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${retryAfter}\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`);
+    };
+    const server = require('node:http').createServer(refuse);
+    server.on('upgrade', refuse);
+    await new Promise((done) => server.listen(0, '127.0.0.1', done));
+    t.after(() => { server.closeAllConnections(); server.close(); });
+    const relayOrigin = `http://127.0.0.1:${server.address().port}`;
+
+    const env = createDesktopEnv(t, { relayOrigin }, { random: () => 1 });
+    env.store.setKeys({ relay: {
+      version: 2, routeId: randomBytes(16).toString('base64url'), desktopPublicKey: randomBytes(32).toString('base64url'),
+      desktopSecretKey: randomBytes(32).toString('base64url'), desktopToken: 'token', relayOrigin, pwaOrigin: PWA_ORIGIN
+    } });
+    t.after(() => env.client.stop());
+    await env.client.start();
+    await until('waits as told', () => env.clock.waits().includes(120_000));
+    assert.equal(env.client.status(), 'quota-exceeded');
+    env.clock.advance(119_000);
+    await wait(50);
+    assert.equal(tries, 1);
+
+    retryAfter = '999999999';
+    env.clock.advance(1000);
+    await until('an hour at most', () => env.clock.waits().includes(3_600_000));
+    assert.equal(tries, 2);
+  });
+}
 
 /**
  * `hold()` keeps the desktop's next frame back until the relay has announced the phone's next
@@ -586,10 +641,10 @@ function lateDesktopFrame({ renumber = false } = {}) {
 }
 
 test('a close meant for the phone\'s old connection does not cost its new one a backoff', async (t) => {
-  const relay = await startRelay(t, { inviteCodes: ['beta-late-close'] });
+  const relay = await startRelay(t);
   const late = lateDesktopFrame();
   const env = createDesktopEnv(t, relay, { clientDeps: { connectSocket: late.connectSocket } });
-  await env.client.register({ inviteCode: 'beta-late-close', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Late Close Phone');
@@ -611,10 +666,10 @@ test('a close meant for the phone\'s old connection does not cost its new one a 
 });
 
 test('the phone\'s immediate retry is there again after each welcome', async (t) => {
-  const relay = await startRelay(t, { inviteCodes: ['beta-rearm'] });
+  const relay = await startRelay(t);
   const late = lateDesktopFrame({ renumber: true });
   const env = createDesktopEnv(t, relay, { clientDeps: { connectSocket: late.connectSocket } });
-  await env.client.register({ inviteCode: 'beta-rearm', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Rearm Phone');
@@ -635,10 +690,10 @@ test('the phone\'s immediate retry is there again after each welcome', async (t)
 });
 
 test('data meant for the phone\'s old connection does not cost its new one a backoff', async (t) => {
-  const relay = await startRelay(t, { inviteCodes: ['beta-late-data'] });
+  const relay = await startRelay(t);
   const late = lateDesktopFrame();
   const env = createDesktopEnv(t, relay, { clientDeps: { connectSocket: late.connectSocket } });
-  await env.client.register({ inviteCode: 'beta-late-data', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Late Data Phone');
@@ -657,10 +712,10 @@ test('data meant for the phone\'s old connection does not cost its new one a bac
 });
 
 test('the desktop drops frames that carry another connection\'s number', async (t) => {
-  const relay = await startRelay(t, { inviteCodes: ['beta-stale'] });
+  const relay = await startRelay(t);
   const mal = await startMaliciousRelayProxy(t, relay);
   const env = createDesktopEnv(t, mal);
-  await env.client.register({ inviteCode: 'beta-stale', relayOrigin: mal.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: mal.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const stale = (channelId) => {
@@ -693,7 +748,7 @@ test('the desktop drops frames that carry another connection\'s number', async (
 });
 
 test('a session that ends late does not close the phone\'s next connection', async (t) => {
-  const relay = await startRelay(t, { inviteCodes: ['beta-old-link'] });
+  const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
   const links = [];
   const connect = env.sessions.connect;
@@ -701,7 +756,7 @@ test('a session that ends late does not close the phone\'s next connection', asy
     links.push(link);
     return connect.call(env.sessions, channel, link, info);
   };
-  await env.client.register({ inviteCode: 'beta-old-link', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Old Link Phone');
@@ -719,7 +774,7 @@ test('a session that ends late does not close the phone\'s next connection', asy
 });
 
 test('credentials minted for one pairing connection never reach the next one', async (t) => {
-  const relay = await startRelay(t, { inviteCodes: ['beta-pair-late'] });
+  const relay = await startRelay(t);
   const mal = await startMaliciousRelayProxy(t, relay);
   let release = null;
   const env = createDesktopEnv(t, mal, {
@@ -730,7 +785,7 @@ test('credentials minted for one pairing connection never reach the next one', a
       return fetch(url, init);
     }
   });
-  await env.client.register({ inviteCode: 'beta-pair-late', relayOrigin: mal.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: mal.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const inv = await env.client.createInvitation('en');
@@ -761,9 +816,9 @@ test('credentials minted for one pairing connection never reach the next one', a
 });
 
 test('a desktop that keeps closing the phone\'s channel gets one immediate retry, then backoff', async (t) => {
-  const relay = await startRelay(t, { inviteCodes: ['beta-refuse'] });
+  const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
-  await env.client.register({ inviteCode: 'beta-refuse', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Refused Phone');
@@ -800,9 +855,9 @@ test('a desktop that keeps closing the phone\'s channel gets one immediate retry
 });
 
 test('hibernation safety: idle session sends zero beat frames over 60s and uses edge ping/pong', async (t) => {
-  const relay = await startRelay(t, { inviteCodes: ['beta-hib'] });
+  const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay, { pingIntervalMs: 30_000, pongTimeoutMs: 5_000 });
-  await env.client.register({ inviteCode: 'beta-hib', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -830,7 +885,7 @@ test('hibernation safety: idle session sends zero beat frames over 60s and uses 
 });
 
 test('immediate revocation denies in-flight message at desktop even when relay HTTP revoke is offline', async (t) => {
-  const relay = await startRelay(t, { inviteCodes: ['beta-rev'] });
+  const relay = await startRelay(t);
   let blockRevoke = false;
   let revokeAttempts = 0;
   const customFetch = async (url, init) => {
@@ -842,7 +897,7 @@ test('immediate revocation denies in-flight message at desktop even when relay H
   };
 
   const env = createDesktopEnv(t, relay, { fetch: customFetch });
-  await env.client.register({ inviteCode: 'beta-rev', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -867,9 +922,9 @@ test('immediate revocation denies in-flight message at desktop even when relay H
 });
 
 test('competing phones: 5 concurrent phones stay isolated and replaceId works at the 5-phone cap', async (t) => {
-  const relay = await startRelay(t, { inviteCodes: ['beta-5'] });
+  const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
-  await env.client.register({ inviteCode: 'beta-5', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -902,10 +957,10 @@ test('competing phones: 5 concurrent phones stay isolated and replaceId works at
 });
 
 test('malicious relay test double: zero plaintext on wire; tamper, replay, reorder, inject, cross-route, and spoofed deviceId all drop', async (t) => {
-  const innerRelay = await startRelay(t, { inviteCodes: ['beta-mal'] });
+  const innerRelay = await startRelay(t);
   const mal = await startMaliciousRelayProxy(t, innerRelay);
   const env = createDesktopEnv(t, mal);
-  await env.client.register({ inviteCode: 'beta-mal', relayOrigin: mal.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: mal.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -1011,9 +1066,9 @@ test('malicious relay test double: zero plaintext on wire; tamper, replay, reord
 });
 
 test('pairing decline, cancelInvitation, stop(sleep), pong timeout, and BUFFER_LIMIT slow-consumer drop', async (t) => {
-  const relay = await startRelay(t, { inviteCodes: ['beta-edge', 'beta-edge-2'] });
+  const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay, { pingIntervalMs: 10_000, pongTimeoutMs: 2_000 });
-  await env.client.register({ inviteCode: 'beta-edge', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -1075,7 +1130,7 @@ test('pairing decline, cancelInvitation, stop(sleep), pong timeout, and BUFFER_L
       }
     }
   });
-  await mockEnv.client.register({ inviteCode: 'beta-edge-2', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await mockEnv.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await mockEnv.client.start();
   await until('mockEnv connected', () => mockEnv.client.status() === 'connected');
   const slow = await pairPhoneEndToEnd(t, relay, mockEnv, 'Slow Phone');
@@ -1093,9 +1148,9 @@ test('pairing decline, cancelInvitation, stop(sleep), pong timeout, and BUFFER_L
 });
 
 test('decoded payload size limit (64 KB + 1) and invalid inner JSON drop the channel before dispatch', async (t) => {
-  const relay = await startRelay(t, { inviteCodes: ['beta-bounds'] });
+  const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
-  await env.client.register({ inviteCode: 'beta-bounds', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -1177,9 +1232,9 @@ test('decoded payload size limit (64 KB + 1) and invalid inner JSON drop the cha
 });
 
 test('inner deviceId spoofing across valid KK channels is rejected by sessions.ts', async (t) => {
-  const relay = await startRelay(t, { inviteCodes: ['beta-spoof'] });
+  const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
-  await env.client.register({ inviteCode: 'beta-spoof', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -1252,9 +1307,9 @@ test('inner deviceId spoofing across valid KK channels is rejected by sessions.t
 });
 
 test('relay mode rejects inner auth missing or downgraded protocol version with bye version', async (t) => {
-  const relay = await startRelay(t, { inviteCodes: ['beta-ver'] });
+  const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
-  await env.client.register({ inviteCode: 'beta-ver', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -1325,7 +1380,7 @@ test('relay mode rejects inner auth missing or downgraded protocol version with 
 });
 
 test('Stage 4 Exit: malicious relay replaying an encrypted instruction frame is rejected by Noise + command gate', async (t) => {
-  const realRelay = await startRelay(t, { inviteCodes: ['beta-s4-replay'] });
+  const realRelay = await startRelay(t);
   const proxy = await startMaliciousRelayProxy(t, realRelay);
   const env = createDesktopEnv(t, proxy);
   const { createCommandGate } = loadTs('src/main/phone/commands.ts');
@@ -1359,7 +1414,7 @@ test('Stage 4 Exit: malicious relay replaying an encrypted instruction frame is 
     if (m.t === 'command') void gate.take(s, m);
   });
 
-  await env.client.register({ inviteCode: 'beta-s4-replay', relayOrigin: proxy.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: proxy.relayOrigin, pwaOrigin: PWA_ORIGIN });
   await env.client.start();
   await until('desktop connected through malicious proxy', () => env.client.status() === 'connected');
 

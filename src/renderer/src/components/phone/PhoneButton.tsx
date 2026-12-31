@@ -8,7 +8,7 @@ import { PHONE_LIMITS } from '@shared/phone/limits';
 import { PixelButton } from '../PixelButton';
 import { PixelPanel } from '../PixelPanel';
 import { ToneDot, useEscapeToClose } from '../settings/classicBits';
-import { buttonOf, glanceOf, needsInviteCode, opensList, problemOf } from '../settings/phoneSteps';
+import { buttonOf, glanceOf, opensList, problemOf } from '../settings/phoneSteps';
 
 const body: CSSProperties = { fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)', margin: 0 };
 const small: CSSProperties = { fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-500)', margin: 0 };
@@ -72,8 +72,6 @@ function PhoneList({ from, state, onState, onClose }: { from: DOMRect; state: Ph
   const [failed, setFailed] = useState<PhoneState['error']>(undefined);
   const problem = problemOf(failed ?? null, state);
   const turnOn = async (): Promise<void> => {
-    // Turning on for the first time asks for an invite code, and the settings have the field for it.
-    if (needsInviteCode(state)) return toSettings();
     const answer = await window.cth.phoneEnable();
     setFailed(answer.error);
     onState(answer.state);

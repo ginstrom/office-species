@@ -1,7 +1,6 @@
 /**
- * Settings → スマホ (contract X7): outbound Cloudflare relay toggle, beta invite
- * code on first enable, 2-minute QR pairing with Cancel/Refresh, confirmation
- * with verification code + editable label + Replace existing phone, View-only
+ * Settings → スマホ (contract X7): outbound Cloudflare relay toggle, 2-minute QR
+ * pairing with Cancel/Refresh, confirmation with verification code + editable label + Replace existing phone, View-only
  * paired phone list, and Full Reset.
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -19,7 +18,6 @@ import {
   canTest,
   defaultReplaceId,
   formatVerificationCode,
-  needsInviteCode,
   nextApprovalGrant,
   nextCommandGrant,
   permissionSummaryKey,
@@ -58,8 +56,6 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
   const { t, i18n } = useTranslation();
   const [state, setState] = useState<PhoneState | null>(null);
   const [error, setError] = useState<PhoneError | null>(null);
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [inviteCode, setInviteCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<'reset' | null>(null);
   const [hadQr, setHadQr] = useState(false);
@@ -109,19 +105,11 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
   const approves = state.phones.some((phone) => canAnswerApprovals(phone));
   const unsealed = state.sealing === 'no-sealing';
   const problem = problemOf(error, state);
-  const needsInvite = needsInviteCode(state);
   const showPairArea = canShowPairQr(state);
 
   const handleEnable = async (): Promise<void> => {
-    if (needsInvite && !inviteOpen) {
-      setError(null);
-      setInviteOpen(true);
-      return;
-    }
-    const ok = await act(window.cth.phoneEnable(needsInvite ? { inviteCode } : undefined));
+    const ok = await act(window.cth.phoneEnable());
     if (ok) {
-      setInviteOpen(false);
-      setInviteCode('');
       setHadQr(false);
       await act(window.cth.phoneNewCode());
     }
@@ -186,33 +174,9 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
 
       {!state.floor && !unsealed && !on && (
         <div style={box} data-phone-connect-box>
-          {needsInvite && inviteOpen ? (
-            <>
-              <label style={{ ...column, ...small, alignSelf: 'stretch' }}>
-                {t('settings.phone.inviteCodeLabel')}
-                <input
-                  data-phone-invite
-                  style={{ ...classicInput, maxWidth: 260 }}
-                  placeholder={t('settings.phone.inviteCodePlaceholder')}
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingKey(e) && inviteCode.trim()) void handleEnable(); }}
-                />
-              </label>
-              <div style={row}>
-                <PixelButton size="sm" disabled={busy || !inviteCode.trim()} onClick={() => { void handleEnable(); }}>
-                  {t('settings.phone.enable')}
-                </PixelButton>
-                <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => { setInviteOpen(false); setError(null); }}>
-                  {t('common.cancel')}
-                </PixelButton>
-              </div>
-            </>
-          ) : (
-            <PixelButton size="sm" disabled={busy} onClick={() => { void handleEnable(); }}>
-              {t('settings.phone.connectPhone')}
-            </PixelButton>
-          )}
+          <PixelButton size="sm" disabled={busy} onClick={() => { void handleEnable(); }}>
+            {t('settings.phone.connectPhone')}
+          </PixelButton>
         </div>
       )}
 
@@ -284,8 +248,6 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
       {!state.floor && (on || state.registered || state.phones.length > 0) && (asking === 'reset' ? (
         <Confirm yes={t('settings.phone.reset')} onNo={() => setAsking(null)} onYes={() => {
           setAsking(null);
-          setInviteOpen(false);
-          setInviteCode('');
           setHadQr(false);
           void act(window.cth.phoneReset());
         }}>

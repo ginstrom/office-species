@@ -129,8 +129,7 @@ function mapRelayError(err: RelayClientError): PhoneError {
     case 'no-sealing':
     case 'not-saved':
     case 'not-registered':
-    case 'invalid-invite':
-    case 'invite-used':
+    case 'try-later':
     case 'quota-exceeded':
     case 'unavailable':
     case 'pairing-disabled':
@@ -510,7 +509,7 @@ export function createPhone(host: PhoneHost): Phone {
     }
   }
 
-  async function enable(arg: unknown): Promise<PhoneError | undefined> {
+  async function enable(): Promise<PhoneError | undefined> {
     if (host.floor) return 'floor';
     if (closed) return 'failed';
     const phones = devices();
@@ -519,12 +518,8 @@ export function createPhone(host: PhoneHost): Phone {
     if (phones.state() !== 'ready') return 'not-saved';
 
     if (!phones.keys().relay) {
-      const rawInvite = field(arg, 'inviteCode');
-      const inviteCode = typeof rawInvite === 'string' ? rawInvite.trim() : '';
-      if (!inviteCode) return 'invalid-invite';
       const { relay: madeRelay } = ensureRelay();
       const reg = await madeRelay.register({
-        inviteCode,
         relayOrigin: resolveRelayOrigin(host),
         pwaOrigin: resolvePwaOrigin(host)
       });

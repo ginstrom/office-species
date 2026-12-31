@@ -132,10 +132,10 @@ const sampleSnapshot = (lang = 'en', overrides = {}) => ({
 });
 
 /** Minimal Noise + inner-protocol desktop peer connected to the local stand-in relay. */
-async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', autoConfirm = true, maxPhones = PHONE_LIMITS.phones, inviteCode = 'test-invite' } = {}) {
+async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', autoConfirm = true, maxPhones = PHONE_LIMITS.phones } = {}) {
   await noise.readyNoise();
   const keys = noise.generateStaticKeyPair();
-  const regRes = await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST', headers: { 'X-Invite-Code': inviteCode } });
+  const regRes = await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' });
   assert.equal(regRes.status, 201);
   const { routeId, desktopToken } = await regRes.json();
 
@@ -471,7 +471,7 @@ const linked = (p, link) => until(`link ${link}, at ${p.view().link}`, () => p.v
 // ── Fragment stripping & QR invitation rules ─────────────────────────────────
 
 test('opening a QR URL strips the fragment immediately and makes zero network requests until Connect is tapped', async (t) => {
-const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['test-invite'] });
+const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   const peer = await startDesktopPeer(t, relay, { lang: 'ja' });
   const { url } = await peer.createInvitation('ja');
 
@@ -498,7 +498,7 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: [
 });
 
 test('unpaired phone without QR makes zero network requests and uses navigator default language', async (t) => {
-const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['test-invite'] });
+const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   const p = createPhoneHarness(t, relay, { defaultLang: 'ja' });
   await p.connection.start();
   assert.equal(p.view().device, null);
@@ -511,7 +511,7 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: [
 // ── Noise IKpsk1 Pairing, Verification Code, KK Session & SavedView ──────────
 
 test('tapping Connect pairs via Noise IKpsk1, shows verification code, switches to Noise KK, and stores v2 record + sanitized SavedView', async (t) => {
-const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['test-invite'] });
+const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   const peer = await startDesktopPeer(t, relay, { lang: 'en', autoConfirm: false });
   const { parsed } = await peer.createInvitation('en');
 
@@ -543,9 +543,9 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: [
 });
 
 test('already-paired phone scanning a new QR prompts before replacing stored desktop credentials', async (t) => {
-  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['test-invite-a', 'test-invite-b'] });
-  const peerA = await startDesktopPeer(t, relay, { name: 'Office A', lang: 'en', inviteCode: 'test-invite-a' });
-  const peerB = await startDesktopPeer(t, relay, { name: 'Office B', lang: 'ja', inviteCode: 'test-invite-b' });
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peerA = await startDesktopPeer(t, relay, { name: 'Office A', lang: 'en' });
+  const peerB = await startDesktopPeer(t, relay, { name: 'Office B', lang: 'ja' });
 
   const p = createPhoneHarness(t, relay);
   await p.connection.start({ invitation: (await peerA.createInvitation('en')).parsed });
@@ -575,8 +575,8 @@ test('already-paired phone scanning a new QR prompts before replacing stored des
 });
 
 test('pairing failure cases: invalid QR, expired/used ticket, storage refused, declined, and full', async (t) => {
-  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['test-invite-1', 'test-invite-2'] });
-  const peer = await startDesktopPeer(t, relay, { autoConfirm: false, inviteCode: 'test-invite-1' });
+  const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
+  const peer = await startDesktopPeer(t, relay, { autoConfirm: false });
 
   // Invalid QR
   const p = createPhoneHarness(t, relay);
@@ -609,7 +609,7 @@ test('pairing failure cases: invalid QR, expired/used ticket, storage refused, d
   assert.deepEqual(p.clock.waits(), []);
 
   // Full (max phones reached)
-  const peerFull = await startDesktopPeer(t, relay, { maxPhones: 0, inviteCode: 'test-invite-2' });
+  const peerFull = await startDesktopPeer(t, relay, { maxPhones: 0 });
   p.connection.stageInvitation((await peerFull.createInvitation()).parsed);
   p.connection.confirmConnect();
   await until('full', () => p.view().pairing?.step === 'failed' && p.view().pairing.why === 'full');
@@ -618,7 +618,7 @@ test('pairing failure cases: invalid QR, expired/used ticket, storage refused, d
 // ── Hibernation-safe visibility-only `front`, backoff & error states ─────────
 
 test('front is never sent on a timer and idle connection stays connected without 30s drops', async (t) => {
-const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['test-invite'] });
+const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   const peer = await startDesktopPeer(t, relay);
   const p = createPhoneHarness(t, relay);
   await p.connection.start({ invitation: (await peer.createInvitation()).parsed });
@@ -653,7 +653,7 @@ test('jittered backoff stays within 1s..60s and foreground/online reconnects imm
     }
   }
 
-const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['test-invite'] });
+const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   const peer = await startDesktopPeer(t, relay);
   const p = createPhoneHarness(t, relay, { random: () => 1 });
   await p.connection.start({ invitation: (await peer.createInvitation()).parsed });
@@ -682,7 +682,7 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: [
 });
 
 test('all error states: desktop-unavailable, offline stale view without actions, relay-unavailable, quota-exceeded, revoked, closed, replaced, outdated', async (t) => {
-const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['test-invite'] });
+const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   const peer = await startDesktopPeer(t, relay);
   const storage = memoryStorage();
   const approvalWithAction = {
@@ -846,7 +846,7 @@ test('the admission ticket from pairing is used once, across restarts and when s
 
 for (const to of ['phone', 'desktop']) {
   test(`tampered ciphertext frame to the ${to} is rejected by Noise AEAD and drops the connection`, async (t) => {
-    const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['test-invite'] });
+    const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
     const peer = await startDesktopPeer(t, relay);
     const p = createPhoneHarness(t, relay);
     await p.connection.start({ invitation: (await peer.createInvitation()).parsed });

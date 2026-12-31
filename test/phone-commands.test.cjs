@@ -967,7 +967,7 @@ async function app(t, can = ['command'], over = {}) {
   o.gate.close();
   const { startStandinRelay } = await import('../relay/local/standin.mjs');
   const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
-  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['BETA-CMD'] });
+  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN });
   t.after(() => relay.close());
 
   const dir = path.join(o.home, 'userData', 'phone');
@@ -1041,7 +1041,7 @@ async function app(t, can = ['command'], over = {}) {
   t.after(() => o.phone.stop('quit'));
   await o.phone.start();
   o.call = (channel, arg) => handlers.get(channel)({ sender: window }, arg);
-  const { error } = await o.call('phone:enable', { inviteCode: 'BETA-CMD' });
+  const { error } = await o.call('phone:enable');
   assert.equal(error, undefined);
   await until('relay connected', async () => (await o.call('phone:state')).relayStatus === 'connected');
 
@@ -1443,7 +1443,7 @@ test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero dupli
 
   const { startStandinRelay } = await import('../relay/local/standin.mjs');
   const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
-  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['BETA-S4'] });
+  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN });
   t.after(() => relay.close());
 
   const dir = path.join(home, 'userData', 'phone');
@@ -1504,7 +1504,7 @@ test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero dupli
   };
 
   let desktop = await startDesktop();
-  assert.equal((await desktop.call('phone:enable', { inviteCode: 'BETA-S4' })).error, undefined);
+  assert.equal((await desktop.call('phone:enable')).error, undefined);
   await untilAsync('desktop connected', async () => (await desktop.call('phone:state')).relayStatus === 'connected');
 
   // Pair real PhoneConnection + PhoneCommands
@@ -1762,7 +1762,7 @@ test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, cha
 
   const { startStandinRelay } = await import('../relay/local/standin.mjs');
   const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
-  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN, inviteCodes: ['BETA-S5'] });
+  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN });
   t.after(() => relay.close());
 
   const dir = path.join(home, 'userData', 'phone');
@@ -1833,7 +1833,7 @@ test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, cha
     }
   };
 
-  assert.equal((await call('phone:enable', { inviteCode: 'BETA-S5' })).error, undefined);
+  assert.equal((await call('phone:enable')).error, undefined);
   await untilAsync('desktop connected', async () => (await call('phone:state')).relayStatus === 'connected');
   await untilAsync('engines probed', () => phoneInstance.approvals.available('claude'));
 

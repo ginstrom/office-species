@@ -40,7 +40,6 @@ async function startRelay(t, opts = {}) {
   const { startStandinRelay } = await import('../relay/local/standin.mjs');
   const relay = await startStandinRelay({
     allowedPwaOrigin: PWA_ORIGIN,
-    inviteCodes: ['BETA-1', 'BETA-2', 'BETA-3', 'BETA-4', 'BETA-5'],
     ...opts
   });
   t.after(() => relay.close());
@@ -236,7 +235,7 @@ async function enabledEnv(t, over = {}) {
   const relay = over.relay ?? await startRelay(t);
   const env = setup(t, { relayOrigin: relay.relayOrigin, ...over });
   await env.make().start();
-  const res = await env.call('phone:enable', { inviteCode: 'BETA-1' });
+  const res = await env.call('phone:enable');
   assert.equal(res.error, undefined);
   await until('relay connected', async () => (await env.state()).relayStatus === 'connected');
   return { env, relay };
@@ -269,12 +268,12 @@ test('looking at settings while off and disabling write nothing', async (t) => {
   assert.equal(fs.existsSync(env.dir), false);
 });
 
-test('enable registers with invite code, persists sealed config and office.json, and connects outbound', async (t) => {
+test('enable registers, persists sealed config and office.json, and connects outbound', async (t) => {
   const relay = await startRelay(t);
   const env = setup(t, { relayOrigin: relay.relayOrigin });
   await env.make().start();
 
-  const { state, error } = await env.call('phone:enable', { inviteCode: 'BETA-1' });
+  const { state, error } = await env.call('phone:enable');
   assert.equal(error, undefined);
   assert.equal(state.on, true);
   assert.equal(state.registered, true);
@@ -305,36 +304,30 @@ test('OFFICE_SPECIES_RELAY_ORIGIN and OFFICE_SPECIES_PWA_ORIGIN env overrides ar
 
   const env = setup(t, { relayOrigin: undefined, pwaOrigin: undefined });
   await env.make().start();
-  const res = await env.call('phone:enable', { inviteCode: 'BETA-1' });
+  const res = await env.call('phone:enable');
   assert.equal(res.error, undefined);
   assert.equal(env.phone.store().keys().relay.relayOrigin, relay.relayOrigin);
   assert.equal(env.phone.store().keys().relay.pwaOrigin, 'http://127.0.0.1:8788');
 });
 
-test('enable error variants leave phone access off and write nothing on first enable', async (t) => {
+test('a relay that limits new registrations leaves phone access off and writes nothing', async (t) => {
   const relay = await startRelay(t);
+  let limited = true;
   const env = setup(t, { relayOrigin: relay.relayOrigin });
+  env.host.fetch = async (url, init) => (limited && String(url).endsWith('/v1/register')
+    ? new Response('{}', { status: 503, headers: { 'Retry-After': '3600' } }) : fetch(url, init));
   await env.make().start();
 
-  const missing = await env.call('phone:enable', { inviteCode: '' });
-  assert.equal(missing.error, 'invalid-invite');
-  assert.equal(missing.state.on, false);
-
-  const wrong = await env.call('phone:enable', { inviteCode: 'WRONG-CODE' });
-  assert.equal(wrong.error, 'invalid-invite');
-  assert.equal(wrong.state.on, false);
+  const refused = await env.call('phone:enable');
+  assert.equal(refused.error, 'try-later');
+  assert.deepEqual([refused.state.on, refused.state.registered], [false, false]);
   assert.equal(fs.existsSync(path.join(env.dir, 'office.json')), false);
 
-  const ok = await env.call('phone:enable', { inviteCode: 'BETA-1' });
-  assert.equal(ok.error, undefined);
-  await env.call('phone:reset');
-
-  const used = await env.call('phone:enable', { inviteCode: 'BETA-1' });
-  assert.equal(used.error, 'invite-used');
-  assert.equal(used.state.on, false);
+  limited = false;
+  assert.equal((await env.call('phone:enable')).error, undefined);
 });
 
-test('disable disconnects while keeping registration and paired phones; re-enable needs no invite code', async (t) => {
+test('disable disconnects while keeping registration and paired phones; re-enable works', async (t) => {
   const { env, relay } = await enabledEnv(t);
   const qrRes = await env.call('phone:newCode');
   const phone = createPhoneHarness(t, relay.relayOrigin);
@@ -351,7 +344,6 @@ test('disable disconnects while keeping registration and paired phones; re-enabl
     [false, true, 'off', ['My iPhone']]
   );
 
-  // Re-enable without an invite code
   const on = await env.call('phone:enable');
   assert.equal(on.error, undefined);
   assert.equal(on.state.on, true);
@@ -362,7 +354,7 @@ test('restart reconnects automatically, and unreachable relay leaves desktop sta
   const relay = await startRelay(t);
   const env = setup(t, { relayOrigin: relay.relayOrigin });
   await env.make().start();
-  await env.call('phone:enable', { inviteCode: 'BETA-1' });
+  await env.call('phone:enable');
   await until('connected', async () => (await env.state()).relayStatus === 'connected');
   await env.phone.stop('quit');
 
@@ -405,7 +397,7 @@ test('a floor never enables or connects even if office.json says on', async (t) 
   const relay = await startRelay(t);
   const env = setup(t, { floor: true, relayOrigin: relay.relayOrigin });
   await env.make().start();
-  const got = await env.call('phone:enable', { inviteCode: 'BETA-1' });
+  const got = await env.call('phone:enable');
   assert.equal(got.error, 'floor');
   assert.equal(got.state.floor, true);
   assert.equal(got.state.on, false);
@@ -414,7 +406,7 @@ test('a floor never enables or connects even if office.json says on', async (t) 
   // Also when office.json has on: true from main process
   const normal = setup(t, { relayOrigin: relay.relayOrigin });
   await normal.make().start();
-  await normal.call('phone:enable', { inviteCode: 'BETA-2' });
+  await normal.call('phone:enable');
   await normal.phone.stop('quit');
   normal.host.floor = true;
   await normal.make().start();
@@ -429,13 +421,13 @@ test('without real encryption or with basic_text Linux backend, enable fails wit
   env.sealing = false;
   await env.make().start();
   assert.equal((await env.state()).sealing, 'no-sealing');
-  const got = await env.call('phone:enable', { inviteCode: 'BETA-1' });
+  const got = await env.call('phone:enable');
   assert.equal(got.error, 'no-sealing');
   assert.equal(got.state.on, false);
 
   const linux = setup(t, { backend: () => 'basic_text' });
   await linux.make().start();
-  assert.equal((await linux.call('phone:enable', { inviteCode: 'BETA-1' })).error, 'no-sealing');
+  assert.equal((await linux.call('phone:enable')).error, 'no-sealing');
 });
 
 test('a damaged secrets.json turns access off, and re-enabling recovers cleanly', async (t) => {
@@ -446,7 +438,7 @@ test('a damaged secrets.json turns access off, and re-enabling recovers cleanly'
   const state = await env.state();
   assert.deepEqual([state.on, state.relayStatus, state.sealing, state.error], [false, 'off', 'damaged', 'damaged']);
 
-  const again = await env.call('phone:enable', { inviteCode: 'BETA-2' });
+  const again = await env.call('phone:enable');
   assert.equal(again.error, undefined);
   assert.equal(again.state.sealing, 'ready');
   assert.equal(again.state.registered, true);
