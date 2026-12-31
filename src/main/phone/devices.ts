@@ -28,15 +28,28 @@ import type { SecretCipher } from '../../core/secrets';
 import type { SecretUse } from '../../core/sealedSecrets';
 import { PHONE_LIMITS } from '../../shared/phone/limits';
 import type { AlertKind, Permission, PhoneKind } from '../../shared/phone/protocol';
+import { encodeRelayInvitation } from '../../shared/phone/relayProtocol';
 import { createSealedStore } from '../sealedStore';
 
 export interface PhoneDevice {
   id: string; name: string; kind: PhoneKind; publicKey: string; can: Permission[]; pairedAt: number; lastSeen?: number;
   alerts: { kinds: AlertKind[]; subscription: PushSubscriptionJSON | null; stopped: boolean };
+  channelId: string;
+  renewalTokenHash?: string;
+}
+export interface PhoneRelayConfig {
+  version: 2;
+  routeId: string;
+  desktopPublicKey: string;
+  desktopSecretKey: string;
+  desktopToken: string;
+  relayOrigin: string;
+  pwaOrigin: string;
 }
 export interface PhoneKeys {
   chain?: { address: string; root: string /* base64 DER */; intermediate: string; intermediateKey: string; server: string; serverKey: string };
   push?: { publicKey: string; privateKey: string };
+  relay?: PhoneRelayConfig;
 }
 export type DeviceChange = { id: string; what: 'added' | 'permissions' | 'removed' | 'alerts' | 'name' };
 
@@ -46,11 +59,14 @@ export interface DeviceStore {
   get(id: string): PhoneDevice | undefined;
   /** Replaces any other code, and drops a request that is waiting. */
   newCode(): { code: string; until: number };
-  /** No code works and no request waits. */
+  /** Replaces any active invitation or code, and drops a pending candidate. */
+  newInvitation(pairingTicket: string, lang: string): { url: string; secret: Uint8Array; until: number };
+  /** No code or invitation works and no request waits. */
   endCode(): void;
   tryCode(code: string, phone: { publicKey: string; kind: PhoneKind; nonce: string }): { request: string; check: string } | null;
+  beginCandidate(phone: { publicKey: string; kind: PhoneKind; verificationCode: string }): { request: string; check: string } | null;
   waiting(): { request: string; check: string; kind: PhoneKind } | null;
-  confirm(request: string, name: string): PhoneDevice | null;
+  confirm(request: string, name: string, options?: { replaceId?: string }): PhoneDevice | null;
   decline(request: string): void;
   permit(id: string, can: Permission[]): boolean;
   rename(id: string, name: string): boolean;
@@ -59,6 +75,8 @@ export interface DeviceStore {
   remove(id: string): boolean;
   /** False when it is not saved yet. */
   removeAll(): boolean;
+  /** Clears pending invitations, revokes all devices, and clears relay config on full reset. */
+  rotateRelay(): void;
   keys(): PhoneKeys;
   setKeys(k: PhoneKeys): void;
   onChange(cb: (e: DeviceChange) => void): () => void;
@@ -101,9 +119,34 @@ const sameCode = (a: string, b: string): boolean => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
+const generatePairingSecretBytes = (): Uint8Array => {
+  let secret: Uint8Array;
+  do {
+    secret = new Uint8Array(randomBytes(32));
+  } while (secret.every((b) => b === 0));
+  return secret;
+};
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const isDevice = (v: unknown): v is PhoneDevice =>
-  isRecord(v) && typeof v.id === 'string' && typeof v.name === 'string' && typeof v.publicKey === 'string' && Array.isArray(v.can) && isRecord(v.alerts);
+  isRecord(v)
+  && typeof v.id === 'string'
+  && typeof v.name === 'string'
+  && typeof v.publicKey === 'string'
+  && Array.isArray(v.can)
+  && isRecord(v.alerts)
+  && (v.channelId === undefined || typeof v.channelId === 'string')
+  && (v.renewalTokenHash === undefined || typeof v.renewalTokenHash === 'string');
+const isRelayConfig = (v: unknown): v is PhoneRelayConfig =>
+  isRecord(v)
+  && v.version === 2
+  && isNonEmptyString(v.routeId)
+  && isNonEmptyString(v.desktopPublicKey)
+  && isNonEmptyString(v.desktopSecretKey)
+  && isNonEmptyString(v.desktopToken)
+  && isNonEmptyString(v.relayOrigin)
+  && isNonEmptyString(v.pwaOrigin);
 
 /**
  * On Linux (where there is a `backend`), `decryptString` picks its key by the
@@ -139,9 +182,11 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   let unsaved = false;
   /** Every phone was removed before the file could be opened. */
   let wipe = false;
+  let wipeRelay = false;
   let failureLoggedAt = -Infinity;
   let code: { code: string; until: number; tries: number } | null = null;
-  let pending: { request: string; check: string; kind: PhoneKind; publicKey: string } | null = null;
+  let invitation: { until: number } | null = null;
+  let pending: { request: string; check: string; kind: PhoneKind; publicKey: string; until?: number } | null = null;
   let seenSavedAt = -Infinity;
   const listeners = new Set<(e: DeviceChange) => void>();
 
@@ -178,7 +223,9 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       if (!isRecord(phones) || !isRecord(office) || typeof phones.stamp !== 'string' || phones.stamp !== office.stamp) return null;
       const { devices: list } = phones;
       if (!Array.isArray(list) || list.length > PHONE_LIMITS.phones || !list.every(isDevice) || !isRecord(office.keys)) return null;
-      return { devices: list, keys: office.keys as PhoneKeys };
+      if (office.keys.relay !== undefined && !isRelayConfig(office.keys.relay)) return null;
+      const normalized = list.map((d) => ({ ...d, channelId: typeof d.channelId === 'string' ? d.channelId : '' }));
+      return { devices: normalized, keys: office.keys as PhoneKeys };
     } catch {
       return null;
     }
@@ -227,7 +274,14 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
         devices = [];
         unsaved = true;
       }
+      if (wipeRelay && keys.relay !== undefined) {
+        const nextKeys = { ...keys };
+        delete nextKeys.relay;
+        keys = nextKeys;
+        unsaved = true;
+      }
       wipe = false;
+      wipeRelay = false;
     }
     if (unsaved) write(devices, keys);
     return true;
@@ -254,7 +308,14 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
 
   function endCode(): void {
     code = null;
+    invitation = null;
     pending = null;
+  }
+
+  function clearExpiredInvitation(): void {
+    const t = now();
+    if (invitation && t >= invitation.until) invitation = null;
+    if (pending?.until !== undefined && t >= pending.until) pending = null;
   }
 
   return {
@@ -275,6 +336,24 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       return { code: digits, until: code.until };
     },
 
+    newInvitation(pairingTicket, lang) {
+      endCode();
+      const secret = generatePairingSecretBytes();
+      if (!ready()) return { url: '', secret, until: now() };
+      if (!keys.relay) throw new Error('Relay config is required to create an invitation');
+      const url = encodeRelayInvitation({
+        origin: keys.relay.pwaOrigin,
+        routeId: keys.relay.routeId,
+        pairingTicket,
+        desktopPublicKey: keys.relay.desktopPublicKey,
+        pairingSecret: secret,
+        lang
+      }, { allowInsecureLocalhost: true });
+      const until = now() + PHONE_LIMITS.codeMs;
+      invitation = { until };
+      return { url, secret, until };
+    },
+
     tryCode(entered, phone) {
       if (!ready() || !code) return null;
       if (now() >= code.until) {
@@ -293,23 +372,49 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       return { request: pending.request, check: pending.check };
     },
 
-    waiting: () => (pending ? { request: pending.request, check: pending.check, kind: pending.kind } : null),
+    beginCandidate(phone) {
+      if (!ready()) return null;
+      clearExpiredInvitation();
+      if (!invitation || pending !== null) return null;
+      if (!isRecord(phone) || !isNonEmptyString(phone.publicKey) || Buffer.from(phone.publicKey, 'base64url').byteLength === 0) return null;
+      if (phone.kind !== 'ios' && phone.kind !== 'android' && phone.kind !== 'other') return null;
+      if (typeof phone.verificationCode !== 'string' || !/^\d{4,8}$/.test(phone.verificationCode)) return null;
+      pending = {
+        request: randomBytes(16).toString('base64url'),
+        check: phone.verificationCode,
+        kind: phone.kind,
+        publicKey: phone.publicKey,
+        until: invitation.until
+      };
+      return { request: pending.request, check: pending.check };
+    },
 
-    confirm(request, name) {
+    waiting() {
+      clearExpiredInvitation();
+      return pending ? { request: pending.request, check: pending.check, kind: pending.kind } : null;
+    },
+
+    confirm(request, name, options) {
+      clearExpiredInvitation();
       const clean = cleanName(name);
       if (!ready() || !pending || pending.request !== request || !clean) return null;
+      const replaceId = options?.replaceId;
+      if (replaceId !== undefined && (!isNonEmptyString(replaceId) || !devices.some((d) => d.id === replaceId))) return null;
       const { publicKey } = pending;
-      const others = devices.filter((d) => !samePublicKey(d.publicKey, publicKey));
+      const isReplaced = (d: PhoneDevice): boolean => d.id === replaceId || samePublicKey(d.publicKey, publicKey);
+      const others = devices.filter((d) => !isReplaced(d));
       if (others.length >= PHONE_LIMITS.phones) return null;
-      const old = devices.filter((d) => samePublicKey(d.publicKey, publicKey));
+      const old = devices.filter(isReplaced);
       const device: PhoneDevice = {
         id: randomBytes(12).toString('base64url'), name: clean, kind: pending.kind, publicKey: pending.publicKey,
-        can: [], pairedAt: now(), alerts: { kinds: [], subscription: null, stopped: false }
+        can: [], pairedAt: now(), alerts: { kinds: [], subscription: null, stopped: false },
+        channelId: randomBytes(12).toString('base64url')
       };
       const next = [...others, device];
       if (!write(next, keys)) return null;
       devices = next;
       pending = null;
+      invitation = null;
       for (const { id } of old) {
         log(`[phone] removed ${id}`);
         emit('removed', id);
@@ -320,7 +425,10 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     },
 
     decline(request) {
-      if (pending?.request === request) pending = null;
+      if (pending?.request === request) {
+        pending = null;
+        invitation = null;
+      }
     },
 
     permit(id, can) {
@@ -388,6 +496,29 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
         emit('removed', id);
       }
       return ok;
+    },
+
+    rotateRelay() {
+      endCode();
+      if (!ready() && !loaded) {
+        wipe = true;
+        wipeRelay = true;
+        return;
+      }
+      const gone = devices;
+      if (keys.relay !== undefined) {
+        const nextKeys = { ...keys };
+        delete nextKeys.relay;
+        keys = nextKeys;
+        unsaved = true;
+      }
+      if (gone.length > 0 || unsaved) {
+        takeAway([]);
+      }
+      for (const { id } of gone) {
+        log(`[phone] removed ${id}`);
+        emit('removed', id);
+      }
     },
 
     keys: () => {

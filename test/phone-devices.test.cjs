@@ -10,6 +10,7 @@ const loadTs = require('./load-ts.cjs');
 
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
+const { parseRelayInvitation } = loadTs('src/shared/phone/relayProtocol.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
 
 /** A cipher that stands for the keychain: it is not `sealed`, so the store keeps a key file of its own. */
@@ -557,6 +558,9 @@ for (const [what, over] of [
     const { code, until } = store.newCode();
     assert.ok(until <= env.time, 'a code that never works');
     assert.equal(store.tryCode(code, phone()), null);
+    const inv = store.newInvitation('ticket_no_seal', 'en');
+    assert.ok(inv.until <= env.time, 'an invitation that never works');
+    assert.equal(store.beginCandidate({ publicKey: randomBytes(32).toString('base64url'), kind: 'ios', verificationCode: '123456' }), null);
     assert.equal(store.waiting(), null);
     assert.equal(store.confirm('any-request', 'Phone'), null);
     store.decline('any-request');
@@ -568,7 +572,7 @@ for (const [what, over] of [
     store.seen('any-device', env.time);
     assert.equal(store.remove('any-device'), false);
     store.removeAll();
-    store.setKeys({ push: { publicKey: 'a', privateKey: 'b' } });
+    store.setKeys({ push: { publicKey: 'a', privateKey: 'b' }, relay: relayConfig() });
     assert.deepEqual(store.keys(), {});
     assert.equal(fs.existsSync(env.dir), false);
   });
@@ -589,4 +593,260 @@ test('sealing lost while running saves nothing and leaves the file, and a file i
   env.cipher = keychain;
   assert.equal(late.state(), 'ready');
   assert.equal(late.list().length, 1);
+});
+
+// ── Relay credentials, invitations, candidate flow & full reset (relay-04) ──
+
+function relayConfig(over = {}) {
+  return {
+    version: 2,
+    routeId: 'route_test_012345',
+    desktopPublicKey: randomBytes(32).toString('base64url'),
+    desktopSecretKey: randomBytes(32).toString('base64url'),
+    desktopToken: 'dtok_secret_token_12345',
+    relayOrigin: 'https://relay.officespecies.com',
+    pwaOrigin: 'https://phone.officespecies.com',
+    ...over
+  };
+}
+
+test('PhoneRelayConfig and v2 PhoneDevice fields persist across reload and validate on read', (t) => {
+  const env = office(t);
+  const relay = relayConfig();
+  const push = { publicKey: 'PUSHPUBLIC', privateKey: 'PUSHPRIVATE' };
+  env.store.setKeys({ push, relay });
+  const device = pair(env.store, 'Relay Phone');
+  assert.match(device.channelId, /^[A-Za-z0-9_-]{8,64}$/);
+
+  const reloaded = env.open();
+  assert.equal(reloaded.state(), 'ready');
+  assert.deepEqual(reloaded.keys(), { push, relay });
+  const [got] = reloaded.list();
+  assert.equal(got.channelId, device.channelId);
+
+  // Tampered relay config marks store damaged on reload
+  const { createSealedStore } = loadTs('src/main/sealedStore.ts');
+  const s = createSealedStore({ secretsFile: env.file, keyFile: path.join(env.dir, 'secret-store.key'), cipher: () => env.cipher });
+  const parsedKeys = JSON.parse(s.get('phone:keys', { kind: 'phone' }));
+  parsedKeys.keys.relay.version = 1;
+  assert.equal(s.set('phone:keys', { kind: 'phone' }, JSON.stringify(parsedKeys)).ok, true);
+  assert.equal(env.open().state(), 'damaged');
+});
+
+test('newInvitation builds a 2-minute X1 QR invitation and invalidates prior state', (t) => {
+  const env = office(t);
+  assert.throws(() => env.store.newInvitation('ticket_pair_001', 'en'));
+
+  const relay = relayConfig();
+  env.store.setKeys({ relay });
+  const inv1 = env.store.newInvitation('ticket_pair_001', 'ja');
+  assert.equal(inv1.until, env.time + PHONE_LIMITS.codeMs);
+  assert.ok(inv1.secret instanceof Uint8Array);
+  assert.equal(inv1.secret.byteLength, 32);
+  assert.equal(inv1.secret.some((b) => b !== 0), true);
+
+  const parsed = parseRelayInvitation(inv1.url, { allowInsecureLocalhost: true });
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.value.origin, relay.pwaOrigin);
+  assert.equal(parsed.value.routeId, relay.routeId);
+  assert.equal(parsed.value.pairingTicket, 'ticket_pair_001');
+  assert.equal(parsed.value.desktopPublicKeyB64u, relay.desktopPublicKey);
+  assert.deepEqual(parsed.value.pairingSecret, inv1.secret);
+  assert.equal(parsed.value.lang, 'ja');
+
+  // Pending candidate is invalidated when a new invitation is generated
+  const cand1 = env.store.beginCandidate({
+    publicKey: randomBytes(32).toString('base64url'),
+    kind: 'ios',
+    verificationCode: '123456'
+  });
+  assert.ok(cand1);
+  const inv2 = env.store.newInvitation('ticket_pair_002', 'en');
+  assert.notEqual(Buffer.from(inv2.secret).toString('hex'), Buffer.from(inv1.secret).toString('hex'));
+  assert.equal(env.store.waiting(), null);
+  assert.equal(env.store.confirm(cand1.request, 'Phone'), null);
+});
+
+test('beginCandidate allows one pending candidate at a time and expires or invalidates on decline/confirm', (t) => {
+  const env = office(t);
+  env.store.setKeys({ relay: relayConfig() });
+
+  // No invitation yet
+  const pk1 = randomBytes(32).toString('base64url');
+  const pk2 = randomBytes(32).toString('base64url');
+  assert.equal(env.store.beginCandidate({ publicKey: pk1, kind: 'ios', verificationCode: '042918' }), null);
+
+  // One pending candidate at a time
+  env.store.newInvitation('ticket_pair_001', 'en');
+  const first = env.store.beginCandidate({ publicKey: pk1, kind: 'ios', verificationCode: '042918' });
+  assert.deepEqual(first, { request: first.request, check: '042918' });
+  assert.deepEqual(env.store.waiting(), { request: first.request, check: '042918', kind: 'ios' });
+  assert.equal(env.store.beginCandidate({ publicKey: pk2, kind: 'android', verificationCode: '999888' }), null);
+  assert.deepEqual(env.store.waiting(), { request: first.request, check: '042918', kind: 'ios' });
+
+  // Declining verification-code mismatch invalidates the invitation immediately
+  env.store.decline(first.request);
+  assert.equal(env.store.waiting(), null);
+  assert.equal(env.store.confirm(first.request, 'Phone'), null);
+  assert.equal(env.store.beginCandidate({ publicKey: pk2, kind: 'android', verificationCode: '999888' }), null);
+
+  // Confirm consumes the invitation atomically
+  env.store.newInvitation('ticket_pair_002', 'en');
+  const second = env.store.beginCandidate({ publicKey: pk2, kind: 'android', verificationCode: '654321' });
+  assert.ok(second);
+  const confirmed = env.store.confirm(second.request, 'Pixel');
+  assert.ok(confirmed);
+  assert.equal(confirmed.publicKey, pk2);
+  assert.deepEqual(confirmed.can, []);
+  assert.match(confirmed.channelId, /^[A-Za-z0-9_-]{8,64}$/);
+  assert.equal(env.store.confirm(second.request, 'Again'), null);
+  assert.equal(env.store.beginCandidate({ publicKey: pk1, kind: 'ios', verificationCode: '111111' }), null);
+
+  // Expiry after 2 minutes invalidates both invitation and pending candidate
+  env.store.newInvitation('ticket_pair_003', 'en');
+  env.time += PHONE_LIMITS.codeMs;
+  assert.equal(env.store.beginCandidate({ publicKey: pk1, kind: 'ios', verificationCode: '111111' }), null);
+
+  env.store.newInvitation('ticket_pair_004', 'en');
+  const third = env.store.beginCandidate({ publicKey: pk1, kind: 'ios', verificationCode: '222222' });
+  assert.ok(third);
+  env.time += PHONE_LIMITS.codeMs;
+  assert.equal(env.store.waiting(), null);
+  assert.equal(env.store.confirm(third.request, 'Late'), null);
+
+  // endCode() cancels invitation immediately
+  env.store.newInvitation('ticket_pair_005', 'en');
+  env.store.endCode();
+  assert.equal(env.store.beginCandidate({ publicKey: pk1, kind: 'ios', verificationCode: '333333' }), null);
+});
+
+test('confirm with replaceId replaces an existing phone at 5-device cap with fresh channelId and view-only permissions', (t) => {
+  const env = office(t);
+  env.store.setKeys({ relay: relayConfig() });
+  const paired = [];
+  for (let i = 0; i < PHONE_LIMITS.phones; i++) paired.push(pair(env.store, `Phone ${i}`));
+  const target = paired[2];
+  env.store.permit(target.id, ['command', 'approve']);
+
+  env.store.newInvitation('ticket_pair_replace', 'en');
+  const candidate = env.store.beginCandidate({
+    publicKey: randomBytes(32).toString('base64url'),
+    kind: 'ios',
+    verificationCode: '777888'
+  });
+  assert.ok(candidate, 'beginCandidate allows candidate when 5 phones are paired so user can choose replaceId');
+
+  // Without replaceId, 6th device is refused and pending stays available for selection
+  assert.equal(env.store.confirm(candidate.request, 'New Phone'), null);
+  assert.ok(env.store.waiting());
+
+  // Unknown replaceId is refused without modifying any device
+  assert.equal(env.store.confirm(candidate.request, 'New Phone', { replaceId: 'no-such-device' }), null);
+  assert.equal(env.store.list().length, PHONE_LIMITS.phones);
+  assert.ok(env.store.get(target.id));
+
+  // Explicit replaceId revokes target, clears permissions to view-only, assigns fresh channelId
+  const events = [];
+  env.store.onChange((e) => events.push([e.what, e.id]));
+  const replacement = env.store.confirm(candidate.request, 'Installed App', { replaceId: target.id });
+  assert.ok(replacement);
+  assert.notEqual(replacement.id, target.id);
+  assert.notEqual(replacement.channelId, target.channelId);
+  assert.match(replacement.channelId, /^[A-Za-z0-9_-]{8,64}$/);
+  assert.deepEqual(replacement.can, [], 'replaced phone must start view-only');
+  assert.equal(env.store.get(target.id), undefined);
+  assert.equal(env.store.list().length, PHONE_LIMITS.phones);
+  assert.deepEqual(events, [['removed', target.id], ['added', replacement.id]]);
+  assert.equal(env.store.waiting(), null);
+
+  const reloaded = env.open();
+  assert.equal(reloaded.get(target.id), undefined);
+  assert.deepEqual(reloaded.get(replacement.id).can, []);
+  assert.equal(reloaded.get(replacement.id).channelId, replacement.channelId);
+});
+
+test('rotateRelay clears invitations, revokes all devices, and clears relay credentials on full reset', (t) => {
+  const env = office(t);
+  const push = { publicKey: 'PUSHPUBLIC', privateKey: 'PUSHPRIVATE' };
+  const relay = relayConfig();
+  env.store.setKeys({ push, relay });
+  env.store.newInvitation('ticket_p1', 'en');
+  const d1 = env.store.confirm(
+    env.store.beginCandidate({ publicKey: randomBytes(32).toString('base64url'), kind: 'ios', verificationCode: '111222' }).request,
+    'Phone 1'
+  );
+  env.store.newInvitation('ticket_p2', 'en');
+  const d2 = env.store.confirm(
+    env.store.beginCandidate({ publicKey: randomBytes(32).toString('base64url'), kind: 'android', verificationCode: '333444' }).request,
+    'Phone 2'
+  );
+  env.store.newInvitation('ticket_pending', 'en');
+  const pending = env.store.beginCandidate({ publicKey: randomBytes(32).toString('base64url'), kind: 'ios', verificationCode: '555666' });
+  assert.ok(pending);
+
+  const removed = [];
+  env.store.onChange((e) => { if (e.what === 'removed') removed.push(e.id); });
+  env.store.rotateRelay();
+
+  assert.deepEqual(removed, [d1.id, d2.id]);
+  assert.deepEqual(env.store.list(), []);
+  assert.equal(env.store.waiting(), null);
+  assert.equal(env.store.confirm(pending.request, 'Late'), null);
+  assert.equal(env.store.beginCandidate({ publicKey: randomBytes(32).toString('base64url'), kind: 'ios', verificationCode: '777888' }), null);
+  assert.deepEqual(env.store.keys(), { push });
+
+  const reloaded = env.open();
+  assert.deepEqual(reloaded.list(), []);
+  assert.deepEqual(reloaded.keys(), { push });
+
+  // rotateRelay before file could be opened still revokes devices and clears relay config at next chance
+  reloaded.setKeys({ push, relay });
+  reloaded.newInvitation('ticket_p3', 'en');
+  reloaded.confirm(
+    reloaded.beginCandidate({ publicKey: randomBytes(32).toString('base64url'), kind: 'ios', verificationCode: '999000' }).request,
+    'Phone 3'
+  );
+  const keychain = env.cipher;
+  env.cipher = none;
+  const locked = env.open();
+  locked.rotateRelay();
+  assert.deepEqual(locked.list(), []);
+  assert.equal(locked.keys().relay, undefined);
+  env.cipher = keychain;
+  assert.deepEqual(locked.list(), []);
+  assert.deepEqual(locked.keys(), { push });
+  assert.deepEqual(env.open().list(), []);
+  assert.deepEqual(env.open().keys(), { push });
+});
+
+test('relay logs never leak invitation URLs, secrets, tokens, verification codes, or channelIds', (t) => {
+  const env = office(t);
+  const relay = relayConfig();
+  env.store.setKeys({ relay });
+  const inv = env.store.newInvitation('ticket_secret_999', 'en');
+  const pk = randomBytes(32).toString('base64url');
+  const cand = env.store.beginCandidate({ publicKey: pk, kind: 'ios', verificationCode: '482913' });
+  const device = env.store.confirm(cand.request, 'Alice iPhone');
+  env.store.permit(device.id, ['command']);
+  env.store.rename(device.id, 'Renamed iPhone');
+  env.store.rotateRelay();
+
+  const all = env.lines.join('\n');
+  const secretB64u = Buffer.from(inv.secret).toString('base64url');
+  for (const sensitive of [
+    inv.url,
+    secretB64u,
+    'ticket_secret_999',
+    relay.desktopToken,
+    relay.desktopSecretKey,
+    relay.desktopPublicKey,
+    '482913',
+    cand.request,
+    pk,
+    device.channelId,
+    'Alice iPhone',
+    'Renamed iPhone'
+  ]) {
+    assert.equal(all.includes(sensitive), false, `log leaked ${sensitive}`);
+  }
 });
