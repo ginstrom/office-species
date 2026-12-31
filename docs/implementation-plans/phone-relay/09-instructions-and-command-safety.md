@@ -81,6 +81,15 @@ Covers `R8` (separate desktop-only Instructions switch, 7-step command gate, `co
   - `node --test --test-timeout=60000 test/phone-commands.test.cjs test/phone-app-commands.test.cjs test/phone-settings.test.cjs test/phone-wiring.test.cjs test/phone-app.test.cjs` — exit `0` (`154` tests, `154` pass, `0` fail)
   - `node --test --test-timeout=60000 test/phone-app-screens.test.cjs test/phone-relay-client.test.cjs test/phone-server.test.cjs` — exit `0` (`120` tests, `120` pass, `0` fail)
   - `npm run build` — exit `0` (`electron-vite build`, `build:phone`, `copy:main-assets` succeeded)
+- **Review round 1 fix commit:** `06726d8`
+  - **Findings addressed:**
+    - Blocking #1: `createSessions` now passes `device.can` into `snapshotFor(session, device.can)` during `welcome` (wired in `src/main/phone/index.ts`), preserving `approval.action` / `tool` on initial `welcome` snapshots while keeping `session.ready()` and `session.can()` gated until `welcome` finishes; added regression test in `test/phone-commands.test.cjs`.
+    - Non-blocking #2: Deduplicated `CommandGate.tick()` invalidation checks in `src/main/phone/commands.ts` via `waitingInvalidated(key, w)`.
+    - Non-blocking #3: Updated `index.md` status note to record deferred Linux CI verification (`done (06726d8; macOS verified, Linux CI pending)`).
+  - **Verification commands (macOS, after `06726d8`):**
+    - `npm run typecheck` — exit `0`
+    - `npm run check:locales` — exit `0` (`en`: `0 wrong, 0 missing`; `ja`: `0 wrong, 0 missing`)
+    - `node --test --test-timeout=60000 test/phone-commands.test.cjs test/phone-app-commands.test.cjs test/phone-settings.test.cjs test/phone-wiring.test.cjs test/phone-server.test.cjs` — exit `0` (`209` tests, `209` pass, `0` fail)
 - **Notes / Deviations:**
   - Approvals toggle (`approve`) remains hidden/disabled in `PhoneSection.tsx` until `relay-10` per step scope.
   - Note for `relay-10`: `CommandGate` accepts `officeId?: () => string` (wired in `src/main/phone/index.ts`), `recheckPermissions(id)` (invoked on `permissions` `DeviceChange`), and `PhoneSession.ready?.()` / `PhoneSession.office?.()`; `PhoneCommands.busy()` blocks targets with unreviewed `unknown` outcomes until `PhoneCommands.review(id)` is called.
