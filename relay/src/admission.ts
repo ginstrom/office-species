@@ -21,13 +21,14 @@ export const ADMISSION = {
   /** Per route: new phone channels, new renewal hashes and resets together. A revoke is never refused. */
   routeChangesPerDay: 50,
   revokedChannelsKept: 20,
-  /** Defaults of the wrangler vars REGISTRATION_DAILY_LIMIT and DAILY_REQUEST_ALLOWANCE. */
+  /** Defaults of the wrangler vars, see readLimits. */
   registrationsPerDay: 200,
   requestsPerDay: 100_000,
+  rowsPerDay: 100_000,
   warnAtPercent: [50, 75, 90],
   throttleAtPercent: 75,
   closeAtPercent: 90,
-  /** One request in this many reports itself, and stands for all of them. */
+  /** One request, or row written, in this many reports itself, and stands for all of them. */
   sampleEvery: 50,
   /** Cloudflare counts this many incoming WebSocket messages as one object request. */
   messagesPerRequest: 20
@@ -57,11 +58,14 @@ export interface Refusal {
 export interface AdmissionLimits {
   registrationsPerDay: number;
   requestsPerDay: number;
+  rowsPerDay: number;
 }
 
 export interface Usage {
+  /** Worker requests, object requests and object rows written. */
   worker: number;
   object: number;
+  rows: number;
 }
 
 interface ChannelCounts {
@@ -107,16 +111,22 @@ function wholeNumber(raw: string | undefined, least: number, fallback: number): 
 export function readLimits(vars: {
   REGISTRATION_DAILY_LIMIT?: string;
   DAILY_REQUEST_ALLOWANCE?: string;
+  DAILY_ROWS_WRITTEN_ALLOWANCE?: string;
 }): AdmissionLimits {
   return {
     registrationsPerDay: wholeNumber(vars.REGISTRATION_DAILY_LIMIT, 0, ADMISSION.registrationsPerDay),
-    requestsPerDay: wholeNumber(vars.DAILY_REQUEST_ALLOWANCE, 1, ADMISSION.requestsPerDay)
+    requestsPerDay: wholeNumber(vars.DAILY_REQUEST_ALLOWANCE, 1, ADMISSION.requestsPerDay),
+    rowsPerDay: wholeNumber(vars.DAILY_ROWS_WRITTEN_ALLOWANCE, 1, ADMISSION.rowsPerDay)
   };
 }
 
-/** Worker and object requests have an allowance each: the one nearer its end counts. */
+/** Worker requests, object requests and rows written have an allowance each: the one nearest its end counts. */
 export function usedPercent(usage: Usage, limits: AdmissionLimits): number {
-  return (Math.max(usage.worker, usage.object) / limits.requestsPerDay) * 100;
+  return Math.max(
+    (usage.worker / limits.requestsPerDay) * 100,
+    (usage.object / limits.requestsPerDay) * 100,
+    (usage.rows / limits.rowsPerDay) * 100
+  );
 }
 
 /** The thresholds reached and not yet warned of today. `warned` is the highest one that was. */

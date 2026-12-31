@@ -36,7 +36,7 @@ afterEach(async () => {
 
 describe('admission policy', () => {
   const limits = readLimits({});
-  const idle = { worker: 0, object: 0 };
+  const idle = { worker: 0, object: 0, rows: 0 };
   const decide = (over: Partial<Parameters<typeof decideRegistration>[0]>) =>
     decideRegistration({ now: NOON, fromAddress: [], registrationsToday: 0, usage: idle, limits, ...over });
 
@@ -49,7 +49,7 @@ describe('admission policy', () => {
   });
 
   it('quarters the daily limit at 75% of the allowance and closes at 90%', () => {
-    const used = (object: number) => ({ worker: 0, object });
+    const used = (object: number) => ({ worker: 0, object, rows: 0 });
     expect(decide({ registrationsToday: 199, usage: used(74_999) })).toBeNull();
     expect(decide({ registrationsToday: 49, usage: used(75_000) })).toBeNull();
     expect(decide({ registrationsToday: 50, usage: used(75_000) })?.error).toBe('registration_budget');
@@ -58,8 +58,10 @@ describe('admission policy', () => {
   });
 
   it('measures use by whichever allowance is nearer its end', () => {
-    expect(usedPercent({ worker: 60_000, object: 10_000 }, limits)).toBe(60);
-    expect(usedPercent({ worker: 10_000, object: 80_000 }, limits)).toBe(80);
+    expect(usedPercent({ worker: 60_000, object: 10_000, rows: 0 }, limits)).toBe(60);
+    expect(usedPercent({ worker: 10_000, object: 80_000, rows: 0 }, limits)).toBe(80);
+    expect(usedPercent({ worker: 10_000, object: 10_000, rows: 90_000 }, limits)).toBe(90);
+    expect(usedPercent({ worker: 10_000, object: 10_000, rows: 90_000 }, { ...limits, rowsPerDay: 1_000_000 })).toBe(10);
   });
 
   it('warns of each threshold once', () => {
@@ -70,10 +72,10 @@ describe('admission policy', () => {
   });
 
   it('reads its vars, and falls back when one is not a usable number', () => {
-    expect(readLimits({ REGISTRATION_DAILY_LIMIT: '900', DAILY_REQUEST_ALLOWANCE: '1000000' }))
-      .toEqual({ registrationsPerDay: 900, requestsPerDay: 1_000_000 });
-    expect(readLimits({ REGISTRATION_DAILY_LIMIT: 'lots', DAILY_REQUEST_ALLOWANCE: '0' }))
-      .toEqual({ registrationsPerDay: 200, requestsPerDay: 100_000 });
+    expect(readLimits({ REGISTRATION_DAILY_LIMIT: '900', DAILY_REQUEST_ALLOWANCE: '1000000', DAILY_ROWS_WRITTEN_ALLOWANCE: '2000000' }))
+      .toEqual({ ...limits, registrationsPerDay: 900, requestsPerDay: 1_000_000, rowsPerDay: 2_000_000 });
+    expect(readLimits({ REGISTRATION_DAILY_LIMIT: 'lots', DAILY_REQUEST_ALLOWANCE: '0', DAILY_ROWS_WRITTEN_ALLOWANCE: '' }))
+      .toEqual({ ...limits, registrationsPerDay: 200, requestsPerDay: 100_000, rowsPerDay: 100_000 });
     expect(readLimits({ REGISTRATION_DAILY_LIMIT: '0' }).registrationsPerDay).toBe(0);
   });
 
@@ -375,7 +377,7 @@ describe('daily use', () => {
     return lines;
   };
   const usage = () => runInDurableObject(admission(), (_instance, state) =>
-    state.storage.sql.exec('SELECT worker, object FROM days').toArray()[0] ?? null);
+    state.storage.sql.exec('SELECT worker, object, rows FROM days').toArray()[0] ?? null);
 
   it('lets one request in 50 stand for the rest, and adds what the report itself costs', async () => {
     const health = 'https://relay.example.test/v1/health';
@@ -384,7 +386,7 @@ describe('daily use', () => {
     expect(await usage()).toBeNull();
     vi.spyOn(Math, 'random').mockReturnValue(0);
     await SELF.fetch(health);
-    await vi.waitFor(async () => expect(await usage()).toEqual({ worker: 50, object: 1 }));
+    await vi.waitFor(async () => expect(await usage()).toEqual({ worker: 50, object: 1, rows: 2 }));
   });
 
   it('samples requests and messages that reach an installation object', async () => {
@@ -416,7 +418,7 @@ describe('daily use', () => {
     const lines = capture();
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const warnings = () => lines.filter((l) => l.event === 'budget_warning').map((l) => l.percent);
-    const report = (worker: number) => admission().report({ worker, object: 0 });
+    const report = (worker: number) => admission().report({ worker, object: 0, rows: 0 });
 
     await report(49_000);
     expect(warnings()).toEqual([]);
@@ -431,6 +433,44 @@ describe('daily use', () => {
     expect((await register()).status).toBe(201);
     await report(50_000);
     expect(warnings()).toEqual([50, 75, 90, 50]);
+  });
+
+  it('warns and closes registration on rows written alone', async () => {
+    at(NOON);
+    const lines = capture();
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    await admission().report({ worker: 0, object: 0, rows: 90_000 });
+    expect(lines).toEqual([50, 75, 90].map((percent) => ({
+      ts: NOON, event: 'budget_warning', percent, workerRequests: 0, objectRequests: 1, rowsWritten: 90_002
+    })));
+    await expectRefusal(await register(), 503, 'registration_budget');
+  });
+
+  it('counts the rows it writes itself for a registration', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    await register();
+    const first = (await usage())!.rows as number;
+    await register();
+    expect((await usage())!.rows).toBe(first + 3);
+  });
+
+  it('lets one row in 50 that an installation writes stand for the rest', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    const { routeId, desktopToken } = (await (await register()).json()) as { routeId: string; desktopToken: string };
+    const stub = env.INSTALLATION.get(env.INSTALLATION.idFromName(`route:${routeId}`));
+    const newPhone = (channelId: string) => stub.fetch('https://do.internal/internal/tickets', {
+      method: 'POST', body: JSON.stringify({ routeId, role: 'phone', channelId, token: desktopToken })
+    });
+    const before = (await usage())!;
+    // Two rows, one by one: the count and the channel. The request itself is not sampled at 1 in 50.
+    vi.spyOn(Math, 'random').mockReturnValue(1 / ADMISSION.sampleEvery);
+    expect((await newPhone('p1')).status).toBe(200);
+    expect(await usage()).toEqual(before);
+    vi.spyOn(Math, 'random').mockReturnValueOnce(1 / ADMISSION.sampleEvery).mockReturnValue(0);
+    expect((await newPhone('p2')).status).toBe(200);
+    await vi.waitFor(async () => expect(await usage()).toEqual({
+      worker: before.worker, object: (before.object as number) + 2, rows: (before.rows as number) + 102
+    }));
   });
 
   it('does not log each frame', async () => {

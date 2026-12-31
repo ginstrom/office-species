@@ -51,6 +51,9 @@ const MAX_TICKET_TTL_MS = 900_000;
 const PHONE_MAX_FRAMES_PER_SEC = 30;
 const DESKTOP_MAX_FRAMES_PER_SEC = 120;
 
+/** Rows the Worker writes for each. A registration's are in both of its objects, a change's its count and what changed. */
+const ROWS = { registration: 4, handshake: 1, change: 2 };
+
 const VALID_FAULT_MODES = new Set(['none', 'drop-next', 'duplicate-next', 'tamper-next', 'reorder-pair']);
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8', { fatal: true });
@@ -209,7 +212,7 @@ export async function startStandinRelay(options = {}) {
   const usedInviteHashes = new Set();
   const onLog = options.onLog ?? null;
   const limits = { ...readLimits({}), ...options.limits };
-  const emptyDay = (day) => ({ day, registrations: 0, byAddress: new Map(), worker: 0, object: 0, warned: 0 });
+  const emptyDay = (day) => ({ day, registrations: 0, byAddress: new Map(), worker: 0, object: 0, rows: 0, warned: 0 });
   let dayCounts = emptyDay(utcDay(Date.now()));
   let pairingKillSwitch = Boolean(options.pairingKillSwitch);
 
@@ -233,7 +236,7 @@ export async function startStandinRelay(options = {}) {
   function emitMetric(event, fields = {}) {
     if (!onLog) return;
     const entry = { ts: Date.now(), event };
-    for (const key of ['role', 'outcome', 'reason', 'status', 'code', 'frames', 'bytes', 'closedCount', 'fault', 'percent', 'workerRequests', 'objectRequests']) {
+    for (const key of ['role', 'outcome', 'reason', 'status', 'code', 'frames', 'bytes', 'closedCount', 'fault', 'percent', 'workerRequests', 'objectRequests', 'rowsWritten']) {
       if (fields[key] !== undefined) entry[key] = fields[key];
     }
     onLog(JSON.stringify(entry));
@@ -245,16 +248,18 @@ export async function startStandinRelay(options = {}) {
     return dayCounts;
   }
 
-  function noteUse(worker, object) {
+  function noteUse(worker, object, rows = 0) {
     const day = today();
     day.worker += worker;
     day.object += object;
+    day.rows += rows;
     for (const percent of warningsDue(usedPercent(day, limits), day.warned)) {
       day.warned = percent;
       emitMetric('budget_warning', {
         percent,
         workerRequests: day.worker,
-        objectRequests: Math.round(day.object)
+        objectRequests: Math.round(day.object),
+        rowsWritten: Math.round(day.rows)
       });
     }
   }
@@ -268,6 +273,7 @@ export async function startStandinRelay(options = {}) {
     if (refusal) return refusal;
     day.byAddress.set(bucket, [...fromAddress, now]);
     day.registrations += 1;
+    noteUse(0, 0, ROWS.registration);
     return null;
   }
 
@@ -279,6 +285,7 @@ export async function startStandinRelay(options = {}) {
     const taken = takeHandshake(inst.counts, role, channelId, Date.now());
     if (!taken.ok) return taken.refusal;
     inst.counts = taken.counts;
+    noteUse(0, 0, ROWS.handshake);
     return null;
   }
 
@@ -286,6 +293,7 @@ export async function startStandinRelay(options = {}) {
     const taken = takeChange(inst.counts, Date.now());
     if (!taken.ok) return taken.refusal;
     inst.counts = taken.counts;
+    noteUse(0, 0, ROWS.change);
     return null;
   }
 
@@ -855,6 +863,7 @@ export async function startStandinRelay(options = {}) {
       inst.channels.set(channelId, { renewalTokenHash: null, revoked: true });
       const revoked = [...inst.channels].filter(([, ch]) => ch.revoked);
       for (const [id] of revoked.slice(0, -ADMISSION.revokedChannelsKept)) inst.channels.delete(id);
+      noteUse(0, 0, 1);
     }
     let closedCount = 0;
     const active = inst.socketsByChannel.get(channelId);
@@ -883,6 +892,7 @@ export async function startStandinRelay(options = {}) {
       closedCount += 1;
     }
     inst.socketsByChannel.clear();
+    noteUse(0, 0, inst.channels.size);
     inst.channels.clear();
     inst.epoch += 1;
 

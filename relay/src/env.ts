@@ -9,6 +9,7 @@ export interface RelayEnv {
   TICKET_SIGNING_KEY: string;
   REGISTRATION_DAILY_LIMIT?: string;
   DAILY_REQUEST_ALLOWANCE?: string;
+  DAILY_ROWS_WRITTEN_ALLOWANCE?: string;
 }
 
 declare global {

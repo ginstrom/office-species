@@ -692,6 +692,28 @@ test('standin.mjs registers by the same limits as the Worker', async () => {
   }
 });
 
+test('standin.mjs warns and closes registration on rows written alone, like the Worker', async () => {
+  const lines = [];
+  const relay = await startStandinRelay({
+    limits: { rowsPerDay: 20 },
+    onLog: (line) => lines.push(JSON.parse(line))
+  });
+  try {
+    const statuses = [];
+    for (let i = 0; i < 6; i++) {
+      const res = await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST', headers: { 'CF-Connecting-IP': `203.0.113.${i}` } });
+      statuses.push(res.status);
+    }
+    assert.equal(statuses[0], 201);
+    assert.equal(statuses.at(-1), 503);
+    const warned = lines.filter((l) => l.event === 'budget_warning');
+    assert.deepEqual(warned.map((l) => l.percent), [50, 75, 90]);
+    assert.ok(warned.at(-1).rowsWritten >= 18);
+  } finally {
+    await relay.close();
+  }
+});
+
 test('standin.mjs caps handshakes, sockets and changes like the Worker', async () => {
   const relay = await startStandinRelay({ allowedPwaOrigin: ALLOWED_PWA_ORIGIN });
   const reg = await (await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' })).json();

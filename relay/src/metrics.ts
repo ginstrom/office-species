@@ -27,6 +27,7 @@ export interface RelayMetricFields {
   percent?: number;
   workerRequests?: number;
   objectRequests?: number;
+  rowsWritten?: number;
 }
 
 /**
@@ -49,5 +50,6 @@ export function emitMetric(event: RelayMetricEvent, fields: RelayMetricFields = 
   if (fields.percent !== undefined) entry.percent = fields.percent;
   if (fields.workerRequests !== undefined) entry.workerRequests = fields.workerRequests;
   if (fields.objectRequests !== undefined) entry.objectRequests = fields.objectRequests;
+  if (fields.rowsWritten !== undefined) entry.rowsWritten = fields.rowsWritten;
   console.log(JSON.stringify(entry));
 }

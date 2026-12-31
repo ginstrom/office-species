@@ -41,8 +41,11 @@ test('every deploy has both objects, the admission numbers, and logs without req
       ['v1', ['InstallationDO']],
       ['v2', ['AdmissionDO']]
     ]);
-    assert.match(c.vars.REGISTRATION_DAILY_LIMIT, /^[1-9]\d*$/);
-    assert.match(c.vars.DAILY_REQUEST_ALLOWANCE, /^[1-9]\d*$/);
+    for (const name of [
+      'REGISTRATION_DAILY_LIMIT',
+      'DAILY_REQUEST_ALLOWANCE',
+      'DAILY_ROWS_WRITTEN_ALLOWANCE'
+    ]) assert.match(c.vars[name] ?? '', /^[1-9]\d*$/, `${env ?? 'local'} ${name}`);
     assert.equal(c.observability.logs.enabled, true);
     assert.equal(c.observability.logs.invocation_logs, false);
   }

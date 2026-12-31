@@ -52,16 +52,17 @@ Desktops and phones reconnect by themselves.
 
 ## Limits and launch
 
-Two vars in `wrangler.toml` can be raised. Change them under `[env.<name>.vars]`, then deploy that environment.
+Three vars in `wrangler.toml` can be raised. Change them under `[env.<name>.vars]`, then deploy that environment.
 
 | Var | Default | What it does |
 | --- | --- | --- |
 | `REGISTRATION_DAILY_LIMIT` | 200 | New desktops per UTC day, for everyone together. |
 | `DAILY_REQUEST_ALLOWANCE` | 100000 | The day's requests the warnings are measured against. |
+| `DAILY_ROWS_WRITTEN_ALLOWANCE` | 100000 | The day's rows written the warnings are measured against. |
 
 For a launch, raise `REGISTRATION_DAILY_LIMIT`.
 
-`DAILY_REQUEST_ALLOWANCE` does not change what Cloudflare allows. Raise it only if the account's plan allows more. Otherwise the warnings come too late.
+The two allowances do not change what Cloudflare allows. Raise them only if the account's plan allows more. Otherwise the warnings come too late.
 
 The other limits are in `src/admission.ts`:
 
@@ -70,7 +71,7 @@ The other limits are in `src/admission.ts`:
 - 6 sockets for pairing and for each phone, closing ones included. The desktop has no socket cap, so it can always replace its own.
 - 50 changes a day per route: new phones, new renewal hashes and resets. Revoking a phone always works.
 
-As the day's use goes up:
+As the day's use goes up, by whichever allowance is nearest its limit:
 
 - At 50%: a warning.
 - At 75%: a warning. Registration stops at a quarter of `REGISTRATION_DAILY_LIMIT`.
@@ -83,7 +84,7 @@ Desktops already registered keep working.
 The warnings are in the Worker's logs: Cloudflare dashboard, Workers & Pages, the Worker, Logs. Search for `budget_warning`.
 
 ```json
-{"event":"budget_warning","percent":75,"workerRequests":75000,"objectRequests":41000}
+{"event":"budget_warning","percent":75,"workerRequests":75000,"objectRequests":41000,"rowsWritten":12000}
 ```
 
 Each is logged once per UTC day. **Nothing sends a message.** Someone has to look, above all during a launch.
@@ -94,7 +95,7 @@ Cloudflare can email a usage notification, but that needs a paid plan.
 
 ### What the Worker can't measure
 
-The counts are an estimate for this one Worker, from 1 request in 50.
+The counts are an estimate for this one Worker, from 1 request and 1 row written in 50.
 
 - **Account-wide use.** Staging, production and any other Worker may share the account's allowance. Each relay sees only itself.
 - **GB-seconds** of Durable Object time.

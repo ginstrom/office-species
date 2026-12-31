@@ -25,7 +25,7 @@ import {
   sha256Hex,
   signTicket
 } from './tickets';
-import { reportSample, sampled } from './usage';
+import { reportSample, sampleRows, sampled } from './usage';
 
 export const PHONE_MAX_FRAMES_PER_SEC = 30;
 export const DESKTOP_MAX_FRAMES_PER_SEC = 120;
@@ -164,6 +164,13 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     return rows.length > 0 ? rows[0] : null;
   }
 
+  /** Runs a statement that writes, and returns how many rows it wrote. */
+  private write(query: string, ...bindings: SqlStorageValue[]): number {
+    const { rowsWritten } = this.ctx.storage.sql.exec(query, ...bindings);
+    sampleRows(this.env, this.ctx, rowsWritten);
+    return rowsWritten;
+  }
+
   private readCounts(): RouteCounts {
     const row = this.ctx.storage.sql.exec<{ json: string }>('SELECT json FROM counts WHERE id = 1').toArray()[0];
     return row ? (JSON.parse(row.json) as RouteCounts) : NO_COUNTS;
@@ -171,7 +178,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
 
   /** One row, whatever changed. Stored, so that sleeping doesn't reset the caps. */
   private writeCounts(counts: RouteCounts): void {
-    this.ctx.storage.sql.exec(
+    this.write(
       'INSERT INTO counts (id, json) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET json = excluded.json',
       JSON.stringify(counts)
     );
@@ -237,7 +244,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     const now = Date.now();
     this.initSchema();
     this.registered = true;
-    this.ctx.storage.sql.exec(
+    this.write(
       `INSERT INTO installation (id, route_id, desktop_token_hash, expires_at, created_at, updated_at)
        VALUES (1, ?, ?, ?, ?, ?)`,
       body.routeId,
@@ -333,7 +340,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
             emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
             return refusalResponse(refusal);
           }
-          this.ctx.storage.sql.exec(
+          this.write(
             'UPDATE channels SET renewal_token_hash = ? WHERE channel_id = ?',
             body.renewalTokenHash,
             channelId
@@ -353,7 +360,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
           return refusalResponse(refusal);
         }
         issuedRenewalToken = newRenewalToken;
-        this.ctx.storage.sql.exec(
+        this.write(
           'INSERT INTO channels (channel_id, renewal_token_hash, revoked, created_at) VALUES (?, ?, 0, ?)',
           channelId,
           newHash,
@@ -426,13 +433,13 @@ export class InstallationDO extends DurableObject<RelayEnv> {
 
     // A channel the relay doesn't know has no way in either, so there is nothing to store about it.
     if (body.channelId !== PAIR_CHANNEL_ID) {
-      const revoked = this.ctx.storage.sql.exec(
+      const revoked = this.write(
         'UPDATE channels SET revoked = 1, renewal_token_hash = NULL, revoked_at = ? WHERE channel_id = ? AND revoked = 0',
         Date.now(),
         body.channelId
       );
-      if (revoked.rowsWritten > 0) {
-        this.ctx.storage.sql.exec(
+      if (revoked > 0) {
+        this.write(
           `DELETE FROM channels WHERE channel_id IN (
              SELECT channel_id FROM channels WHERE revoked = 1 ORDER BY revoked_at DESC LIMIT -1 OFFSET ?)`,
           ADMISSION.revokedChannelsKept
@@ -478,13 +485,13 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     }
     this.socketsByChannel.clear();
     this.rateWindows.clear();
-    this.ctx.storage.sql.exec('DELETE FROM channels');
+    this.write('DELETE FROM channels');
 
     const newDesktopToken = randomBase64Url(32);
     const newHash = await sha256Hex(newDesktopToken);
     const now = Date.now();
     const expiresAt = now + DESKTOP_TOKEN_TTL_MS;
-    this.ctx.storage.sql.exec(
+    this.write(
       'UPDATE installation SET desktop_token_hash = ?, expires_at = ?, updated_at = ? WHERE id = 1',
       newHash,
       expiresAt,
