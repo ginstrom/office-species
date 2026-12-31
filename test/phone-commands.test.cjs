@@ -949,17 +949,52 @@ test('two notes with the same words, the second sent while the first is being wr
   assert.equal(o.last(second.id).stage, 'applied');
 });
 
-/** A hook whose reply is on its way out, until `end`. */
-function hookOut(o, agent = 'pig') {
+/** A hook whose reply is on its way out, until `end`, which can say how it failed. */
+function hookOut(o, agent = 'pig', event = 'PostToolUse') {
   const conn = new EventEmitter();
   let written;
   let said;
   conn.destroyed = false;
   conn.end = (data, cb) => { said = String(data ?? ''); written = cb; };
   o.server.serve(conn);
-  conn.emit('data', Buffer.from(`${JSON.stringify({ agent_id: agent, hook_event_name: 'PostToolUse' })}\n`));
-  return { said, end: () => written() };
+  conn.emit('data', Buffer.from(`${JSON.stringify({ agent_id: agent, hook_event_name: event })}\n`));
+  return { said, end: (err) => written(err) };
 }
+
+const failed = (syscall, code) => Object.assign(new Error(`${syscall} ${code}`), { syscall, code });
+
+test('a note whose reply could not be written waits for the next hook, and goes once', async (t) => {
+  const o = await office(t);
+  const m = o.message(steerPig(o, WORD));
+  await o.gate.take(o.session(), m);
+  hookOut(o).end(failed('write', 'EPIPE'));
+  assert.deepEqual(o.stages(m.id), ['acknowledged']);
+  const next = hookOut(o);
+  assert.match(next.said, new RegExp(WORD));
+  next.end();
+  assert.deepEqual(o.stages(m.id), ['acknowledged', 'applied']);
+  assert.doesNotMatch(hookOut(o).said, new RegExp(WORD));
+});
+
+test('a note whose reply could not be written is refused when it may not go any more', async (t) => {
+  const o = await office(t);
+  const m = o.message(steerPig(o, WORD));
+  await o.gate.take(o.session(), m);
+  const out = hookOut(o);
+  o.phones.set(PHONE, { name: 'My phone', can: [] });
+  out.end(failed('write', 'EPIPE'));
+  assert.deepEqual(o.last(m.id), { stage: 'refused', reason: 'not-permitted' });
+  assert.equal(o.control.snapshot('pig').pendingSteers, 0);
+});
+
+test('a note that may have arrived is unknown, and does not go again', async (t) => {
+  const o = await office(t);
+  const m = o.message(steerPig(o, WORD));
+  await o.gate.take(o.session(), m);
+  hookOut(o).end(failed('read', 'ECONNRESET'));
+  assert.deepEqual(o.stages(m.id), ['acknowledged', 'unknown']);
+  assert.doesNotMatch(hookOut(o).said, new RegExp(WORD));
+});
 
 test('a queued note is withdrawn with the permission, the phone, the office or the session, and says why', async (t) => {
   for (const [what, take, reason] of [
@@ -1090,6 +1125,46 @@ test('a stop that lands before anybody noticed the permission was gone is unknow
     p.gate.recheckPermissions(phone);
   }
   for (const x of [first, second]) assert.deepEqual(p.last(x.id), { stage: 'refused', reason: 'not-permitted' });
+});
+
+const UNDONE = [
+  ['session noticed as it lands', (o, agent) => { o.terminals.set(agent, START + 5000); }, 'changed'],
+  ['session noticed by the clock', (o, agent) => { o.terminals.set(agent, START + 5000); o.gate.tick(); }, 'changed'],
+  ['resume', (o, agent) => o.control.resume(agent), 'changed'],
+  ['permission', (o) => { o.phones.set(PHONE, { name: 'My phone', can: [] }); o.gate.recheckPermissions(PHONE); }, 'not-permitted']
+];
+
+test('a stop taken back while the reply that ends the turn is being written is unknown', async (t) => {
+  for (const [agent, event] of [['pig', 'PreToolUse'], ['pig', 'PostToolUse'], ['frog', 'Stop'], ['frog', 'UserPromptSubmit']]) {
+    for (const [what, undo] of UNDONE) {
+      const o = await office(t);
+      const m = o.message(agentCommand(o, 'stop', agent));
+      await o.gate.take(o.session(), m);
+      const out = hookOut(o, agent, event);
+      assert.match(out.said, /"continue":false/);
+      undo(o, agent);
+      out.end();
+      assert.deepEqual(o.stages(m.id), ['acknowledged', 'unknown'], `${agent}, ${event}, ${what}`);
+      assert.equal(o.control.snapshot(agent).halted, false);
+    }
+  }
+});
+
+test('a stop taken back after a reply that could not end the turn is refused, and says why', async (t) => {
+  const helper = (o) => o.server.handle({ agent_id: 'helper-1', agent_type: 'helper', hive_agent: 'pig', hook_event_name: 'PreToolUse', tool_name: 'Bash' });
+  for (const [agent, hook] of [
+    ['frog', (o) => hookOut(o, 'frog', 'PreToolUse').end()], ['frog', (o) => hookOut(o, 'frog', 'PostToolUse').end()], ['pig', helper]
+  ]) {
+    for (const [what, undo, reason] of UNDONE) {
+      const o = await office(t);
+      const m = o.message(agentCommand(o, 'stop', agent));
+      await o.gate.take(o.session(), m);
+      hook(o);
+      undo(o, agent);
+      o.gate.tick();
+      assert.deepEqual(o.last(m.id), { stage: 'refused', reason }, `${agent}, ${what}`);
+    }
+  }
 });
 
 test('a closed gate lets none of its queued notes out', async (t) => {

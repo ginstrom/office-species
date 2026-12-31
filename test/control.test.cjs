@@ -148,3 +148,28 @@ test('one note can be withdrawn while it is queued, and not once it is out', () 
   assert.equal(first.withdraw(), false);
   assert.equal(control.takeSteer('a'), undefined);
 });
+
+test('notes come back in the order they were queued, each once, however their replies failed', () => {
+  const control = new ControlRegistry();
+  for (const text of ['one', 'two', 'three']) control.steer('a', text);
+  const [one, two] = [control.takeNote('a'), control.takeNote('a')];
+  for (const n of [one, two, one, two]) control.returnSteer('a', n.text, n.note);
+  assert.deepEqual([1, 2, 3, 4].map(() => control.takeSteer('a')), ['one', 'two', 'three', undefined]);
+});
+
+test('a note that may not go any more is dropped as it comes back, and one from the desk never is', () => {
+  const control = new ControlRegistry();
+  const dropped = [];
+  control.onDropped((note) => dropped.push(note));
+  let holds = true;
+  const tied = control.steer('a', 'from a phone');
+  tied.onlyWhile(() => holds);
+  control.steer('a', 'from the desk');
+  const [phone, desk] = [control.takeNote('a'), control.takeNote('a')];
+  for (let i = 0; i < 20; i++) control.steer('a', `note ${i}`);
+  holds = false;
+  control.returnSteer('a', phone.text, phone.note);
+  control.returnSteer('a', desk.text, desk.note);
+  assert.deepEqual(dropped, [tied.note]);
+  assert.equal(control.takeSteer('a'), 'from the desk');
+});
