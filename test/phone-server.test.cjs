@@ -12,7 +12,7 @@ const loadTs = require('./load-ts.cjs');
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
-const { signedText, readFromOffice } = loadTs('src/shared/phone/protocol.ts');
+const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL, signedText, readFromOffice } = loadTs('src/shared/phone/protocol.ts');
 const { createSessions } = loadTs('src/main/phone/sessions.ts');
 
 const ORIGIN = 'https://127.0.0.1:47820';
@@ -85,7 +85,7 @@ test('the office speaks first, with a nonce that is new each time', (t) => {
   const env = room(t);
   const a = env.connect().hello;
   const b = env.connect().hello;
-  assert.deepEqual({ t: a.t, v: a.v, office: a.office, run: a.run, lang: a.lang }, { t: 'hello', v: 5, office: 'office-1', run: 'run-1', lang: 'ja' });
+  assert.deepEqual({ t: a.t, v: a.v, minV: a.minV, office: a.office, run: a.run, lang: a.lang }, { t: 'hello', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, office: 'office-1', run: 'run-1', lang: 'ja' });
   assert.equal(Buffer.from(a.nonce, 'base64url').length, 32);
   assert.notEqual(a.nonce, b.nonce);
 });
@@ -96,6 +96,7 @@ test('a paired phone that signs gets a welcome the phone can read', (t) => {
   const phone = env.signIn(who);
   assert.deepEqual(phone.types(), ['hello', 'welcome']);
   assert.deepEqual(readFromOffice(phone.last()), phone.last());
+  assert.equal(phone.last().v, PHONE_PROTOCOL);
   assert.deepEqual(phone.last().can, []);
   assert.equal(phone.last().n, 1);
   assert.deepEqual(env.sessions.list().map((s) => [s.device, s.front(), s.can()]), [[who.id, false, []]]);
@@ -166,18 +167,16 @@ test('before it proves itself a phone can only answer hello, and junk ends it', 
   assert.deepEqual(env.messages, []);
 });
 
-// The server sends no ping, so a phone that drops off the network says nothing: what it last said runs out.
-test('front holds only while the phone keeps saying it', (t) => {
+// Visibility is updated on transitions and persists while idle without a beat loop (C-HIBERNATION).
+test('front tracks visibility transitions and holds while idle until changed or closed', (t) => {
   const env = room(t);
   const who = pairDirect(env.store);
   const phone = env.signIn(who);
   phone.say({ t: 'front', visible: true });
-  env.time += PHONE_LIMITS.staleMs - 1;
+  env.time += PHONE_LIMITS.staleMs * 4;
+  env.sessions.tick();
   assert.equal(env.sessions.list()[0].front(), true);
-  phone.say({ t: 'front', visible: true });
-  env.time += PHONE_LIMITS.staleMs - 1;
-  assert.equal(env.sessions.list()[0].front(), true);
-  env.time += 1;
+  phone.say({ t: 'front', visible: false });
   assert.equal(env.sessions.list()[0].front(), false);
 });
 
@@ -233,17 +232,35 @@ test('a listener that throws is logged and the session goes on', (t) => {
   assert.ok(!env.lines.join('\n').includes('secret text'));
 });
 
-test('a heartbeat every 15 seconds', (t) => {
+test('hibernation safety: idle connected session sends zero beat frames over 60 seconds', (t) => {
   const env = room(t);
   const phone = env.signIn(pairDirect(env.store));
-  env.time += PHONE_LIMITS.beatMs - 1;
-  env.sessions.tick();
-  assert.equal(phone.last().t, 'welcome');
-  env.time += 1;
-  env.sessions.tick();
-  env.sessions.tick();
-  assert.deepEqual(phone.types(), ['hello', 'welcome', 'beat']);
-  assert.equal(phone.last().time, env.time);
+  for (let i = 0; i < 60; i++) {
+    env.time += 1_000;
+    env.sessions.tick();
+  }
+  assert.deepEqual(phone.types(), ['hello', 'welcome']);
+  assert.equal(phone.link.ended, false);
+});
+
+test('protocol version negotiation rejects downgraded or disjoint auth versions with bye version', (t) => {
+  const env = room(t);
+  const who = pairDirect(env.store);
+
+  const downgraded = env.connect();
+  downgraded.say({ ...authFor(who, downgraded.hello), v: MIN_PHONE_PROTOCOL - 1 });
+  assert.deepEqual(downgraded.last(), { t: 'bye', why: 'version' });
+  assert.ok(downgraded.link.ended);
+
+  const futureOnly = env.connect();
+  futureOnly.say({ ...authFor(who, futureOnly.hello), v: PHONE_PROTOCOL + 2, minV: PHONE_PROTOCOL + 1 });
+  assert.deepEqual(futureOnly.last(), { t: 'bye', why: 'version' });
+  assert.ok(futureOnly.link.ended);
+
+  const compatible = env.connect();
+  compatible.say({ ...authFor(who, compatible.hello), v: PHONE_PROTOCOL + 1, minV: MIN_PHONE_PROTOCOL });
+  assert.equal(compatible.last().t, 'welcome');
+  assert.equal(compatible.last().v, PHONE_PROTOCOL);
 });
 
 test('a phone that does not read is dropped once too much is waiting', (t) => {
@@ -302,7 +319,7 @@ test('a phone with the code waits for the desktop, then is paired and welcomed',
   env.time += PHONE_LIMITS.nonceMs * 2;
   env.sessions.tick();
   assert.equal(phone.link.ended, false);
-  assert.equal(phone.last().t, 'beat');
+  assert.equal(phone.last().t, 'pairing');
   assert.deepEqual(env.sessions.list(), []);
 
   const device = env.store.confirm(waiting.request, 'My phone');
@@ -712,7 +729,6 @@ test('a paired phone signs in over the socket, and a removed one is closed', asy
   assert.equal(env.server.sessions().length, 1);
   env.time += PHONE_LIMITS.beatMs;
   await env.server.check();
-  assert.equal((await phone.next()).t, 'beat');
   env.store.remove(who.id);
   assert.deepEqual(await phone.next(), { t: 'bye', why: 'removed' });
   await phone.gone;

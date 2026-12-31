@@ -7,8 +7,10 @@
  */
 import { createPublicKey, randomBytes, verify, type KeyObject } from 'node:crypto';
 import { PHONE_LIMITS } from '../../shared/phone/limits';
+import { verifyHandshakeProof } from '../../shared/phone/noise';
 import {
-  PHONE_PROTOCOL, readFromPhone, signedText,
+  MIN_PHONE_PROTOCOL, PHONE_PROTOCOL, SUPPORTED_PHONE_PROTOCOL,
+  negotiatePhoneVersion, readFromPhone, signedText,
   type FromOffice, type FromPhone, type Permission, type PhoneSnapshot
 } from '../../shared/phone/protocol';
 import { samePublicKey, type DeviceChange, type DeviceStore } from './devices';
@@ -16,6 +18,10 @@ import { samePublicKey, type DeviceChange, type DeviceStore } from './devices';
 export interface PhoneSession { device: string; can(): Permission[]; front(): boolean; send(m: FromOffice): void }
 export type PhoneRequest = Extract<FromPhone, { t: 'command' | 'ask' | 'alerts' | 'opened' }>;
 export type ByeWhy = Extract<FromOffice, { t: 'bye' }>['why'];
+export interface ConnectAuthContext {
+  handshakeHash: Uint8Array;
+  expectedDeviceId: string;
+}
 
 /** One connection, as the rules see it. */
 export interface Link {
@@ -48,8 +54,8 @@ export interface SessionsDeps {
 export interface Sessions {
   /** May this address open another connection? Counts it if so. */
   admit(address: string): boolean;
-  connect(address: string, link: Link): Connection;
-  /** Deadlines, heartbeats and requests the desktop dropped. Call about once a second. */
+  connect(address: string, link: Link, authContext?: ConnectAuthContext): Connection;
+  /** Deadlines and requests the desktop dropped. Call about once a second. */
   tick(): void;
   list(): PhoneSession[];
   /** Says why to every phone and closes every connection. */
@@ -72,13 +78,12 @@ interface Conn {
   state: 'hello' | 'pairing' | 'session' | 'done';
   nonce: string;
   openedAt: number;
-  beatAt: number;
+  version: number;
+  authContext?: ConnectAuthContext;
   request?: string;
   publicKey?: string;
   session?: PhoneSession;
   front: boolean;
-  /** When the phone last said it. */
-  frontAt: number;
 }
 
 /** The key, if it is a P-256 public key; nothing else could ever sign. */
@@ -178,7 +183,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       if (!device) return;
       const { n, snapshot } = deps.snapshotFor(session);
       send(c, {
-        t: 'welcome', time: now(), can: device.can, n, snapshot,
+        t: 'welcome', v: c.version, time: now(), can: device.can, n, snapshot,
         alerts: { key: store.keys().push?.publicKey ?? '', kinds: device.alerts.kinds, stopped: device.alerts.stopped }
       });
     } catch {
@@ -192,14 +197,13 @@ export function createSessions(deps: SessionsDeps): Sessions {
     const session: PhoneSession = {
       device,
       can: () => store.get(device)?.can ?? [],
-      // No ping goes out, so a phone that dropped off the network says nothing more: what it said runs out.
-      front: () => c.front && now() - c.frontAt < PHONE_LIMITS.staleMs,
+      // Visibility is updated on actual phone transitions; edge ping/pong handles socket liveness.
+      front: () => c.front,
       send: (m) => send(c, m)
     };
     c.session = session;
     c.publicKey = store.get(device)?.publicKey;
     c.state = 'session';
-    c.beatAt = now();
     failures.delete(c.address);
     store.seen(device, now());
     welcome(c, session);
@@ -207,6 +211,20 @@ export function createSessions(deps: SessionsDeps): Sessions {
   }
 
   function auth(c: Conn, m: Extract<FromPhone, { t: 'auth' }>): void {
+    if (m.v !== undefined) {
+      const negotiated = negotiatePhoneVersion({ v: m.v, minV: m.minV }, SUPPORTED_PHONE_PROTOCOL);
+      if (negotiated === null) {
+        failed(c.address);
+        return end(c, { t: 'bye', why: 'version' });
+      }
+      c.version = negotiated;
+    } else if (c.authContext) {
+      failed(c.address);
+      return end(c, { t: 'bye', why: 'version' });
+    }
+    if (c.authContext && m.device !== c.authContext.expectedDeviceId) {
+      return refuse(c, 'auth');
+    }
     const device = store.get(m.device);
     if (!device) {
       // Only a list that was read can say a phone isn't on it.
@@ -214,10 +232,18 @@ export function createSessions(deps: SessionsDeps): Sessions {
       failed(c.address);
       return end(c, { t: 'bye', why: 'removed' });
     }
-    const key = readKey(device.publicKey);
     const text = signedText({ office: deps.office(), run: deps.run, nonce: c.nonce, device: m.device, origin: deps.origin() });
-    const good = now() - c.openedAt <= PHONE_LIMITS.nonceMs && key !== null &&
-      verify('sha256', Buffer.from(text), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(m.sig, 'base64url'));
+    const withinTime = now() - c.openedAt <= PHONE_LIMITS.nonceMs;
+    let good = false;
+    if (withinTime) {
+      if (c.authContext) {
+        good = verifyHandshakeProof(c.authContext.handshakeHash, text, m.sig);
+      } else {
+        const key = readKey(device.publicKey);
+        good = key !== null &&
+          verify('sha256', Buffer.from(text), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(m.sig, 'base64url'));
+      }
+    }
     if (!good) return refuse(c, 'auth');
     begin(c, m.device);
   }
@@ -239,27 +265,40 @@ export function createSessions(deps: SessionsDeps): Sessions {
     c.state = 'pairing';
     c.request = got.request;
     c.publicKey = m.publicKey;
-    c.beatAt = now();
     send(c, { t: 'pairing', check: got.check });
     dropStale();
     tell(pairingListeners);
   }
 
+  function hasIncompatibleAuthVersion(raw: unknown): boolean {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return false;
+    const obj = raw as Record<string, unknown>;
+    if (obj.t !== 'auth' || typeof obj.v !== 'number') return false;
+    return negotiatePhoneVersion({ v: obj.v, minV: typeof obj.minV === 'number' ? obj.minV : undefined }, SUPPORTED_PHONE_PROTOCOL) === null;
+  }
+
   function receive(c: Conn, text: string): void {
     if (c.state === 'done') return;
+    let parsed: unknown;
     let m: FromPhone | null = null;
-    try { m = readFromPhone(JSON.parse(text)); } catch { /* refused below */ }
+    try {
+      parsed = JSON.parse(text);
+      m = readFromPhone(parsed);
+    } catch { /* refused below */ }
     if (c.state === 'hello') {
       if (blocked(c.address)) return end(c);
       if (m?.t === 'auth') return auth(c, m);
       if (m?.t === 'pair') return pair(c, m);
+      if (m === null && hasIncompatibleAuthVersion(parsed)) {
+        failed(c.address);
+        return end(c, { t: 'bye', why: 'version' });
+      }
       return refuse(c);
     }
     if (!m || m.t === 'auth' || m.t === 'pair') return end(c);
     const { session } = c;
-    // Somebody waiting for the desktop may switch to another app and back.
+    // Visibility is updated only when the phone sends `front` on transitions.
     if (m.t === 'front') {
-      c.frontAt = now();
       if (c.front === m.visible) return;
       c.front = m.visible;
       if (session) tell(sessionListeners);
@@ -312,10 +351,13 @@ export function createSessions(deps: SessionsDeps): Sessions {
       return ok;
     },
 
-    connect(address, link) {
-      const c: Conn = { address, link, state: 'hello', nonce: randomBytes(32).toString('base64url'), openedAt: now(), beatAt: now(), front: false, frontAt: 0 };
+    connect(address, link, authContext) {
+      const c: Conn = {
+        address, link, state: 'hello', nonce: randomBytes(32).toString('base64url'),
+        openedAt: now(), version: PHONE_PROTOCOL, authContext, front: false
+      };
       conns.add(c);
-      send(c, { t: 'hello', v: PHONE_PROTOCOL, office: deps.office(), run: deps.run, nonce: c.nonce, lang: deps.lang() });
+      send(c, { t: 'hello', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, office: deps.office(), run: deps.run, nonce: c.nonce, lang: deps.lang() });
       return {
         receive: (text) => safely(c, () => receive(c, text)),
         broke: () => safely(c, () => (c.state === 'hello' ? refuse(c) : end(c))),
@@ -326,12 +368,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     tick() {
       dropStale();
       for (const c of [...conns]) {
-        if (c.state === 'hello') {
-          if (now() - c.openedAt >= PHONE_LIMITS.nonceMs) end(c);
-        } else if (now() - c.beatAt >= PHONE_LIMITS.beatMs) {
-          c.beatAt = now();
-          send(c, { t: 'beat', time: now() });
-        }
+        if (c.state === 'hello' && now() - c.openedAt >= PHONE_LIMITS.nonceMs) end(c);
       }
       for (const [address, times] of connects) if (times.every((at) => now() - at >= MINUTE)) connects.delete(address);
       for (const [address, f] of failures) if (now() - f.at >= MINUTE && f.until <= now()) failures.delete(address);

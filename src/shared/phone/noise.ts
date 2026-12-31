@@ -6,6 +6,7 @@
  * No I/O: runs identically in Electron main (Node 20) and browser PWA.
  */
 import * as sodiumModule from 'libsodium-wrappers';
+import { decodeBase64UrlExact } from './relayProtocol';
 
 type SodiumApi = typeof sodiumModule;
 const sodium: SodiumApi = (sodiumModule as unknown as { default?: SodiumApi }).default ?? sodiumModule;
@@ -265,6 +266,25 @@ export function encodePrologue(params: {
   out[off++] = channelBytes.byteLength;
   out.set(channelBytes, off);
   return out;
+}
+
+/** Compute the 64-byte keyed BLAKE2b-512 auth proof bound to the Noise handshake hash. */
+export function computeHandshakeProof(handshakeHash: Uint8Array, text: string): Uint8Array {
+  assertReady();
+  assertLen(handshakeHash, HASHLEN, 'handshakeHash');
+  return sodium.crypto_generichash(HASHLEN, encoder.encode(text), handshakeHash);
+}
+
+/** Verify a base64url-encoded 64-byte BLAKE2b-512 auth proof bound to the Noise handshake hash. */
+export function verifyHandshakeProof(handshakeHash: Uint8Array, text: string, sigB64u: string): boolean {
+  assertReady();
+  if (!(handshakeHash instanceof Uint8Array) || handshakeHash.byteLength !== HASHLEN) return false;
+  const sig = decodeBase64UrlExact(sigB64u, HASHLEN);
+  if (!sig) return false;
+  const expected = sodium.crypto_generichash(HASHLEN, encoder.encode(text), handshakeHash);
+  let diff = 0;
+  for (let i = 0; i < HASHLEN; i++) diff |= expected[i] ^ sig[i];
+  return diff === 0;
 }
 
 /** Derive a uniform numeric verification code from the authenticated 64-byte handshake hash. */

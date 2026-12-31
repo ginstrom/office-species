@@ -1,0 +1,1258 @@
+/**
+ * Outbound multiplexed desktop relay client (`X2`, `X3`, `X5`, `C-E2E`, `C-HIBERNATION`, `C-LOGGING`).
+ *
+ * Maintains a single outbound WebSocket to `GET /v1/ws/desktop?route=<routeId>`,
+ * multiplexes `'pair'` and up to 5 active phone channels over binary `X2` frames,
+ * runs an independent Noise session per channel (`IKpsk1` for pairing, `KK` for
+ * reconnect), and exposes one virtual `Link` per phone channel to `sessions.ts`.
+ *
+ * Electron free: store, sessions, fetch, WebSocket factory, clock, and logger are injected.
+ */
+import WebSocket from 'ws';
+import { PHONE_LIMITS } from '../../shared/phone/limits';
+import {
+  createPairingHandshake,
+  createSessionHandshake,
+  generateStaticKeyPair,
+  readyNoise,
+  type NoiseHandshake,
+  type NoiseKeyPair,
+  type NoiseSession
+} from '../../shared/phone/noise';
+import {
+  MIN_PHONE_PROTOCOL,
+  negotiatePhoneVersion,
+  PHONE_PROTOCOL,
+  SUPPORTED_PHONE_PROTOCOL
+} from '../../shared/phone/protocol';
+import {
+  decodeBase64UrlExact,
+  decodeRelayFrame,
+  encodeBase64Url,
+  encodeRelayFrame,
+  PAIR_CHANNEL_ID,
+  RELAY_HEARTBEAT_PING,
+  RELAY_HEARTBEAT_PONG,
+  RELAY_MIN_PROTOCOL_VERSION,
+  RELAY_PROTOCOL_VERSION,
+  type RelayFrame
+} from '../../shared/phone/relayProtocol';
+import { samePublicKey, type DeviceChange, type DeviceStore, type PhoneRelayConfig } from './devices';
+import type { ByeWhy, Connection, Link, Sessions } from './sessions';
+
+export type RelayStatus =
+  | 'off'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'unavailable'
+  | 'quota-exceeded'
+  | 'error';
+
+export type RelayClientError =
+  | 'no-sealing'
+  | 'not-saved'
+  | 'not-registered'
+  | 'invalid-invite'
+  | 'invite-used'
+  | 'quota-exceeded'
+  | 'unavailable'
+  | 'pairing-disabled'
+  | 'error';
+
+export interface RelaySocketLike {
+  binaryType?: string;
+  readonly readyState: number;
+  readonly bufferedAmount: number;
+  send(data: string | Uint8Array): void;
+  close(code?: number, reason?: string): void;
+  terminate?(): void;
+  on(event: 'open', cb: () => void): unknown;
+  on(event: 'message', cb: (data: unknown, isBinary: boolean) => void): unknown;
+  on(event: 'close', cb: (code: number, reason: Buffer) => void): unknown;
+  on(event: 'error', cb: (err: Error) => void): unknown;
+}
+
+export interface RelayClientDeps {
+  store: DeviceStore;
+  sessions: Sessions;
+  fetch?: typeof fetch;
+  connectSocket?: (url: string, headers: Record<string, string>) => RelaySocketLike;
+  now?: () => number;
+  setTimeout?: (cb: () => void, ms: number) => unknown;
+  clearTimeout?: (handle: unknown) => void;
+  random?: () => number;
+  log?: (line: string) => void;
+  /** Edge auto-response ping interval in ms (default 240_000 ms = 4 min; 0 disables). */
+  pingIntervalMs?: number;
+  /** Edge pong timeout in ms before forcing reconnect (default 10_000 ms). */
+  pongTimeoutMs?: number;
+  /** Noise handshake timeout per channel in ms (default 15_000 ms). */
+  handshakeTimeoutMs?: number;
+}
+
+export interface RelayClient {
+  register(opts: {
+    inviteCode: string;
+    relayOrigin: string;
+    pwaOrigin: string;
+  }): Promise<{ ok: true; config: PhoneRelayConfig } | { ok: false; error: RelayClientError }>;
+  start(): Promise<void>;
+  stop(why?: ByeWhy): Promise<void>;
+  tick(): void;
+  reconnectNow(): void;
+  createInvitation(lang: string): Promise<{ ok: true; url: string; until: number } | { ok: false; error: RelayClientError }>;
+  cancelInvitation(): void;
+  revokeChannel(channelId: string): Promise<boolean>;
+  reset(): Promise<{ ok: true } | { ok: false; error: RelayClientError }>;
+  status(): RelayStatus;
+  onStatus(cb: (status: RelayStatus) => void): () => void;
+  onPairing(cb: () => void): () => void;
+}
+
+const WS_OPEN = 1;
+const DESKTOP_CHANNEL_ID = 'desktop';
+const DEFAULT_PING_INTERVAL_MS = 240_000;
+const DEFAULT_PONG_TIMEOUT_MS = 10_000;
+const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
+const BUFFER_LIMIT = 8 * 1024 * 1024;
+
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder('utf-8', { fatal: true });
+
+/** Compute jittered exponential backoff strictly bounded within [1s, 60s] (`R2`). */
+export function computeJitteredBackoffMs(attempt: number, randomFn: () => number = Math.random): number {
+  const min = PHONE_LIMITS.relayBackoffMinMs;
+  const max = PHONE_LIMITS.relayBackoffMaxMs;
+  const safeAttempt = Math.max(0, Math.min(10, Math.floor(attempt)));
+  const exp = Math.min(max, min * Math.pow(2, safeAttempt));
+  const r = Math.min(1, Math.max(0, randomFn()));
+  const jittered = Math.round(exp * (0.5 + 0.5 * r));
+  return Math.min(max, Math.max(min, jittered));
+}
+
+function toWsOrigin(httpOrigin: string): string {
+  const url = new URL(httpOrigin);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  return url.origin;
+}
+
+function toUint8Array(data: unknown): Uint8Array | null {
+  if (data instanceof Uint8Array) return data;
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  if (typeof data === 'string') return null;
+  return null;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function zeroBytes(bytes: Uint8Array | null | undefined): void {
+  if (!bytes) return;
+  bytes.fill(0);
+}
+
+function defaultConnectSocket(url: string, headers: Record<string, string>): RelaySocketLike {
+  const ws = new WebSocket(url, {
+    headers,
+    maxPayload: PHONE_LIMITS.relayFrameBytes,
+    perMessageDeflate: false,
+    autoPong: false
+  });
+  ws.binaryType = 'arraybuffer';
+  return ws as unknown as RelaySocketLike;
+}
+
+function defaultSetTimeout(cb: () => void, ms: number): NodeJS.Timeout {
+  const handle = setTimeout(cb, ms);
+  handle.unref();
+  return handle;
+}
+
+interface PhoneChannelState {
+  channelId: string;
+  deviceId: string;
+  hs: NoiseHandshake | null;
+  session: NoiseSession | null;
+  conn: Connection | null;
+  hsTimer: unknown;
+  revoked: boolean;
+  closed: boolean;
+}
+
+interface PendingPair {
+  request: string;
+  publicKeyB64u: string;
+  pairSession: NoiseSession;
+}
+
+export function createRelayClient(deps: RelayClientDeps): RelayClient {
+  const { store, sessions } = deps;
+  const fetchFn = deps.fetch ?? fetch;
+  const connectSocket = deps.connectSocket ?? defaultConnectSocket;
+  const now = deps.now ?? Date.now;
+  const scheduleTimer = deps.setTimeout ?? defaultSetTimeout;
+  const cancelTimer = deps.clearTimeout ?? ((h) => clearTimeout(h as NodeJS.Timeout));
+  const random = deps.random ?? Math.random;
+  const log = deps.log ?? ((line: string) => console.log(line));
+  const pingIntervalMs = deps.pingIntervalMs ?? DEFAULT_PING_INTERVAL_MS;
+  const pongTimeoutMs = deps.pongTimeoutMs ?? DEFAULT_PONG_TIMEOUT_MS;
+  const handshakeTimeoutMs = deps.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
+
+  let currentStatus: RelayStatus = 'off';
+  let running = false;
+  let generation = 0;
+  let attempts = 0;
+  let hasOpenedOnce = false;
+  let socket: RelaySocketLike | null = null;
+  let retryTimer: unknown = null;
+  let pingTimer: unknown = null;
+  let pongTimer: unknown = null;
+  let detachStore: (() => void) | null = null;
+
+  let activeInvitation: { secret: Uint8Array; until: number } | null = null;
+  let pairHs: NoiseHandshake | null = null;
+  let pairHsTimer: unknown = null;
+  let pendingPair: PendingPair | null = null;
+
+  const channels = new Map<string, PhoneChannelState>();
+  const deviceChannelMap = new Map<string, string>(); // device.id -> device.channelId
+  const pendingRevokes = new Set<string>();
+  let channelOps: Promise<void> = Promise.resolve();
+
+  const statusListeners = new Set<(status: RelayStatus) => void>();
+  const pairingListeners = new Set<() => void>();
+
+  function emitStatus(next: RelayStatus): void {
+    if (currentStatus === next) return;
+    currentStatus = next;
+    for (const cb of [...statusListeners]) {
+      try { cb(next); } catch { log('[phone] relay status listener failed'); }
+    }
+  }
+
+  function emitPairing(): void {
+    for (const cb of [...pairingListeners]) {
+      try { cb(); } catch { log('[phone] relay pairing listener failed'); }
+    }
+  }
+
+  function enqueueChannelOp(work: () => Promise<void>): Promise<void> {
+    const next = channelOps.then(work, work);
+    channelOps = next.catch(() => {
+      log('[phone] relay channel operation failed');
+    });
+    return next;
+  }
+
+  function clearTimers(): void {
+    if (retryTimer !== null) {
+      cancelTimer(retryTimer);
+      retryTimer = null;
+    }
+    if (pingTimer !== null) {
+      cancelTimer(pingTimer);
+      pingTimer = null;
+    }
+    if (pongTimer !== null) {
+      cancelTimer(pongTimer);
+      pongTimer = null;
+    }
+  }
+
+  function clearActiveInvitation(): void {
+    if (activeInvitation) {
+      zeroBytes(activeInvitation.secret);
+      activeInvitation = null;
+    }
+  }
+
+  function readDesktopKeys(config: PhoneRelayConfig): NoiseKeyPair | null {
+    const publicKey = decodeBase64UrlExact(config.desktopPublicKey, 32);
+    const secretKey = decodeBase64UrlExact(config.desktopSecretKey, 32);
+    if (!publicKey || !secretKey) return null;
+    return { publicKey, secretKey };
+  }
+
+  function sendOuterFrame(frame: RelayFrame): boolean {
+    if (!socket || socket.readyState !== WS_OPEN) return false;
+    try {
+      const encoded = encodeRelayFrame(frame);
+      socket.send(encoded);
+      return true;
+    } catch {
+      log('[phone] relay frame could not be sent');
+      return false;
+    }
+  }
+
+  function closePairState(sendCloseFrame: boolean): void {
+    if (pairHsTimer !== null) {
+      cancelTimer(pairHsTimer);
+      pairHsTimer = null;
+    }
+    if (pairHs) {
+      pairHs.destroy();
+      pairHs = null;
+    }
+    if (pendingPair) {
+      try {
+        const ct = pendingPair.pairSession.encrypt(textEncoder.encode(JSON.stringify({ t: 'no', why: 'declined' })));
+        sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'data', payload: ct });
+      } catch { /* ignore */ }
+      pendingPair.pairSession.destroy();
+      pendingPair = null;
+      emitPairing();
+    }
+    if (sendCloseFrame) {
+      sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+    }
+  }
+
+  function closePhoneChannel(channelId: string, sendCloseFrame: boolean, notifyClosed = false): void {
+    const ch = channels.get(channelId);
+    if (!ch) {
+      if (sendCloseFrame) sendOuterFrame({ channelId, kind: 'close' });
+      return;
+    }
+    if (ch.closed) return;
+    ch.closed = true;
+    channels.delete(channelId);
+    if (ch.hsTimer !== null) {
+      cancelTimer(ch.hsTimer);
+      ch.hsTimer = null;
+    }
+    if (ch.hs) {
+      ch.hs.destroy();
+      ch.hs = null;
+    }
+    if (ch.session) {
+      ch.session.destroy();
+      ch.session = null;
+    }
+    const conn = ch.conn;
+    ch.conn = null;
+    if (notifyClosed && conn) {
+      try { conn.closed(); } catch { /* ignore */ }
+    }
+    if (sendCloseFrame) {
+      sendOuterFrame({ channelId, kind: 'close' });
+    }
+  }
+
+  function closeAllChannels(notifyClosed: boolean): void {
+    closePairState(false);
+    for (const channelId of [...channels.keys()]) {
+      closePhoneChannel(channelId, false, notifyClosed);
+    }
+  }
+
+  function schedulePing(): void {
+    if (pingTimer !== null) {
+      cancelTimer(pingTimer);
+      pingTimer = null;
+    }
+    if (!running || pingIntervalMs <= 0 || !socket || socket.readyState !== WS_OPEN) return;
+    const mine = generation;
+    pingTimer = scheduleTimer(() => {
+      pingTimer = null;
+      if (!running || mine !== generation || !socket || socket.readyState !== WS_OPEN) return;
+      try {
+        socket.send(RELAY_HEARTBEAT_PING);
+      } catch {
+        return;
+      }
+      if (pongTimer !== null) cancelTimer(pongTimer);
+      pongTimer = scheduleTimer(() => {
+        pongTimer = null;
+        if (!running || mine !== generation) return;
+        log('[phone] relay liveness timeout');
+        forceCloseSocket();
+      }, pongTimeoutMs);
+      schedulePing();
+    }, pingIntervalMs);
+  }
+
+  function forceCloseSocket(): void {
+    const ws = socket;
+    socket = null;
+    if (!ws) return;
+    try {
+      if (ws.terminate) ws.terminate();
+      else ws.close(1000, 'reconnect');
+    } catch { /* ignore */ }
+  }
+
+  async function mintTicket(
+    config: PhoneRelayConfig,
+    role: 'desktop' | 'pair' | 'phone',
+    channelId?: string
+  ): Promise<
+    | { ok: true; ticket: string; expiresAt: number; renewalToken?: string }
+    | { ok: false; error: RelayClientError; terminal: boolean }
+  > {
+    let res: Response;
+    try {
+      res = await fetchFn(`${config.relayOrigin}/v1/tickets`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${config.desktopToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          routeId: config.routeId,
+          role,
+          ...(channelId ? { channelId } : {})
+        })
+      });
+    } catch {
+      return { ok: false, error: 'unavailable', terminal: false };
+    }
+
+    if (res.status === 429) return { ok: false, error: 'quota-exceeded', terminal: false };
+    if (res.status === 503) {
+      let bodyErr: string | undefined;
+      try { bodyErr = ((await res.json()) as { error?: string }).error; } catch { /* ignore */ }
+      if (bodyErr === 'pairing_disabled') return { ok: false, error: 'pairing-disabled', terminal: false };
+      return { ok: false, error: 'unavailable', terminal: false };
+    }
+    if (res.status === 401 || res.status === 403 || res.status === 404) {
+      return { ok: false, error: 'error', terminal: true };
+    }
+    if (!res.ok) {
+      return { ok: false, error: 'unavailable', terminal: false };
+    }
+
+    try {
+      const json = (await res.json()) as { ticket?: unknown; expiresAt?: unknown; renewalToken?: unknown };
+      if (typeof json.ticket !== 'string' || typeof json.expiresAt !== 'number') {
+        return { ok: false, error: 'unavailable', terminal: false };
+      }
+      return {
+        ok: true,
+        ticket: json.ticket,
+        expiresAt: json.expiresAt,
+        ...(typeof json.renewalToken === 'string' ? { renewalToken: json.renewalToken } : {})
+      };
+    } catch {
+      return { ok: false, error: 'unavailable', terminal: false };
+    }
+  }
+
+  async function postRevoke(config: PhoneRelayConfig, channelId: string): Promise<boolean> {
+    try {
+      const res = await fetchFn(
+        `${config.relayOrigin}/v1/channels/${encodeURIComponent(channelId)}/revoke?route=${encodeURIComponent(config.routeId)}`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${config.desktopToken}` }
+        }
+      );
+      if (res.ok || res.status === 401 || res.status === 403 || res.status === 404) {
+        pendingRevokes.delete(channelId);
+        return res.ok;
+      }
+      pendingRevokes.add(channelId);
+      return false;
+    } catch {
+      pendingRevokes.add(channelId);
+      return false;
+    }
+  }
+
+  function flushPendingRevokes(config: PhoneRelayConfig): void {
+    if (pendingRevokes.size === 0) return;
+    for (const chId of [...pendingRevokes]) {
+      void enqueueChannelOp(async () => {
+        if (!pendingRevokes.has(chId)) return;
+        await postRevoke(config, chId);
+      });
+    }
+  }
+
+  function scheduleReconnect(mine: number, nextStatus?: RelayStatus): void {
+    if (!running || mine !== generation || retryTimer !== null) return;
+    const waitMs = computeJitteredBackoffMs(attempts++, random);
+    emitStatus(nextStatus ?? (hasOpenedOnce ? 'reconnecting' : 'unavailable'));
+    retryTimer = scheduleTimer(() => {
+      retryTimer = null;
+      if (!running || mine !== generation) return;
+      void connectOutbound();
+    }, waitMs);
+  }
+
+  function abortPairHandshake(hs: NoiseHandshake): void {
+    hs.destroy();
+    clearActiveInvitation();
+    sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+  }
+
+  function abortPhoneHandshake(state: PhoneChannelState, hs: NoiseHandshake): void {
+    hs.destroy();
+    closePhoneChannel(state.channelId, true, false);
+  }
+
+  async function connectOutbound(): Promise<void> {
+    const mine = ++generation;
+    clearTimers();
+    closeAllChannels(true);
+    forceCloseSocket();
+
+    if (!running) return;
+    const config = store.state() === 'ready' ? store.keys().relay : undefined;
+    if (!config || !readDesktopKeys(config)) {
+      emitStatus('error');
+      return;
+    }
+
+    emitStatus(hasOpenedOnce ? 'reconnecting' : 'connecting');
+
+    const minted = await mintTicket(config, 'desktop');
+    if (!running || mine !== generation) return;
+    if (!minted.ok) {
+      if (minted.terminal) {
+        log('[phone] relay rejected desktop credentials');
+        emitStatus('error');
+        return;
+      }
+      scheduleReconnect(mine, minted.error === 'quota-exceeded' ? 'quota-exceeded' : 'unavailable');
+      return;
+    }
+
+    const wsUrl = `${toWsOrigin(config.relayOrigin)}/v1/ws/desktop?route=${encodeURIComponent(config.routeId)}`;
+    let ws: RelaySocketLike;
+    try {
+      ws = connectSocket(wsUrl, { Authorization: `Bearer ${minted.ticket}` });
+    } catch {
+      scheduleReconnect(mine);
+      return;
+    }
+    socket = ws;
+
+    ws.on('open', () => {
+      if (!running || mine !== generation) return;
+      hasOpenedOnce = true;
+      attempts = 0;
+      emitStatus('connected');
+      log('[phone] relay connected');
+      schedulePing();
+      flushPendingRevokes(config);
+    });
+
+    ws.on('message', (data, isBinary) => {
+      if (!running || mine !== generation) return;
+      if (!isBinary) {
+        let text: string | null = null;
+        if (typeof data === 'string') {
+          text = data;
+        } else {
+          const rawBytes = toUint8Array(data);
+          if (rawBytes) {
+            try { text = textDecoder.decode(rawBytes); } catch { text = null; }
+          }
+        }
+        if (text === RELAY_HEARTBEAT_PONG) {
+          if (pongTimer !== null) {
+            cancelTimer(pongTimer);
+            pongTimer = null;
+          }
+          return;
+        }
+        log('[phone] relay sent unexpected text frame; reconnecting');
+        forceCloseSocket();
+        return;
+      }
+      const bytes = toUint8Array(data);
+      if (!bytes || bytes.byteLength > PHONE_LIMITS.relayFrameBytes) {
+        log('[phone] relay frame out of bounds; reconnecting');
+        forceCloseSocket();
+        return;
+      }
+      const frame = decodeRelayFrame(bytes);
+      if (!frame || frame.channelId === DESKTOP_CHANNEL_ID) {
+        log('[phone] malformed relay frame; reconnecting');
+        forceCloseSocket();
+        return;
+      }
+      handleIncomingFrame(config, frame);
+    });
+
+    ws.on('close', (code) => {
+      if (mine !== generation) return;
+      socket = null;
+      clearTimers();
+      closeAllChannels(true);
+      if (!running) return;
+      if (code === 4004) {
+        log('[phone] relay installation was reset');
+        emitStatus('error');
+        return;
+      }
+      log('[phone] relay disconnected');
+      scheduleReconnect(mine);
+    });
+
+    ws.on('error', () => {
+      if (mine !== generation) return;
+      log('[phone] relay socket error');
+    });
+  }
+
+  function handlePairFrame(config: PhoneRelayConfig, frame: RelayFrame): void {
+    if (frame.kind === 'open') {
+      closePairState(false);
+      if (!activeInvitation || now() >= activeInvitation.until || store.waiting() !== null) {
+        clearActiveInvitation();
+        sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+        return;
+      }
+      const desktopKeys = readDesktopKeys(config);
+      if (!desktopKeys) {
+        sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+        return;
+      }
+      try {
+        pairHs = createPairingHandshake({
+          role: 'desktop',
+          protocolVersion: RELAY_PROTOCOL_VERSION,
+          routeId: config.routeId,
+          localStatic: desktopKeys,
+          pairingSecret: activeInvitation.secret
+        });
+      } catch {
+        closePairState(true);
+        return;
+      }
+      const mine = generation;
+      pairHsTimer = scheduleTimer(() => {
+        pairHsTimer = null;
+        if (mine !== generation) return;
+        if (pairHs) {
+          pairHs.destroy();
+          pairHs = null;
+          sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+        }
+      }, handshakeTimeoutMs);
+      return;
+    }
+
+    if (frame.kind === 'close' || frame.kind === 'error') {
+      if (pendingPair) {
+        const req = pendingPair.request;
+        pendingPair.pairSession.destroy();
+        pendingPair = null;
+        store.decline(req);
+        emitPairing();
+      }
+      if (pairHsTimer !== null) {
+        cancelTimer(pairHsTimer);
+        pairHsTimer = null;
+      }
+      if (pairHs) {
+        pairHs.destroy();
+        pairHs = null;
+      }
+      return;
+    }
+
+    if (frame.kind !== 'data' || !frame.payload) return;
+    if (!pairHs || !activeInvitation || now() >= activeInvitation.until) {
+      closePairState(true);
+      return;
+    }
+
+    const hs = pairHs;
+    pairHs = null;
+    if (pairHsTimer !== null) {
+      cancelTimer(pairHsTimer);
+      pairHsTimer = null;
+    }
+
+    let helloBytes: Uint8Array;
+    try {
+      helloBytes = hs.readMessage(frame.payload);
+    } catch {
+      return abortPairHandshake(hs);
+    }
+
+    if (helloBytes.byteLength === 0 || helloBytes.byteLength > PHONE_LIMITS.fromPhoneBytes) {
+      return abortPairHandshake(hs);
+    }
+
+    let hello: unknown;
+    try {
+      hello = JSON.parse(textDecoder.decode(helloBytes));
+    } catch {
+      return abortPairHandshake(hs);
+    }
+
+    if (
+      !isRecord(hello) ||
+      hello.type !== 'pair-hello' ||
+      hello.protocolVersion !== RELAY_PROTOCOL_VERSION ||
+      (hello.platform !== 'ios' && hello.platform !== 'android' && hello.platform !== 'other')
+    ) {
+      return abortPairHandshake(hs);
+    }
+
+    let msg2: Uint8Array;
+    let pairSession: NoiseSession;
+    try {
+      msg2 = hs.writeMessage(new Uint8Array(0));
+      pairSession = hs.split();
+    } catch {
+      return abortPairHandshake(hs);
+    }
+
+    // Pairing secret is single-use: wipe it immediately once handshake completes.
+    clearActiveInvitation();
+
+    if (!sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'data', payload: msg2 })) {
+      pairSession.destroy();
+      return;
+    }
+
+    const phonePub = pairSession.remoteStaticPublicKey;
+    if (!phonePub) {
+      pairSession.destroy();
+      sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+      return;
+    }
+
+    const publicKeyB64u = encodeBase64Url(phonePub);
+    const verificationCode = pairSession.verificationCode();
+    const cand = store.beginCandidate({
+      publicKey: publicKeyB64u,
+      kind: hello.platform,
+      verificationCode
+    });
+    if (!cand) {
+      try {
+        const ct = pairSession.encrypt(textEncoder.encode(JSON.stringify({ t: 'no', why: 'declined' })));
+        sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'data', payload: ct });
+      } catch { /* ignore */ }
+      pairSession.destroy();
+      sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+      return;
+    }
+
+    pendingPair = {
+      request: cand.request,
+      publicKeyB64u,
+      pairSession
+    };
+    emitPairing();
+  }
+
+  function handlePhoneOpen(config: PhoneRelayConfig, channelId: string): void {
+    closePhoneChannel(channelId, false, true);
+
+    if (store.state() !== 'ready') {
+      sendOuterFrame({ channelId, kind: 'close' });
+      return;
+    }
+    const device = store.list().find((d) => d.channelId === channelId);
+    if (!device) {
+      sendOuterFrame({ channelId, kind: 'close' });
+      if (!pendingRevokes.has(channelId)) {
+        void revokeChannel(channelId);
+      }
+      return;
+    }
+    deviceChannelMap.set(device.id, device.channelId);
+
+    if (channels.size >= PHONE_LIMITS.phones) {
+      sendOuterFrame({ channelId, kind: 'close' });
+      return;
+    }
+    if (!sessions.admit(channelId)) {
+      sendOuterFrame({ channelId, kind: 'close' });
+      return;
+    }
+
+    const desktopKeys = readDesktopKeys(config);
+    const phonePub = decodeBase64UrlExact(device.publicKey, 32);
+    if (!desktopKeys || !phonePub) {
+      sendOuterFrame({ channelId, kind: 'close' });
+      return;
+    }
+
+    let hs: NoiseHandshake;
+    try {
+      hs = createSessionHandshake({
+        role: 'desktop',
+        protocolVersion: RELAY_PROTOCOL_VERSION,
+        routeId: config.routeId,
+        channelId,
+        localStatic: desktopKeys,
+        remoteStaticPublicKey: phonePub
+      });
+    } catch {
+      sendOuterFrame({ channelId, kind: 'close' });
+      return;
+    }
+
+    const state: PhoneChannelState = {
+      channelId,
+      deviceId: device.id,
+      hs,
+      session: null,
+      conn: null,
+      hsTimer: null,
+      revoked: false,
+      closed: false
+    };
+    const mine = generation;
+    state.hsTimer = scheduleTimer(() => {
+      state.hsTimer = null;
+      if (mine !== generation || state.closed || state.session) return;
+      closePhoneChannel(channelId, true, true);
+    }, handshakeTimeoutMs);
+    channels.set(channelId, state);
+  }
+
+  function completePhoneHandshake(state: PhoneChannelState, payload: Uint8Array): void {
+    const hs = state.hs!;
+    state.hs = null;
+    if (state.hsTimer !== null) {
+      cancelTimer(state.hsTimer);
+      state.hsTimer = null;
+    }
+
+    let helloBytes: Uint8Array;
+    try {
+      helloBytes = hs.readMessage(payload);
+    } catch {
+      return abortPhoneHandshake(state, hs);
+    }
+
+    if (helloBytes.byteLength > PHONE_LIMITS.fromPhoneBytes) {
+      return abortPhoneHandshake(state, hs);
+    }
+
+    if (helloBytes.byteLength > 0) {
+      let hello: unknown;
+      try {
+        hello = JSON.parse(textDecoder.decode(helloBytes));
+      } catch {
+        return abortPhoneHandshake(state, hs);
+      }
+      if (!isRecord(hello)) {
+        return abortPhoneHandshake(state, hs);
+      }
+      const protoV = typeof hello.protocolVersion === 'number' ? hello.protocolVersion : 0;
+      const protoMin = typeof hello.minProtocolVersion === 'number' ? hello.minProtocolVersion : protoV;
+      if (protoV < RELAY_MIN_PROTOCOL_VERSION || protoMin > RELAY_PROTOCOL_VERSION || protoMin > protoV) {
+        return abortPhoneHandshake(state, hs);
+      }
+      if (hello.innerProtocol !== undefined) {
+        if (
+          typeof hello.innerProtocol !== 'number' ||
+          (hello.minInnerProtocol !== undefined && typeof hello.minInnerProtocol !== 'number')
+        ) {
+          return abortPhoneHandshake(state, hs);
+        }
+        const negotiated = negotiatePhoneVersion(
+          { v: hello.innerProtocol, minV: hello.minInnerProtocol as number | undefined },
+          SUPPORTED_PHONE_PROTOCOL
+        );
+        if (negotiated === null) {
+          return abortPhoneHandshake(state, hs);
+        }
+      }
+    }
+
+    let msg2: Uint8Array;
+    let session: NoiseSession;
+    try {
+      msg2 = hs.writeMessage(
+        textEncoder.encode(JSON.stringify({ type: 'welcome', protocolVersion: RELAY_PROTOCOL_VERSION }))
+      );
+      session = hs.split();
+    } catch {
+      return abortPhoneHandshake(state, hs);
+    }
+
+    if (state.revoked || state.closed) {
+      session.destroy();
+      closePhoneChannel(state.channelId, true, false);
+      return;
+    }
+
+    state.session = session;
+    if (!sendOuterFrame({ channelId: state.channelId, kind: 'data', payload: msg2 })) {
+      closePhoneChannel(state.channelId, true, false);
+      return;
+    }
+
+    const link: Link = {
+      send(text) {
+        if (state.closed || !state.session || !socket || socket.readyState !== WS_OPEN) return;
+        if (socket.bufferedAmount > BUFFER_LIMIT) {
+          log('[phone] dropped a phone that was not reading');
+          closePhoneChannel(state.channelId, true, true);
+          return;
+        }
+        let ct: Uint8Array;
+        try {
+          ct = state.session.encrypt(textEncoder.encode(text));
+        } catch {
+          closePhoneChannel(state.channelId, true, true);
+          return;
+        }
+        sendOuterFrame({ channelId: state.channelId, kind: 'data', payload: ct });
+      },
+      end() {
+        closePhoneChannel(state.channelId, true, false);
+      },
+      drop() {
+        closePhoneChannel(state.channelId, true, false);
+      },
+      buffered() {
+        return socket && socket.readyState === WS_OPEN ? socket.bufferedAmount : 0;
+      }
+    };
+
+    state.conn = sessions.connect(state.channelId, link, {
+      handshakeHash: session.handshakeHash,
+      expectedDeviceId: state.deviceId
+    });
+  }
+
+  function handlePhoneData(state: PhoneChannelState, payload: Uint8Array): void {
+    if (state.revoked || state.closed) {
+      closePhoneChannel(state.channelId, true, true);
+      return;
+    }
+    if (state.hs) {
+      completePhoneHandshake(state, payload);
+      return;
+    }
+    if (!state.session || !state.conn) {
+      closePhoneChannel(state.channelId, true, true);
+      return;
+    }
+
+    let plaintextBytes: Uint8Array;
+    try {
+      plaintextBytes = state.session.decrypt(payload);
+    } catch {
+      log('[phone] relay channel frame failed authentication');
+      const conn = state.conn;
+      closePhoneChannel(state.channelId, true, false);
+      conn.broke();
+      return;
+    }
+
+    // Enforce decoded payload size cap BEFORE UTF-8 decode or JSON parsing.
+    if (plaintextBytes.byteLength === 0 || plaintextBytes.byteLength > PHONE_LIMITS.fromPhoneBytes) {
+      const conn = state.conn;
+      closePhoneChannel(state.channelId, true, false);
+      conn.broke();
+      return;
+    }
+
+    let text: string;
+    try {
+      text = textDecoder.decode(plaintextBytes);
+    } catch {
+      const conn = state.conn;
+      closePhoneChannel(state.channelId, true, false);
+      conn.broke();
+      return;
+    }
+
+    state.conn.receive(text);
+  }
+
+  function handleIncomingFrame(config: PhoneRelayConfig, frame: RelayFrame): void {
+    if (frame.channelId === PAIR_CHANNEL_ID) {
+      handlePairFrame(config, frame);
+      return;
+    }
+
+    if (frame.kind === 'open') {
+      handlePhoneOpen(config, frame.channelId);
+      return;
+    }
+    if (frame.kind === 'close' || frame.kind === 'error') {
+      closePhoneChannel(frame.channelId, false, true);
+      return;
+    }
+    if (frame.kind === 'data' && frame.payload) {
+      const ch = channels.get(frame.channelId);
+      if (!ch) {
+        sendOuterFrame({ channelId: frame.channelId, kind: 'close' });
+        return;
+      }
+      handlePhoneData(ch, frame.payload);
+    }
+  }
+
+  function handleDeviceChange(e: DeviceChange): void {
+    if (e.what === 'removed') {
+      const channelId = deviceChannelMap.get(e.id);
+      deviceChannelMap.delete(e.id);
+      if (!channelId) return;
+
+      const ch = channels.get(channelId);
+      if (ch) {
+        ch.revoked = true;
+        // Let synchronous sessions.attach() send `bye: removed` if registered after us,
+        // then guarantee local teardown even if sessions.attach() was not used.
+        queueMicrotask(() => {
+          if (!ch.closed) closePhoneChannel(channelId, true, true);
+        });
+      }
+      void revokeChannel(channelId);
+      return;
+    }
+
+    if (e.what === 'added') {
+      const device = store.get(e.id);
+      if (!device) return;
+      deviceChannelMap.set(device.id, device.channelId);
+
+      if (!pendingPair || !samePublicKey(device.publicKey, pendingPair.publicKeyB64u)) return;
+      const confirmed = pendingPair;
+      pendingPair = null;
+      emitPairing();
+
+      const config = store.keys().relay;
+      if (!config) {
+        confirmed.pairSession.destroy();
+        sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+        return;
+      }
+
+      void enqueueChannelOp(async () => {
+        try {
+          const minted = await mintTicket(config, 'phone', device.channelId);
+          if (!minted.ok || !minted.renewalToken) {
+            try {
+              const failCt = confirmed.pairSession.encrypt(textEncoder.encode(JSON.stringify({ t: 'no', why: 'declined' })));
+              sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'data', payload: failCt });
+            } catch { /* ignore */ }
+            sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'close' });
+            return;
+          }
+          const payload = textEncoder.encode(
+            JSON.stringify({
+              type: 'paired',
+              channelId: device.channelId,
+              phoneTicket: minted.ticket,
+              expiresAt: minted.expiresAt,
+              renewalToken: minted.renewalToken,
+              deviceId: device.id,
+              deviceName: device.name,
+              protocolVersion: RELAY_PROTOCOL_VERSION
+            })
+          );
+          const ct = confirmed.pairSession.encrypt(payload);
+          sendOuterFrame({ channelId: PAIR_CHANNEL_ID, kind: 'data', payload: ct });
+        } finally {
+          confirmed.pairSession.destroy();
+        }
+      });
+    }
+  }
+
+  function ensureStoreAttached(): void {
+    if (detachStore) return;
+    if (store.state() === 'ready') {
+      for (const d of store.list()) {
+        deviceChannelMap.set(d.id, d.channelId);
+      }
+    }
+    detachStore = store.onChange((e) => {
+      try {
+        handleDeviceChange(e);
+      } catch {
+        log('[phone] relay device change handling failed');
+      }
+    });
+  }
+
+  async function revokeChannel(channelId: string): Promise<boolean> {
+    const ch = channels.get(channelId);
+    if (ch) ch.revoked = true;
+    const config = store.state() === 'ready' ? store.keys().relay : undefined;
+    if (!config) {
+      pendingRevokes.add(channelId);
+      return false;
+    }
+    let ok = false;
+    await enqueueChannelOp(async () => {
+      ok = await postRevoke(config, channelId);
+    });
+    return ok;
+  }
+
+  return {
+    async register({ inviteCode, relayOrigin, pwaOrigin }) {
+      const sealedState = store.state();
+      if (sealedState === 'no-sealing') return { ok: false, error: 'no-sealing' };
+      if (sealedState !== 'ready') return { ok: false, error: 'not-saved' };
+
+      let normalizedRelay: string;
+      let normalizedPwa: string;
+      try {
+        normalizedRelay = new URL(relayOrigin).origin;
+        normalizedPwa = new URL(pwaOrigin).origin;
+      } catch {
+        return { ok: false, error: 'error' };
+      }
+
+      await readyNoise();
+      const desktopKeys = generateStaticKeyPair();
+
+      let res: Response;
+      try {
+        res = await fetchFn(`${normalizedRelay}/v1/register`, {
+          method: 'POST',
+          headers: { 'X-Invite-Code': inviteCode }
+        });
+      } catch {
+        return { ok: false, error: 'unavailable' };
+      }
+
+      if (res.status === 429) return { ok: false, error: 'quota-exceeded' };
+      if (res.status === 403) {
+        let errCode: string | undefined;
+        try { errCode = ((await res.json()) as { error?: string }).error; } catch { /* ignore */ }
+        return { ok: false, error: errCode === 'invite_used' ? 'invite-used' : 'invalid-invite' };
+      }
+      if (!res.ok) return { ok: false, error: 'unavailable' };
+
+      let body: { routeId?: unknown; desktopToken?: unknown };
+      try {
+        body = (await res.json()) as { routeId?: unknown; desktopToken?: unknown };
+      } catch {
+        return { ok: false, error: 'unavailable' };
+      }
+      if (typeof body.routeId !== 'string' || typeof body.desktopToken !== 'string') {
+        return { ok: false, error: 'unavailable' };
+      }
+
+      const config: PhoneRelayConfig = {
+        version: 2,
+        routeId: body.routeId,
+        desktopPublicKey: encodeBase64Url(desktopKeys.publicKey),
+        desktopSecretKey: encodeBase64Url(desktopKeys.secretKey),
+        desktopToken: body.desktopToken,
+        relayOrigin: normalizedRelay,
+        pwaOrigin: normalizedPwa
+      };
+      store.setKeys({ ...store.keys(), relay: config });
+      if (store.keys().relay?.routeId !== config.routeId) {
+        return { ok: false, error: 'not-saved' };
+      }
+      return { ok: true, config };
+    },
+
+    async start() {
+      if (running) return;
+      running = true;
+      ensureStoreAttached();
+      if (store.state() !== 'ready' || !store.keys().relay) {
+        emitStatus('error');
+        return;
+      }
+      await readyNoise();
+      if (!running) return;
+      await connectOutbound();
+    },
+
+    async stop(why) {
+      running = false;
+      generation++;
+      clearTimers();
+      clearActiveInvitation();
+      if (why) sessions.end(why);
+      closeAllChannels(false);
+      forceCloseSocket();
+      detachStore?.();
+      detachStore = null;
+      emitStatus('off');
+    },
+
+    tick() {
+      if (activeInvitation && now() >= activeInvitation.until) {
+        clearActiveInvitation();
+      }
+      if (pendingPair && store.waiting()?.request !== pendingPair.request) {
+        closePairState(true);
+      }
+    },
+
+    reconnectNow() {
+      if (!running) return;
+      attempts = 0;
+      void connectOutbound();
+    },
+
+    async createInvitation(lang) {
+      if (store.state() !== 'ready') return { ok: false, error: 'no-sealing' };
+      const config = store.keys().relay;
+      if (!config) return { ok: false, error: 'not-registered' };
+
+      const minted = await mintTicket(config, 'pair');
+      if (!minted.ok) return { ok: false, error: minted.error };
+
+      closePairState(true);
+      clearActiveInvitation();
+      const inv = store.newInvitation(minted.ticket, lang);
+      activeInvitation = { secret: new Uint8Array(inv.secret), until: inv.until };
+      zeroBytes(inv.secret);
+      emitPairing();
+      return { ok: true, url: inv.url, until: inv.until };
+    },
+
+    cancelInvitation() {
+      clearActiveInvitation();
+      store.endCode();
+      closePairState(true);
+      emitPairing();
+    },
+
+    revokeChannel,
+
+    async reset() {
+      const config = store.state() === 'ready' ? store.keys().relay : undefined;
+      if (config) {
+        let res: Response;
+        try {
+          res = await fetchFn(`${config.relayOrigin}/v1/reset?route=${encodeURIComponent(config.routeId)}`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${config.desktopToken}` }
+          });
+        } catch {
+          return { ok: false, error: 'unavailable' };
+        }
+        if (res.status === 429) return { ok: false, error: 'quota-exceeded' };
+        if (!res.ok && res.status !== 401 && res.status !== 404) {
+          return { ok: false, error: 'unavailable' };
+        }
+      }
+      pendingRevokes.clear();
+      await this.stop('off');
+      store.rotateRelay();
+      deviceChannelMap.clear();
+      return { ok: true };
+    },
+
+    status: () => currentStatus,
+
+    onStatus(cb) {
+      statusListeners.add(cb);
+      return () => { statusListeners.delete(cb); };
+    },
+
+    onPairing(cb) {
+      pairingListeners.add(cb);
+      return () => { pairingListeners.delete(cb); };
+    }
+  };
+}

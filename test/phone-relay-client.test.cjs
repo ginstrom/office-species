@@ -1,0 +1,1058 @@
+'use strict';
+// Desktop outbound multiplexed Noise relay client (src/main/phone/relayClient.ts) + sessions.ts
+// end-to-end with PhoneConnection, local standin relay, and a malicious relay test double.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { randomBytes } = require('node:crypto');
+const { setTimeout: wait } = require('node:timers/promises');
+const { WebSocket, WebSocketServer } = require('ws');
+const loadTs = require('./load-ts.cjs');
+
+const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
+const { createKeyCipher } = loadTs('src/core/secrets.ts');
+const { createSessions } = loadTs('src/main/phone/sessions.ts');
+const { createRelayClient, computeJitteredBackoffMs } = loadTs('src/main/phone/relayClient.ts');
+const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
+const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
+const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL } = loadTs('src/shared/phone/protocol.ts');
+const noise = loadTs('src/shared/phone/noise.ts');
+const relayProto = loadTs('src/shared/phone/relayProtocol.ts');
+
+const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder('utf-8', { fatal: true });
+
+async function startRelay(t, opts = {}) {
+  const { startStandinRelay } = await import('../relay/local/standin.mjs');
+  const relay = await startStandinRelay({ allowedPwaOrigin: PWA_ORIGIN, ...opts });
+  t.after(() => relay.close());
+  return relay;
+}
+
+async function until(what, check, ms = 3_000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const got = check();
+    if (got) return got;
+    assert.ok(Date.now() < end, `never happened: ${what}`);
+    await wait(10);
+  }
+}
+
+function fakeClock(start = Date.UTC(2026, 11, 31, 12, 0, 0)) {
+  let now = start;
+  let next = 0;
+  const timers = new Map();
+  return {
+    now: () => now,
+    setTimeout: (cb, ms) => {
+      const id = ++next;
+      timers.set(id, { cb, at: now + ms, ms });
+      return id;
+    },
+    clearTimeout: (id) => { timers.delete(id); },
+    waits: () => [...timers.values()].map((x) => x.ms),
+    advance(ms) {
+      now += ms;
+      for (const [id, x] of [...timers]) {
+        if (x.at <= now && timers.delete(id)) x.cb();
+      }
+    }
+  };
+}
+
+function makeStore(t, env) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-relay-client-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const inner = createKeyCipher(randomBytes(32));
+  const cipher = {
+    available: () => env.sealing,
+    encrypt: (x) => inner.encrypt(x),
+    decrypt: (b) => inner.decrypt(b)
+  };
+  return createDeviceStore({
+    dir,
+    cipher: () => cipher,
+    now: () => env.clock.now(),
+    log: (line) => env.lines.push(line)
+  });
+}
+
+function memoryStorage() {
+  let pairing = null;
+  let view = null;
+  let open = null;
+  let prefs = {};
+  return {
+    async load() {
+      if (!pairing) return null;
+      return {
+        pairing: structuredClone(pairing),
+        ...(view ? { view: structuredClone(view) } : {}),
+        ...(open ? { open: structuredClone(open) } : {})
+      };
+    },
+    async save(next) { pairing = structuredClone(next); view = null; open = null; },
+    async keep(deviceId, nextView) {
+      if (pairing?.deviceId === deviceId) {
+        view = structuredClone({
+          ...nextView,
+          snapshot: { ...nextView.snapshot, approvals: nextView.snapshot.approvals.map(({ action: _, ...rest }) => rest) }
+        });
+      }
+    },
+    async keepOpen(deviceId, nextOpen) {
+      if (pairing?.deviceId === deviceId) open = structuredClone(nextOpen);
+    },
+    async forget(deviceId) {
+      if (deviceId !== undefined && pairing && pairing.deviceId !== deviceId) return false;
+      pairing = null; view = null; open = null;
+      return true;
+    },
+    async loadPrefs() { return structuredClone(prefs); },
+    async savePrefs(patch) { prefs = { ...prefs, ...patch }; }
+  };
+}
+
+const sampleSnapshot = (lang = 'en', overrides = {}) => ({
+  office: { name: 'Secret Bear HQ', lang },
+  people: 1,
+  needs: [],
+  questions: [],
+  approvals: [],
+  jobs: [{ id: 'job-1', title: 'Confidential Task', state: 'open', stage: 'working', openedAt: '2026-12-31T00:00:00Z', pieces: [], events: [] }],
+  agents: [{ id: 'bear', name: 'BearBoss', character: 'bear', title: 'Boss', engine: 'claude', state: 'working', bear: true, start: 's0' }],
+  controls: [],
+  features: { claude: null, codex: null },
+  ...overrides
+});
+
+function createDesktopEnv(t, relay, over = {}) {
+  const clock = over.clock ?? fakeClock();
+  const env = {
+    clock,
+    sealing: true,
+    lines: [],
+    statuses: [],
+    messages: [],
+    pairings: 0,
+    sessionChanges: 0,
+    n: 0,
+    snapshot: over.snapshot ?? sampleSnapshot('en')
+  };
+  env.store = makeStore(t, env);
+  env.sessions = createSessions({
+    store: env.store,
+    office: () => 'office-secret-1',
+    run: 'run-secret-1',
+    origin: () => PWA_ORIGIN,
+    lang: () => over.lang ?? 'en',
+    snapshotFor: () => ({ n: ++env.n, snapshot: env.snapshot }),
+    now: () => env.clock.now(),
+    log: (line) => env.lines.push(line)
+  });
+  t.after(env.sessions.attach());
+  env.sessions.onMessage((s, m) => env.messages.push([s.device, m]));
+  env.sessions.onSessions(() => env.sessionChanges++);
+
+  env.client = createRelayClient({
+    store: env.store,
+    sessions: env.sessions,
+    fetch: over.fetch ?? fetch,
+    now: () => env.clock.now(),
+    setTimeout: (cb, ms) => env.clock.setTimeout(cb, ms),
+    clearTimeout: (id) => env.clock.clearTimeout(id),
+    random: over.random ?? (() => 0.5),
+    log: (line) => env.lines.push(line),
+    pingIntervalMs: over.pingIntervalMs ?? 0,
+    pongTimeoutMs: over.pongTimeoutMs ?? 5_000,
+    handshakeTimeoutMs: over.handshakeTimeoutMs ?? 5_000,
+    ...over.clientDeps
+  });
+  env.client.onStatus((st) => env.statuses.push(st));
+  env.client.onPairing(() => env.pairings++);
+  t.after(() => env.client.stop('off'));
+  return env;
+}
+
+function createPhoneHarness(t, relayOrigin, { clock = fakeClock(), storage = memoryStorage(), origin = PWA_ORIGIN, defaultLang = 'en' } = {}) {
+  const sockets = [];
+  const trackedFetch = async (url, init = {}) => {
+    const headers = new Headers(init.headers ?? {});
+    headers.set('Origin', origin);
+    return fetch(url, { ...init, headers });
+  };
+  const socket = (url, protocols) => {
+    const ws = new WebSocket(url, protocols, { headers: { Origin: origin } });
+    const link = {
+      binaryType: 'arraybuffer',
+      get protocol() { return ws.protocol; },
+      send(data) {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(data, { binary: typeof data !== 'string' });
+        }
+      },
+      close(code, reason) {
+        try {
+          if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+            ws.close(code, reason);
+          }
+        } catch { /* ignore */ }
+      },
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null
+    };
+    ws.on('open', () => link.onopen?.());
+    ws.on('message', (data, isBinary) => {
+      link.onmessage?.({ data: isBinary ? new Uint8Array(data) : data.toString('utf8') });
+    });
+    ws.on('close', (code, reason) => link.onclose?.({ code, reason: reason?.toString('utf8') }));
+    ws.on('error', (err) => link.onerror?.(err));
+    sockets.push(ws);
+    return link;
+  };
+  const connection = new PhoneConnection({
+    socket,
+    fetch: trackedFetch,
+    clock,
+    storage,
+    origin,
+    relayOrigin,
+    kind: 'ios',
+    reload: { once: () => false, done() {} },
+    defaultLang,
+    random: () => 0.5,
+    allowInsecureLocalhost: true,
+    isOnline: () => true
+  });
+  t.after(() => {
+    connection.stop();
+    for (const ws of sockets) ws.terminate();
+  });
+  return { connection, clock, storage, sockets, view: () => connection.view() };
+}
+
+async function pairPhoneEndToEnd(t, relay, env, name = 'Test Phone', lang = 'en') {
+  const inv = await env.client.createInvitation(lang);
+  assert.equal(inv.ok, true, JSON.stringify(inv));
+  const captured = captureAndStripInvitation(inv.url, () => {}, { allowInsecureLocalhost: true });
+  assert.equal(captured.error, null);
+  const p = createPhoneHarness(t, relay.relayOrigin, { defaultLang: lang });
+  await p.connection.start({ invitation: captured.invitation });
+  p.connection.confirmConnect();
+  const waiting = await until('desktop waiting candidate', () => env.store.waiting());
+  const phoneCode = await until('phone verification code', () => p.view().pairing?.step === 'check' && p.view().pairing.check);
+  assert.equal(phoneCode, waiting.check);
+  const device = env.store.confirm(waiting.request, name);
+  assert.ok(device);
+  await until('phone connected', () => p.view().link === 'connected');
+  await until('desktop session active', () => env.sessions.list().some((s) => s.device === device.id));
+  return { phone: p, device, invUrl: inv.url };
+}
+
+/**
+ * Malicious relay proxy sitting in front of `startStandinRelay`:
+ * records every wire frame in both directions and supports tamper, replay,
+ * reorder, inject, and cross-route attacks on the wire.
+ */
+async function startMaliciousRelayProxy(t, innerRelay) {
+  const wireLog = []; // { dir: 'p->d' | 'd->p' | 'd-raw', raw: Uint8Array, frame: RelayFrame | null }
+  const desktopSockets = new Set();
+  const upstreamByClient = new Map();
+  let mode = 'none';
+  let holdPair = null;
+  let capturedForReplay = null;
+  let crossRouteTargetChannel = null;
+
+  const wss = new WebSocketServer({
+    noServer: true,
+    handleProtocols(protocols, req) {
+      const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (reqUrl.pathname === '/v1/ws/phone' && protocols.has(relayProto.RELAY_SUBPROTOCOL)) {
+        return relayProto.RELAY_SUBPROTOCOL;
+      }
+      return false;
+    }
+  });
+
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = Buffer.concat(chunks);
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (k.toLowerCase() === 'host' || v === undefined) continue;
+      headers.set(k, Array.isArray(v) ? v.join(', ') : v);
+    }
+    const resp = await fetch(`${innerRelay.relayOrigin}${req.url}`, {
+      method: req.method,
+      headers,
+      body: req.method === 'GET' || req.method === 'HEAD' ? undefined : body
+    });
+    const respBuf = Buffer.from(await resp.arrayBuffer());
+    const outHeaders = {};
+    resp.headers.forEach((v, k) => { outHeaders[k] = v; });
+    res.writeHead(resp.status, outHeaders);
+    res.end(respBuf);
+  });
+
+  server.on('upgrade', (req, socket, head) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const isDesktop = url.pathname === '/v1/ws/desktop';
+    const upstreamUrl = `${innerRelay.relayOrigin.replace(/^http/, 'ws')}${req.url}`;
+    const upHeaders = {};
+    for (const k of ['origin', 'authorization']) {
+      if (req.headers[k]) upHeaders[k] = req.headers[k];
+    }
+    const subproto = req.headers['sec-websocket-protocol'];
+    const protocols = subproto ? subproto.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+    const upstream = protocols
+      ? new WebSocket(upstreamUrl, protocols, { headers: upHeaders })
+      : new WebSocket(upstreamUrl, { headers: upHeaders });
+
+    const pendingToUpstream = [];
+    let upstreamOpen = false;
+    let clientWs = null;
+
+    upstream.on('open', () => {
+      upstreamOpen = true;
+      for (const msg of pendingToUpstream.splice(0)) upstream.send(msg.data, { binary: msg.isBinary });
+    });
+
+    upstream.on('message', (data, isBinary) => {
+      if (!clientWs || clientWs.readyState !== WebSocket.OPEN) return;
+      if (!isBinary) {
+        clientWs.send(data.toString('utf8'), { binary: false });
+        return;
+      }
+      const bytes = new Uint8Array(data);
+      const frame = isDesktop ? relayProto.decodeRelayFrame(bytes) : null;
+      wireLog.push({ dir: isDesktop ? 'p->d' : 'd->p', raw: new Uint8Array(bytes), frame });
+
+      if (isDesktop && frame?.kind === 'data' && frame.payload) {
+        if (mode === 'capture-next') {
+          mode = 'none';
+          capturedForReplay = new Uint8Array(bytes);
+        } else if (mode === 'tamper-next-p2d') {
+          mode = 'none';
+          const bad = new Uint8Array(frame.payload);
+          bad[bad.byteLength - 1] ^= 0xff;
+          clientWs.send(relayProto.encodeRelayFrame({ channelId: frame.channelId, kind: 'data', payload: bad }), { binary: true });
+          return;
+        } else if (mode === 'reorder-next-p2d') {
+          if (!holdPair) {
+            holdPair = new Uint8Array(bytes);
+            return;
+          }
+          const first = holdPair;
+          holdPair = null;
+          mode = 'none';
+          clientWs.send(bytes, { binary: true });
+          clientWs.send(first, { binary: true });
+          return;
+        } else if (mode === 'cross-route-next' && crossRouteTargetChannel && frame.channelId !== crossRouteTargetChannel) {
+          mode = 'none';
+          const forged = relayProto.encodeRelayFrame({
+            channelId: crossRouteTargetChannel,
+            kind: 'data',
+            payload: frame.payload
+          });
+          clientWs.send(forged, { binary: true });
+          return;
+        }
+      }
+      clientWs.send(bytes, { binary: true });
+    });
+
+    upstream.on('close', (code) => {
+      if (clientWs && clientWs.readyState === WebSocket.OPEN) {
+        try { clientWs.close(code >= 1000 && code <= 4999 ? code : 1000); } catch { /* ignore */ }
+      }
+    });
+    upstream.on('error', () => socket.destroy());
+
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      clientWs = ws;
+      upstreamByClient.set(ws, upstream);
+      if (isDesktop) desktopSockets.add(ws);
+      ws.on('message', (data, isBinary) => {
+        if (isBinary) {
+          const bytes = new Uint8Array(data);
+          wireLog.push({ dir: isDesktop ? 'd-raw' : 'p-raw', raw: new Uint8Array(bytes), frame: isDesktop ? relayProto.decodeRelayFrame(bytes) : null });
+        }
+        if (upstreamOpen) upstream.send(data, { binary: isBinary });
+        else pendingToUpstream.push({ data, isBinary });
+      });
+      ws.on('close', () => {
+        desktopSockets.delete(ws);
+        upstreamByClient.delete(ws);
+        try { upstream.close(); } catch { /* ignore */ }
+      });
+    });
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const proxyOrigin = `http://127.0.0.1:${port}`;
+  t.after(async () => {
+    for (const ws of wss.clients) ws.terminate();
+    for (const up of upstreamByClient.values()) up.terminate();
+    server.closeAllConnections?.();
+    await new Promise((r) => wss.close(r));
+    await new Promise((r) => server.close(r));
+  });
+
+  return {
+    relayOrigin: proxyOrigin,
+    wireLog,
+    setMode(nextMode, targetChannel) {
+      mode = nextMode;
+      crossRouteTargetChannel = targetChannel ?? null;
+      holdPair = null;
+    },
+    replayCapturedToDesktop() {
+      assert.ok(capturedForReplay, 'no captured frame to replay');
+      for (const ws of desktopSockets) {
+        if (ws.readyState === WebSocket.OPEN) ws.send(capturedForReplay, { binary: true });
+      }
+    },
+    injectToDesktop(channelId, payloadBytes) {
+      const frame = relayProto.encodeRelayFrame({ channelId, kind: 'data', payload: payloadBytes });
+      for (const ws of desktopSockets) {
+        if (ws.readyState === WebSocket.OPEN) ws.send(frame, { binary: true });
+      }
+    }
+  };
+}
+
+// ── Tests ────────────────────────────────────────────────────────────────────
+
+test('register, outbound WS auth without Origin/Cookie, status transitions, and C-LOGGING redaction', async (t) => {
+  const relay = await startRelay(t, { inviteCodes: ['beta-01'] });
+  const env = createDesktopEnv(t, relay);
+
+  // Invalid invite rejected without persisting relay config
+  const bad = await env.client.register({ inviteCode: 'wrong-code', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  assert.deepEqual(bad, { ok: false, error: 'invalid-invite' });
+  assert.equal(env.store.keys().relay, undefined);
+
+  // Valid invite registers and saves PhoneRelayConfig v2
+  const ok = await env.client.register({ inviteCode: 'beta-01', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.config.version, 2);
+  assert.equal(env.store.keys().relay.routeId, ok.config.routeId);
+
+  // Second registration with same single-use invite fails
+  const reused = await env.client.register({ inviteCode: 'beta-01', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  assert.deepEqual(reused, { ok: false, error: 'invite-used' });
+
+  // Connect outbound WebSocket and send a paired phone message
+  await env.client.start();
+  await until('relay connected', () => env.client.status() === 'connected');
+  assert.deepEqual(env.statuses.slice(0, 2), ['connecting', 'connected']);
+
+  const { phone, device, invUrl } = await pairPhoneEndToEnd(t, relay, env, 'Secret Phone Name', 'ja');
+  phone.connection.send({ t: 'command', id: 'cmd_secret_123', expires: Date.now() + 10_000, do: { a: 'tell-bear', text: 'super secret bear instruction' } });
+  await until('command arrived', () => env.messages.length === 1);
+
+  // Reset clears relay route and rotates local store
+  const reset = await env.client.reset();
+  assert.deepEqual(reset, { ok: true });
+  assert.equal(env.client.status(), 'off');
+  assert.equal(env.store.list().length, 0);
+  assert.equal(env.store.keys().relay, undefined);
+
+  // C-LOGGING: zero secrets, tokens, IDs, or payloads in any log line
+  const logs = env.lines.join('\n');
+  for (const sensitive of [
+    ok.config.routeId,
+    ok.config.desktopToken,
+    ok.config.desktopSecretKey,
+    ok.config.desktopPublicKey,
+    'beta-01',
+    invUrl,
+    device.id,
+    device.channelId,
+    'Secret Phone Name',
+    'Secret Bear HQ',
+    'super secret bear instruction',
+    'cmd_secret_123'
+  ]) {
+    assert.equal(logs.includes(sensitive), false, `log leaked sensitive value: ${sensitive}`);
+  }
+});
+
+test('jittered backoff stays within 1s..60s, handles 429/503, and reconnectNow wakes immediately with fresh Noise keys', async (t) => {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    for (const r of [0, 0.25, 0.75, 1]) {
+      const ms = computeJitteredBackoffMs(attempt, () => r);
+      assert.ok(ms >= 1000 && ms <= 60_000, `out of range: ${ms}`);
+    }
+  }
+
+  const relay = await startRelay(t, { inviteCodes: ['beta-sleep', 'beta-sleep-err'] });
+  const env = createDesktopEnv(t, relay, { random: () => 1 });
+  await env.client.register({ inviteCode: 'beta-sleep', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+
+  const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Sleep Phone');
+  const firstSessionCount = env.sessions.list().length;
+  assert.equal(firstSessionCount, 1);
+
+  // Force-close desktop socket -> enters reconnecting with 1s..60s backoff
+  relay.forceClose('desktop');
+  await until('reconnecting', () => env.client.status() === 'reconnecting' && env.clock.waits().length === 1);
+  assert.equal(env.clock.waits()[0], 1000);
+
+  // Simulated OS sleep/wake reconnectNow cancels backoff and restores fresh Noise KK session
+  env.client.reconnectNow();
+  await until('reconnected', () => env.client.status() === 'connected');
+  phone.connection.front(false);
+  phone.connection.front(true);
+  await until('phone reconnected with fresh Noise session', () => phone.view().link === 'connected' && env.sessions.list().length === 1);
+
+  // Relay 429 / 503 during ticket mint emits quota-exceeded / unavailable and schedules backoff
+  let mintStatus = 429;
+  const errEnv = createDesktopEnv(t, relay, {
+    random: () => 1,
+    fetch: async (url, init) => {
+      if (String(url).includes('/v1/tickets')) {
+        return new Response(JSON.stringify({ error: 'busy' }), { status: mintStatus });
+      }
+      return fetch(url, init);
+    }
+  });
+  await errEnv.client.register({ inviteCode: 'beta-sleep-err', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await errEnv.client.start();
+  await until('quota-exceeded', () => errEnv.client.status() === 'quota-exceeded');
+  mintStatus = 503;
+  errEnv.clock.advance(1000);
+  await until('unavailable', () => errEnv.client.status() === 'unavailable');
+});
+
+test('hibernation safety: idle session sends zero beat frames over 60s and uses edge ping/pong', async (t) => {
+  const relay = await startRelay(t, { inviteCodes: ['beta-hib'] });
+  const env = createDesktopEnv(t, relay, { pingIntervalMs: 30_000, pongTimeoutMs: 5_000 });
+  await env.client.register({ inviteCode: 'beta-hib', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+
+  const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Idle Phone');
+  await until('initial front visible', () => env.sessions.list()[0]?.front() === true);
+  const framesBeforeIdle = relay.stats().framesForwarded;
+
+  // Advance 60s: zero application binary frames forwarded, edge ping handled cleanly
+  env.clock.advance(29_000);
+  env.sessions.tick();
+  await wait(30);
+  assert.equal(relay.stats().framesForwarded, framesBeforeIdle, 'no app beat frames at 29s');
+  assert.equal(relay.stats().edgePings, 0);
+
+  env.clock.advance(1_000); // hits 30s edge pingIntervalMs
+  await until('edge ping handled', () => relay.stats().edgePings >= 1);
+  // Wait briefly for the pong response to arrive at relayClient and clear pongTimer
+  await wait(30);
+  env.clock.advance(30_000); // total 60s idle
+  env.sessions.tick();
+  await wait(30);
+  assert.equal(relay.stats().framesForwarded, framesBeforeIdle, 'zero application frames over 60s idle');
+  assert.equal(phone.view().link, 'connected');
+  assert.equal(env.sessions.list()[0]?.front(), true, 'front persists while idle without 15s loop');
+});
+
+test('immediate revocation denies in-flight message at desktop even when relay HTTP revoke is offline', async (t) => {
+  const relay = await startRelay(t, { inviteCodes: ['beta-rev'] });
+  let blockRevoke = false;
+  let revokeAttempts = 0;
+  const customFetch = async (url, init) => {
+    if (String(url).includes('/revoke')) {
+      revokeAttempts++;
+      if (blockRevoke) throw new Error('offline during revoke');
+    }
+    return fetch(url, init);
+  };
+
+  const env = createDesktopEnv(t, relay, { fetch: customFetch });
+  await env.client.register({ inviteCode: 'beta-rev', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+
+  const { phone, device } = await pairPhoneEndToEnd(t, relay, env, 'Revoked Phone');
+
+  // Block relay revoke HTTP call, then remove device locally
+  blockRevoke = true;
+  assert.equal(env.store.remove(device.id), true);
+  assert.equal(env.sessions.list().length, 0);
+
+  // Any in-flight command sent from phone MUST be denied immediately at desktop
+  phone.connection.send({ t: 'command', id: 'cmd_after_remove', expires: Date.now() + 10_000, do: { a: 'tell-bear', text: 'sneaky' } });
+  await wait(60);
+  assert.deepEqual(env.messages, [], 'no in-flight message accepted after local removal');
+  assert.ok(revokeAttempts >= 1);
+
+  // Once relay comes back and desktop reconnects, pending revoke flushes to relay
+  blockRevoke = false;
+  env.client.reconnectNow();
+  await until('pending revoke flushed', () => revokeAttempts >= 2);
+  await until('phone learns it was removed', () => phone.view().link === 'removed');
+});
+
+test('competing phones: 5 concurrent phones stay isolated and replaceId works at the 5-phone cap', async (t) => {
+  const relay = await startRelay(t, { inviteCodes: ['beta-5'] });
+  const env = createDesktopEnv(t, relay);
+  await env.client.register({ inviteCode: 'beta-5', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+
+  const paired = [];
+  for (let i = 0; i < PHONE_LIMITS.phones; i++) {
+    paired.push(await pairPhoneEndToEnd(t, relay, env, `Phone ${i}`));
+  }
+  assert.equal(env.sessions.list().length, PHONE_LIMITS.phones);
+
+  // Each phone gets isolated command routing & permissions
+  env.store.permit(paired[1].device.id, ['command']);
+  await until('phone 1 got permission', () => paired[1].phone.view().can.includes('command'));
+  assert.deepEqual(paired[0].phone.view().can, []);
+  paired[2].phone.connection.send({ t: 'opened', alert: 'alert-0002' });
+  await until('message from phone 2', () => env.messages.length === 1);
+  assert.equal(env.messages[0][0], paired[2].device.id);
+
+  // 6th phone replaces Phone 0 at the 5-phone cap
+  const inv6 = await env.client.createInvitation('en');
+  assert.equal(inv6.ok, true);
+  const p6 = createPhoneHarness(t, relay.relayOrigin);
+  await p6.connection.start({ invitation: captureAndStripInvitation(inv6.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  p6.connection.confirmConnect();
+  const waiting6 = await until('waiting 6', () => env.store.waiting());
+  const d6 = env.store.confirm(waiting6.request, 'Phone 6', { replaceId: paired[0].device.id });
+  assert.ok(d6);
+  await until('phone 0 removed', () => paired[0].phone.view().link === 'removed');
+  await until('phone 6 connected', () => p6.view().link === 'connected');
+  assert.equal(env.sessions.list().length, PHONE_LIMITS.phones);
+});
+
+test('malicious relay test double: zero plaintext on wire; tamper, replay, reorder, inject, cross-route, and spoofed deviceId all drop', async (t) => {
+  const innerRelay = await startRelay(t, { inviteCodes: ['beta-mal'] });
+  const mal = await startMaliciousRelayProxy(t, innerRelay);
+  const env = createDesktopEnv(t, mal);
+  await env.client.register({ inviteCode: 'beta-mal', relayOrigin: mal.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+
+  const a = await pairPhoneEndToEnd(t, mal, env, 'Phone A');
+  const b = await pairPhoneEndToEnd(t, mal, env, 'Phone B');
+
+  // Verify zero plaintext office secrets appeared anywhere on the wire during pairing + welcome
+  const wireText = mal.wireLog.map((e) => Buffer.from(e.raw).toString('latin1')).join('\n');
+  for (const secret of ['Secret Bear HQ', 'Confidential Task', 'BearBoss', 'office-secret-1', 'Phone A', 'Phone B']) {
+    assert.equal(wireText.includes(secret), false, `wire leaked plaintext: ${secret}`);
+  }
+
+  // 1. Capture a legitimate encrypted frame from Phone A, then replay it -> AEAD rejects & drops Phone A
+  mal.setMode('capture-next');
+  a.phone.connection.send({ t: 'opened', alert: 'alert-0001' });
+  await until('legit frame 1 accepted', () => env.messages.length === 1);
+  mal.replayCapturedToDesktop();
+  await until('Phone A dropped after replay', () => !env.sessions.list().some((s) => s.device === a.device.id));
+  assert.equal(env.messages.length, 1, 'replayed frame accepted zero actions');
+
+  // Reconnect Phone A for next test
+  a.phone.connection.front(true);
+  await until('Phone A back', () => a.phone.view().link === 'connected' && env.sessions.list().some((s) => s.device === a.device.id));
+
+  // 2. Tamper next frame from Phone A -> drops session, zero actions accepted
+  mal.setMode('tamper-next-p2d');
+  a.phone.connection.send({ t: 'command', id: 'cmd_tamper_1', expires: Date.now() + 10_000, do: { a: 'tell-bear', text: 'tampered' } });
+  await until('Phone A dropped after tamper', () => !env.sessions.list().some((s) => s.device === a.device.id));
+  assert.equal(env.messages.length, 1);
+
+  a.phone.connection.front(true);
+  await until('Phone A back 2', () => a.phone.view().link === 'connected' && env.sessions.list().some((s) => s.device === a.device.id));
+
+  // 3. Reorder two consecutive frames from Phone A -> AEAD nonce mismatch drops session, zero actions accepted
+  mal.setMode('reorder-next-p2d');
+  a.phone.connection.send({ t: 'command', id: 'cmd_reord_1', expires: Date.now() + 10_000, do: { a: 'tell-bear', text: 'first' } });
+  a.phone.connection.send({ t: 'command', id: 'cmd_reord_2', expires: Date.now() + 10_000, do: { a: 'tell-bear', text: 'second' } });
+  await until('Phone A dropped after reorder', () => !env.sessions.list().some((s) => s.device === a.device.id));
+  assert.equal(env.messages.length, 1);
+
+  a.phone.connection.front(true);
+  await until('Phone A back 3', () => a.phone.view().link === 'connected' && env.sessions.list().some((s) => s.device === a.device.id));
+
+  // 4. Inject forged plaintext/random payload from relay onto Phone A's channel -> drops session
+  mal.injectToDesktop(a.device.channelId, textEncoder.encode(JSON.stringify({ t: 'command', id: 'cmd_forged_1', expires: Date.now() + 10_000, do: { a: 'tell-bear', text: 'forged' } })));
+  await until('Phone A dropped after inject', () => !env.sessions.list().some((s) => s.device === a.device.id));
+  assert.equal(env.messages.length, 1);
+
+  a.phone.connection.front(true);
+  await until('Phone A back 4', () => a.phone.view().link === 'connected' && env.sessions.list().some((s) => s.device === a.device.id));
+
+  // 5. Cross-route Phone A's ciphertext onto Phone B's channel -> Phone B drops, zero actions accepted
+  mal.setMode('cross-route-next', b.device.channelId);
+  a.phone.connection.send({ t: 'opened', alert: 'alert-0009' });
+  await until('Phone B dropped after cross-route', () => !env.sessions.list().some((s) => s.device === b.device.id));
+  assert.equal(env.messages.length, 1);
+
+  // 6. Duplicate frame from stand-in relay -> second frame fails Noise AEAD nonce check, session drops, zero extra actions
+  b.phone.connection.front(false);
+  b.phone.connection.front(true);
+  await until('Phone B back', () => b.phone.view().link === 'connected' && env.sessions.list().some((s) => s.device === b.device.id));
+  innerRelay.injectFault('duplicate-next');
+  b.phone.connection.send({ t: 'opened', alert: 'alert-0010' });
+  await until('Phone B legit frame accepted', () => env.messages.length === 2);
+  await until('Phone B dropped after duplicate frame', () => !env.sessions.list().some((s) => s.device === b.device.id));
+  assert.equal(env.messages.length, 2);
+
+  // 7. MITM on pair channel without pairingSecret fails IKpsk1 handshake and leaves store untouched
+  const inv = await env.client.createInvitation('en');
+  assert.equal(inv.ok, true);
+  const parsedInv = captureAndStripInvitation(inv.url, () => {}, { allowInsecureLocalhost: true }).invitation;
+  await noise.readyNoise();
+  const attackerKeys = noise.generateStaticKeyPair();
+  const wrongSecret = noise.generatePairingSecret();
+  const mitmHs = noise.createPairingHandshake({
+    role: 'phone',
+    protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
+    routeId: parsedInv.routeId,
+    localStatic: attackerKeys,
+    remoteStaticPublicKey: parsedInv.desktopPublicKey,
+    pairingSecret: wrongSecret
+  });
+  const mitmWs = new WebSocket(`${mal.relayOrigin.replace(/^http/, 'ws')}/v1/ws/phone?route=${encodeURIComponent(parsedInv.routeId)}`, [
+    relayProto.RELAY_SUBPROTOCOL,
+    `ticket.${parsedInv.pairingTicket}`
+  ], { headers: { Origin: PWA_ORIGIN } });
+  t.after(() => mitmWs.terminate());
+  const mitmClosed = new Promise((resolve) => mitmWs.on('close', resolve));
+  mitmWs.on('open', () => {
+    mitmWs.send(mitmHs.writeMessage(textEncoder.encode(JSON.stringify({ type: 'pair-hello', protocolVersion: 1, platform: 'ios' }))), { binary: true });
+  });
+  await Promise.race([
+    mitmClosed,
+    wait(3_000).then(() => { throw new Error('mitmWs never closed'); })
+  ]);
+  assert.equal(env.store.waiting(), null, 'MITM without pairingSecret never reaches waiting state');
+});
+
+test('pairing decline, cancelInvitation, stop(sleep), pong timeout, and BUFFER_LIMIT slow-consumer drop', async (t) => {
+  const relay = await startRelay(t, { inviteCodes: ['beta-edge', 'beta-edge-2'] });
+  const env = createDesktopEnv(t, relay, { pingIntervalMs: 10_000, pongTimeoutMs: 2_000 });
+  await env.client.register({ inviteCode: 'beta-edge', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+
+  // 1. Declining a pending candidate notifies phone and closes pair channel cleanly
+  const inv1 = await env.client.createInvitation('en');
+  assert.equal(inv1.ok, true);
+  const p1 = createPhoneHarness(t, relay.relayOrigin);
+  await p1.connection.start({ invitation: captureAndStripInvitation(inv1.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  p1.connection.confirmConnect();
+  const waiting = await until('waiting candidate', () => env.store.waiting());
+  env.store.decline(waiting.request);
+  env.client.tick();
+  await until('phone saw declined', () => p1.view().pairing?.step === 'failed' && p1.view().pairing.why === 'declined');
+
+  // 2. cancelInvitation rejects any subsequent pair attempt
+  const inv2 = await env.client.createInvitation('en');
+  assert.equal(inv2.ok, true);
+  env.client.cancelInvitation();
+  const p2 = createPhoneHarness(t, relay.relayOrigin);
+  await p2.connection.start({ invitation: captureAndStripInvitation(inv2.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  p2.connection.confirmConnect();
+  await until('canceled invitation fails', () => p2.view().pairing?.step === 'failed');
+
+  // 3. Pair a real phone, test stop('sleep') -> start(), and BUFFER_LIMIT slow-consumer drop
+  const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Edge Phone');
+  await env.client.stop('sleep');
+  await until('phone got bye sleep', () => phone.view().link === 'closed' && phone.view().closed?.why === 'sleep');
+  await env.client.start();
+  await until('desktop reconnected after sleep', () => env.client.status() === 'connected');
+  phone.connection.front(true);
+  await until('phone reconnected after sleep', () => phone.view().link === 'connected' && env.sessions.list().length === 1);
+
+  // 4. Slow-consumer drop when virtual Link buffered() exceeds BUFFER_LIMIT (8 MB) & pong timeout reconnect
+  let fakeBuffered = 0;
+  let suppressPong = false;
+  const mockEnv = createDesktopEnv(t, relay, {
+    pingIntervalMs: 10_000,
+    pongTimeoutMs: 2_000,
+    clientDeps: {
+      connectSocket: (url, headers) => {
+        const real = new WebSocket(url, { headers, maxPayload: PHONE_LIMITS.relayFrameBytes, perMessageDeflate: false, autoPong: false });
+        real.binaryType = 'arraybuffer';
+        return {
+          get readyState() { return real.readyState; },
+          get bufferedAmount() { return fakeBuffered; },
+          send: (d) => real.send(d),
+          close: (c, r) => real.close(c, r),
+          terminate: () => real.terminate(),
+          on: (ev, cb) => {
+            if (ev === 'message') {
+              return real.on('message', (data, isBinary) => {
+                if (!isBinary && suppressPong) return;
+                cb(data, isBinary);
+              });
+            }
+            return real.on(ev, cb);
+          }
+        };
+      }
+    }
+  });
+  await mockEnv.client.register({ inviteCode: 'beta-edge-2', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await mockEnv.client.start();
+  await until('mockEnv connected', () => mockEnv.client.status() === 'connected');
+  const slow = await pairPhoneEndToEnd(t, relay, mockEnv, 'Slow Phone');
+  fakeBuffered = 9 * 1024 * 1024;
+  mockEnv.sessions.list()[0].send({ t: 'update', n: 2, change: { office: { name: 'Drop', lang: 'en' } } });
+  await until('slow consumer dropped', () => mockEnv.sessions.list().length === 0);
+  void slow;
+
+  // Pong timeout forces disconnect & reconnecting state
+  fakeBuffered = 0;
+  suppressPong = true;
+  mockEnv.clock.advance(10_000); // sends ping
+  mockEnv.clock.advance(2_000); // pong timeout expires
+  await until('reconnecting after pong timeout', () => mockEnv.client.status() === 'reconnecting');
+});
+
+test('decoded payload size limit (64 KB + 1) and invalid inner JSON drop the channel before dispatch', async (t) => {
+  const relay = await startRelay(t, { inviteCodes: ['beta-bounds'] });
+  const env = createDesktopEnv(t, relay);
+  await env.client.register({ inviteCode: 'beta-bounds', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+
+  // Connect a custom Noise KK phone socket to send an oversized (64 KB + 1) encrypted JSON payload
+  await noise.readyNoise();
+  const phoneKeys = noise.generateStaticKeyPair();
+  const { phone, device } = await pairPhoneEndToEnd(t, relay, env, 'Bounds Phone');
+  // Close PhoneConnection socket and connect raw KK socket using saved keys from storage
+  const saved = (await phone.storage.load()).pairing;
+  phone.connection.stop();
+  await until('session closed', () => env.sessions.list().length === 0);
+
+  const mintRes = await fetch(`${relay.relayOrigin}/v1/tickets`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${saved.renewalToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ routeId: saved.routeId, role: 'phone', channelId: saved.channelId })
+  });
+  const { ticket } = await mintRes.json();
+  const hs = noise.createSessionHandshake({
+    role: 'phone',
+    protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
+    routeId: saved.routeId,
+    channelId: saved.channelId,
+    localStatic: {
+      publicKey: relayProto.decodeBase64UrlExact(saved.devicePublicKey, 32),
+      secretKey: relayProto.decodeBase64UrlExact(saved.deviceSecretKey, 32)
+    },
+    remoteStaticPublicKey: relayProto.decodeBase64UrlExact(saved.desktopPublicKey, 32)
+  });
+
+  const ws = new WebSocket(`${relay.relayOrigin.replace(/^http/, 'ws')}/v1/ws/phone?route=${encodeURIComponent(saved.routeId)}`, [
+    relayProto.RELAY_SUBPROTOCOL,
+    `ticket.${ticket}`
+  ], { headers: { Origin: PWA_ORIGIN } });
+  t.after(() => ws.terminate());
+
+  let session = null;
+  let welcomed = false;
+  const closedP = new Promise((resolve) => ws.on('close', (code) => resolve(code)));
+  ws.on('open', () => {
+    ws.send(hs.writeMessage(textEncoder.encode(JSON.stringify({
+      type: 'hello',
+      protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
+      minProtocolVersion: relayProto.RELAY_MIN_PROTOCOL_VERSION,
+      innerProtocol: PHONE_PROTOCOL,
+      minInnerProtocol: MIN_PHONE_PROTOCOL
+    }))), { binary: true });
+  });
+  ws.on('message', (data, isBinary) => {
+    if (!isBinary) return;
+    const bytes = new Uint8Array(data);
+    if (!session) {
+      hs.readMessage(bytes);
+      session = hs.split();
+      return;
+    }
+    const msg = JSON.parse(textDecoder.decode(session.decrypt(bytes)));
+    if (msg.t === 'hello') {
+      const signed = loadTs('src/shared/phone/protocol.ts').signedText({
+        office: msg.office, run: msg.run, nonce: msg.nonce, device: saved.deviceId, origin: PWA_ORIGIN
+      });
+      const proof = noise.computeHandshakeProof(session.handshakeHash, signed);
+      ws.send(session.encrypt(textEncoder.encode(JSON.stringify({
+        t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: saved.deviceId, sig: relayProto.encodeBase64Url(proof)
+      }))), { binary: true });
+    } else if (msg.t === 'welcome') {
+      welcomed = true;
+      // Send 64 KB + 1 byte inner payload (still < 256 KB outer relayFrameBytes)
+      const huge = 'x'.repeat(PHONE_LIMITS.fromPhoneBytes + 1);
+      ws.send(session.encrypt(textEncoder.encode(huge)), { binary: true });
+    }
+  });
+
+  await until('raw KK welcomed', () => welcomed);
+  await closedP;
+  await until('desktop dropped oversized session', () => env.sessions.list().length === 0);
+  void phoneKeys;
+  void device;
+});
+
+test('inner deviceId spoofing across valid KK channels is rejected by sessions.ts', async (t) => {
+  const relay = await startRelay(t, { inviteCodes: ['beta-spoof'] });
+  const env = createDesktopEnv(t, relay);
+  await env.client.register({ inviteCode: 'beta-spoof', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+
+  const phoneA = await pairPhoneEndToEnd(t, relay, env, 'Phone A');
+  const phoneB = await pairPhoneEndToEnd(t, relay, env, 'Phone B');
+  const savedA = (await phoneA.phone.storage.load()).pairing;
+  const savedB = (await phoneB.phone.storage.load()).pairing;
+  phoneA.phone.connection.stop();
+  await until('Phone A stopped', () => env.sessions.list().length === 1);
+
+  const mintRes = await fetch(`${relay.relayOrigin}/v1/tickets`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${savedA.renewalToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ routeId: savedA.routeId, role: 'phone', channelId: savedA.channelId })
+  });
+  const { ticket } = await mintRes.json();
+  const hs = noise.createSessionHandshake({
+    role: 'phone',
+    protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
+    routeId: savedA.routeId,
+    channelId: savedA.channelId,
+    localStatic: {
+      publicKey: relayProto.decodeBase64UrlExact(savedA.devicePublicKey, 32),
+      secretKey: relayProto.decodeBase64UrlExact(savedA.deviceSecretKey, 32)
+    },
+    remoteStaticPublicKey: relayProto.decodeBase64UrlExact(savedA.desktopPublicKey, 32)
+  });
+
+  const ws = new WebSocket(`${relay.relayOrigin.replace(/^http/, 'ws')}/v1/ws/phone?route=${encodeURIComponent(savedA.routeId)}`, [
+    relayProto.RELAY_SUBPROTOCOL,
+    `ticket.${ticket}`
+  ], { headers: { Origin: PWA_ORIGIN } });
+  t.after(() => ws.terminate());
+
+  let session = null;
+  let refusedAuth = false;
+  const closedP = new Promise((resolve) => ws.on('close', resolve));
+  ws.on('open', () => {
+    ws.send(hs.writeMessage(textEncoder.encode(JSON.stringify({
+      type: 'hello', protocolVersion: 1, minProtocolVersion: 1, innerProtocol: PHONE_PROTOCOL, minInnerProtocol: MIN_PHONE_PROTOCOL
+    }))), { binary: true });
+  });
+  ws.on('message', (data, isBinary) => {
+    if (!isBinary) return;
+    const bytes = new Uint8Array(data);
+    if (!session) {
+      hs.readMessage(bytes);
+      session = hs.split();
+      return;
+    }
+    const msg = JSON.parse(textDecoder.decode(session.decrypt(bytes)));
+    if (msg.t === 'hello') {
+      // Spoof Phone B's deviceId on Phone A's Noise KK channel
+      const signed = loadTs('src/shared/phone/protocol.ts').signedText({
+        office: msg.office, run: msg.run, nonce: msg.nonce, device: savedB.deviceId, origin: PWA_ORIGIN
+      });
+      const proof = noise.computeHandshakeProof(session.handshakeHash, signed);
+      ws.send(session.encrypt(textEncoder.encode(JSON.stringify({
+        t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: savedB.deviceId, sig: relayProto.encodeBase64Url(proof)
+      }))), { binary: true });
+    } else if (msg.t === 'no' && msg.why === 'auth') {
+      refusedAuth = true;
+    }
+  });
+
+  await closedP;
+  assert.equal(refusedAuth, true);
+  // Only Phone B remains in sessions; Phone A was not admitted as Phone B
+  assert.deepEqual(env.sessions.list().map((s) => s.device), [savedB.deviceId]);
+});
+
+test('relay mode rejects inner auth missing or downgraded protocol version with bye version', async (t) => {
+  const relay = await startRelay(t, { inviteCodes: ['beta-ver'] });
+  const env = createDesktopEnv(t, relay);
+  await env.client.register({ inviteCode: 'beta-ver', relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.start();
+  await until('connected', () => env.client.status() === 'connected');
+
+  const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Ver Phone');
+  const saved = (await phone.storage.load()).pairing;
+  phone.connection.stop();
+  await until('session closed', () => env.sessions.list().length === 0);
+
+  await noise.readyNoise();
+  for (const badAuth of [
+    (device, sig) => ({ t: 'auth', device, sig }), // missing v in relay mode
+    (device, sig) => ({ t: 'auth', v: MIN_PHONE_PROTOCOL - 1, device, sig }) // downgraded v
+  ]) {
+    const mintRes = await fetch(`${relay.relayOrigin}/v1/tickets`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${saved.renewalToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ routeId: saved.routeId, role: 'phone', channelId: saved.channelId })
+    });
+    const { ticket } = await mintRes.json();
+    const hs = noise.createSessionHandshake({
+      role: 'phone',
+      protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
+      routeId: saved.routeId,
+      channelId: saved.channelId,
+      localStatic: {
+        publicKey: relayProto.decodeBase64UrlExact(saved.devicePublicKey, 32),
+        secretKey: relayProto.decodeBase64UrlExact(saved.deviceSecretKey, 32)
+      },
+      remoteStaticPublicKey: relayProto.decodeBase64UrlExact(saved.desktopPublicKey, 32)
+    });
+    const ws = new WebSocket(`${relay.relayOrigin.replace(/^http/, 'ws')}/v1/ws/phone?route=${encodeURIComponent(saved.routeId)}`, [
+      relayProto.RELAY_SUBPROTOCOL,
+      `ticket.${ticket}`
+    ], { headers: { Origin: PWA_ORIGIN } });
+    t.after(() => ws.terminate());
+
+    let session = null;
+    let gotByeVersion = false;
+    const closedP = new Promise((resolve) => ws.on('close', resolve));
+    ws.on('open', () => {
+      ws.send(hs.writeMessage(textEncoder.encode(JSON.stringify({
+        type: 'hello', protocolVersion: 1, minProtocolVersion: 1, innerProtocol: PHONE_PROTOCOL, minInnerProtocol: MIN_PHONE_PROTOCOL
+      }))), { binary: true });
+    });
+    ws.on('message', (data, isBinary) => {
+      if (!isBinary) return;
+      const bytes = new Uint8Array(data);
+      if (!session) {
+        hs.readMessage(bytes);
+        session = hs.split();
+        return;
+      }
+      const msg = JSON.parse(textDecoder.decode(session.decrypt(bytes)));
+      if (msg.t === 'hello') {
+        const signed = loadTs('src/shared/phone/protocol.ts').signedText({
+          office: msg.office, run: msg.run, nonce: msg.nonce, device: saved.deviceId, origin: PWA_ORIGIN
+        });
+        const proof = noise.computeHandshakeProof(session.handshakeHash, signed);
+        ws.send(session.encrypt(textEncoder.encode(JSON.stringify(badAuth(saved.deviceId, relayProto.encodeBase64Url(proof))))), { binary: true });
+      } else if (msg.t === 'bye' && msg.why === 'version') {
+        gotByeVersion = true;
+      }
+    });
+    await closedP;
+    assert.equal(gotByeVersion, true);
+    assert.equal(env.sessions.list().length, 0);
+  }
+});
