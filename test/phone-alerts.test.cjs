@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const loadTs = require('./load-ts.cjs');
+const { pairPhone } = require('./phone-pairing.cjs');
 const { createPushService, toStandIn } = require('../tools/phone-fixture/push.cjs');
 
 const { createAlertOutbox, createSafePushSend, isPrivateOrLocalIp, makePushKeys, pushEndpointAllowed } = loadTs('src/main/phone/alerts.ts');
@@ -45,10 +46,7 @@ function setup(t, { kinds = ALL, phones = 1, host = 'fcm.googleapis.com' } = {})
   env.store = createDeviceStore({ dir, cipher: () => createKeyCipher(key), now: () => env.at, log: () => {} });
   env.store.setKeys({ push: makePushKeys() });
   env.phones = Array.from({ length: phones }, () => {
-    const { code } = env.store.newCode();
-    const publicKey = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey.export({ format: 'der', type: 'spki' }).toString('base64url');
-    const asked = env.store.tryCode(code, { publicKey, kind: 'android', nonce: crypto.randomBytes(32).toString('base64url') });
-    const { id } = env.store.confirm(asked.request, 'Phone');
+    const { id } = pairPhone(env.store, 'Phone', { kind: 'android' });
     return { id, subscription: service.subscription(host) };
   });
   env.turnOn = (phone = env.phones[0], wanted = kinds) => env.store.setAlerts(phone.id, { kinds: wanted, subscription: phone.subscription, stopped: false });

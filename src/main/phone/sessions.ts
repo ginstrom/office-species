@@ -1,6 +1,5 @@
 /**
- * THE RULES OF A PHONE'S CONNECTION: hello, then a signature or a pairing code,
- * then a session. It takes messages and sends messages through a `Link`, and
+ * THE RULES OF A PHONE'S CONNECTION: hello, then a signature, then a session. It takes messages and sends messages through a `Link`, and
  * knows nothing of sockets.
  *
  * Electron free: the store, the clock and the snapshot are handed in.
@@ -64,7 +63,7 @@ export interface Sessions {
   /** May this address open another connection? Counts it if so. */
   admit(address: string): boolean;
   connect(address: string, link: Link, authContext?: ConnectAuthContext): Connection;
-  /** Deadlines and requests the desktop dropped. Call about once a second. */
+  /** Deadlines. Call about once a second. */
   tick(): void;
   list(): PhoneSession[];
   /** Says why to every phone and closes every connection. */
@@ -73,8 +72,6 @@ export interface Sessions {
   attach(): () => void;
   onMessage(cb: (s: PhoneSession, m: PhoneRequest) => void): () => void;
   onSessions(cb: () => void): () => void;
-  /** A pairing request started or stopped waiting. */
-  onPairing(cb: () => void): () => void;
 }
 
 /** A phone with this much unread is not reading. A snapshot is far smaller. */
@@ -84,13 +81,12 @@ const MINUTE = 60_000;
 interface Conn {
   address: string;
   link: Link;
-  state: 'hello' | 'pairing' | 'session' | 'done';
+  state: 'hello' | 'session' | 'done';
   nonce: string;
   office: string;
   openedAt: number;
   version: number;
   authContext?: ConnectAuthContext;
-  request?: string;
   publicKey?: string;
   session?: PhoneSession;
   front: boolean;
@@ -115,7 +111,6 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const failures = new Map<string, { count: number; until: number; at: number }>();
   const messageListeners = new Set<(s: PhoneSession, m: PhoneRequest) => void>();
   const sessionListeners = new Set<() => void>();
-  const pairingListeners = new Set<() => void>();
 
   function tell<A extends unknown[]>(listeners: Set<(...args: A) => void>, ...args: A): void {
     for (const cb of [...listeners]) {
@@ -147,11 +142,6 @@ export function createSessions(deps: SessionsDeps): Sessions {
     if (c.state === 'done') return;
     c.state = 'done';
     conns.delete(c);
-    if (c.request) {
-      store.decline(c.request);
-      c.request = undefined;
-      tell(pairingListeners);
-    }
     if (c.session) {
       store.seen(c.session.device, now());
       tell(sessionListeners);
@@ -263,28 +253,6 @@ export function createSessions(deps: SessionsDeps): Sessions {
     begin(c, m.device);
   }
 
-  /** A request the desktop declined, or that a newer one or a new code replaced. */
-  function dropStale(): void {
-    const waiting = store.waiting()?.request;
-    for (const c of [...conns]) if (c.state === 'pairing' && c.request !== waiting) end(c, { t: 'no', why: 'declined' });
-  }
-
-  function pair(c: Conn, m: Extract<FromPhone, { t: 'pair' }>): void {
-    if (now() - c.openedAt > PHONE_LIMITS.nonceMs || !readKey(m.publicKey)) return refuse(c);
-    const listed = store.list();
-    if (listed.length >= PHONE_LIMITS.phones && !listed.some((d) => samePublicKey(d.publicKey, m.publicKey))) {
-      return end(c, { t: 'no', why: 'full' });
-    }
-    const got = store.tryCode(m.code, { publicKey: m.publicKey, kind: m.platform, nonce: c.nonce });
-    if (!got) return refuse(c, 'code');
-    c.state = 'pairing';
-    c.request = got.request;
-    c.publicKey = m.publicKey;
-    send(c, { t: 'pairing', check: got.check });
-    dropStale();
-    tell(pairingListeners);
-  }
-
   function hasIncompatibleAuthVersion(raw: unknown): boolean {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return false;
     const obj = raw as Record<string, unknown>;
@@ -303,14 +271,13 @@ export function createSessions(deps: SessionsDeps): Sessions {
     if (c.state === 'hello') {
       if (blocked(c.address)) return end(c);
       if (m?.t === 'auth') return auth(c, m);
-      if (m?.t === 'pair') return pair(c, m);
       if (m === null && hasIncompatibleAuthVersion(parsed)) {
         failed(c.address);
         return end(c, { t: 'bye', why: 'version' });
       }
       return refuse(c);
     }
-    if (!m || m.t === 'auth' || m.t === 'pair') return end(c);
+    if (!m || m.t === 'auth') return end(c);
     const { session } = c;
     // Visibility is updated only when the phone sends `front` on transitions.
     if (m.t === 'front') {
@@ -343,16 +310,6 @@ export function createSessions(deps: SessionsDeps): Sessions {
       }
     } else if (what === 'permissions' || what === 'alerts') {
       for (const c of [...conns]) if (c.session?.device === id) welcome(c, c.session);
-    } else if (what === 'added') {
-      const device = store.get(id);
-      if (!device) return;
-      for (const c of [...conns]) {
-        if (c.state !== 'pairing' || !c.publicKey || !samePublicKey(c.publicKey, device.publicKey)) continue;
-        c.request = undefined;
-        send(c, { t: 'paired', device: id, name: device.name });
-        begin(c, id);
-        tell(pairingListeners);
-      }
     }
   }
 
@@ -382,7 +339,6 @@ export function createSessions(deps: SessionsDeps): Sessions {
     },
 
     tick() {
-      dropStale();
       const currentOffice = deps.office();
       for (const c of [...conns]) {
         if (c.state === 'hello' && now() - c.openedAt >= PHONE_LIMITS.nonceMs) end(c);
@@ -403,7 +359,6 @@ export function createSessions(deps: SessionsDeps): Sessions {
     }),
 
     onMessage: (cb) => listen(messageListeners, cb),
-    onSessions: (cb) => listen(sessionListeners, cb),
-    onPairing: (cb) => listen(pairingListeners, cb)
+    onSessions: (cb) => listen(sessionListeners, cb)
   };
 }

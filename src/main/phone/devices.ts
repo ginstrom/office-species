@@ -1,5 +1,5 @@
 /**
- * THE PHONES THAT ARE LET IN, and the codes that let one in.
+ * THE PHONES THAT ARE LET IN, and the invitations that let one in.
  *
  * `<userData>/phone/secrets.json` is a sealed store (../sealedStore.ts) of its
  * own, with its own key file and a use of its own, so nothing sealed elsewhere
@@ -21,7 +21,7 @@
  *
  * Electron free: the folder, the cipher and the clock are handed in.
  */
-import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SecretCipher } from '../../core/secrets';
@@ -57,13 +57,10 @@ export interface DeviceStore {
   state(): 'ready' | 'no-sealing' | 'damaged';
   list(): PhoneDevice[];
   get(id: string): PhoneDevice | undefined;
-  /** Replaces any other code, and drops a request that is waiting. */
-  newCode(): { code: string; until: number };
-  /** Replaces any active invitation or code, and drops a pending candidate. */
+  /** Replaces any active invitation, and drops a pending candidate. */
   newInvitation(pairingTicket: string, lang: string): { url: string; secret: Uint8Array; until: number };
-  /** No code or invitation works and no request waits. */
+  /** No invitation works and no request waits. */
   endCode(): void;
-  tryCode(code: string, phone: { publicKey: string; kind: PhoneKind; nonce: string }): { request: string; check: string } | null;
   beginCandidate(phone: { publicKey: string; kind: PhoneKind; verificationCode: string }): { request: string; check: string } | null;
   waiting(): { request: string; check: string; kind: PhoneKind } | null;
   confirm(request: string, name: string, options?: { replaceId?: string }): PhoneDevice | null;
@@ -106,20 +103,8 @@ const FAILURE_LOG_MS = 60_000;
 /** A name as it is shown: no control or direction changing characters. */
 const cleanName = (name: string): string => name.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim().slice(0, NAME_MAX).trim();
 
-/** The four digits both screens show (contracts.md, P1). */
-const checkDigits = (publicKey: string, nonce: string): string => {
-  const digest = createHash('sha256').update(Buffer.from(publicKey, 'base64url')).update(Buffer.from(nonce, 'base64url')).digest();
-  return String(digest.readUInt32BE(0) % 10_000).padStart(4, '0');
-};
-
 /** By the bytes: the last character has bits to spare, so one key can be written more than one way. */
 export const samePublicKey = (a: string, b: string): boolean => Buffer.from(a, 'base64url').equals(Buffer.from(b, 'base64url'));
-
-const sameCode = (a: string, b: string): boolean => {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-};
 
 const generatePairingSecretBytes = (): Uint8Array => {
   let secret: Uint8Array;
@@ -188,9 +173,8 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   let wipe = false;
   let wipeRelay = false;
   let failureLoggedAt = -Infinity;
-  let code: { code: string; until: number; tries: number } | null = null;
   let invitation: { until: number } | null = null;
-  let pending: { request: string; check: string; kind: PhoneKind; publicKey: string; until?: number } | null = null;
+  let pending: { request: string; check: string; kind: PhoneKind; publicKey: string; until: number } | null = null;
   let seenSavedAt = -Infinity;
   const listeners = new Set<(e: DeviceChange) => void>();
 
@@ -339,7 +323,6 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   const replaced = (next: PhoneDevice): PhoneDevice[] => devices.map((d) => (d.id === next.id ? next : d));
 
   function endCode(): void {
-    code = null;
     invitation = null;
     pending = null;
   }
@@ -347,7 +330,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   function clearExpiredInvitation(): void {
     const t = now();
     if (invitation && t >= invitation.until) invitation = null;
-    if (pending?.until !== undefined && t >= pending.until) pending = null;
+    if (pending && t >= pending.until) pending = null;
   }
 
   return {
@@ -362,14 +345,6 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     },
 
     endCode,
-
-    newCode() {
-      endCode();
-      const digits = String(randomInt(10 ** PHONE_LIMITS.codeDigits)).padStart(PHONE_LIMITS.codeDigits, '0');
-      if (!ready()) return { code: digits, until: now() };
-      code = { code: digits, until: now() + PHONE_LIMITS.codeMs, tries: 0 };
-      return { code: digits, until: code.until };
-    },
 
     newInvitation(pairingTicket, lang) {
       endCode();
@@ -387,24 +362,6 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       const until = now() + PHONE_LIMITS.codeMs;
       invitation = { until };
       return { url, secret, until };
-    },
-
-    tryCode(entered, phone) {
-      if (!ready() || !code) return null;
-      if (now() >= code.until) {
-        code = null;
-        return null;
-      }
-      code.tries++;
-      if (!sameCode(entered, code.code)) {
-        if (code.tries >= PHONE_LIMITS.codeTries) code = null;
-        return null;
-      }
-      code = null;
-      // A phone that is already listed takes its own place again.
-      if (devices.filter((d) => !samePublicKey(d.publicKey, phone.publicKey)).length >= PHONE_LIMITS.phones) return null;
-      pending = { request: randomBytes(16).toString('base64url'), check: checkDigits(phone.publicKey, phone.nonce), kind: phone.kind, publicKey: phone.publicKey };
-      return { request: pending.request, check: pending.check };
     },
 
     beginCandidate(phone) {

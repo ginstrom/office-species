@@ -59,7 +59,7 @@ test('inner protocol version negotiation rejects downgrades and unsupported vers
   assert.equal(verifyNegotiatedWelcome({ ...welcomeV5, v: 4 }, 5), false);
   assert.equal(verifyNegotiatedWelcome({ ...welcomeV5, v: 6 }, 5), false);
 
-  // Validators reject downgraded welcome.v / auth.v / pair.v and malformed minV > v
+  // Validators reject downgraded welcome.v / auth.v and malformed minV > v
   assert.equal(readFromOffice({ t: 'hello', v: 5, minV: 6, office: 'o', run: 'r', nonce: 'n', lang: 'en' }), null);
   assert.notEqual(readFromOffice({ t: 'hello', v: 5, minV: 5, office: 'o', run: 'r', nonce: 'n', lang: 'en' }), null);
   assert.equal(readFromOffice({ ...welcomeV5, v: 4 }), null);
@@ -69,10 +69,6 @@ test('inner protocol version negotiation rejects downgrades and unsupported vers
   assert.notEqual(readFromPhone(auth), null);
   assert.equal(readFromPhone({ ...auth, v: 4 }), null);
   assert.equal(readFromPhone({ ...auth, v: 5, minV: 6 }), null);
-
-  const pair = { t: 'pair', v: 5, code: '01234567', publicKey: 'A'.repeat(122), platform: 'ios' };
-  assert.notEqual(readFromPhone(pair), null);
-  assert.equal(readFromPhone({ ...pair, v: 4 }), null);
 });
 
 // ── Noise Pairing Handshake (IKpsk1) ─────────────────────────────────────────

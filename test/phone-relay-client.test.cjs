@@ -1105,6 +1105,15 @@ test('pairing decline, cancelInvitation, stop(sleep), pong timeout, and BUFFER_L
   env.client.tick();
   await until('phone saw declined', () => p1.view().pairing?.step === 'failed' && p1.view().pairing.why === 'declined');
 
+  // A phone that goes away while it waits takes its request with it
+  const invGone = await env.client.createInvitation('en');
+  const gone = createPhoneHarness(t, relay.relayOrigin);
+  await gone.connection.start({ invitation: captureAndStripInvitation(invGone.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  gone.connection.confirmConnect();
+  await until('waiting candidate', () => env.store.waiting());
+  gone.sockets.at(-1).terminate();
+  await until('the request is gone', () => env.store.waiting() === null);
+
   // 2. cancelInvitation rejects any subsequent pair attempt
   const inv2 = await env.client.createInvitation('en');
   assert.equal(inv2.ok, true);

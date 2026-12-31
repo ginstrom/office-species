@@ -10,6 +10,7 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { setImmediate: settled } = require('node:timers/promises');
 const loadTs = require('./load-ts.cjs');
+const { pairPhone } = require('./phone-pairing.cjs');
 const { removeHive } = require('./hive-cleanup.cjs');
 
 const { createCommandGate } = loadTs('src/main/phone/commands.ts');
@@ -1633,12 +1634,10 @@ test('relay-09 review: initial welcome snapshot includes approval.action when pe
   t.after(() => removeHive(sDir));
   const key = createKeyCipher(randomBytes(32));
   const store = createDeviceStore({ dir: sDir, cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }), log: () => {}, remoteApprovals: true });
-  const { code } = store.newCode();
   const { generateKeyPairSync, sign } = require('node:crypto');
   const kp = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const pub = kp.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
-  const req = store.tryCode(code, { publicKey: pub, kind: 'ios', nonce: randomBytes(32).toString('base64url') });
-  const dev = store.confirm(req.request, 'Approver');
+  const dev = pairPhone(store, 'Approver', { publicKey: pub });
   store.permit(dev.id, ['command', 'approve']);
 
   let readyDuringSnapshot = null;

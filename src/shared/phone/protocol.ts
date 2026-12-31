@@ -31,9 +31,7 @@ export type AlertKind = 'decision' | 'failure' | 'delivery';
 
 export type FromOffice =
   | { t: 'hello'; v: number; minV?: number; office: string; run: string; nonce: string; lang: string }
-  | { t: 'no'; why: 'code' | 'auth' | 'full' | 'declined' }
-  | { t: 'pairing'; check: string }
-  | { t: 'paired'; device: string; name: string }
+  | { t: 'no'; why: 'auth' | 'full' | 'declined' }
   | { t: 'welcome'; v?: number; time: number; can: Permission[]; n: number; snapshot: PhoneSnapshot;
       alerts: { key: string; kinds: AlertKind[]; stopped: boolean } }
   | { t: 'update'; n: number; change: Change }
@@ -44,7 +42,6 @@ export type FromOffice =
 
 export type FromPhone =
   | { t: 'auth'; v?: number; minV?: number; device: string; sig: string }
-  | { t: 'pair'; v?: number; minV?: number; code: string; publicKey: string; platform: PhoneKind }
   | { t: 'command'; id: string; expires: number; do: Command }
   | { t: 'ask'; ids: string[] }
   | { t: 'alerts'; kinds: AlertKind[]; subscription: PushSubscriptionJSON | null }
@@ -113,8 +110,6 @@ export type Change =
 const permission = oneOf<Permission>({ command: true, approve: true });
 const alertKind = oneOf<AlertKind>({ decision: true, failure: true, delivery: true });
 const alertKinds = list(alertKind, 3);
-const phoneKind = oneOf<PhoneKind>({ ios: true, android: true, other: true });
-const checkDigits = matching(/^\d{4}$/);
 
 /** A reader chosen by the text in one field. */
 function tagged<T>(key: string, readers: Record<string, Reader<T>>): Reader<T> {
@@ -188,13 +183,6 @@ function withVersionBounds<T extends { v?: number; minV?: number }>(read: Reader
 const fromPhone: Reader<FromPhone> = tagged<FromPhone>('t', {
   auth: withVersionBounds(
     object<Extract<FromPhone, { t: 'auth' }>>({ t: exactly('auth'), v: optional(whole()), minV: optional(whole()), device: id, sig: base64url(86) }),
-    MIN_PHONE_PROTOCOL
-  ),
-  pair: withVersionBounds(
-    object<Extract<FromPhone, { t: 'pair' }>>({
-      t: exactly('pair'), v: optional(whole()), minV: optional(whole()),
-      code: matching(new RegExp(`^\\d{${PHONE_LIMITS.codeDigits}}$`)), publicKey: base64url(122), platform: phoneKind
-    }),
     MIN_PHONE_PROTOCOL
   ),
   command: object<Extract<FromPhone, { t: 'command' }>>({ t: exactly('command'), id, expires: whole(), do: command }),
@@ -365,9 +353,7 @@ const fromOffice: Reader<FromOffice> = tagged<FromOffice>('t', {
     object<Office<'hello'>>({ t: exactly('hello'), v: whole(), minV: optional(whole()), office: str, run: str, nonce: str, lang: str }),
     0
   ),
-  no: object<Office<'no'>>({ t: exactly('no'), why: oneOf<Office<'no'>['why']>({ code: true, auth: true, full: true, declined: true }) }),
-  pairing: object<Office<'pairing'>>({ t: exactly('pairing'), check: checkDigits }),
-  paired: object<Office<'paired'>>({ t: exactly('paired'), device: str, name: str }),
+  no: object<Office<'no'>>({ t: exactly('no'), why: oneOf<Office<'no'>['why']>({ auth: true, full: true, declined: true }) }),
   welcome: withVersionBounds(
     object<Office<'welcome'>>({
       t: exactly('welcome'), v: optional(whole()), time: num, can: list(permission), n: whole(), snapshot,

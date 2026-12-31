@@ -18,7 +18,6 @@ const command = (doIt) => ({ t: 'command', id: ID, expires: 1_000, do: doIt });
 /** Every message the phone can send, with every optional field. */
 const FROM_PHONE = {
   auth: { t: 'auth', device: 'device-01', sig: b64(86) },
-  pair: { t: 'pair', code: '01234567', publicKey: b64(122), platform: 'ios' },
   tellBear: command({ a: 'tell-bear', text: 'おはよう' }),
   answer: command({ a: 'answer', taskId: 't1', ref, text: 'yes', chosen: [0, 3] }),
   steer: command({ a: 'steer', agent: 'agent-1', start: 'pty-1', text: 'go left' }),
@@ -65,8 +64,6 @@ const outcome = (detail) => ({ t: 'outcome', id: ID, stage: 'refused', reason: '
 const FROM_OFFICE = {
   hello: { t: 'hello', v: 3, office: 'o', run: 'r', nonce: b64(43), lang: 'en' },
   no: { t: 'no', why: 'declined' },
-  pairing: { t: 'pairing', check: '0042' },
-  paired: { t: 'paired', device: 'device-01', name: 'Pixel' },
   welcome: { t: 'welcome', time: 9, can: ['command', 'approve'], n: 0, snapshot, alerts: { key: 'k', kinds: ['decision'], stopped: false } },
   job: update({ job }),
   dropJob: update({ dropJob: 'job-1' }),
@@ -244,7 +241,6 @@ test('IDs, numbers and choices from a phone are checked for range', () => {
   assert.equal(readFromPhone(command({ ...FROM_PHONE.goOn.do, stoppedSeq: -1 })), null);
   assert.equal(readFromPhone({ t: 'ask', ids: Array(101).fill(ID) }), null);
   assert.equal(readFromPhone({ ...FROM_PHONE.alerts, subscription: { ...subscription, endpoint: 'http://web.push.apple.com/a' } }), null);
-  for (const code of ['1234567', '123456789', '1234567a', '１２３４５６７８']) assert.equal(readFromPhone({ ...FROM_PHONE.pair, code }), null, code);
 });
 
 test('askedAt is whatever string the card holds, blank included', () => {
@@ -265,7 +261,7 @@ test('the signed text is fixed', () => {
 
 test('the limits are the ones in the contract', () => {
   assert.deepEqual(PHONE_LIMITS, {
-    fromPhoneBytes: 65536, phones: 5, codeDigits: 8, codeMs: 120_000, codeTries: 5, nonceMs: 30_000,
+    fromPhoneBytes: 65536, phones: 5, codeMs: 120_000, nonceMs: 30_000,
     commandMs: 30_000, beatMs: 15_000, staleMs: 30_000, retryMs: [1000, 2000, 4000, 8000, 15000], connectsPerMinute: 20,
     failedTries: 5, failedWaitMs: 60_000, tellChars: 4000, steerChars: 2000, answerChars: 4000, actionBytes: 16384,
     recordDays: 30, recordMax: 1000, holdMs: 540_000, awayMs: 120_000,

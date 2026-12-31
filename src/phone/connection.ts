@@ -504,7 +504,7 @@ export class PhoneConnection {
 
           if (msg.t === 'no') {
             const why = msg.why;
-            if (why === 'code' || why === 'auth' || why === 'full' || why === 'declined') {
+            if (why === 'auth' || why === 'full' || why === 'declined') {
               return fail(why);
             }
             return fail('declined');
@@ -972,8 +972,6 @@ export class PhoneConnection {
         this.set({ opened: { alert: m.alert, ...(m.need ? { need: m.need } : {}), ...(m.job ? { job: m.job } : {}) } });
         return false;
       case 'no':
-      case 'pairing':
-      case 'paired':
         return false;
     }
   }

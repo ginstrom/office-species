@@ -391,10 +391,6 @@ export function createPhone(host: PhoneHost): Phone {
       log
     });
     madeSessions.onSessions(push);
-    madeSessions.onPairing(() => {
-      if (devices().waiting()) pairing = null;
-      push();
-    });
     madeSessions.onMessage((s, m) => {
       if (m.t === 'opened' && test?.id === m.alert && test.phone === s.device) {
         test = { ...test, state: 'opened' };

@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { generateKeyPairSync, randomBytes, sign } = require('node:crypto');
 const loadTs = require('./load-ts.cjs');
+const { pairPhone } = require('./phone-pairing.cjs');
 
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
@@ -41,10 +42,7 @@ function phoneKey() {
 
 /** A phone already let in. */
 function pairDirect(store, key = phoneKey()) {
-  const { code } = store.newCode();
-  const got = store.tryCode(code, { publicKey: key.publicKey, kind: 'ios', nonce: randomBytes(32).toString('base64url') });
-  const device = store.confirm(got.request, 'Phone');
-  return { ...key, id: device.id };
+  return { ...key, id: pairPhone(store, 'Phone', key).id };
 }
 
 const authFor = (phone, hello, over = {}) => ({
@@ -55,7 +53,7 @@ const authFor = (phone, hello, over = {}) => ({
 // ── The session's rules ──────────────────────────────────────────────────────
 
 function room(t) {
-  const env = { time: 1_000_000, lines: [], messages: [], changes: 0, pairings: 0 };
+  const env = { time: 1_000_000, lines: [], messages: [], changes: 0 };
   env.store = makeStore(t, env);
   let n = 0;
   env.sessions = createSessions({
@@ -65,7 +63,6 @@ function room(t) {
   t.after(env.sessions.attach());
   env.sessions.onMessage((s, m) => env.messages.push([s.device, m]));
   env.sessions.onSessions(() => env.changes++);
-  env.sessions.onPairing(() => env.pairings++);
   env.connect = (address = '10.0.0.2') => {
     const link = { out: [], ended: false, dropped: false, waiting: 0,
       send: (text) => link.out.push(JSON.parse(text)), end: () => { link.ended = true; }, drop: () => { link.dropped = true; }, buffered: () => link.waiting };
@@ -304,105 +301,6 @@ test('when nothing can be opened an unknown phone is not told it was removed', (
   assert.deepEqual(phone.last(), { t: 'no', why: 'auth' });
 });
 
-// ── Pairing ──────────────────────────────────────────────────────────────────
-
-const pairMessage = (code, key = phoneKey()) => ({ t: 'pair', code, publicKey: key.publicKey, platform: 'android' });
-
-test('a phone with the code waits for the desktop, then is paired and welcomed', (t) => {
-  const env = room(t);
-  const key = phoneKey();
-  const phone = env.connect();
-  phone.say(pairMessage(env.store.newCode().code, key));
-  const waiting = env.store.waiting();
-  assert.deepEqual(phone.last(), { t: 'pairing', check: waiting.check });
-  assert.equal(env.pairings, 1);
-  env.time += PHONE_LIMITS.nonceMs * 2;
-  env.sessions.tick();
-  assert.equal(phone.link.ended, false);
-  assert.equal(phone.last().t, 'pairing');
-  assert.deepEqual(env.sessions.list(), []);
-
-  const device = env.store.confirm(waiting.request, 'My phone');
-  assert.deepEqual(phone.types().slice(-2), ['paired', 'welcome']);
-  assert.deepEqual(phone.link.out.at(-2), { t: 'paired', device: device.id, name: 'My phone' });
-  assert.deepEqual(env.sessions.list().map((s) => s.device), [device.id]);
-  assert.equal(env.pairings, 2);
-});
-
-test('switching away while waiting for the desktop keeps the request', (t) => {
-  const env = room(t);
-  const phone = env.connect();
-  const key = phoneKey();
-  const { code } = env.store.newCode();
-  phone.say(pairMessage(code, key));
-  phone.say({ t: 'front', visible: false });
-  phone.say({ t: 'front', visible: true });
-  assert.equal(phone.link.ended, false);
-  env.store.confirm(env.store.waiting().request, 'My phone');
-  assert.equal(env.sessions.list()[0].front(), true);
-  const lines = env.lines.join('\n');
-  for (const secret of [code, key.publicKey]) assert.ok(!lines.includes(secret));
-});
-
-test('a wrong code is answered and counted', (t) => {
-  const env = room(t);
-  const { code } = env.store.newCode();
-  const phone = env.connect();
-  phone.say(pairMessage(code === '00000000' ? '00000001' : '00000000'));
-  assert.deepEqual(phone.last(), { t: 'no', why: 'code' });
-  assert.ok(phone.link.ended);
-});
-
-test('a key that is not a P-256 public key never reaches the code', (t) => {
-  const env = room(t);
-  const { code } = env.store.newCode();
-  const phone = env.connect();
-  phone.say({ t: 'pair', code, publicKey: randomBytes(91).toString('base64url'), platform: 'ios' });
-  assert.ok(phone.link.ended);
-  assert.equal(env.store.waiting(), null);
-});
-
-test('a sixth phone hears the office is full, and the code is not spent', (t) => {
-  const env = room(t);
-  const phones = Array.from({ length: PHONE_LIMITS.phones }, () => pairDirect(env.store));
-  const { code } = env.store.newCode();
-  const sixth = env.connect();
-  sixth.say(pairMessage(code));
-  assert.deepEqual(sixth.last(), { t: 'no', why: 'full' });
-  assert.ok(sixth.link.ended);
-  // One of the five pairs again, with the same code.
-  const again = env.connect();
-  again.say(pairMessage(code, phones[0]));
-  assert.equal(again.last().t, 'pairing');
-});
-
-test('a declined request is answered, and so is one a new code replaced', (t) => {
-  const env = room(t);
-  const first = env.connect();
-  first.say(pairMessage(env.store.newCode().code));
-  env.store.decline(env.store.waiting().request);
-  env.sessions.tick();
-  assert.deepEqual(first.last(), { t: 'no', why: 'declined' });
-  assert.ok(first.link.ended);
-
-  const second = env.connect();
-  second.say(pairMessage(env.store.newCode().code));
-  const key = phoneKey();
-  const third = env.connect();
-  third.say(pairMessage(env.store.newCode().code, key));
-  assert.deepEqual(second.last(), { t: 'no', why: 'declined' });
-  assert.equal(third.last().t, 'pairing');
-});
-
-test('a connection that closes while waiting takes its request with it', (t) => {
-  const env = room(t);
-  const phone = env.connect();
-  phone.say(pairMessage(env.store.newCode().code));
-  phone.conn.closed();
-  assert.equal(env.store.waiting(), null);
-  assert.equal(env.pairings, 2);
-});
-
 // ── Limits ───────────────────────────────────────────────────────────────────
 
 test('an address gets 20 new connections a minute', (t) => {
@@ -451,22 +349,20 @@ test('a phone that pairs again with its key replaces its old connection, not rem
   const env = room(t);
   const who = pairDirect(env.store);
   const old = env.signIn(who);
-  const next = env.connect();
-  next.say(pairMessage(env.store.newCode().code, who));
-  env.store.confirm(env.store.waiting().request, 'Again');
+  pairDirect(env.store, who);
   assert.deepEqual(old.last(), { t: 'bye', why: 'replaced' });
+  assert.ok(old.link.ended);
+});
   assert.ok(old.link.ended);
   assert.equal(next.last().t, 'welcome');
 });
 
-test('ending says why to everyone, paired or waiting', (t) => {
+test('ending says why to every phone that signed in', (t) => {
   const env = room(t);
   const phone = env.signIn(pairDirect(env.store));
-  const pairing = env.connect();
-  pairing.say(pairMessage(env.store.newCode().code));
   const silent = env.connect();
   env.sessions.end('sleep');
-  for (const p of [phone, pairing]) assert.deepEqual(p.last(), { t: 'bye', why: 'sleep' });
-  for (const p of [phone, pairing, silent]) assert.ok(p.link.ended);
-  assert.equal(env.store.waiting(), null);
+  assert.deepEqual(phone.last(), { t: 'bye', why: 'sleep' });
+  assert.deepEqual(silent.types(), ['hello']);
+  for (const p of [phone, silent]) assert.ok(p.link.ended);
 });

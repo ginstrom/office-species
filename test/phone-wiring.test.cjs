@@ -7,12 +7,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { generateKeyPairSync, randomBytes } = require('node:crypto');
+const { randomBytes } = require('node:crypto');
 const dgram = require('node:dgram');
 const net = require('node:net');
 const { setTimeout: wait } = require('node:timers/promises');
 const { WebSocket } = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { pairPhone } = require('./phone-pairing.cjs');
 
 const { createPhone } = loadTs('src/main/phone/index.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
@@ -480,10 +481,7 @@ test('the files of a version that served phones itself leave access off, and its
   const relay = await startRelay(t);
   const env = setup(t, { relayOrigin: relay.relayOrigin });
   const old = env.store();
-  const { code } = old.newCode();
-  const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const { request } = old.tryCode(code, { publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'), kind: 'ios', nonce: randomBytes(32).toString('base64url') });
-  old.confirm(request, 'Old phone');
+  pairPhone(old, 'Old phone');
   const push = { publicKey: 'push-public', privateKey: 'push-private' };
   old.setKeys({ push, chain: { address: '192.168.1.20', root: 'cm9vdA==', intermediate: 'i', intermediateKey: 'ik', server: 's', serverKey: 'sk' } });
   const officeFile = path.join(env.dir, 'office.json');
