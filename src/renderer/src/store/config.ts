@@ -17,6 +17,7 @@ import type {
 import type { TaskHygieneConfig } from '@shared/taskHygiene';
 import type { SlackMode, SlackTriage } from '@shared/slackMode';
 import type { LevelsConfig } from '@shared/levels';
+import type { PhoneGuide } from '@shared/phoneDesk';
 import { modelLabel } from '@shared/engine';
 import modelCatalog from '@shared/modelCatalog.json';
 import type { CatalogModel, ModelCatalog } from '@shared/modelCatalogPayload';
@@ -113,6 +114,8 @@ export interface HarnessConfig {
   strongKeepalive?: boolean;
   /** Closing the last window hides it and the agents keep working. Off: ask. */
   keepWorkingOnClose?: boolean;
+  /** Where the phone setup was left. */
+  phoneGuide?: PhoneGuide | null;
   /** Update notice from GitHub releases (default ON; Settings → General). */
   autoUpdate?: boolean;
   /** Anonymous product analytics (default ON, opt-out; see TELEMETRY.md).

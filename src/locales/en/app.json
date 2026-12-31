@@ -988,12 +988,8 @@
       "keepAwake": "Open the keep-awake setting",
       "listening": "Listening at",
       "waitingForAddress": "Waiting for the address {{address}} to be available.",
-      "stepsLabel": "Setup steps",
       "step": {
-        "address": "Address",
-        "trust": "Trust",
-        "pair": "Pair",
-        "confirm": "Confirm"
+        "address": "Address"
       },
       "noAddress": "There is no private address to use. Connect to a network.",
       "vpn": "VPN (recommended: works at home and away)",
@@ -1014,8 +1010,6 @@
       "useAddress": "Use this address",
       "fingerprint": "Certificate fingerprint (SHA-256)",
       "trust": {
-        "own": "Your certificate for {{name}} is used, so there is nothing to set up on the phone.",
-        "scan": "Scan this QR code with the phone and follow the steps. Check that the fingerprint matches this one.",
         "qr": "QR code of the setup page",
         "show": "Show the QR code again",
         "moved": "Port {{usual}} was taken, so this page is on port {{port}}. If your network only lets some ports through, allow this one too.",
@@ -1024,10 +1018,8 @@
         "saveAndroid": "Save for Android"
       },
       "pair": {
-        "scan": "Scan this QR code with the phone. On an iPhone, add the app to the Home Screen first and scan from inside it.",
         "qr": "QR code for pairing",
         "digits": "If the camera cannot be used, type these digits.",
-        "renews": "The code is replaced by itself.",
         "newCode": "New code"
       },
       "confirm": {
@@ -2266,7 +2258,11 @@
     }
   },
   "jobs": {
-    "held": {"badge": "Waiting for an unfinished job", "line": "“{{title}}” was cut off. {{who}} won’t start this one until you go on with it or close it.", "see": "Show that job"},
+    "held": {
+      "badge": "Waiting for an unfinished job",
+      "line": "“{{title}}” was cut off. {{who}} won’t start this one until you go on with it or close it.",
+      "see": "Show that job"
+    },
     "open_one": "{{count}} open job",
     "open_other": "{{count}} open jobs",
     "none": "Nothing is open. Ask {{godName}} for something, and you can follow it here.",
@@ -3097,10 +3093,21 @@
       "alerts": {
         "decision": "Someone needs an answer",
         "failure": "A job didn't work out",
-        "delivery": "A job was delivered"
+        "delivery": "A job was delivered",
+        "test": "This is a test. Alerts reach this phone."
       },
       "task": "Task from the human",
-      "reply": "Answer about “{{job}}”"
+      "reply": "Answer about “{{job}}”",
+      "labels": {
+        "allow": "Allow",
+        "keep": "Keep",
+        "settings": "Settings",
+        "profile": "Profile Downloaded",
+        "trustSettings": "Certificate Trust Settings",
+        "addToHome": "Add to Home Screen",
+        "caCertificate": "CA certificate",
+        "office": "Office Species"
+      }
     },
     "window": "Main Office",
     "floor": {
@@ -3835,6 +3842,143 @@
       "atLeast_other": "at least {{amount}}, the price of {{count}} attempts unknown",
       "atLeastUnder_one": "less than {{amount}} known, one attempt’s price unknown",
       "atLeastUnder_other": "less than {{amount}} known, the price of {{count}} attempts unknown"
+    }
+  },
+  "phoneSetup": {
+    "title": "Connect your phone",
+    "connect": "Connect your phone",
+    "add": "Add a phone",
+    "progress": "Step {{step}} of {{count}}",
+    "close": "Close. You can go on later",
+    "later": "Later",
+    "skip": "Skip this",
+    "change": "Change",
+    "using": "Using this address:",
+    "usingNetBird": "Using NetBird:",
+    "byItself": "This goes on by itself when your phone gets there.",
+    "on": {
+      "computer": "On this computer",
+      "phone": "On your phone"
+    },
+    "button": {
+      "phones": "Phones",
+      "continue": "Continue connecting your phone",
+      "problem": "Phone access has a problem",
+      "connected_one": "Phones: {{count}} connected",
+      "connected_other": "Phones: {{count}} connected"
+    },
+    "list": {
+      "off": "Phone access is off.",
+      "turnOn": "Turn it on",
+      "settings": "Phone settings",
+      "full": "You can have {{count}} phones. Remove one to add another."
+    },
+    "step": {
+      "phone": "Which phone do you have?",
+      "network": "A private network for both",
+      "certificate": "Let your phone trust this computer",
+      "pair": "Pair your phone",
+      "permissions": "What may this phone do?",
+      "alerts": "Try an alert",
+      "limit": "Limit the phone to the office",
+      "done": "Your phone is connected"
+    },
+    "phone": {
+      "intro": "See the office from your phone, answer questions and approve commands, wherever you are. This takes about 10 minutes, most of it on the phone.",
+      "turnsOn": "Next, this turns on phone access: your computer waits for your phone on your private network. Nothing goes on the internet.",
+      "keeps": "You can close this at any time and go on later."
+    },
+    "network": {
+      "looking": "Looking for NetBird…",
+      "intro": "Your phone needs a private way to reach this computer. NetBird is a free VPN that does this at home and away. You need an account with them.",
+      "install": "Install NetBird on this computer.",
+      "installed": "NetBird is installed.",
+      "get": "Open NetBird's install page",
+      "connect": "Open NetBird, press Connect, and sign in.",
+      "connectLinux": "Connect with this command, and sign in when the browser opens.",
+      "phone": "Scan this to get the NetBird app.",
+      "store": "QR code of the NetBird app",
+      "phoneConnect": "Sign in with the same account, connect, and let it add the VPN.",
+      "waiting": "Waiting for NetBird to connect on this computer. This goes on by itself.",
+      "other": "Use another VPN, my Wi-Fi, or my own certificate",
+      "otherNote": "Choose a VPN only if your phone is on it too. Wi-Fi works at home only. You'll have to move the certificate file to the phone yourself, and set the phone up again if your router gives this computer a new address."
+    },
+    "certificate": {
+      "why": "Your phone and this computer talk over an encrypted connection of their own. For that, the phone has to know this computer's certificate. It's good for this one address only.",
+      "parts": "Parts of this step",
+      "part": {
+        "scan": "Scan",
+        "download": "Download",
+        "file": "Send the file",
+        "install": "Install",
+        "trust": "Trust",
+        "check": "Check"
+      },
+      "scan": "Connect NetBird or your VPN on the phone. Then scan this QR code with the camera, and open the page.",
+      "fileOpen": "Open the file on the phone.",
+      "compare": "The phone can show the certificate's fingerprint. It should match this one.",
+      "checkIos": "Scan this QR code with the camera, and open it in Safari. You should see Office Species, with no warning.",
+      "checkAndroid": "Scan this QR code with the camera, and open it in Chrome. You should see four digits, with no warning.",
+      "did": "Done, next",
+      "opened": "It opened with no warning"
+    },
+    "pair": {
+      "android": "Scan this QR code with the camera, and open it in Chrome.",
+      "waiting": "Waiting for your phone to send the code. This goes on by itself."
+    },
+    "permissions": {
+      "intro": "{{name}} is paired. Choose what it may do.",
+      "look": "Only look",
+      "lookNote": "See the jobs, the agents and what needs you. Nothing can be changed from the phone.",
+      "command": "Give instructions",
+      "approve": "Give instructions and answer approvals",
+      "change": "You can change this at any time in Settings, under Phone."
+    },
+    "alerts": {
+      "intro": "Your phone can tell you when somebody needs an answer, or when a job is finished or didn't work out.",
+      "turnOn": "Open Office Species on the phone, open its settings, and turn alerts on.",
+      "on": "Alerts are on.",
+      "lock": "Press the button on the computer, then lock your phone. The alert comes 10 seconds later.",
+      "send": "Send a test alert",
+      "test": {
+        "waiting": "Lock your phone now. The alert goes out in 10 seconds.",
+        "sent": "It was sent. Did it arrive?",
+        "opened": "It arrived. Alerts work.",
+        "failed": "It couldn't be sent. Check this computer's internet connection and try again."
+      },
+      "arrived": "Yes, it did",
+      "missing": "No",
+      "checkIos": "On the iPhone, check Settings, Notifications, Office Species. Check also that Focus is off and that the phone is on the internet. Then send another test.",
+      "checkAndroid": "On the phone, check that Chrome and Office Species may send notifications, that Do Not Disturb is off, and that the phone is on the internet. A sleeping phone can get an alert late. Then send another test.",
+      "away": "Real alerts come only while you're away from this computer."
+    },
+    "limit": {
+      "intro": "At first, NetBird lets every device of yours reach every other. With a rule of your own, the phone can reach only the office. You can skip this and do it later.",
+      "groups": "In NetBird's dashboard, under Peers, put your phone in a group such as “phone”, and this computer in another, such as “office”.",
+      "policy": "Under Access Control, Policies, add a policy from “phone” to “office”, one way only, with protocol TCP and these ports:",
+      "default": "Turn off the policy named Default.",
+      "warning": "Turning off Default cuts off everything else that uses NetBird, unless it has a policy of its own. If you use NetBird for other things, skip this until you've made those.",
+      "guide": "NetBird's guide to policies",
+      "open": "Open NetBird's dashboard",
+      "copy": "Copy the ports",
+      "made": "I've done this",
+      "check": "Check now",
+      "reopen": "Close Office Species on the phone completely. Then press “Check now”, wait a few seconds, and open it again.",
+      "waiting": "Waiting for the phone to go and come back. Close the app on the phone, wait a few seconds, and open it again.",
+      "worked": "The phone still reaches the office. This doesn't show that everything else is blocked.",
+      "late": "The phone hasn't come back. Turn Default on again in NetBird's dashboard, and check the groups and the ports."
+    },
+    "done": {
+      "intro": "{{name}} is connected to your office.",
+      "where": "The phone button at the top of the window shows your phones. You can change what they may do in Settings, under Phone."
+    },
+    "trouble": {
+      "title": "It doesn't open, or there's a warning",
+      "notOpened": "Is NetBird, or your VPN, connected on the phone too, with the same account? If this computer's firewall asks, allow incoming connections.",
+      "firewall": "If you use ufw, this should open the ports:",
+      "trustIos": "The phone got here but doesn't trust the certificate yet. The step most often missed is the last one: in Settings, General, About, Certificate Trust Settings, turn on Office Species.",
+      "trustAndroid": "The phone got here but doesn't trust the certificate yet. Check that you installed it as a “CA certificate”, and not as a VPN, app or Wi-Fi certificate.",
+      "showStep": "Show that step"
     }
   }
 }

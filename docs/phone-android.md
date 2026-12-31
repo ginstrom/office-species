@@ -10,7 +10,8 @@ The pictures show a made-up office.
 - Use **Chrome**. Firefox isn't supported, and neither is a browser that opens inside another app, such as from a chat.
 - The phone needs a screen lock: Android asks for it when you install a certificate.
 - The phone and the computer are on the same network, or the same VPN.
-- On the computer, open Settings, then Phone.
+- On the computer, press the phone button at the top of the window, then Android. The setup shows these same steps, one at
+  a time.
 
 ## 1. Get the certificate
 
@@ -19,7 +20,7 @@ phone depends on the address your computer uses. The computer shows the certific
 
 **If you set up phone access with your own certificate,** there's nothing to install. Skip parts 1 and 2.
 
-**On ordinary Wi-Fi** there's no setup QR code. Save the certificate to a file from the phone settings on your computer
+**On ordinary Wi-Fi** there's no setup QR code. Save the certificate to a file from the setup on your computer
 (**Save for Android**, 「Android用に保存」), send the file to the phone by cable or in another way you trust, and carry
 on at part 2. Sending the file has not been tried yet.
 

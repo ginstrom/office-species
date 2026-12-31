@@ -2,11 +2,18 @@
 
 ## 1. Purpose and status
 
-**Status:** draft, 31 December 2026, for 0.2.0. Issue [#84](https://github.com/ginstrom/office-species/issues/84).
+**Status:** built, waiting for a real iPhone (P1, P2) and Android phone (P3). Designed 31 December 2026, for 0.2.0. Issue [#84](https://github.com/ginstrom/office-species/issues/84).
 
 Connecting a phone works today, but you have to know to look in Settings → Phone, and then follow a separate guide. This adds a phone button to the top bar, and one guided setup that takes you from nothing to a phone that has been seen to work, with NetBird included.
 
 It changes how [phone support](phone.md) is set up, and nothing about what a phone may do. Where this document says nothing, that design holds, its security rules above all.
+
+**What was built differently,** 31 December 2026:
+
+- **Nobody is asked whether the phone is for home only.** NetBird is suggested either way, so the answer changed nothing. Wi-Fi, another VPN and your own certificate are together under one line in step 2.
+- **The pictures are drawn, not photographed** (`src/shared/phone/pictures.ts`). Their words come from the language files, so every language has its own, and the setup page needs no images. The guides keep the real screenshots.
+- **The code isn't replaced between "check" and "pair".** An Android phone uses it as soon as it opens the page.
+- **P1 to P3 weren't tried first.** The setup is what the real iPhone will be tried with. Every step also has a button, so a signal that never comes stops nobody.
 
 ## 2. Requirements
 

@@ -977,12 +977,8 @@
       "keepAwake": "Uykuyu engelleme ayarını aç",
       "listening": "Dinlenen adres:",
       "waitingForAddress": "{{address}} adresinin kullanılabilir olması bekleniyor.",
-      "stepsLabel": "Kurulum adımları",
       "step": {
-        "address": "Adres",
-        "trust": "Güven",
-        "pair": "Eşleştir",
-        "confirm": "Onayla"
+        "address": "Adres"
       },
       "noAddress": "Kullanılabilir özel adres yok. Bir ağa bağlanın.",
       "vpn": "VPN (önerilir: evde de dışarıda da çalışır)",
@@ -1003,8 +999,6 @@
       "useAddress": "Bu adresi kullan",
       "fingerprint": "Sertifika parmak izi (SHA-256)",
       "trust": {
-        "own": "{{name}} için kendi sertifikanız kullanılıyor; telefonda ayar gerekmez.",
-        "scan": "Bu QR kodu telefonla okutun ve adımları izleyin. Parmak izinin buradakiyle aynı olduğunu kontrol edin.",
         "qr": "Kurulum sayfasının QR kodu",
         "show": "QR kodu yeniden göster",
         "moved": "{{usual}} numaralı port doluydu, bu yüzden bu sayfa {{port}} numaralı portta. Ağınız yalnızca bazı portlara izin veriyorsa bunu da açın.",
@@ -1013,10 +1007,8 @@
         "saveAndroid": "Android için kaydet"
       },
       "pair": {
-        "scan": "Bu QR kodu telefonla okutun. iPhone’da önce uygulamayı Ana Ekran’a ekleyip uygulamanın içinden okutun.",
         "qr": "Eşleştirme QR kodu",
         "digits": "Kamera kullanılamıyorsa bu rakamları yazın.",
-        "renews": "Kod kendiliğinden yenilenir.",
         "newCode": "Yeni kod"
       },
       "confirm": {

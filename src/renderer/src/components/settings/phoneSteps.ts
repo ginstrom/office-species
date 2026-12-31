@@ -1,10 +1,7 @@
-/** What Settings → スマホ decides by itself. No React, so a test can load it. */
+/** What the address form and the phone screens decide by themselves. No React, so a test can load it. */
 import type { OwnCertificateChoice, PhoneError, PhoneState } from '@shared/phoneDesk';
 
-export type Step = 'address' | 'trust' | 'pair' | 'confirm';
-export const STEPS: Step[] = ['address', 'trust', 'pair', 'confirm'];
-
-/** What the address step holds. `name` starts as the name of the certificate in use. */
+/** What the address form holds. `name` starts as the name of the certificate in use. */
 export interface AddressForm { address: string | undefined; name: string; chainFile: string; keyFile: string; drop: boolean }
 
 export interface AddressChoice {
@@ -28,13 +25,6 @@ export function addressChoice(state: Pick<PhoneState, 'address' | 'own'> & { pho
   const changes = before !== undefined && before !== after;
   return { own, half: given && !whole, changes, removes: changes && state.phones.length > 0 };
 }
-
-/** A phone that has entered the code is what the person looks at next. */
-export const shownStep = (step: Step | null, waiting: unknown): Step | null => (waiting ? 'confirm' : step);
-/** A code lives only while the person can see it, or the phone that used it. */
-export const showsCode = (step: Step | null): boolean => step === 'pair' || step === 'confirm';
-/** After "they differ": where the new code is shown. */
-export const STEP_AFTER_DECLINE: Step = 'pair';
 
 export const problemOf = (answered: PhoneError | null, state: { error?: PhoneError }): PhoneError | null => answered ?? state.error ?? null;
 

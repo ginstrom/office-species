@@ -8,7 +8,7 @@ import { joinLaunchLine, tokenizeCommand } from '../shared/commandLine';
 import { commandWithModel } from '../shared/liveModel';
 import { dataFolder, officeData, officePaths } from '../core/paths';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, powerMonitor, powerSaveBlocker, safeStorage, screen, shell, Notification } from 'electron';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { rmSync, existsSync, readFileSync, readdirSync, statSync, cpSync, writeFileSync, unlinkSync, mkdirSync, renameSync, lstatSync, readlinkSync, symlinkSync, realpathSync } from 'node:fs';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
@@ -194,6 +194,7 @@ import { handoffPathOf, lastSessionPathOf, saveLastSessionAt } from '../core/las
 import { stat as statFile } from 'node:fs/promises';
 import { resolveGodName } from '../shared/godIdentity';
 import { nativeText } from '../shared/language';
+import { lookForNetBird } from './phone/netbird';
 import { phoneText } from './phone/text';
 import { knownText } from '../shared/knownText';
 import { currentLanguage, useSavedLanguage } from './localeFiles';
@@ -1736,6 +1737,12 @@ const phone = createPhone({
   ...(process.platform === 'linux' ? { backend: () => safeStorage.getSelectedStorageBackend() } : {}),
   lang: currentLanguage,
   text: phoneText,
+  netbird: () => lookForNetBird({
+    platform: process.platform, exists: existsSync,
+    run: (file, args) => new Promise((resolve, reject) => {
+      execFile(file, args, { timeout: 3000, maxBuffer: 1 << 20, encoding: 'utf8' }, (error, out) => (error ? reject(error) : resolve(out)));
+    })
+  }),
   view: {
     office: () => ({ name: officeTitle(), lang: currentLanguage() }),
     jobs: () => jobs.all(),

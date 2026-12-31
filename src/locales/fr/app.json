@@ -977,12 +977,8 @@
       "keepAwake": "Ouvrir le réglage anti-veille",
       "listening": "À l’écoute sur",
       "waitingForAddress": "En attente de l’adresse {{address}}.",
-      "stepsLabel": "Étapes de configuration",
       "step": {
-        "address": "Adresse",
-        "trust": "Confiance",
-        "pair": "Associer",
-        "confirm": "Confirmer"
+        "address": "Adresse"
       },
       "noAddress": "Aucune adresse privée disponible. Connectez-vous à un réseau.",
       "vpn": "VPN (recommandé : à la maison comme ailleurs)",
@@ -1003,8 +999,6 @@
       "useAddress": "Utiliser cette adresse",
       "fingerprint": "Empreinte du certificat (SHA-256)",
       "trust": {
-        "own": "Votre certificat pour {{name}} est utilisé : rien à régler sur le téléphone.",
-        "scan": "Scannez ce code QR avec le téléphone et suivez les étapes. Vérifiez que l’empreinte est la même.",
         "qr": "Code QR de la page de configuration",
         "show": "Réafficher le code QR",
         "moved": "Le port {{usual}} était occupé : cette page est donc sur le port {{port}}. Si votre réseau ne laisse passer que certains ports, autorisez aussi celui-ci.",
@@ -1013,10 +1007,8 @@
         "saveAndroid": "Enregistrer pour Android"
       },
       "pair": {
-        "scan": "Scannez ce code QR avec le téléphone. Sur iPhone, ajoutez d’abord l’app à l’écran d’accueil et scannez depuis celle-ci.",
         "qr": "Code QR d’association",
         "digits": "Si la caméra est inutilisable, saisissez ces chiffres.",
-        "renews": "Le code se renouvelle tout seul.",
         "newCode": "Nouveau code"
       },
       "confirm": {

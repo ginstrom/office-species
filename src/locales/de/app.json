@@ -977,12 +977,8 @@
       "keepAwake": "Einstellung gegen den Ruhezustand öffnen",
       "listening": "Erreichbar unter",
       "waitingForAddress": "Warten, bis die Adresse {{address}} verfügbar ist.",
-      "stepsLabel": "Einrichtungsschritte",
       "step": {
-        "address": "Adresse",
-        "trust": "Vertrauen",
-        "pair": "Koppeln",
-        "confirm": "Bestätigen"
+        "address": "Adresse"
       },
       "noAddress": "Es gibt keine private Adresse. Verbinde dich mit einem Netzwerk.",
       "vpn": "VPN (empfohlen: funktioniert zu Hause und unterwegs)",
@@ -1003,8 +999,6 @@
       "useAddress": "Diese Adresse verwenden",
       "fingerprint": "Fingerabdruck des Zertifikats (SHA-256)",
       "trust": {
-        "own": "Dein Zertifikat für {{name}} wird verwendet, am Smartphone ist nichts einzurichten.",
-        "scan": "Scanne diesen QR-Code mit dem Smartphone und folge den Schritten. Der Fingerabdruck muss mit diesem übereinstimmen.",
         "qr": "QR-Code der Einrichtungsseite",
         "show": "QR-Code erneut anzeigen",
         "moved": "Port {{usual}} war belegt, daher liegt diese Seite auf Port {{port}}. Lässt dein Netzwerk nur bestimmte Ports durch, gib auch diesen frei.",
@@ -1013,10 +1007,8 @@
         "saveAndroid": "Für Android speichern"
       },
       "pair": {
-        "scan": "Scanne diesen QR-Code mit dem Smartphone. Beim iPhone zuerst zum Home-Bildschirm hinzufügen und in der App scannen.",
         "qr": "QR-Code zum Koppeln",
         "digits": "Geht die Kamera nicht, gib diese Ziffern ein.",
-        "renews": "Der Code wird von selbst erneuert.",
         "newCode": "Neuer Code"
       },
       "confirm": {

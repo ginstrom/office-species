@@ -79,6 +79,8 @@ jobs:
         run: xvfb-run -a node tools/demo-stopped.cjs --refused
       - name: The phone app
         run: xvfb-run -a node tools/demo-phone.cjs
+      - name: The phone setup, from the button to a connected phone
+        run: xvfb-run -a node tools/demo-phone-setup.cjs
       - name: A long command run with md-run, and a crash in the middle
         run: xvfb-run -a node tools/demo-runs.cjs
       - name: A temp above the allowed level waits for an answer in Ask Me

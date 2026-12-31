@@ -13,7 +13,7 @@ import {
 } from '../../shared/phone/protocol';
 import { samePublicKey, type DeviceChange, type DeviceStore } from './devices';
 
-export interface PhoneSession { device: string; can(): Permission[]; front(): boolean; send(m: FromOffice): void }
+export interface PhoneSession { device: string; address: string; can(): Permission[]; front(): boolean; send(m: FromOffice): void }
 export type PhoneRequest = Extract<FromPhone, { t: 'command' | 'ask' | 'alerts' | 'opened' }>;
 export type ByeWhy = Extract<FromOffice, { t: 'bye' }>['why'];
 
@@ -191,6 +191,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     for (const other of [...conns]) if (other !== c && other.session?.device === device) end(other, { t: 'bye', why: 'replaced' });
     const session: PhoneSession = {
       device,
+      address: c.address,
       can: () => store.get(device)?.can ?? [],
       // No ping goes out, so a phone that dropped off the network says nothing more: what it said runs out.
       front: () => c.front && now() - c.frontAt < PHONE_LIMITS.staleMs,

@@ -8,7 +8,8 @@ in "Remove it". Nothing here has been tried on a real iPhone yet. The pictures s
 ## What you need
 
 - An iPhone and your computer on the same network, or on the same VPN.
-- Phone access turned on in the app on your computer: Settings, then Phone.
+- The setup open on your computer: press the phone button at the top of the window, then iPhone. It shows these same
+  steps, one at a time.
 
 ## Set it up
 
@@ -22,7 +23,7 @@ phone depends on the address your computer uses. The computer shows the certific
 
 **If you set up phone access with your own certificate,** there's nothing to install. Skip parts 1 and 2.
 
-**On ordinary Wi-Fi** there's no setup QR code. Save the certificate to a file from the phone settings on your computer,
+**On ordinary Wi-Fi** there's no setup QR code. Save the certificate to a file from the setup on your computer,
 send the file to the iPhone with AirDrop or by cable, and open it there. Then carry on at **Install** in part 2. Sending
 the file has not been tried yet.
 

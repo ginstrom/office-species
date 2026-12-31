@@ -1,123 +1,33 @@
 /**
- * Settings → スマホ (design 4.1): one switch, four steps (address, trust, pair,
- * confirm), and the phones. Main does everything and says how things are
- * (`phone:state`, `phone:changed`); this only asks. The code and the QR pictures
- * reach the one window that has setup open.
+ * Settings → スマホ: the switch, the phones and what they may do. Setting one up
+ * is components/phone/PhoneGuide.tsx. Main does everything and says how things
+ * are (`phone:state`, `phone:changed`); this only asks.
  */
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isComposingKey } from '@shared/imeGuard';
-import type { PhoneAddress, PhoneAnswer, PhoneError, PhoneRow, PhoneState, RecordRow, TurnOnChoice } from '@shared/phoneDesk';
-import { PHONE_LIMITS } from '@shared/phone/limits';
+import type { PhoneRow, RecordRow } from '@shared/phoneDesk';
 import { inOneLine } from '@shared/showAction';
 import type { Permission } from '@shared/phone/protocol';
 import { PixelButton } from '../PixelButton';
+import { body, box, column, Confirm, link, mono, Problem, row, small, usePhone, type Act } from '../phone/parts';
 import { settingsKit } from './classicChrome';
 import { classicInput } from './classicBits';
-import { Disclosure } from './primitives';
-import { addressChoice, problemOf, showsCode, shownStep, staleProblem, STEP_AFTER_DECLINE, STEPS, type Step } from './phoneSteps';
 
-/** The guide's part about NetBird (phone-15 writes it). */
-const GUIDE = 'https://github.com/ginstrom/office-species/blob/main/docs/phone.md#netbird';
-
-const body: CSSProperties = { fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)', margin: 0 };
-const small: CSSProperties = { fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-500)', margin: 0 };
-const column: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' };
-const row: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 };
-const mono: CSSProperties = { fontFamily: 'var(--cth-font-mono, monospace)', fontSize: 12, overflowWrap: 'anywhere' };
-const box: CSSProperties = { ...column, alignSelf: 'stretch', padding: 12, boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)' };
-const link: CSSProperties = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', textDecoration: 'underline', ...small };
-
-function Qr({ svg, label }: { svg: string; label: string }) {
-  return <img data-phone-qr src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`} alt={label} width={200} height={200} style={{ background: '#fff' }} />;
-}
-
-/** A question in place, before something that can't be taken back or that lets a phone do more. */
-function Confirm({ children, yes, onYes, onNo }: { children: ReactNode; yes: string; onYes: () => void; onNo: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <div role="alertdialog" data-phone-confirm style={box}>
-      <p style={body}>{children}</p>
-      <div style={row}>
-        <PixelButton size="sm" onClick={onYes}>{yes}</PixelButton>
-        <PixelButton variant="secondary" size="sm" onClick={onNo}>{t('common.cancel')}</PixelButton>
-      </div>
-    </div>
-  );
-}
-
-export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void }) {
+export function PhoneSection({ onShowKeepAwake, onSetUp }: { onShowKeepAwake: () => void; onSetUp: () => void }) {
   const { t, i18n } = useTranslation();
-  const [state, setState] = useState<PhoneState | null>(null);
-  const [addresses, setAddresses] = useState<PhoneAddress[]>([]);
-  const [step, setStep] = useState<Step | null>(null);
-  const [error, setError] = useState<PhoneError | null>(null);
+  const { state, act, problem } = usePhone();
   const [asking, setAsking] = useState<'removeAll' | null>(null);
-
-  /** The problem the latest state carried, to tell when an answered one is over. */
-  const had = useRef<PhoneError | undefined>(undefined);
-  const take = useCallback((next: PhoneState): void => {
-    const before = had.current;
-    had.current = next.error;
-    setState(next);
-    setError((answered) => staleProblem(answered, before, next.error));
-  }, []);
-
-  useEffect(() => {
-    const stop = window.cth.onPhoneChanged(take);
-    void window.cth.phoneState().then(take);
-    void window.cth.phoneAddresses().then(setAddresses);
-    // Leaving the settings ends the code and closes the setup page.
-    return () => {
-      stop();
-      void window.cth.phoneSetup(false);
-    };
-  }, [take]);
-
-  const act = useCallback(async (asked: Promise<PhoneAnswer>): Promise<boolean> => {
-    const answer = await asked;
-    take(answer.state);
-    setError(answer.error ?? null);
-    return !answer.error;
-  }, [take]);
-
-  const on = state?.on === true;
-  const waiting = state?.waiting ?? null;
-  const shown = shownStep(step, waiting);
-  const codeShows = showsCode(shown);
-
-  useEffect(() => {
-    if (on && !codeShows) void window.cth.phoneCode(false).then((answer) => take(answer.state));
-  }, [on, codeShows, take]);
-
-  useEffect(() => {
-    if (!on) return;
-    if (step === 'trust') void act(window.cth.phoneSetup(true));
-    if (step === 'pair') void act(window.cth.phoneCode(true));
-  }, [step, on, act]);
-
   if (!state) return null;
 
-  const go = (next: Step | null): void => {
-    setError(null);
-    if (next === 'address') {
-      void window.cth.phoneAddresses().then(setAddresses);
-      void act(window.cth.phoneSetup(false));
-    }
-    setStep(next);
-  };
-
-  const flip = (): void => {
-    if (on) {
-      setStep(null);
-      void act(window.cth.phoneTurnOff());
-    } else go(step ? null : 'address');
-  };
-
-  const problem = problemOf(error, state);
+  const on = state.on;
   const approves = state.phones.some((phone) => phone.can.includes('approve'));
-  const unsealed = state.sealing === 'no-sealing';
-  const switched = on || step !== null;
+  const flip = (): void => {
+    if (on) void act(window.cth.phoneTurnOff());
+    // Its phones know the address it had. Anything else is for the setup.
+    else if (state.address && state.phones.length > 0) void act(window.cth.phoneTurnOn({ address: state.address }));
+    else onSetUp();
+  };
 
   return (
     <div data-phone-section data-phone-status={state.status} style={{ ...column, gap: 14 }}>
@@ -128,8 +38,8 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
         </div>
         {!state.floor && (
           <span data-phone-switch>
-            <PixelButton variant={switched ? 'primary' : 'secondary'} size="sm" onClick={flip}>
-              {switched ? t('common.on') : t('common.off')}
+            <PixelButton variant={on ? 'primary' : 'secondary'} size="sm" onClick={flip}>
+              {on ? t('common.on') : t('common.off')}
             </PixelButton>
           </span>
         )}
@@ -141,34 +51,12 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
           <button type="button" style={link} onClick={onShowKeepAwake}>{t('settings.phone.keepAwake')}</button>
         </p>
       )}
-      {problem && <p role="alert" data-phone-error={problem} {...(problem === 'no-sealing' ? { 'data-phone-unsealed': true } : {})} style={{ ...body, color: 'var(--cth-danger-700, #a4262c)' }}>{t(`settings.phone.error.${problem}`)}</p>}
+      <Problem problem={problem} />
       {on && state.status === 'on' && state.url && <p style={small}>{t('settings.phone.listening')} <span style={mono} data-phone-url>{state.url}</span></p>}
       {on && state.status === 'waiting-for-address' && <p style={body}>{t('settings.phone.waitingForAddress', { address: state.address })}</p>}
 
-      {switched && unsealed && problem !== 'no-sealing' && <p data-phone-unsealed style={body}>{t('settings.phone.error.no-sealing')}</p>}
-
-      {switched && !unsealed && !state.floor && (
-        <>
-          <nav aria-label={t('settings.phone.stepsLabel')} style={row}>
-            {STEPS.map((id, i) => (
-              <button key={id} type="button" data-phone-step={id} aria-current={shown === id ? 'step' : undefined}
-                disabled={id !== 'address' && !on} onClick={() => go(id)} style={settingsKit.chip(shown === id)}>
-                {i + 1}. {t(`settings.phone.step.${id}`)}
-              </button>
-            ))}
-          </nav>
-          {shown === 'address' && <AddressStep state={state} addresses={addresses} onPick={async (choice) => {
-            if (await act(window.cth.phoneTurnOn(choice))) setStep('trust');
-          }} />}
-          {shown === 'trust' && on && <TrustStep state={state} act={act} next={() => go('pair')} />}
-          {shown === 'pair' && on && <PairStep state={state} act={act} />}
-          {shown === 'confirm' && on && <ConfirmStep state={state}
-            onPair={async (request, name) => { if (await act(window.cth.phoneConfirm(request, name))) setStep(null); }}
-            onDecline={async (request) => {
-              setStep(STEP_AFTER_DECLINE);
-              await act(window.cth.phoneDecline(request));
-            }} />}
-        </>
+      {!state.floor && state.sealing !== 'no-sealing' && (on || state.phones.length === 0) && (
+        <span data-phone-set-up><PixelButton size="sm" onClick={onSetUp}>{t(state.phones.length > 0 ? 'phoneSetup.add' : 'phoneSetup.connect')}</PixelButton></span>
       )}
 
       {state.phones.length > 0 && (
@@ -191,7 +79,7 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
       {!state.floor && <Record lang={i18n.language} />}
 
       {!state.floor && (on || state.address || state.phones.length > 0) && (asking === 'removeAll' ? (
-        <Confirm yes={t('settings.phone.removeAll')} onNo={() => setAsking(null)} onYes={() => { setAsking(null); setStep(null); void act(window.cth.phoneRemoveAll()); }}>
+        <Confirm yes={t('settings.phone.removeAll')} onNo={() => setAsking(null)} onYes={() => { setAsking(null); void act(window.cth.phoneRemoveAll()); void window.cth.updateConfig({ phoneGuide: null }); }}>
           {t('settings.phone.removeAllAsk')}
         </Confirm>
       ) : (
@@ -228,175 +116,6 @@ function Record({ lang }: { lang: string }) {
           ))}
         </ul>
       )}
-    </div>
-  );
-}
-
-function AddressStep({ state, addresses, onPick }: {
-  state: PhoneState; addresses: PhoneAddress[]; onPick: (choice: TurnOnChoice) => void;
-}) {
-  const { t } = useTranslation();
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [name, setName] = useState(state.own?.name ?? '');
-  const [chainFile, setChain] = useState('');
-  const [keyFile, setKey] = useState('');
-  const [drop, setDrop] = useState(false);
-  const [asking, setAsking] = useState(false);
-  const address = chosen ?? addresses.find((a) => a.current)?.address ?? addresses[0]?.address;
-  const { own, half, changes, removes } = addressChoice(state, { address, name, chainFile, keyFile, drop });
-
-  const use = (removePhones: boolean): void => {
-    setAsking(false);
-    if (address) onPick({ address, ...(own !== undefined ? { own } : {}), ...(removePhones ? { removePhones } : {}) });
-  };
-
-  const pick = async (set: (path: string) => void): Promise<void> => {
-    const path = await window.cth.phonePickFile();
-    if (path) set(path);
-  };
-
-  return (
-    <div style={box}>
-      {addresses.length === 0 && <p style={body}>{t('settings.phone.noAddress')}</p>}
-      <div role="radiogroup" aria-label={t('settings.phone.step.address')} style={column}>
-        {addresses.map((a) => (
-          <label key={a.address} style={{ ...row, ...body }}>
-            <input type="radio" name="phone-address" data-phone-address={a.address} checked={a.address === address} onChange={() => setChosen(a.address)} />
-            <span style={mono}>{a.address}</span>
-            <span style={small}>{a.name} · {a.vpn ? t('settings.phone.vpn') : t('settings.phone.lan')}</span>
-          </label>
-        ))}
-      </div>
-      {!addresses.some((a) => a.vpn) && (
-        <p style={small}>
-          {t('settings.phone.noVpn')}{' '}
-          <button type="button" style={link} onClick={() => { void window.cth.openExternal(GUIDE); }}>{t('settings.phone.guide')}</button>
-        </p>
-      )}
-      {state.own && (
-        <>
-          <p style={body}>{t('settings.phone.own.using', { name: state.own.name })}</p>
-          <label style={{ ...row, ...body }}>
-            <input type="checkbox" data-phone-drop checked={drop} onChange={(e) => setDrop(e.target.checked)} />
-            {t('settings.phone.own.drop')}
-          </label>
-        </>
-      )}
-      {!drop && <Disclosure title={t('settings.phone.own.title')}>
-        <p style={small}>{t('settings.phone.own.note')}</p>
-        <label style={{ ...column, ...small }}>
-          {t('settings.phone.own.name')}
-          <input style={classicInput} value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        <div style={row}>
-          <PixelButton variant="secondary" size="sm" onClick={() => { void pick(setChain); }}>{t('settings.phone.own.chain')}</PixelButton>
-          <span style={mono}>{chainFile}</span>
-        </div>
-        <div style={row}>
-          <PixelButton variant="secondary" size="sm" onClick={() => { void pick(setKey); }}>{t('settings.phone.own.key')}</PixelButton>
-          <span style={mono}>{keyFile}</span>
-        </div>
-      </Disclosure>}
-      {half && <p data-phone-half style={body}>{t('settings.phone.own.half')}</p>}
-      {changes && !asking && <p data-phone-change style={body}>{t('settings.phone.changeWarning')}</p>}
-      {asking ? (
-        <Confirm yes={t('settings.phone.useAddress')} onNo={() => setAsking(false)} onYes={() => use(true)}>{t('settings.phone.changeWarning')}</Confirm>
-      ) : (
-        <span data-phone-use>
-          <PixelButton size="sm" disabled={!address || half} onClick={() => (removes ? setAsking(true) : use(false))}>{t('settings.phone.useAddress')}</PixelButton>
-        </span>
-      )}
-    </div>
-  );
-}
-
-type Act = (asked: Promise<PhoneAnswer>) => Promise<boolean>;
-
-function Fingerprint({ print }: { print?: string }) {
-  const { t } = useTranslation();
-  if (!print) return null;
-  return <p style={small}>{t('settings.phone.fingerprint')}<br /><span style={mono}>{print}</span></p>;
-}
-
-function TrustStep({ state, act, next }: { state: PhoneState; act: Act; next: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <div style={box}>
-      {state.own ? (
-        <p style={body}>{t('settings.phone.trust.own', { name: state.own.name })}</p>
-      ) : state.vpn ? (
-        <>
-          <p style={body}>{t('settings.phone.trust.scan')}</p>
-          {state.setup ? (
-            <>
-              <Qr svg={state.setup.qr} label={t('settings.phone.trust.qr')} />
-              <span style={mono}>{state.setup.url}</span>
-              {state.setup.movedTo && <p style={small}>{t('settings.phone.trust.moved', { usual: PHONE_LIMITS.setupPort, port: state.setup.movedTo })}</p>}
-            </>
-          ) : (
-            <PixelButton variant="secondary" size="sm" onClick={() => { void act(window.cth.phoneSetup(true)); }}>{t('settings.phone.trust.show')}</PixelButton>
-          )}
-        </>
-      ) : (
-        <>
-          <p style={body}>{t('settings.phone.trust.file')}</p>
-          <div style={row}>
-            <PixelButton variant="secondary" size="sm" onClick={() => { void act(window.cth.phoneSaveRoot('ios')); }}>{t('settings.phone.trust.saveIos')}</PixelButton>
-            <PixelButton variant="secondary" size="sm" onClick={() => { void act(window.cth.phoneSaveRoot('android')); }}>{t('settings.phone.trust.saveAndroid')}</PixelButton>
-          </div>
-        </>
-      )}
-      <Fingerprint print={state.fingerprint} />
-      <PixelButton size="sm" onClick={next}>{t('common.next')}</PixelButton>
-    </div>
-  );
-}
-
-function PairStep({ state, act }: { state: PhoneState; act: Act }) {
-  const { t } = useTranslation();
-  return (
-    <div style={box}>
-      <p style={body}>{t('settings.phone.pair.scan')}</p>
-      {state.code && (
-        <>
-          <Qr svg={state.code.qr} label={t('settings.phone.pair.qr')} />
-          <p style={small}>{t('settings.phone.pair.digits')}</p>
-          <span data-phone-code style={{ ...mono, fontSize: 24, letterSpacing: 2 }}>{state.code.code.slice(0, 4)} {state.code.code.slice(4)}</span>
-          <p style={small}>{t('settings.phone.pair.renews')}</p>
-        </>
-      )}
-      <PixelButton variant="secondary" size="sm" onClick={() => { void act(window.cth.phoneCode(true)); }}>{t('settings.phone.pair.newCode')}</PixelButton>
-      <Fingerprint print={state.fingerprint} />
-    </div>
-  );
-}
-
-function ConfirmStep({ state, onPair, onDecline }: {
-  state: PhoneState; onPair: (request: string, name: string) => void; onDecline: (request: string) => void;
-}) {
-  const { t } = useTranslation();
-  const [name, setName] = useState('');
-  const { waiting } = state;
-  const input = useRef<HTMLInputElement>(null);
-  const request = waiting?.request;
-  useEffect(() => { setName(''); input.current?.focus(); }, [request]);
-
-  if (!waiting) return <div style={box}><p style={body}>{t('settings.phone.confirm.waiting')}</p></div>;
-  const pair = (): void => { if (name.trim()) onPair(waiting.request, name); };
-  return (
-    <div style={box} data-phone-waiting>
-      <p style={body}>{t('settings.phone.confirm.asks', { kind: t(`settings.phone.kind.${waiting.kind}`) })}</p>
-      <span data-phone-check style={{ ...mono, fontSize: 28, letterSpacing: 4 }}>{waiting.check}</span>
-      <p style={small}>{t('settings.phone.confirm.match')}</p>
-      <label style={{ ...column, ...small }}>
-        {t('settings.phone.confirm.name')}
-        <input ref={input} data-phone-name style={classicInput} maxLength={40} value={name} onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingKey(e)) pair(); }} />
-      </label>
-      <div style={row}>
-        <span data-phone-pair><PixelButton size="sm" disabled={!name.trim()} onClick={pair}>{t('settings.phone.confirm.pair')}</PixelButton></span>
-        <PixelButton variant="secondary" size="sm" onClick={() => onDecline(waiting.request)}>{t('settings.phone.confirm.decline')}</PixelButton>
-      </div>
     </div>
   );
 }

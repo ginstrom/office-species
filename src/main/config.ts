@@ -1,3 +1,4 @@
+import type { PhoneGuide } from '../shared/phoneDesk';
 import { officeData } from '../core/paths';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
@@ -344,6 +345,8 @@ export interface HarnessConfig {
   strongKeepalive?: boolean;
   /** Closing the last window hides it and the agents keep working. Off: ask. */
   keepWorkingOnClose?: boolean;
+  /** Where the phone setup was left (components/phone/guideSteps.ts reads it). */
+  phoneGuide?: PhoneGuide | null;
   /** Keep my agent order (0.5.3, founder 24 Sep): off by default. On, the
    *  sidebar draws `agentOrder` and rows can be dragged; off, it orders itself
    *  most recently used first and rows cannot move. Rules: shared/agentOrder.ts. */

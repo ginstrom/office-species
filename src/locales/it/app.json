@@ -977,12 +977,8 @@
       "keepAwake": "Apri l’impostazione contro lo stop",
       "listening": "In ascolto su",
       "waitingForAddress": "In attesa che l’indirizzo {{address}} sia disponibile.",
-      "stepsLabel": "Passaggi di configurazione",
       "step": {
-        "address": "Indirizzo",
-        "trust": "Fiducia",
-        "pair": "Abbina",
-        "confirm": "Conferma"
+        "address": "Indirizzo"
       },
       "noAddress": "Non c’è nessun indirizzo privato. Collegati a una rete.",
       "vpn": "VPN (consigliata: funziona a casa e fuori)",
@@ -1003,8 +999,6 @@
       "useAddress": "Usa questo indirizzo",
       "fingerprint": "Impronta del certificato (SHA-256)",
       "trust": {
-        "own": "Si usa il tuo certificato per {{name}}: sul telefono non c’è nulla da configurare.",
-        "scan": "Inquadra questo codice QR con il telefono e segui i passaggi. Controlla che l’impronta coincida.",
         "qr": "Codice QR della pagina di configurazione",
         "show": "Mostra di nuovo il codice QR",
         "moved": "La porta {{usual}} era occupata, quindi questa pagina è sulla porta {{port}}. Se la tua rete lascia passare solo alcune porte, consenti anche questa.",
@@ -1013,10 +1007,8 @@
         "saveAndroid": "Salva per Android"
       },
       "pair": {
-        "scan": "Inquadra questo codice QR con il telefono. Su iPhone, aggiungi prima l’app alla schermata Home e inquadra da lì.",
         "qr": "Codice QR di abbinamento",
         "digits": "Se la fotocamera non si può usare, digita queste cifre.",
-        "renews": "Il codice si rinnova da solo.",
         "newCode": "Nuovo codice"
       },
       "confirm": {

@@ -50,6 +50,8 @@ import { AppOverlaySlot } from '@/components/AppSlots';
 import { StoppedToast } from '@/components/StoppedToast';
 import { ApprovalCard } from '@/components/ApprovalCard';
 import { MuteButton } from '@/components/SoundControls';
+import { PhoneButton } from './components/phone/PhoneButton';
+import { PhoneGuide } from './components/phone/PhoneGuide';
 import { useOfficeSound } from '@/sound/useOfficeSound';
 import brandLogo from '@brand/logo.png?url';
 import { OWN_FRAME, windowBarRef } from '@/design/windowChrome';
@@ -200,6 +202,7 @@ export function App() {
   /** Which tab Settings opens on. Set by a `cth:open-settings` deep link, reset
    *  to undefined (→ General) whenever the modal is opened the normal way. */
   const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(undefined);
+  const [phoneSetupOpen, setPhoneSetupOpen] = useState(false);
   const [quitWarn, setQuitWarn] = useState<CloseRequest | null>(null);
   const [vpWidth, setVpWidth] = useState<number>(window.innerWidth);
 
@@ -222,10 +225,13 @@ export function App() {
     };
     // Somebody asked for a terminal (ApprovalCard), which Settings would cover.
     const onShowTerminal = (): void => { setSettingsOpen(false); setSettingsSection(undefined); };
+    const onPhoneSetup = (): void => { onShowTerminal(); setPhoneSetupOpen(true); };
+    window.addEventListener('cth:open-phone-setup', onPhoneSetup);
     window.addEventListener('cth:show-terminal', onShowTerminal);
     window.addEventListener('cth:open-settings', onOpenSettings);
     window.addEventListener(INTEGRATIONS_EVENT, onOpenIntegrations);
     return () => {
+      window.removeEventListener('cth:open-phone-setup', onPhoneSetup);
       window.removeEventListener('cth:show-terminal', onShowTerminal);
       window.removeEventListener('cth:open-settings', onOpenSettings);
       window.removeEventListener(INTEGRATIONS_EVENT, onOpenIntegrations);
@@ -489,6 +495,7 @@ export function App() {
             right hand push. */}
         <LimitsChip />
         <MuteButton config={config} style={TOP_BUTTON} />
+        <PhoneButton config={config} style={TOP_BUTTON} />
         {/* v0.3.4: theme + fullscreen live HERE (top right), not buried in the
             terminal header — and the theme darkens the whole app, terminals
             included (design/theme.ts + tokens.css dark block). */}
@@ -636,6 +643,11 @@ export function App() {
           initialSection={settingsSection}
           onClose={() => { setSettingsOpen(false); setSettingsSection(undefined); }}
         />
+      )}
+
+      {phoneSetupOpen && (
+        <PhoneGuide config={config} onClose={() => setPhoneSetupOpen(false)}
+          onShowKeepAwake={() => { setPhoneSetupOpen(false); setSettingsSection('General'); setSettingsOpen(true); }} />
       )}
 
       {quitQuestion}

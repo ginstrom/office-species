@@ -977,12 +977,8 @@
       "keepAwake": "Abrir o ajuste para não suspender",
       "listening": "Aguardando conexões em",
       "waitingForAddress": "Aguardando o endereço {{address}} ficar disponível.",
-      "stepsLabel": "Etapas da configuração",
       "step": {
-        "address": "Endereço",
-        "trust": "Confiança",
-        "pair": "Parear",
-        "confirm": "Confirmar"
+        "address": "Endereço"
       },
       "noAddress": "Não há endereço privado disponível. Conecte-se a uma rede.",
       "vpn": "VPN (recomendado: funciona em casa e fora)",
@@ -1003,8 +999,6 @@
       "useAddress": "Usar este endereço",
       "fingerprint": "Impressão digital do certificado (SHA-256)",
       "trust": {
-        "own": "Seu certificado para {{name}} é usado, então não há o que configurar no celular.",
-        "scan": "Leia este QR code com o celular e siga as etapas. Confira se a impressão digital é igual a esta.",
         "qr": "QR code da página de configuração",
         "show": "Mostrar o QR code de novo",
         "moved": "A porta {{usual}} estava ocupada, então esta página está na porta {{port}}. Se a sua rede só deixa passar algumas portas, libere esta também.",
@@ -1013,10 +1007,8 @@
         "saveAndroid": "Salvar para Android"
       },
       "pair": {
-        "scan": "Leia este QR code com o celular. No iPhone, adicione o app à Tela de Início antes e leia por dentro dele.",
         "qr": "QR code de pareamento",
         "digits": "Se não puder usar a câmera, digite estes números.",
-        "renews": "O código é trocado sozinho.",
         "newCode": "Novo código"
       },
       "confirm": {

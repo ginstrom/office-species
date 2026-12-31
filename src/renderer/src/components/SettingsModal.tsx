@@ -36,6 +36,7 @@ import { RealtimeDevicePicker } from '@/realtime/DevicePicker';
 import { McpDefaultsSettings } from './McpDefaultsSettings';
 import { AgentMcpGrants } from './AgentMcpGrants';
 import { LevelsSettings } from './settings/LevelsSettings';
+import { openPhoneSetup } from './phone/parts';
 import { PhoneSection } from './settings/PhoneSection';
 import type { LevelsConfig } from '@shared/levels';
 
@@ -868,7 +869,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                       something about the agent whose terminal you are reading. */}
                   {activeSection === 'Prerequisites' && <SetupPanel onDone={onClose} />}
 
-                  {activeSection === 'Phone' && <PhoneSection onShowKeepAwake={() => guardedLeave(() => setActiveSection('General'))} />}
+                  {activeSection === 'Phone' && <PhoneSection onShowKeepAwake={() => guardedLeave(() => setActiveSection('General'))} onSetUp={() => guardedLeave(openPhoneSetup)} />}
 
                   {activeSection === 'Agents & Models' && (
                     <>

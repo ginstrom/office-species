@@ -16,6 +16,7 @@ test('the setup page and the alerts are shown words, not the names of words', ()
   const keys = [
     'setup.title', 'setup.download', 'setup.fingerprint', 'setup.other.ios', 'setup.other.android',
     ...[...iosTrust.steps, ...androidTrust.steps].map((id) => `steps.${id}`),
+    ...Object.keys(english.labels).map((id) => `labels.${id}`),
     ...Object.keys(english.alerts).map((kind) => `alerts.${kind}`)
   ];
   for (const key of keys) {

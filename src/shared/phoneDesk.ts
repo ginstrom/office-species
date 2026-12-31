@@ -10,6 +10,25 @@ export type PhoneError =
   | 'own-unreadable' | 'own-mismatch' | 'own-name' | 'own-expired'
   | 'not-saved' | 'not-confirmed' | 'floor' | 'failed';
 
+/** NetBird on this computer. `installed`: it's there, but not connected or it wouldn't say. */
+export type NetBird = { state: 'missing' | 'installed' } | { state: 'connected'; address: string };
+/** What the network step is told. */
+export interface PhoneNetwork { addresses: PhoneAddress[]; netbird: NetBird }
+
+/**
+ * What the phone being set up has asked for: the setup page, the certificate,
+ * the office's page over HTTPS, and its service worker, which a browser only
+ * asks for once it accepts the certificate.
+ */
+export type GuideSignal = 'page' | 'file' | 'reached' | 'trusted';
+
+export type GuideStep = 'phone' | 'network' | 'certificate' | 'pair' | 'permissions' | 'alerts' | 'limit' | 'done';
+/** Kept in the settings so that the setup can go on later. No code, key or address. */
+export interface PhoneGuide { step: GuideStep; kind?: 'ios' | 'android'; phone?: string }
+
+/** For the button in the title bar. Asking for it doesn't start anything. */
+export interface PhoneGlance { floor: boolean; on: boolean; problem: boolean; phones: number; connected: number }
+
 export interface PhoneAddress { address: string; name: string; vpn: boolean; current: boolean }
 export interface OwnCertificateChoice { name: string; chainFile: string; keyFile: string }
 /** `own` not said keeps the certificate in use; null drops it. Phones are removed only with `removePhones`. */
@@ -45,6 +64,10 @@ export interface PhoneState {
   /** Only for the window that has setup open: the setup page, and the code. `qr` is an SVG. */
   setup: { url: string; until: number; qr: string; movedTo?: number } | null;
   code: { code: string; until: number; url: string; qr: string } | null;
+  /** Only for that window too: how far the new phone has got. */
+  signals: GuideSignal[];
+  /** The last test alert. */
+  test: { phone: string; state: 'waiting' | 'sent' | 'opened' | 'failed' } | null;
 }
 
 /** What an action answers with: how things are now, and why it didn't work. */

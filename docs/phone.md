@@ -38,15 +38,22 @@ connection the buttons are off.
 
 ## Set it up
 
-1. **Decide how the phone reaches the computer.** A VPN is best: it works at home and away. We document
-   [NetBird](#netbird); it hasn't been tried with the app yet. The same Wi-Fi also works, at home only.
-2. **On the computer,** open Settings, then Phone (「設定」→「スマホ」), turn it on and choose the address. A VPN
-   address comes first in the list. If your computer's firewall asks, allow incoming connections. Two TCP ports are
-   used: **47820** for the office, and **47821** for the setup page that the first QR code opens (VPN only). On Linux,
-   if you use ufw, `sudo ufw allow 47820:47821/tcp` should open them; this hasn't been tried.
-3. **On the phone,** follow the page for yours. It covers trusting your computer's certificate, pairing and alerts:
-   - [iPhone](phone-iphone.md)
-   - [Android](phone-android.md)
+**Press the phone button at the top of the window** (「スマホをつなぐ」, or Settings, then Phone) and choose your phone. The
+setup shows one step at a time and goes on by itself when it sees your phone do something. You can close it and go on
+later.
+
+1. **The network.** If [NetBird](#netbird) is connected on the computer, its address is used. If it isn't, the setup helps
+   you install it on both. "Use another VPN, my Wi-Fi, or my own certificate" has the other ways. Wi-Fi works at home only.
+2. **The certificate.** The phone has to be told to trust your computer. This is the longest part. The pages for
+   [iPhone](phone-iphone.md) and [Android](phone-android.md) have pictures of each screen.
+3. **Pairing.** Scan a QR code, compare four digits, and give the phone a name.
+4. **What the phone may do.** Only looking is chosen until you say otherwise.
+5. **A test alert,** which you can skip.
+6. **With NetBird, a rule** that lets the phone reach only the office, which you can skip too.
+
+If your computer's firewall asks, allow incoming connections. Two TCP ports are used: **47820** for the office, and
+**47821** for the page the first QR code opens (VPN only). On Linux, if you use ufw,
+`sudo ufw allow 47820:47821/tcp` should open them; this hasn't been tried.
 
 Two things to know before you start:
 
@@ -74,8 +81,8 @@ below are from NetBird's documentation as of December 2026.
 VPN**; [Android](https://docs.netbird.io/get-started/install/android)). Sign in to the same account, connect, and let
 the phone add the VPN when it asks. It has to be connected whenever you use Office Species away from home.
 
-**3. Turn phone access on** in Office Species and choose the NetBird address. The address is under "Listening at",
-with the port after it, usually 47820. The setup page uses 47821. If something else has either port, the app takes
+**3. Press the phone button** in Office Species. It finds NetBird's address and uses it. Settings → Phone shows it under
+"Listening at", with the port after it, usually 47820. The setup page uses 47821. If something else has either port, the app takes
 another and shows it; use the numbers it shows.
 
 **4. Allow only the phone to reach only those two ports.** A new NetBird account lets every device reach every other on any

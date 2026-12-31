@@ -153,6 +153,7 @@ async function realApp() {
   const net = require('node:net');
   const { words } = require('./app-driver.cjs');
   const { office } = require('./demo-office.cjs');
+  const { standIns } = require('./phone-stand-ins.cjs');
   const text = words('ja');
   const out = path.join(OUT, 'app');
   fs.mkdirSync(out, { recursive: true });
@@ -165,7 +166,8 @@ async function realApp() {
       const bin = at('bin', 'claude');
       fs.writeFileSync(bin, fs.readFileSync(bin, 'utf8').replace('case "$1" in', 'case "$1" in --help) printf "Options:\\n  --help\\n  --settings <file>\\n  --resume <id>\\n"; exit 0;;'));
       // Somebody is away while a file is there, and the office's clock can be put ten minutes on.
-      return `const { powerMonitor } = require('electron');
+      return `${standIns({ netbird: at('no-netbird') })}
+      const { powerMonitor } = require('electron');
       powerMonitor.getSystemIdleState = () => 'active';
       powerMonitor.getSystemIdleTime = () => (require('node:fs').existsSync(${JSON.stringify(at('away'))}) ? 600 : 0);
       const real = Date.now;
@@ -554,21 +556,29 @@ async function realApp() {
     await pressNamed(text.settings.nav.phone);
     await here('[data-phone-section]');
     await ui.shot('phone-off');
-    await click('[data-phone-switch] button');
-    await here('[data-phone-use], [data-phone-unsealed]');
+    // Turning it on for the first time is the setup's work (demo-phone-setup.cjs goes through all of it).
+    await click('[data-phone-switch] button, [data-phone-section] [data-phone-error="no-sealing"]');
+    await here('[data-phone-guide], [data-phone-error="no-sealing"]');
     // A Linux without a keyring has nothing to seal with, and setup stops here.
-    if (await ui.run(`!!document.querySelector('[data-phone-unsealed]')`)) {
+    if (await ui.run(`!!document.querySelector('[data-phone-error="no-sealing"]')`)) {
       console.log('the real app: skipped, this computer cannot encrypt, so setup stops at step 1');
       return false;
     }
+    await click('[data-phone-kind="ios"] button');
+    // Without NetBird, an address is chosen by hand.
+    await click('[data-phone-other] button');
     await click('[data-phone-address="127.0.0.1"]');
     await click('[data-phone-use] button');
-    const url = await ui.until('the address', () => ui.run(`document.querySelector('[data-phone-url]')?.textContent`));
+    await here('[data-phone-guide="certificate"]');
+    const url = await ui.until('the address', () => ui.run(`window.cth.phoneState().then((s) => s.url)`));
     assert.match(url, /^https:\/\/127\.0\.0\.1:\d+$/);
     const port = Number(new URL(url).port);
     await ui.shot('phone-on');
 
-    await click('[data-phone-step="pair"]');
+    for (const part of ['download', 'install', 'trust', 'check']) {
+      await click('[data-phone-part-next] button');
+      await here(`[data-phone-part="${part}"]`);
+    }
     const code = (await ui.until('the code', () => ui.run(`document.querySelector('[data-phone-code]')?.textContent`))).replaceAll(' ', '');
     await ui.shot('phone-code');
     await phone.tell('open', { url: `${url}/#/pair/${code}` });
@@ -578,6 +588,10 @@ async function realApp() {
     await ui.shot('phone-confirm');
     await ui.run(`(() => { const box = document.querySelector('[data-phone-name]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, 'わたしのスマホ'); box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await click('[data-phone-pair] button');
+    await here('[data-phone-guide="permissions"]');
+    await pressNamed(text.phoneSetup.later);
+    await pressNamed(text.shell.settings);
+    await pressNamed(text.settings.nav.phone);
     await here('[data-phone-row]');
     await phone.tell('has', { selector: '.link.connected' });
     await ui.shot('phone-paired');

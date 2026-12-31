@@ -19,7 +19,7 @@ import type { SecretCipher } from '../../core/secrets';
 import { androidTrust } from '../../shared/phone/trust-android';
 import { iosTrust } from '../../shared/phone/trust-ios';
 import type { Permission } from '../../shared/phone/protocol';
-import type { OwnCertificateChoice, PhoneAddress, PhoneAnswer, PhoneError, PhoneState } from '../../shared/phoneDesk';
+import type { NetBird, OwnCertificateChoice, PhoneAddress, PhoneAnswer, PhoneError, PhoneGlance, PhoneNetwork, PhoneState } from '../../shared/phoneDesk';
 import { createAlertOutbox, makePushKeys, takeAlertMessage, type AlertOutbox, type SendPush } from './alerts';
 import { canServeOn, isLoopback, isVpnAddress, listAddresses, type Interfaces } from './addresses';
 import { fingerprint, readOwnCertificate } from './cert';
@@ -27,6 +27,7 @@ import { createCommandGate, type CommandGate, type GateDeps, type GateOffice } f
 import { createDeviceStore, type DeviceStore } from './devices';
 import { isOwnChoice, readOfficeFile, removeOfficeFile, writeOfficeFile, type OfficeFile } from './officeFile';
 import { createPhoneServer, type PhoneServer } from './server';
+import { createSignals, plainAddress } from './signals';
 import { createOfficeView, type OfficeView, type OfficeViewDeps } from './view';
 
 /** A window of the app, as this sees one. */
@@ -74,6 +75,8 @@ export interface PhoneHost {
   saveFile: (window: PhoneWindow, name: string, body: Uint8Array) => Promise<boolean>;
   /** The path of a file the person picks, or null. */
   pickFile: (window: PhoneWindow) => Promise<string | null>;
+  /** Looks for NetBird (./netbird). Not given: it isn't there. */
+  netbird?: () => Promise<NetBird>;
   /** An extra floor never starts a server. */
   floor: boolean;
   /** Development only: 127.0.0.1 is offered as an address. */
@@ -82,6 +85,8 @@ export interface PhoneHost {
   log?: (line: string) => void;
   firstPort?: number;
   setupPort?: number;
+  /** The tests' way to shorten the wait before a test alert. */
+  testAfter?: number;
 }
 
 export interface Phone {
@@ -114,6 +119,8 @@ const TICK_MS = 1000;
 const REFRESH_TICKS = 2;
 /** A code is replaced this long before it ends. */
 const RENEW_MS = 20_000;
+/** Time to lock the phone before the test alert comes. */
+const TEST_AFTER_MS = 10_000;
 const LOOPBACK = '127.0.0.1';
 
 const isString = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200;
@@ -146,6 +153,12 @@ export function createPhone(host: PhoneHost): Phone {
   let setupPage: PhoneState['setup'] = null;
   let code: PhoneState['code'] = null;
   let codeWanted = false;
+  const signals = createSignals({
+    paired: (address) => server?.sessions().some((s) => plainAddress(s.address) === address) ?? false,
+    changed: () => push()
+  });
+  /** The last test alert, and the ID it went with. */
+  let test: { phone: string; state: 'waiting' | 'sent' | 'opened' | 'failed'; at: number; id?: string } | null = null;
   /** What each window was last sent. */
   const sent = new Map<number, string>();
 
@@ -157,6 +170,7 @@ export function createPhone(host: PhoneHost): Phone {
       if (e.what === 'added') endPanels();
       if (e.what === 'removed') {
         outbox?.dropDevice(e.id);
+        if (test?.phone === e.id) test = null;
         gate?.dropDevice(e.id);
       }
       accessChanged();
@@ -230,7 +244,9 @@ export function createPhone(host: PhoneHost): Phone {
       })),
       waiting: sealed === 'no-sealing' ? null : devices().waiting(),
       setup: mine ? setupPage : null,
-      code: mine ? code : null
+      code: mine ? code : null,
+      signals: mine ? signals.seen() : [],
+      test: test && { phone: test.phone, state: test.state }
     };
   }
 
@@ -266,6 +282,7 @@ export function createPhone(host: PhoneHost): Phone {
     code = null;
     setupPage = null;
     owner = null;
+    signals.close();
   }
 
   /** Closing setup: no code works, and the setup page closes. */
@@ -279,6 +296,7 @@ export function createPhone(host: PhoneHost): Phone {
     if (owner?.id === window.id) return;
     closeSetup();
     owner = window;
+    signals.open();
     const gone = (): void => {
       if (owner !== window) return;
       closeSetup();
@@ -356,7 +374,7 @@ export function createPhone(host: PhoneHost): Phone {
     view ??= createOfficeView({ ...host.view, sentBy: (mail) => taken.sentBy(mail), now, log });
     server = createPhoneServer({
       store: devices(), office: () => file.officeId ?? '', files: host.files, lang: host.lang, text: host.text,
-      snapshotFor: (s) => view!.snapshotFor(s.device, s.can()),
+      snapshotFor: (s) => view!.snapshotFor(s.device, s.can()), seen: signals.note,
       interfaces: host.interfaces, now, log, firstPort: host.firstPort, setupPort: host.setupPort
     });
     const made = server;
@@ -372,6 +390,10 @@ export function createPhone(host: PhoneHost): Phone {
     });
     made.onSessions(push);
     made.onMessage((s, m) => {
+      if (m.t === 'opened' && test?.id === m.alert && test.phone === s.device) {
+        test = { ...test, state: 'opened' };
+        push();
+      }
       if (m.t === 'alerts' || m.t === 'opened') takeAlertMessage({ store: devices(), outbox: alerts(), log }, s, m);
       // Cards don't announce themselves, so what a command changed is looked for at once.
       else if (m.t === 'command') void commands().take(s, m).then(() => view?.refresh());
@@ -616,10 +638,54 @@ export function createPhone(host: PhoneHost): Phone {
     }));
   }
 
+  /** From what is known already: with phone access off, nothing is asked of the keychain. */
+  function glance(): PhoneGlance {
+    const on = file.on && !host.floor;
+    const known = on ? state() : null;
+    return {
+      floor: host.floor, on, problem: known?.status === 'error' || (!on && error !== undefined),
+      phones: known?.phones.length ?? 0, connected: known?.phones.filter((p) => p.connected).length ?? 0
+    };
+  }
+
+  async function network(): Promise<PhoneNetwork> {
+    const offered = addresses();
+    let netbird: NetBird = { state: 'missing' };
+    try {
+      netbird = await host.netbird?.() ?? netbird;
+    } catch {
+      log('[phone] NetBird could not be asked');
+    }
+    // It only names an address. One that isn't this computer's isn't offered because of it.
+    if (netbird.state === 'connected' && !offered.some((a) => a.address === (netbird as { address: string }).address)) netbird = { state: 'installed' };
+    return { addresses: offered, netbird };
+  }
+
+  /** After a moment, so that the phone can be locked. */
+  function testAlert(id: string): PhoneError | undefined {
+    const device = devices().get(id);
+    if (!server || !file.on || !device?.alerts.subscription || device.alerts.kinds.length === 0) return 'failed';
+    if (test && (test.state === 'waiting' || now() < test.at + TEST_AFTER_MS)) return 'failed';
+    const mine = { phone: id, state: 'waiting' as const, at: now() };
+    test = mine;
+    setTimeout(() => {
+      if (test !== mine || closed) return;
+      void (async () => {
+        const sentAs = file.on ? await alerts().test(id).catch(() => null) : null;
+        if (test !== mine) return;
+        test = { ...mine, at: now(), ...(sentAs ? { state: 'sent', id: sentAs } : { state: 'failed' }) };
+        push();
+      })();
+    }, host.testAfter ?? TEST_AFTER_MS).unref();
+    return undefined;
+  }
+
   const saved = (ok: boolean): PhoneError | undefined => (ok ? undefined : 'not-saved');
 
   handle('phone:state', (window) => state(window));
+  handle('phone:glance', () => glance());
   handle('phone:addresses', () => addresses());
+  handle('phone:network', () => network());
   handle('phone:record', () => (host.floor ? [] : commands().record()));
   handle('phone:pickFile', (window) => host.pickFile(window));
   action('phone:turnOn', turnOn);
@@ -689,6 +755,10 @@ export function createPhone(host: PhoneHost): Phone {
     }
     accessChanged();
     return saved(kept);
+  });
+  action('phone:testAlert', (arg) => {
+    const id = field(arg, 'id');
+    return isString(id) ? testAlert(id) : 'failed';
   });
   action('phone:rename', (arg) => {
     const id = field(arg, 'id');

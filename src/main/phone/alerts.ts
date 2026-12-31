@@ -30,6 +30,8 @@ export interface AlertOutbox {
   /** What a tapped alert was about, to the phone it went to. Empty: it was about several things. */
   opened(device: string, alertId: string): { need?: string; job?: string } | null;
   dropDevice(id: string): void;
+  /** One alert because the person asked for it: now, whoever is where, once. Its ID, or null if it didn't go. */
+  test(device: string): Promise<string | null>;
   /** Are decision alerts on and working? */
   canReach(device: string): boolean;
 }
@@ -346,6 +348,28 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
     }
   }
 
+  /** Not in the outbox: it is about nothing, and is never tried again. */
+  async function test(device: string): Promise<string | null> {
+    const phone = deps.store.get(device);
+    const keys = deps.store.keys().push;
+    const origin = deps.origin();
+    const subscription = phone?.alerts.subscription;
+    if (!phone || !subscription?.endpoint || !subscription.keys || !keys || !origin) return null;
+    const id = newId();
+    try {
+      await deps.send({ endpoint: subscription.endpoint, keys: subscription.keys as { p256dh: string; auth: string } }, JSON.stringify({
+        web_push: 8030,
+        notification: { title: TITLE, body: deps.text('alerts.test'), tag: id, navigate: `${origin}/#/open/${id}`, lang: deps.lang() },
+        app_badge: deps.people()
+      }), { vapidDetails: { subject: SUBJECT, ...keys }, TTL: 60, urgency: 'high', topic: id, timeout: SEND_TIMEOUT_MS });
+      return id;
+    } catch (e) {
+      // Never the error itself: it names the subscription.
+      log(`[phone] the test alert could not be sent${(e as { statusCode?: number })?.statusCode ? ` (${(e as { statusCode: number }).statusCode})` : ''}`);
+      return null;
+    }
+  }
+
   function failed(error: unknown, phone: PhoneDevice, rows: Row[], at: number, next: number | undefined): void {
     const { statusCode: status, headers } = (error ?? {}) as { statusCode?: number; headers?: Record<string, string> };
     // Never the error itself: it names the subscription.
@@ -435,6 +459,7 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
       const [{ need, job }] = rows;
       return { ...(need ? { need } : {}), ...(job ? { job } : {}) };
     },
+    test,
     dropDevice(id) {
       const state = load();
       state.rows = state.rows.filter((r) => r.device !== id);

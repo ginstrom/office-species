@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
 
-const { addressChoice, shownStep, showsCode, STEP_AFTER_DECLINE, problemOf, staleProblem } = loadTs('src/renderer/src/components/settings/phoneSteps.ts');
+const { addressChoice, problemOf, staleProblem } = loadTs('src/renderer/src/components/settings/phoneSteps.ts');
 
 const phone = { id: 'p' };
 const onOwn = { address: '10.0.0.2', own: { name: 'office.example' }, phones: [phone] };
@@ -41,13 +41,6 @@ test('the name phones use decides whether they have to pair again', () => {
   assert.equal(addressChoice(onPlain, form(onPlain, full(' new.example '))).own.name, 'new.example');
   assert.equal(addressChoice({ ...onPlain, phones: [] }, form(onPlain, { address: '10.0.0.3' })).removes, false);
   assert.equal(addressChoice({ phones: [] }, form({ address: '10.0.0.3' })).changes, false);
-});
-
-test('a code is kept only while step 3 or 4 shows, and a cancel goes back to step 3', () => {
-  assert.equal(shownStep('address', { request: 'r' }), 'confirm');
-  assert.equal(shownStep('trust', null), 'trust');
-  assert.deepEqual(['address', 'trust', 'pair', 'confirm', null].map(showsCode), [false, false, true, true, false]);
-  assert.equal(STEP_AFTER_DECLINE, 'pair');
 });
 
 test('a problem is there to show whether or not the switch is on', () => {

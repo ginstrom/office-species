@@ -8,6 +8,7 @@
  * handed in. `check()` does everything that happens by itself (heartbeats,
  * deadlines, a changed address or certificate) and runs once a second.
  */
+import type { GuideSignal } from '../../shared/phoneDesk';
 import { randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -65,6 +66,8 @@ export interface PhoneServerDeps {
   interfaces?: () => Interfaces;
   now?: () => number;
   log?: (line: string) => void;
+  /** Something the setup can go by (./signals). */
+  seen?: (what: GuideSignal, address: string) => void;
   firstPort?: number;
   /** The setup page's port. 0: any. */
   setupPort?: number;
@@ -250,6 +253,9 @@ export function createPhoneServer(deps: PhoneServerDeps): PhoneServer {
       const file = req.method === 'GET' && addressedHere(r, req) && (origin === undefined || origin === originOf(r))
         ? r.files.get((req.url ?? '').split('?')[0])
         : undefined;
+      const path = (req.url ?? '').split('?')[0];
+      if (file && path === '/') deps.seen?.('reached', req.socket.remoteAddress ?? '');
+      if (file && path === '/sw.js') deps.seen?.('trusted', req.socket.remoteAddress ?? '');
       const socket = `wss://${new URL(originOf(r)).host}`;
       res.writeHead(file ? 200 : 404, {
         'Content-Type': file?.type ?? 'text/plain',
@@ -384,7 +390,7 @@ export function createPhoneServer(deps: PhoneServerDeps): PhoneServer {
       closeSetup();
       setupPage = {
         until: now() + PHONE_LIMITS.setupMs,
-        ready: openSetupPage({ bind: r.bind, name: r.name, root: Buffer.from(root, 'base64'), lang: deps.lang, text: deps.text, log, ports: setupPorts() })
+        ready: openSetupPage({ bind: r.bind, name: r.name, root: Buffer.from(root, 'base64'), lang: deps.lang, text: deps.text, log, seen: deps.seen, ports: setupPorts() })
       };
     }
     const mine = setupPage;

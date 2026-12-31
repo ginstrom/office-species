@@ -14,7 +14,7 @@ const slug = (heading) => heading.trim().toLowerCase().replace(/[^\p{L}\p{N} _-]
 const headings = (file) => read(file).replace(/^```[\s\S]*?^```/gm, '').split('\n').filter((l) => /^#{1,6} /.test(l)).map((l) => slug(l.replace(/^#+ /, '')));
 
 test('the app\'s NetBird link leads to a heading of the guide', () => {
-  const [, file, anchor] = /blob\/main\/([^#']+)#([\w-]+)'/.exec(read('src/renderer/src/components/settings/PhoneSection.tsx'));
+  const [, file, anchor] = /blob\/main\/([^#']+)#([\w-]+)'/.exec(read('src/renderer/src/components/phone/parts.tsx'));
   assert.ok(headings(file).includes(anchor), `${file} has no heading for #${anchor}`);
 });
 

@@ -977,12 +977,8 @@
       "keepAwake": "打开“防止休眠”设置",
       "listening": "正在监听：",
       "waitingForAddress": "正在等待地址 {{address}} 可用。",
-      "stepsLabel": "设置步骤",
       "step": {
-        "address": "地址",
-        "trust": "信任",
-        "pair": "配对",
-        "confirm": "确认"
+        "address": "地址"
       },
       "noAddress": "没有可用的专用网络地址。请连接网络。",
       "vpn": "VPN（推荐：在家和外出都能用）",
@@ -1003,8 +999,6 @@
       "useAddress": "使用此地址",
       "fingerprint": "证书指纹（SHA-256）",
       "trust": {
-        "own": "使用你为 {{name}} 提供的证书，手机上无需设置。",
-        "scan": "用手机扫描此二维码并按步骤操作。请核对指纹与这里一致。",
         "qr": "设置页面的二维码",
         "show": "重新显示二维码",
         "moved": "端口 {{usual}} 已被占用，因此此页面在端口 {{port}} 上。如果你的网络只放行部分端口，请把这个端口也放行。",
@@ -1013,10 +1007,8 @@
         "saveAndroid": "保存给 Android"
       },
       "pair": {
-        "scan": "用手机扫描此二维码。iPhone 请先添加到主屏幕，再在应用内扫描。",
         "qr": "配对二维码",
         "digits": "无法使用相机时，请输入这些数字。",
-        "renews": "验证码会自动更换。",
         "newCode": "换一个验证码"
       },
       "confirm": {
