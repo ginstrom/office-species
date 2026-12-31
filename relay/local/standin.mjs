@@ -721,8 +721,8 @@ export async function startStandinRelay(options = {}) {
 
     const inst = findInstallation(routeId);
     if (!inst) {
-      emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unknown_route', status: 404 });
-      sendJson(res, 404, { error: 'unknown_route' }, cors);
+      emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unknown_route', status: 401 });
+      sendJson(res, 401, { error: 'unauthorized' }, cors);
       return;
     }
 
@@ -852,7 +852,7 @@ export async function startStandinRelay(options = {}) {
       return;
     }
 
-    // Phone renewal flow
+    // Phone renewal flow. Refusals look the same until the token is checked, like the Worker's
     if (role !== 'phone') {
       emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unauthorized' });
       sendJson(res, 401, { error: 'unauthorized' }, cors);
@@ -861,7 +861,7 @@ export async function startStandinRelay(options = {}) {
     const channelId = typeof body.channelId === 'string' ? body.channelId : null;
     if (!channelId || !isValidChannelForRole('phone', channelId)) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'invalid_channel' });
-      sendJson(res, 400, { error: 'invalid_channel' }, cors);
+      sendJson(res, 401, { error: 'unauthorized' }, cors);
       return;
     }
     const ch = inst.channels.get(channelId);
@@ -872,7 +872,7 @@ export async function startStandinRelay(options = {}) {
     }
     if (ch.revoked) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_revoked' });
-      sendJson(res, 403, { error: 'channel_revoked' }, cors);
+      sendJson(res, 401, { error: 'unauthorized' }, cors);
       return;
     }
     if (!ch.renewalTokenHash || !constantTimeEqual(tokenHash, ch.renewalTokenHash)) {

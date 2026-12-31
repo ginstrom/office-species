@@ -442,7 +442,7 @@ describe('Office Species Relay', () => {
     const renewRevoked = await mintTicket(routeId, renewals[0].renewalToken, 'phone', 'ch-1', {
       Origin: ALLOWED_ORIGIN
     });
-    expect(renewRevoked.status).toBe(403);
+    expect(renewRevoked.status).toBe(401);
 
     const reconnectRevoked = await connectPhoneWs(routeId, renewals[0].ticket);
     expect(reconnectRevoked.res.status).toBe(403);
@@ -471,6 +471,37 @@ describe('Office Species Relay', () => {
     // New desktopToken works
     const newDesktopMint = await mintTicket(routeId, resetData.desktopToken, 'desktop');
     expect(newDesktopMint.status).toBe(200);
+  });
+
+  it('answers a caller without a valid token the same, whatever exists', async () => {
+    const { routeId, desktopToken } = await registerInstallation();
+    const made: string[] = [];
+    for (const channelId of ['live', 'revoked']) {
+      const res = await mintTicket(routeId, desktopToken, 'phone', channelId);
+      made.push(((await res.json()) as { renewalToken: string }).renewalToken);
+    }
+    const revoked = await SELF.fetch(`https://relay.example.test/v1/channels/revoked/revoke?route=${routeId}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${desktopToken}` }
+    });
+    expect(revoked.status).toBe(200);
+
+    const wrong = 'x'.repeat(43);
+    for (const headers of [{}, { Origin: ALLOWED_ORIGIN }] as Array<Record<string, string>>) {
+      const refused = [
+        await mintTicket(routeId, made[1], 'phone', 'revoked', headers),
+        await mintTicket(routeId, made[0], 'phone', 'revoked', headers)
+      ];
+      for (const route of [routeId, 'unknownRoute12345']) {
+        for (const role of ['desktop', 'pair'] as const) refused.push(await mintTicket(route, wrong, role, undefined, headers));
+        for (const channelId of ['live', 'revoked', 'unknown', 'not valid', 'desktop', undefined]) {
+          refused.push(await mintTicket(route, wrong, 'phone', channelId, headers));
+        }
+      }
+      const answers = await Promise.all(refused.map(async (res) =>
+        JSON.stringify([res.status, await res.text(), [...res.headers]])));
+      expect(new Set(answers).size).toBe(1);
+      expect(JSON.parse(answers[0]).slice(0, 2)).toEqual([401, '{"error":"unauthorized"}']);
+    }
   });
 
   it('disconnects sockets exceeding frame size, send rate, or pending buffer bounds', async () => {
@@ -786,9 +817,9 @@ describe('Office Species Relay', () => {
   it('supports pair slot superseding, phone-before-desktop open notification, desktop-supplied renewalTokenHash, and rejects unknown routes and text frames', async () => {
     const { routeId, desktopToken } = await registerInstallation();
 
-    // Unknown routeId must fail with 404 rather than silently creating a DO.
+    // An unknown routeId is refused like a wrong token.
     const unknownMint = await mintTicket('unknownRoute12345', desktopToken, 'desktop');
-    expect(unknownMint.status).toBe(404);
+    expect(unknownMint.status).toBe(401);
 
     // Desktop provides renewalTokenHash directly when minting a phone ticket.
     const clientRenewalToken = 'client-generated-renewal-secret-token-value-12345';

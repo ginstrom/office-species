@@ -344,7 +344,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     const inst = this.getInstallation();
     if (!inst || inst.route_id !== routeId) {
       emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unknown_route' });
-      return jsonResponse({ error: 'unknown_route' }, 404);
+      return jsonResponse({ error: 'unauthorized' }, 401);
     }
 
     const now = Date.now();
@@ -468,7 +468,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       });
     }
 
-    // Renewal flow authenticated by phone's channel renewal token
+    // Renewal flow authenticated by phone's channel renewal token. Until that is checked, every refusal looks
+    // the same: it must not tell which routes and channels exist. Only the metrics know the reason.
     if (role !== 'phone') {
       emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unauthorized' });
       return jsonResponse({ error: 'unauthorized' }, 401);
@@ -476,7 +477,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     const channelId = body.channelId;
     if (!channelId || !isValidChannelForRole('phone', channelId)) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'invalid_channel' });
-      return jsonResponse({ error: 'invalid_channel' }, 400);
+      return jsonResponse({ error: 'unauthorized' }, 401);
     }
     const rows = this.ctx.storage.sql
       .exec('SELECT channel_id, renewal_token_hash, revoked FROM channels WHERE channel_id = ?', channelId)
@@ -488,7 +489,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     const ch = rows[0];
     if (ch.revoked !== 0) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_revoked' });
-      return jsonResponse({ error: 'channel_revoked' }, 403);
+      return jsonResponse({ error: 'unauthorized' }, 401);
     }
     if (!ch.renewal_token_hash || !constantTimeEqual(tokenHash, ch.renewal_token_hash)) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'invalid_renewal_token' });

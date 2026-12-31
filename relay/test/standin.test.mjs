@@ -399,7 +399,23 @@ test('standin.mjs multiplexes pair + 5 phone cap, isolates channels, auto-respon
     assert.equal((await p1Closed).code, 4003);
     nextIs(await desktopWs.nextMessage(), 'ph-1', 'close');
     const renewRevoked = await mint('phone', 'ph-1', phones[0].renewalToken, { Origin: ALLOWED_PWA_ORIGIN });
-    assert.equal(renewRevoked.status, 403);
+    assert.equal(renewRevoked.status, 401);
+
+    // Without a valid token the answer is the same, whatever exists
+    const refused = [];
+    for (const routeId of [reg.routeId, 'unknownRoute12345']) {
+      for (const [role, channelId] of [
+        ['desktop'], ['pair'], ['phone', 'ph-1'], ['phone', 'ph-2'], ['phone', 'unknown'], ['phone', 'not valid'], ['phone', 'desktop'], ['phone']
+      ]) {
+        refused.push(await fetch(`${relay.relayOrigin}/v1/tickets`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${'x'.repeat(43)}`, 'Content-Type': 'application/json', Origin: ALLOWED_PWA_ORIGIN },
+          body: JSON.stringify({ routeId, role, channelId })
+        }));
+      }
+    }
+    const answers = await Promise.all(refused.map(async (res) => `${res.status} ${await res.text()}`));
+    assert.deepEqual([...new Set(answers)], ['401 {"error":"unauthorized"}']);
 
     // Reset closes all sockets, rotates desktopToken, and invalidates prior unexpired tickets
     const p2Closed = p2Next.waitForClose();
@@ -738,7 +754,7 @@ test('standin.mjs extends the token of a desktop in use and forgets an expired o
       headers: { Authorization: `Bearer ${desktopToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ routeId, role: 'desktop' })
     })).status;
-    for (const [day, status] of [[150, 200], [300, 200], [480, 401], [481, 404]]) {
+    for (const [day, status] of [[150, 200], [300, 200], [480, 401], [481, 401]]) {
       now = start + day * 86_400_000;
       assert.equal(await mint(), status, `day ${day}`);
     }

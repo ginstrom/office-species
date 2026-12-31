@@ -256,7 +256,7 @@ it('stores nothing when asked about a route nobody registered', async () => {
     headers: { Authorization: 'Bearer some-token-value', 'Content-Type': 'application/json' },
     body: JSON.stringify({ routeId, role: 'desktop' })
   });
-  expect(res.status).toBe(404);
+  expect(res.status).toBe(401);
   const stub = env.INSTALLATION.get(env.INSTALLATION.idFromName(`route:${routeId}`));
   await runInDurableObject(stub, (_instance, state) => {
     const tables = state.storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\'").toArray();
@@ -329,9 +329,9 @@ describe('registration lifetime', () => {
     expect(await runDurableObjectAlarm(stub)).toBe(true);
     expect(await tables()).toEqual([]);
     expect(await alarmAt()).toBeNull();
-    expect((await mint('desktop')).status).toBe(404);
+    expect((await mint('desktop')).status).toBe(401);
     await evictDurableObject(stub);
-    expect((await mint('desktop')).status).toBe(404);
+    expect((await mint('desktop')).status).toBe(401);
     expect(await tables()).toEqual([]);
   });
 
