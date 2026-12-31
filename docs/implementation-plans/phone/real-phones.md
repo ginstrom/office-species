@@ -2,7 +2,7 @@
 
 Everything that needs you, in two sittings. An emulator can't stand in for any of it. Agents may correct the instructions, but only a person fills in a result. Write down what happened, even when it worked.
 
-**You need:** an iPhone and an Android phone, and this Mac. For the second sitting, also NetBird on all three. Each test page has a README with its command, steps and clean-up: [iPhone](../../../tools/phone-ios/s1/README.md), and [Android](../../../tools/phone-android/s2/README.md).
+**You need:** an iPhone and an Android phone, and this Mac. For the second sitting, also a VPN on all three. Each test page has a README with its command, steps and clean-up: [iPhone](../../../tools/phone-ios/s1/README.md), and [Android](../../../tools/phone-android/s2/README.md).
 
 ## First sitting: two test pages, about 30 minutes
 
@@ -87,7 +87,7 @@ Also, on a real phone only:
 | 30 | Type a note or a request with the Japanese on-screen keyboard, and confirm a kanji with its key | Nothing is sent until you press the button | | |
 | 31 | On an approval, with your text as large as you use it, scroll to the buttons while another request for the same thing arrives, and while it goes | The buttons stay where they are. Also try it while the page is still coasting after a flick | | |
 
-Phone, system, browser and NetBird versions, and the date:
+Phone, system, browser and VPN versions, and the date:
 
 - iPhone:
 - Android:

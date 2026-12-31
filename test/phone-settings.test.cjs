@@ -1,11 +1,11 @@
 'use strict';
-// What Settings → スマホ decides by itself (components/settings/phoneSteps.ts).
+// What Settings → スマホ and the title bar's phone button decide by themselves (components/settings/phoneSteps.ts).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
 
-const { addressChoice, shownStep, showsCode, STEP_AFTER_DECLINE, problemOf, staleProblem } = loadTs('src/renderer/src/components/settings/phoneSteps.ts');
+const { addressChoice, shownStep, showsCode, STEP_AFTER_DECLINE, problemOf, staleProblem, glanceOf, buttonOf, opensList, canTest } = loadTs('src/renderer/src/components/settings/phoneSteps.ts');
 
 const phone = { id: 'p' };
 const onOwn = { address: '10.0.0.2', own: { name: 'office.example' }, phones: [phone] };
@@ -62,4 +62,33 @@ test('an answered problem goes when the state that had it no longer does', () =>
   // One the state never carried stays until the person does something else.
   assert.equal(staleProblem('certificate', undefined, undefined), 'certificate');
   assert.equal(staleProblem(null, 'damaged', undefined), null);
+});
+
+const glance = (over = {}) => ({ floor: false, on: true, problem: false, phones: 0, connected: 0, ...over });
+
+test('the phone button says how things are, a problem first', () => {
+  assert.deepEqual(buttonOf(glance()), { mark: 'none', label: 'phoneButton.connect' });
+  assert.deepEqual(buttonOf(glance({ phones: 2 })), { mark: 'paired', label: 'phoneButton.phones' });
+  assert.deepEqual(buttonOf(glance({ phones: 2, connected: 1 })), { mark: 'connected', label: 'phoneButton.connected', count: 1 });
+  assert.deepEqual(buttonOf(glance({ phones: 1, connected: 1, problem: true })), { mark: 'problem', label: 'phoneButton.problem' });
+});
+
+test('the state the windows are told gives the button the same', () => {
+  const state = { floor: false, on: true, phones: [{ connected: true }, { connected: false }] };
+  assert.deepEqual(glanceOf(state), glance({ phones: 2, connected: 1 }));
+  assert.equal(glanceOf({ ...state, error: 'port' }).problem, true);
+});
+
+test('the button lists the phones, and with none paired and no problem opens the settings', () => {
+  assert.equal(opensList({ phones: [] }), false);
+  assert.equal(opensList({ phones: [phone] }), true);
+  assert.equal(opensList({ phones: [], error: 'damaged' }), true);
+});
+
+test('a test alert is offered for a phone that has alerts on, while phone access is on', () => {
+  const on = { alerts: { kinds: ['decision'], stopped: false } };
+  assert.equal(canTest(on, true), true);
+  assert.equal(canTest(on, false), false);
+  assert.equal(canTest({ alerts: { kinds: [], stopped: false } }, true), false);
+  assert.equal(canTest({ alerts: { kinds: ['decision'], stopped: true } }, true), false);
 });

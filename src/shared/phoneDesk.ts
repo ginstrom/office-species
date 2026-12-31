@@ -10,6 +10,9 @@ export type PhoneError =
   | 'own-unreadable' | 'own-mismatch' | 'own-name' | 'own-expired'
   | 'not-saved' | 'not-confirmed' | 'floor' | 'failed';
 
+/** For the button in the title bar. Asking for it doesn't start anything. */
+export interface PhoneGlance { floor: boolean; on: boolean; problem: boolean; phones: number; connected: number }
+
 export interface PhoneAddress { address: string; name: string; vpn: boolean; current: boolean }
 export interface OwnCertificateChoice { name: string; chainFile: string; keyFile: string }
 /** `own` not said keeps the certificate in use; null drops it. Phones are removed only with `removePhones`. */
@@ -45,6 +48,8 @@ export interface PhoneState {
   /** Only for the window that has setup open: the setup page, and the code. `qr` is an SVG. */
   setup: { url: string; until: number; qr: string; movedTo?: number } | null;
   code: { code: string; until: number; url: string; qr: string } | null;
+  /** The last test alert. `opened`: the phone says it was tapped. */
+  test: { phone: string; state: 'waiting' | 'sent' | 'opened' | 'failed' } | null;
 }
 
 /** What an action answers with: how things are now, and why it didn't work. */

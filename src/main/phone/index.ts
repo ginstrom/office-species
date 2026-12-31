@@ -19,8 +19,8 @@ import type { SecretCipher } from '../../core/secrets';
 import { androidTrust } from '../../shared/phone/trust-android';
 import { iosTrust } from '../../shared/phone/trust-ios';
 import type { Permission } from '../../shared/phone/protocol';
-import type { OwnCertificateChoice, PhoneAddress, PhoneAnswer, PhoneError, PhoneState } from '../../shared/phoneDesk';
-import { createAlertOutbox, makePushKeys, takeAlertMessage, type AlertOutbox, type SendPush } from './alerts';
+import type { OwnCertificateChoice, PhoneAddress, PhoneAnswer, PhoneError, PhoneGlance, PhoneState } from '../../shared/phoneDesk';
+import { createAlertOutbox, makePushKeys, newAlertId, takeAlertMessage, type AlertOutbox, type SendPush } from './alerts';
 import { canServeOn, isLoopback, isVpnAddress, listAddresses, type Interfaces } from './addresses';
 import { fingerprint, readOwnCertificate } from './cert';
 import { createCommandGate, type CommandGate, type GateDeps, type GateOffice } from './commands';
@@ -82,6 +82,8 @@ export interface PhoneHost {
   log?: (line: string) => void;
   firstPort?: number;
   setupPort?: number;
+  /** The tests' way to shorten the wait before a test alert. */
+  testAfter?: number;
 }
 
 export interface Phone {
@@ -114,6 +116,8 @@ const TICK_MS = 1000;
 const REFRESH_TICKS = 2;
 /** A code is replaced this long before it ends. */
 const RENEW_MS = 20_000;
+/** Time to lock the phone before the test alert comes. */
+const TEST_AFTER_MS = 10_000;
 const LOOPBACK = '127.0.0.1';
 
 const isString = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200;
@@ -146,6 +150,8 @@ export function createPhone(host: PhoneHost): Phone {
   let setupPage: PhoneState['setup'] = null;
   let code: PhoneState['code'] = null;
   let codeWanted = false;
+  /** The last test alert, the ID it goes with, and where it was sent. */
+  let test: (NonNullable<PhoneState['test']> & { id: string; to?: string | null }) | null = null;
   /** What each window was last sent. */
   const sent = new Map<number, string>();
 
@@ -157,12 +163,23 @@ export function createPhone(host: PhoneHost): Phone {
       if (e.what === 'added') endPanels();
       if (e.what === 'removed') {
         outbox?.dropDevice(e.id);
+        if (test?.phone === e.id) test = null;
         gate?.dropDevice(e.id);
       }
+      // A result is about where it was sent. A waiting one has not been sent yet.
+      if (test?.phone === e.id && test.state !== 'waiting' && alertedAt(e.id) !== test.to) test = null;
       accessChanged();
       push();
     });
     return store;
+  }
+
+  /** Where a phone is alerted. Null: its alerts are off. A place the push service has dropped is still the place the
+   *  phone gave, until it gives another. */
+  function alertedAt(id: string): string | null {
+    const alerts = devices().get(id)?.alerts;
+    if (!alerts || alerts.kinds.length === 0) return null;
+    return alerts.stopped ? 'stopped' : alerts.subscription?.endpoint ?? null;
   }
 
   function accessChanged(): void {
@@ -230,7 +247,8 @@ export function createPhone(host: PhoneHost): Phone {
       })),
       waiting: sealed === 'no-sealing' ? null : devices().waiting(),
       setup: mine ? setupPage : null,
-      code: mine ? code : null
+      code: mine ? code : null,
+      test: test && { phone: test.phone, state: test.state }
     };
   }
 
@@ -372,6 +390,10 @@ export function createPhone(host: PhoneHost): Phone {
     });
     made.onSessions(push);
     made.onMessage((s, m) => {
+      if (m.t === 'opened' && test?.id === m.alert && test.phone === s.device) {
+        test = { ...test, state: 'opened' };
+        push();
+      }
       if (m.t === 'alerts' || m.t === 'opened') takeAlertMessage({ store: devices(), outbox: alerts(), log }, s, m);
       // Cards don't announce themselves, so what a command changed is looked for at once.
       else if (m.t === 'command') void commands().take(s, m).then(() => view?.refresh());
@@ -431,6 +453,7 @@ export function createPhone(host: PhoneHost): Phone {
       unsavedOff = true;
     }
     error = undefined;
+    test = null;
     saveOff();
     accessChanged();
     await halt('off');
@@ -616,9 +639,45 @@ export function createPhone(host: PhoneHost): Phone {
     }));
   }
 
+  /** From what is known already: with phone access off, nothing is asked of the keychain. So the count is 0 then,
+   *  even with phones paired, as after a restart. Pressing the button reads the whole state and lists them. */
+  function glance(): PhoneGlance {
+    const on = file.on && !host.floor;
+    const known = on ? state() : null;
+    return {
+      floor: host.floor, on, problem: known ? known.error !== undefined : error !== undefined,
+      phones: known?.phones.length ?? 0, connected: known?.phones.filter((p) => p.connected).length ?? 0
+    };
+  }
+
+  /** After a moment, so that the phone can be locked. One at a time. */
+  function testAlert(id: string): PhoneError | undefined {
+    if (!server || !file.on) return 'failed';
+    const device = devices().get(id);
+    if (!device?.alerts.subscription || device.alerts.kinds.length === 0 || test?.state === 'waiting') return 'failed';
+    const mine: NonNullable<typeof test> = { phone: id, state: 'waiting', id: newAlertId() };
+    test = mine;
+    setTimeout(() => {
+      // Turned off or the phone removed meanwhile.
+      if (test !== mine || closed) return;
+      void (async () => {
+        mine.to = alertedAt(id);
+        const went = await alerts().test(id, mine.id).catch(() => false);
+        // Tapped on the phone meanwhile: it arrived, whatever the send says.
+        if (test !== mine) return;
+        const to = alertedAt(id);
+        // Changed while it was sent. Stopped is the send's own doing, and has to be told.
+        test = to === mine.to || to === 'stopped' ? { ...mine, state: went ? 'sent' : 'failed', to } : null;
+        push();
+      })();
+    }, host.testAfter ?? TEST_AFTER_MS).unref();
+    return undefined;
+  }
+
   const saved = (ok: boolean): PhoneError | undefined => (ok ? undefined : 'not-saved');
 
   handle('phone:state', (window) => state(window));
+  handle('phone:glance', () => glance());
   handle('phone:addresses', () => addresses());
   handle('phone:record', () => (host.floor ? [] : commands().record()));
   handle('phone:pickFile', (window) => host.pickFile(window));
@@ -689,6 +748,10 @@ export function createPhone(host: PhoneHost): Phone {
     }
     accessChanged();
     return saved(kept);
+  });
+  action('phone:testAlert', (arg) => {
+    const id = field(arg, 'id');
+    return isString(id) ? testAlert(id) : 'failed';
   });
   action('phone:rename', (arg) => {
     const id = field(arg, 'id');

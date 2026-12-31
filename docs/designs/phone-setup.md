@@ -2,7 +2,7 @@
 
 ## 1. Purpose and status
 
-**Status:** draft, 31 December 2026, for 0.2.0. Issue [#84](https://github.com/ginstrom/office-species/issues/84).
+**Status:** dropped, 31 December 2026. NetBird support is being removed, so the guided setup described here won't be built. Two parts that don't depend on it survive: the phone button in the top bar, which lists the paired phones or opens Settings → Phone, and the test alert, sent from Settings → Phone. The rest of this document is kept as a record. Issue [#84](https://github.com/ginstrom/office-species/issues/84).
 
 Connecting a phone works today, but you have to know to look in Settings → Phone, and then follow a separate guide. This adds a phone button to the top bar, and one guided setup that takes you from nothing to a phone that has been seen to work, with NetBird included.
 

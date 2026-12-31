@@ -828,3 +828,78 @@ test('the app feeds a turn\'s end to the jobs, and sends a phone\'s reply to the
   assert.match(main, /resting: \(agent\) => !switchClear\.background\.open\(agent\) && !workerWake\.waitsOnPerson\(agent\) && !readyMail\(agent\)\.length/);
   assert.match(main, /reply: \(job, text\) => \{[\s\S]{0,300}hive\.send\(\{ to: 'god', act: 'inform',[\s\S]{0,200}job: job\.id \}, 'human'\)/);
 });
+
+test('a test alert is confirmed when its phone opens it, and not when another phone does', async (t) => {
+  const env = setup(t);
+  env.sent = [];
+  env.host.testAfter = 10;
+  env.host.send = async (to, payload) => { env.sent.push(JSON.parse(payload)); };
+  env.make();
+  const { state } = await env.call('phone:turnOn', { address: '127.0.0.1' });
+  const mine = await connectedPhone(env, state.url);
+  const other = await connectedPhone(env, state.url);
+  t.after(() => { mine.close(); other.close(); });
+  mine.say({ t: 'alerts', kinds: ['decision'], subscription: subscription() });
+  await mine.next('welcome');
+  await env.call('phone:testAlert', { id: mine.id });
+  const now = async () => (await env.call('phone:state')).test.state;
+  for (let i = 0; i < 100 && (await now()) !== 'sent'; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(await now(), 'sent');
+  const alert = env.sent[0].notification.tag;
+
+  // The office answers each `opened`, so by then it has been taken.
+  other.say({ t: 'opened', alert });
+  await other.next('open');
+  assert.equal(await now(), 'sent');
+  mine.say({ t: 'opened', alert });
+  await mine.next('open');
+  assert.equal(await now(), 'opened');
+});
+
+/** A test alert whose send has not answered yet: the phone has it all the same. */
+async function testPending(t) {
+  const env = setup(t);
+  env.sent = [];
+  env.host.testAfter = 10;
+  env.host.send = (to, payload) => new Promise((resolve, reject) => {
+    env.sent.push(JSON.parse(payload));
+    env.answered = resolve;
+    env.timedOut = () => reject(new Error('timed out'));
+  });
+  env.make();
+  const { state } = await env.call('phone:turnOn', { address: '127.0.0.1' });
+  env.mine = await connectedPhone(env, state.url);
+  t.after(() => env.mine.close());
+  env.mine.say({ t: 'alerts', kinds: ['decision'], subscription: subscription() });
+  await env.mine.next('welcome');
+  await env.call('phone:testAlert', { id: env.mine.id });
+  for (let i = 0; i < 100 && env.sent.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+  env.state = async () => (await env.call('phone:state')).test.state;
+  env.open = async () => {
+    env.mine.say({ t: 'opened', alert: env.sent[0].notification.tag });
+    await env.mine.next('open');
+  };
+  env.settle = () => new Promise((r) => setTimeout(r, 30));
+  return env;
+}
+
+for (const [name, answer] of [['is answered', 'answered'], ['times out', 'timedOut']]) {
+  test(`a test alert tapped before its send ${name} has arrived`, async (t) => {
+    const env = await testPending(t);
+    assert.equal(await env.state(), 'waiting');
+    await env.open();
+    assert.equal(await env.state(), 'opened');
+    env[answer]();
+    await env.settle();
+    assert.equal(await env.state(), 'opened');
+  });
+}
+
+test('a test alert tapped after its send timed out has arrived', async (t) => {
+  const env = await testPending(t);
+  env.timedOut();
+  await env.settle();
+  assert.equal(await env.state(), 'failed');
+  await env.open();
+  assert.equal(await env.state(), 'opened');
+});

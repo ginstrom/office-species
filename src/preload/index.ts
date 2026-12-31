@@ -4,7 +4,7 @@ import type { CloseRequest } from '../shared/closeChoice';
 import type { GoOnAnswer, GoOnHow, GoOnProblem } from '../shared/jobs';
 import type { AttentionNow } from '../shared/attention';
 import type { Held } from '../shared/approval';
-import type { PhoneAddress, PhoneAnswer, PhoneState, RecordRow, TurnOnChoice } from '../shared/phoneDesk';
+import type { PhoneAddress, PhoneAnswer, PhoneGlance, PhoneState, RecordRow, TurnOnChoice } from '../shared/phoneDesk';
 import type { Permission } from '../shared/phone/protocol';
 import type { JobChange } from '../shared/jobs';
 import type { AttachWant } from '../shared/attachDialog';
@@ -1496,6 +1496,8 @@ const api = {
     ipcRenderer.on('phone:changed', listener);
     return () => ipcRenderer.removeListener('phone:changed', listener);
   },
+  phoneGlance: (): Promise<PhoneGlance> => ipcRenderer.invoke('phone:glance'),
+  phoneTestAlert: (id: string): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:testAlert', { id }),
   phoneAddresses: (): Promise<PhoneAddress[]> => ipcRenderer.invoke('phone:addresses'),
   phonePickFile: (): Promise<string | null> => ipcRenderer.invoke('phone:pickFile'),
   phoneTurnOn: (o: TurnOnChoice): Promise<PhoneAnswer> => ipcRenderer.invoke('phone:turnOn', o),
