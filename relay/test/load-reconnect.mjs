@@ -375,4 +375,5 @@ try {
 }
 
 console.log(`\n${failures.length ? `${failures.length} check(s) failed` : 'All checks passed'} in ${((performance.now() - started) / 1000).toFixed(1)} s`);
-process.exitCode = failures.length ? 1 : 0;
+// Not exitCode: against a deployed relay the process stayed alive for minutes after its last check.
+process.exit(failures.length ? 1 : 0);
