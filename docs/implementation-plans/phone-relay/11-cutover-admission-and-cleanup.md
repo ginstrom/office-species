@@ -1,0 +1,82 @@
+# relay-11: Public Admission Controls, Migration, Legacy Cleanup & Docs
+
+- **Step ID:** `relay-11` (Stage 6 — **Release Cutover Gate**)
+- **Plan:** [index.md](index.md) · **Source design:** [phone-relay.md](../../designs/phone-relay.md)
+- **Plan goal:** Replace NetBird and the desktop-hosted phone website with a hosted HTTPS PWA (`phone.<domain>`) and an encrypted Cloudflare Worker + SQLite Durable Object WebSocket relay (`relay.<domain>`) where desktop and phone connect outbound and the desktop remains the authority for every action.
+- **Intended result:** Pilot beta-invite gating replaced with public admission controls and budget warnings, versioned desktop upgrade migration disabling legacy phone access, complete removal of NetBird/LAN/certificate modules and `@peculiar/*` dependencies, `out/phone` removed from Electron packaging (deployed via Cloudflare Pages), updated EN/JA docs & README, and Stage 6 cutover verification complete.
+
+## Requirements & Context
+
+Covers `R3` (public admission controls: per-IP registration rate limits, strict per-route caps, daily global registration circuit breaker), `R10` (50%/75%/90% budget warnings, reconnect-storm load test, kill switch, disclosure of infrastructure metadata), `R11` (versioned upgrade migration, legacy code & `@peculiar/*` deletion, ports 47820/47821 closed, `out/phone` unbundled from Electron, updated README/website/EN+JA guides + old cert/profile removal instructions without uninstalling user VPN), `R12` (macOS & Linux full verification, 1-version-old PWA compatibility, desktop usability during relay outage).
+
+### Applicable Shared Constraints
+
+- **`C-ORIGINS` (Separate origins without cross-origin cookies):** Deploy PWA (Cloudflare Pages, `phone.<domain>`) and relay (Worker, `relay.<domain>`) on separate origins with independent staging and production domains, secrets, and namespaces. Do not use cross-origin `HttpOnly` cookies. Validate the exact `Origin` header at the Worker; pass short-lived phone admission tickets via `Sec-WebSocket-Protocol` and desktop tickets via `Authorization` header.
+- **`C-SAFETY` (Authority, grants & extra floors):** Phone access stays off until enabled. Desktop remains authority for every action and continues working independently during any relay outage. Start each session read-only until desktop authentication and a fresh snapshot complete. Keep extra floors disabled (`host.floor`). Never automatically resubmit an instruction whose confirmation was lost.
+- **`C-LOGGING` (No secrets or payloads in logs):** Exclude payloads, invitation URLs, pairing secrets, admission tokens, push endpoints, and stable device IDs from all Worker, desktop, and browser logs. Verify `Sec-WebSocket-Protocol` is absent from Cloudflare platform access logs.
+- **`C-PLATFORMS` (Cross-platform & i18n checks):** Every stage must pass `npm run typecheck`, `npm run test:focused`, and `npm run check:locales`, cover English and Japanese flows, keyring unavailable, computer sleep, extra floors disabled, competing phones, and one-version-old PWA compatibility where applicable, on macOS and Linux.
+
+## Dependencies & Prerequisites
+
+- **Depends on:** `relay-10` (Stage 5 approvals & hosted-code security sign-off).
+- **Prerequisites:** Production Cloudflare Pages (`phone.<domain>`) and Worker (`relay.<domain>`) domains/secrets provisioned separately from staging.
+
+## Scope & Implementation Guidance
+
+### Affected Paths
+- **Update:** `relay/src/worker.ts`, `relay/src/installationDo.ts`, `relay/wrangler.toml`:
+  - Replace pilot `X-Invite-Code` gate on `POST /v1/register` with per-IP registration rate limits, strict per-route concurrent socket & handshake caps, and a daily global new-registration circuit breaker (deferring interactive challenges/CAPTCHAs unless abuse appears).
+  - Add 50%, 75%, and 90% daily quota utilization warning alerts/telemetry (throttling new registrations first; never auto-enabling paid billing).
+  - Add a reconnect-storm load test script (`relay/test/load-reconnect.mjs`) simulating post-deployment reconnects.
+- **Update:** `src/main/phone/devices.ts` & `src/main/phone/index.ts`:
+  - Add versioned upgrade migration on startup: detect legacy v1 phone config (`chain` / legacy LAN devices), disable legacy phone access, stop old alerts, clear obsolete legacy credentials while preserving unrelated desktop settings, and surface a one-time explanation notice prompting fresh pairing.
+  - Remove pilot invite code input from Settings UI.
+- **Delete legacy modules & dependencies:**
+  - Delete `src/main/phone/addresses.ts`, `src/main/phone/cert.ts`, `src/main/phone/setupPage.ts`, `src/main/phone/server.ts`, `src/shared/phone/trust.ts`, `src/shared/phone/trust-ios.ts`, `src/shared/phone/trust-android.ts`, and obsolete legacy tests (`test/phone-cert.test.cjs`, etc.).
+  - Remove `@peculiar/asn1-schema`, `@peculiar/asn1-x509`, `@peculiar/x509` (and unused `reflect-metadata` if nothing else uses it) from `package.json` & `package-lock.json`.
+  - Remove `port: 47820` and `setupPort: 47821` from `src/shared/phone/limits.ts`.
+  - Remove `out/phone/**` from `electron-builder.yml` `files` and detach `npm run build:phone` from Electron's local bundle (deploy `build:phone` via Cloudflare Pages CI workflow instead).
+- **Update documentation:**
+  - Update `README.md`, `docs/phone.md`, `docs/phone-iphone.md`, `docs/phone-android.md`, and website copy:
+    - Replace the “we host nothing” promise with clear disclosure of Cloudflare relay metadata visibility (IP addresses, connection timing, routing IDs, frame sizes) and E2E encryption.
+    - Remove NetBird guidance, address ranking, certificate/trust profile installation, firewall port instructions, and obsolete screenshots.
+    - Add clear instructions for removing old phone certificates, profiles, and bookmarks (explicitly noting: never uninstall a user's VPN).
+    - Publish service status message and support/recovery instructions.
+- **Create:** `test/phone-migration.test.cjs` — verifies v1 → v2 upgrade migration disables legacy phone access, clears old credentials, stops old alerts, and preserves unrelated settings.
+
+### Exclusions
+- Never automatically uninstall or modify a user's NetBird/VPN client.
+- Never silently reopen local listening ports on error or recovery.
+
+### Interfaces
+
+#### Modified — `X3` (Stage 6 Public Admission), `X7` (Remove Pilot Invite UI)
+- `POST /v1/register` enforces per-IP rate limits, per-route caps, and daily global registration circuit breaker instead of `X-Invite-Code`.
+- `PhoneState` / `phone:enable` no longer requires an invite code.
+
+## Verification
+
+- Automated:
+  - `npm run typecheck`
+  - `npm run check:locales`
+  - `npm run check:licenses`
+  - `npm run test:focused` (including `test/phone-migration.test.cjs`)
+  - `cd relay && npm test && npm run typecheck`
+  - `npm run build` and `npm run build:phone`
+- **Stage 6 Exit Test:**
+  - Verify ports 47820 and 47821 are never opened by the running desktop app (`lsof -i :47820 -i :47821`).
+  - Verify no legacy setup path or `@peculiar/*` dependency remains.
+  - Run `relay/test/load-reconnect.mjs` against staging; verify quotas, 50/75/90% warnings, and graceful degradation under reconnect storm.
+  - Disconnect/block `relay.<domain>` and verify full desktop office usability continues uninterrupted.
+  - Verify a one-version-old PWA client negotiates or prompts cleanly against the current desktop/relay.
+  - Full checks pass on both macOS and Linux.
+
+## Completion Criteria
+
+- [ ] Public admission controls, circuit breaker, and 50/75/90% budget warnings active and load-tested.
+- [ ] Versioned upgrade migration verified; legacy modules, ports 47820/47821, `out/phone` Electron bundling, and `@peculiar/*` deps removed.
+- [ ] README, phone guides (EN/JA), and old-certificate removal instructions updated.
+- [ ] All macOS, Linux, and `relay/` checks pass.
+- [ ] Status and commit hash updated in `index.md`; evidence recorded below.
+
+## Execution record
