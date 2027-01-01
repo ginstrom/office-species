@@ -7,7 +7,14 @@ Turn `mobile/` from a test app into the real one: storage, hardware keys, langua
 **Goal of the phase.** Someone pairs the iPhone or Android app with their computer and sees their office in it, read-only, through a relay that can read and change nothing.
 
 - **Design:** [phone-relay.md](../../designs/phone-relay.md)
-- **Constraints:** `C-SETUP`, `C-CHECKS`, `C-TESTS`, `C-SECRETS`, `C-LIBRARIES`, `C-TEXT`, `C-NO-MERGE` in [constraints.md](constraints.md)
+- **Constraints:** `C-SETUP`, `C-| Check | Run ID | Result |
+|---|---|---|
+| `mobile`: `npm test`, `npm run typecheck` | #3289, #3295 | 199 passed, pass. `storage.test.ts` runs twice, as iOS and as Android (`storage.android.test.ts`) |
+| `mobile`: `check:package`, `check:licenses` | #3290, #3291 | pass: 476 packages, 205 notices, 1 without (reviewed) |
+| Root typecheck | #3288 | pass |
+| Root `test:focused` | none | not run for this round, as assigned |
+| 24 protections removed from `storage.ts`, one at a time | #3277, #3278, #3286 | 20 fail a test in the first two runs; tests were added for three of the other four, which fail in #3286. The last, the order in which the two files of the second list are deleted, changes nothing that matters, and no longer claims to |
+| The failing tests before each fix | #3225, #3233, #3242, #3257 | fail as the findings say |`, `C-TESTS`, `C-SECRETS`, `C-LIBRARIES`, `C-TEXT`, `C-NO-MERGE` in [constraints.md](constraints.md)
 - **Needs first:** native-07. It can run beside native-08 to native-11 up to item 4, which needs native-10
 
 ## Contracts
@@ -131,6 +138,18 @@ Items 1, 2, 3, 5, 6 and 7 are built. Item 4, the device runs and the release bui
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
 | Reviewer a, 1 | 1 blocking, 4 non-blocking | all 5 | none |
+| Reviewer b, 1 (storage) | 3 non-blocking, and one for native-10 | all 4 | none. Probe P3a wants `load` to give null after the list is lost; it gives the pairing, since that still works |
+
+**Storage after review b** (checks on the head before this record):
+
+| Check | Run ID | Result |
+|---|---|---|
+| `mobile`: `npm test`, `npm run typecheck` | #3289, #3295 | 199 passed, pass. `storage.test.ts` runs twice, as iOS and as Android (`storage.android.test.ts`) |
+| `mobile`: `check:package`, `check:licenses` | #3290, #3291 | pass: 476 packages, 205 notices, 1 without (reviewed) |
+| Root typecheck | #3288 | pass |
+| Root `test:focused` | none | not run for this round, as assigned |
+| 24 protections removed from `storage.ts`, one at a time | #3277, #3278, #3286 | 20 fail a test in the first two runs; tests were added for three of the other four, which fail in #3286. The last, the order in which the two files of the second list are deleted, changes nothing that matters, and no longer claims to |
+| The failing tests before each fix | #3225, #3233, #3242, #3257 | fail as the findings say |
 
 **Native code read** (new packages). "Searched" means for network, storage, Keychain, dynamic loading and device identifiers; it is not a reading of every line.
 
@@ -155,7 +174,10 @@ Items 1, 2, 3, 5, 6 and 7 are built. Item 4, the device runs and the release bui
 - **Storage** (`mobile/src/storage.ts`, `createStorage()`). `os-pairings` lists the current pairing ID and every ID that may have something left; writing it is the commit. What a crash leaves is deleted at the next start. The X4 types are a copy in `mobile/src/contract.ts`, to delete when native-10 is in.
 - The last view is in the cache folder, since that is the only one iOS leaves out of backups that Expo offers. The system may empty it when space is short: the view is then gone until the next connection, and the pairing stays.
 - `load` rejects on a locked phone. `connection.ts` `start()` and `connect()` turn that into "not paired" on the screen (with `storage: 'refused'`) when nothing was loaded before. native-10 or native-13 must show something else and try again, or a person pairs anew for nothing.
-- `forget` ends the pairing first and then deletes. If a deletion fails it rejects, `load` gives null, and the next `forget` or start goes on with it.
+- `forget` ends the pairing first and then deletes, the entry with the session key and renewal token first. Every deletion and every ID is tried, whatever fails. If one failed it rejects, `load` gives null, and the next `forget` or start goes on with what is left.
+- `forget(id)` also erases an ID that isn't listed, and still gives false when another pairing is saved. It leaves the keys of a pairing that is being made (the last `noteKeys` of this run) alone; `forget()` takes those too, as `connection.ts` ends the pairing in progress there. `save` of one pairing still erases the keys noted for any other.
+- **Android, failed writes.** After every write, `storage.ts` deletes `os-nothing`, a name that is never there: `setItemAsync` hides a failed `commit()` and `deleteItemAsync` reports it. A call that rejects this way leaves its change in memory: until the app is closed, `load` can give what wasn't saved, and a later successful write saves that too. Either way one pairing is whole.
+- **Android, a lost list.** The IDs are also in `files/pairings` (only IDs; no file when there are none), written before `os-pairings` and read only when that is lost. At a start the two are made equal. With both lost, `load` gives null and nothing is deleted until `forget(id)` names it. iOS has no second place: its Keychain gives null only for what isn't there, its documents are in backups, and its cache can be emptied.
 - `package.json` has jest's `transformIgnorePatterns` from `jest-expo`, with `@noble` added: compare it when `jest-expo` changes.
 
 - **Hermes `Intl`.** `libhermesvm.so` of `hermes-android` 260318099.0.5 (React Native 0.88.2) has `DateTimeFormat` and no `PluralRules`, and Hermes's `IntlAPIs.md` doesn't list `PluralRules` for either system. So `intl-pluralrules` is in. Open for the simulator and emulator runs: that `PluralRules` and `DateTimeFormat` behave, iOS above all, where no binary was looked at.
@@ -176,4 +198,10 @@ Items 1, 2, 3, 5, 6 and 7 are built. Item 4, the device runs and the release bui
   - `metro.config.js` and `random.ts` already serve `@noble`.
 - The package check allows links and `file:` specs only for the names in its `LOCAL` list (`key-level`). A new module in `mobile/modules` goes there.
 - Both: `ConnectionDeps.tag` and `relayOrigin` come from `appVariant()`. Jest tests go in `mobile/test/`. If `src/shared` code imports a root package that the list in `metro.config.js` doesn't name, add it there and to `mobile/package.json`.
+- **Storage on the Android emulator** (the Jest stand-in assumes these; `SharedPreferences` itself was not read, its behaviour is from memory):
+  - Fill the disk. `save`, `noteKeys`, `savePrefs` and `forget` reject, and again when repeated. After a restart the old pairing is whole.
+  - Free the space without closing the app. The next call resolves, and after `am force-stop` everything it said is there. This is the assumption that a commit which changes nothing writes what an earlier one couldn't.
+  - With room, deleting a name that isn't there resolves, also the first time in a new installation.
+  - Make `os-pairings` undecryptable (debug build: change its ciphertext in `shared_prefs/SecureStore.xml` with the app closed). The next start has the pairing and its view, and the entry is back. Do the same with the Keystore key deleted: `load` gives null, and the next pairing erases the old hardware keys.
+  - `files/pairings` has only IDs, and neither it nor its name is in `logcat`. A `bmgr` backup and a device transfer don't have it.
 - The simulator and emulator runs, release builds of both variants, the manifest `grep` on a built app, and CI on Linux.
