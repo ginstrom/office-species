@@ -144,13 +144,13 @@ test('the language in use decides the names, the small talk and what agents writ
   t.after(() => use('en'));
   const { renderResponseStyle } = loadTs('src/shared/responseStyle.ts');
   use('ja');
-  assert.match(renderResponseStyle(undefined), /Write to the user in Japanese\./);
+  assert.match(renderResponseStyle(undefined), /Write everything they see in Japanese:/);
   assert.match(language.castName('bear'), /[ぁ-んァ-ヶ一-龠]/);
   assert.match(language.chatterLine('gibbon', 'any', 0), /[ぁ-んァ-ヶ一-龠]/);
   assert.match(language.nativeText('native.notify.attention'), /[ぁ-んァ-ヶ一-龠]/);
   // Back again. An agent that was writing Japanese has to be told.
   use('en');
-  assert.match(renderResponseStyle(undefined), /Write to the user in English\./);
+  assert.match(renderResponseStyle(undefined), /Write everything they see in English:/);
   // Nothing written: no other language's joke, name or sentence.
   language.applyLocale({ code: 'xx', english: 'Test' }, undefined, undefined);
   assert.equal(language.chatterLine('gibbon', 'any', 0), undefined);

@@ -6,6 +6,7 @@
 - **This version starts afresh.** The app now keeps its own files in a `data` folder, apart from the browser engine's, so your settings, saved keys, paired phones and history from 0.1.1 and earlier don't carry over, and you go through setup again. Your office folder isn't touched: choose the same one in setup. [How to bring the rest over by hand, and what you can delete](https://github.com/ginstrom/office-species/blob/main/README.md#where-your-files-are) ([#54](https://github.com/ginstrom/office-species/issues/54))
 - On a Mac, the app's logs are now in `~/Library/Logs/office-species`
 - An agent that works inside the app's own folder can no longer change the paired phones or what you've allowed to start
+- Fixed: while the app was in Japanese, agents described the commands they ran in English. They're now asked to write everything you see in the terminal in the app's language, not only their answers
 
 ## 0.1.1
 
