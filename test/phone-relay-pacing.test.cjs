@@ -2,6 +2,7 @@
 // The test is the phones and the relay, and the clock is its own.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
 const loadTs = require('./load-ts.cjs');
 const { desktop, renamed } = require('./phone-parts.cjs');
 
@@ -312,12 +313,15 @@ test('quitting during a full reset sends the goodbyes that still wait at once', 
 test('turning on again during a full reset leaves the new connection alone', async (t) => {
   const { d, all: [busy] } = await signedIn(t, 1);
   for (let n = 1; n <= 4; n++) d.sessionOf(busy).send(renamed(n, office()));
-  d.ws.close = () => assert.fail('the new connection was closed');
   const stopped = d.client.stop('removed');
+  const ended = [];
+  const next = Object.assign(new EventEmitter(), {
+    readyState: 1, bufferedAmount: 0, send() {}, close: () => ended.push('close'), terminate: () => ended.push('terminate')
+  });
+  d.ws = next;
   await d.client.start();
-  d.ws.emit('open');
+  next.emit('open');
   await drain(d);
   await stopped;
-  assert.equal(d.client.status(), 'connected');
-  d.ws.close = () => {};
+  assert.deepEqual([d.client.status(), ended], ['connected', []]);
 });

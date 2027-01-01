@@ -186,7 +186,8 @@ async function desktop(t) {
         ? answer({ routeId: 'route_test_01', desktopToken: 'desktop_token_01' }, 201)
         : answer({ ticket: 'ticket_test_02', expiresAt: START + 60_000, renewalToken: 'renewal_token_01' });
     },
-    connectSocket: () => ws,
+    // A test may put another one here for the next connection.
+    connectSocket: () => d.ws,
     snapshotFor: () => ({ n: 0, snapshot: d.snapshot })
   }));
   d.sessions.onMessage((s, m) => d.heard.push([s.device, m]));
