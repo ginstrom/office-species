@@ -73,6 +73,24 @@ describe.each(['all', 'entries'] as const)('a full disk that refuses %s', (full)
   });
 });
 
+test.each((['all', 'entries'] as const).flatMap((full) => [undefined, B.pairingId].map((id) => [full, id] as const)))(
+  'a key that appears after a forget is deleted at the next start, wherever the disk was full (%s, %s)', async (full, id) => {
+    const seen = new Set<boolean>();
+    for (let room = 0; ; room++) {
+      newPhone();
+      const s = createStorage();
+      await s.noteKeys(B.pairingId);
+      Object.assign(phone, { room, full });
+      seen.add(await s.forget(id).catch(() => false));
+      const enough = phone.room >= 0;
+      phone.hardwareKeys.add(B.pairingId);
+      expect(await restarted().load()).toBeNull();
+      expect(phone.hardwareKeys.size).toBe(0);
+      if (enough) break;
+    }
+    expect(seen.size).toBe(2);
+  });
+
 describe('a new pairing whose last write fails', () => {
   const COPY = 'file:documents/pairings';
   /** The disk is full from the write that makes B the current one. What `refused` names fails after that, if it can. */

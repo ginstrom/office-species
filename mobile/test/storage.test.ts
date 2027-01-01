@@ -538,5 +538,49 @@ test.each([['everything', undefined], ['the one being paired', B.pairingId]])('f
   phone.hardwareKeys.add(B.pairingId);
   expect(await s.forget(id)).toBe(true);
   expect(phone.hardwareKeys.size).toBe(0);
+  // Another key may still come, so it stays listed until the next start.
+  await createStorage().load();
   expect(phone.entries.get('os-pairings')).not.toContain(B.pairingId);
+});
+
+describe('a key that appears after its pairing was forgotten', () => {
+  type Storage = ReturnType<typeof createStorage>;
+  const late = () => phone.hardwareKeys.add(B.pairingId);
+  const C = pairing(3);
+  const calls: [string, (s: Storage) => Promise<unknown>][] = [
+    ['forget', (s) => s.forget()],
+    ['forget of it', (s) => s.forget(B.pairingId)],
+    ['forget, twice', async (s) => { await s.forget(); await s.forget(); }],
+    ['forget, and the next attempt forgotten too', async (s) => { await s.forget(); await s.noteKeys(C.pairingId); await s.forget(); }],
+    ['forget, and another saved', async (s) => { await s.forget(); await s.noteKeys(C.pairingId); await s.save(C); }]
+  ];
+  test.each(calls)('is deleted at the next start (%s)', async (_, call) => {
+    const s = createStorage();
+    await s.noteKeys(B.pairingId);
+    await call(s);
+    late();
+    const saved = await s.load();
+    expect(await createStorage().load()).toEqual(saved);
+    expect(phone.hardwareKeys.size).toBe(0);
+    expect(phone.entries.get('os-pairings')).not.toContain(B.pairingId);
+  });
+
+  test.each(calls)('is deleted at the next start, wherever the app dies (%s)', async (_, call) => {
+    await dyingAnywhere(() => createStorage().save(A), async (s) => {
+      await s.noteKeys(B.pairingId);
+      // Made while the calls go on, or after the last of them.
+      try { await call(s); } finally { late(); }
+    }, async (s) => {
+      await s.load();
+      expect([...phone.hardwareKeys]).toEqual([]);
+    });
+  });
+
+  test('is not looked for once the pairing was saved and forgotten', async () => {
+    const s = createStorage();
+    await s.noteKeys(B.pairingId);
+    await s.save(B);
+    await s.forget();
+    expect(phone.entries.get('os-pairings')).not.toContain(B.pairingId);
+  });
 });

@@ -232,15 +232,18 @@ const erase = (id: string): Promise<void> => tryAll([
   () => removeHardwareKeys(id)
 ]);
 
-/** Everything that isn't the current pairing's, or `spared`. What can't be deleted stays listed, for the next start. */
-async function eraseOthers({ current, ids }: Pairings, spared: string | null = null): Promise<void> {
+/**
+ * Everything that isn't the current pairing's, or `spared`. What can't be deleted stays listed, for the next start.
+ * So do the `unfinished`: a key of theirs may still come.
+ */
+async function eraseOthers({ current, ids }: Pairings, unfinished: ReadonlySet<string> = new Set(), spared: string | null = null): Promise<void> {
   const others = ids.filter((id) => id !== current && id !== spared);
   if (!others.length) return;
   const left = new Set(ids);
   await tryAll([
     ...others.map((id) => async () => {
       await erase(id);
-      left.delete(id);
+      if (!unfinished.has(id)) left.delete(id);
     }),
     () => writePairings({ current, ids: [...left] })
   ]);
@@ -278,6 +281,8 @@ export function createStorage(): AppStorage {
   let ready = false;
   /** The pairing whose keys were noted last in this run, until one is saved. */
   let making: string | null = null;
+  /** All whose keys were noted in this run and that weren't saved. Nothing says when the last key was made. */
+  const unfinished = new Set<string>();
   /** The list from before a save that was rejected, until it is put back. */
   let undo: Pairings | null = null;
   let last: Promise<unknown> = Promise.resolve();
@@ -345,8 +350,9 @@ export function createStorage(): AppStorage {
         throw e;
       }
       making = null;
+      unfinished.delete(id);
       // The new one is saved, whatever becomes of the old one: that is tried again at the next start.
-      await eraseOthers(now).catch(() => undefined);
+      await eraseOthers(now, unfinished).catch(() => undefined);
     }),
 
     keep: (id, view) => ifCurrent(id, () => writeView(id, view)),
@@ -375,7 +381,7 @@ export function createStorage(): AppStorage {
       const none = { current: null, ids: unlisted ? [...ids, id] : ids };
       if (current !== null || unlisted) await writeBeforeErasing(none);
       // Naming one leaves another that is being paired alone. Naming none ends that too.
-      await eraseOthers(none, id === undefined || id === making ? null : making);
+      await eraseOthers(none, unfinished, id === undefined || id === making ? null : making);
       return true;
     }),
 
@@ -385,6 +391,7 @@ export function createStorage(): AppStorage {
     noteKeys: (id) => turn(async () => {
       await note(id);
       making = id;
+      unfinished.add(id);
     })
   };
 }
