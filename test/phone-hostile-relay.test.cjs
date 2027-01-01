@@ -324,7 +324,7 @@ test('the relay forges connection numbers', async (t) => {
   await w.recovers(p, q);
 });
 
-const CODES = [1000, 1001, 1006, 1008, 1011, 1013, 4000, 4003, 4004, 4999, undefined];
+const CODES = [1000, 1001, 1006, 1008, 1011, 1013, 4000, 4001, 4003, 4004, 4999, undefined];
 
 test('the relay ends the phone\'s connection with every code, before and after the handshake', async (t) => {
   const w = await world(t);
@@ -344,7 +344,7 @@ test('the relay ends the phone\'s connection with every code, before and after t
         w.relay.hangUp(w.relay.line(p), code);
         await settled();
       }
-      const link = { 4003: 'refused', 4004: 'refused' }[code] ?? 'desktop-unavailable';
+      const link = { 4001: 'replaced', 4003: 'refused', 4004: 'refused' }[code] ?? 'desktop-unavailable';
       assert.equal(p.view().link, link, `${code}`);
       assert.deepEqual([p.view().can, w.inSession()], [[], []]);
       assert.equal(p.record().pairingId, record.pairingId, 'it is still paired');
@@ -421,4 +421,361 @@ test('the relay keeps a removed phone\'s socket open and tells it nothing', asyn
   assert.notEqual(p.view().link, 'connected');
   await w.pairs(p, 'P again');
   await w.recovers(p, q);
+});
+
+// ── "Replaced" ───────────────────────────────────────────────────────────────
+
+/** The seconds until `check` is true, or null after `limit`. */
+async function secondsUntil(w, check, limit = 180) {
+  for (let s = 0; s <= limit; s++) {
+    if (check()) return s;
+    await w.clock.advance(1000);
+  }
+  return null;
+}
+
+for (const after of [true, false]) {
+  test(`4001 on the relay's word alone, ${after ? 'after' : 'before'} the handshake: the phone tries again after 60 seconds, and connects`, async (t) => {
+    const w = await world(t);
+    const p = await w.phone();
+    if (!after) {
+      w.relay.up = (frame) => {
+        if (isData(frame)) queueMicrotask(() => w.relay.hangUp(w.relay.line(p), 4001));
+        return [];
+      };
+      w.relay.hangUp(w.relay.line(p), 1006);
+      assert.notEqual(await secondsUntil(w, () => p.view().link === 'replaced'), null);
+      w.relay.honest();
+    } else {
+      w.relay.hangUp(w.relay.line(p), 4001);
+      await settled();
+    }
+    assert.deepEqual(p.shows(), ['replaced', 'Office 0']);
+    const opened = w.relay.lines.length;
+    // Neither the network nor another 4001 makes it sooner.
+    p.connection.offline();
+    p.connection.online();
+    await w.clock.advance(59_000);
+    assert.deepEqual([p.view().link, w.relay.lines.length], ['replaced', opened]);
+    await w.clock.advance(1000);
+    assert.deepEqual([p.view().link, w.relay.lines.length], ['connected', opened + 1]);
+    await w.recovers(p);
+  });
+}
+
+test('after the desktop\'s encrypted "bye: replaced" the phone doesn\'t try again until its person does', async (t) => {
+  const w = await world(t);
+  const p = await w.phone();
+  w.sessions.list()[0].send({ t: 'bye', why: 'replaced' });
+  await settled();
+  const opened = w.relay.lines.length;
+  p.connection.offline();
+  p.connection.online();
+  for (let s = 0; s < 600; s++) await w.clock.advance(1000);
+  assert.deepEqual([p.view().link, w.relay.lines.length], ['replaced', opened]);
+  p.connection.front(true);
+  await settled();
+  await w.recovers(p);
+});
+
+test('two apps with one pairing take turns, once a minute and no faster', async (t) => {
+  const w = await world(t);
+  const p = await w.phone();
+  const opened = w.relay.lines.length;
+  const twin = await w.app({ record: p.record(), hardware: p.hardware });
+  assert.deepEqual([p.view().link, twin.view().link], ['replaced', 'connected']);
+  for (let s = 0; s < 600; s++) await w.clock.advance(1000);
+  assert.equal(w.relay.lines.length - opened, 11, 'one to begin with, and then one a minute');
+  assert.deepEqual([p.view().link, twin.view().link].sort(), ['connected', 'replaced']);
+  twin.connection.stop();
+  await w.recovers(p);
+});
+
+// ── It pretends to be one end ────────────────────────────────────────────────
+
+const desktopKey = (w) => new Uint8Array(Buffer.from(w.store.keys().relay.desktopPublicKey, 'base64url'));
+const ROUTE = { routeId: 'route_test_01' };
+
+test('the relay pretends to be the desktop toward a phone that is paired', async (t) => {
+  const w = await world(t);
+  const p = await w.phone();
+  const { channelId, devicePublicKey, deviceSecretKey, pairingId } = p.record();
+  const bytes = (x) => new Uint8Array(Buffer.from(x, 'base64url'));
+  const own = noise.generateStaticKeyPair();
+  const recorded = w.relay.sent('down').filter(isData);
+  // It has both public keys, which it shouldn't even have, and then the phone's stolen session key as well.
+  const guesses = [own, { publicKey: desktopKey(w), secretKey: own.secretKey }, { publicKey: desktopKey(w), secretKey: bytes(deviceSecretKey) }];
+  const answers = [
+    ...guesses.map((localStatic) => (first) => {
+      const hs = sessionHandshake({ role: 'desktop', ...ROUTE, channelId, localStatic, remoteStaticPublicKey: bytes(devicePublicKey) });
+      assert.throws(() => hs.readMessage(first), 'it can\'t read the phone\'s first message');
+      // A well-made answer to a phone of its own, with its own key.
+      const phone = sessionHandshake({ role: 'phone', ...ROUTE, channelId, localStatic: own, remoteStaticPublicKey: own.publicKey });
+      const mine = sessionHandshake({ role: 'desktop', ...ROUTE, channelId, localStatic: own, remoteStaticPublicKey: own.publicKey });
+      mine.readMessage(phone.writeMessage());
+      return [mine.writeMessage()];
+    }),
+    () => ['{"t":"bye","why":"removed"}', '{"t":"no","why":"auth"}'].map((x) => Buffer.from(x)),
+    () => [writeOpening({ use: 2, min: 2, max: 2 })],
+    () => recorded.map((f) => f.payload),
+    () => recorded.map((f) => f.payload).reverse()
+  ];
+  for (const [i, give] of answers.entries()) {
+    w.relay.up = (frame) => {
+      if (isData(frame)) queueMicrotask(() => give(frame.payload).forEach((payload) => w.relay.toPhone(changed(frame, payload))));
+      return [];
+    };
+    w.relay.hangUp(w.relay.line(p), 1006);
+    for (let s = 0; s < 5; s++) await w.clock.advance(1000);
+    assert.deepEqual([p.view().link, p.record().pairingId, w.inSession()], ['desktop-unavailable', pairingId, []], `answer ${i}`);
+    await w.recovers(p);
+  }
+});
+
+test('the relay pretends to be the desktop toward a phone that scans its code', async (t) => {
+  const w = await world(t);
+  const p = await w.app();
+  const own = noise.generateStaticKeyPair();
+  for (const localStatic of [own, { publicKey: desktopKey(w), secretKey: own.secretKey }]) {
+    w.relay.up = (frame) => {
+      if (isData(frame)) {
+        queueMicrotask(() => {
+          const make = () => pairingHandshake({ role: 'desktop', ...ROUTE, localStatic: own, pairingSecret });
+          const pairingSecret = noise.generatePairingSecret();
+          assert.throws(() => pairingHandshake({ role: 'desktop', ...ROUTE, localStatic, pairingSecret }).readMessage(frame.payload));
+          const mine = make();
+          mine.readMessage(pairingHandshake({
+            role: 'phone', ...ROUTE, localStatic: own, remoteStaticPublicKey: own.publicKey, pairingSecret
+          }).writeMessage());
+          w.relay.toPhone(changed(frame, mine.writeMessage()));
+        });
+      }
+      return [];
+    };
+    assert.deepEqual(await w.scans(p), { ...FAILED, why: 'code' });
+    assert.deepEqual([p.record(), w.store.waiting(), w.store.list()], [null, null, []]);
+  }
+  w.relay.honest();
+  await w.pairs(p);
+  await w.recovers(p);
+});
+
+test('the relay pretends to be a phone toward the desktop, with its own keys and with a code that is over', async (t) => {
+  const w = await world(t);
+  const p = await w.phone();
+  const { channelId } = p.record();
+  const own = noise.generateStaticKeyPair();
+  const remoteStaticPublicKey = desktopKey(w);
+  let connection = 1000;
+  const says = async (channel, payload) => {
+    const line = { channelId: channel, connection: ++connection };
+    const from = w.relay.frames.length;
+    w.relay.toDesktop({ ...line, kind: 'open' });
+    w.relay.toDesktop({ ...line, kind: 'data', payload });
+    await settled();
+    return w.relay.frames.slice(from).filter((f) => f.connection === line.connection).map((f) => f.kind);
+  };
+  const session = (channel) => sessionHandshake({ role: 'phone', ...ROUTE, channelId: channel, localStatic: own, remoteStaticPublicKey });
+  for (const channel of [channelId, 'channel_forged_01']) {
+    const kinds = await says(channel, session(channel).writeMessage());
+    assert.ok(kinds.length && kinds.every((x) => x === 'close'), 'the desktop answers nothing');
+    assert.deepEqual(w.inSession(), []);
+  }
+  // A photograph of the code that was used, and a secret it made up, while a new code is on the screen.
+  for (const pairingSecret of [scan(p.qr).pairingSecret, noise.generatePairingSecret()]) {
+    await w.client.createInvitation('en');
+    const kinds = await says('pair', pairingHandshake({ role: 'phone', ...ROUTE, localStatic: own, remoteStaticPublicKey, pairingSecret })
+      .writeMessage(Buffer.from('{"type":"pair-hello","platform":"ios"}')));
+    assert.ok(kinds.length && kinds.every((x) => x === 'close'), 'the desktop answers nothing');
+    assert.equal(w.store.waiting(), null);
+  }
+  assert.deepEqual(w.store.list().map((d) => d.id), [p.id]);
+  w.relay.hangUp(w.relay.line(p), 1006);
+  await w.recovers(p);
+  await w.recovers(p, await w.phone('Q'));
+});
+
+// ── A stolen copy of the phone's record ──────────────────────────────────────
+
+/** An app with everything the phone has saved, on a phone with a chip of its own. */
+async function thiefOf(w, p) {
+  const hardware = softwareKeys();
+  hardware.make(p.record().pairingId);
+  const from = w.relay.lines.length;
+  const thief = await w.app({ record: p.record(), hardware });
+  /** What the desktop sent it on all its connections. */
+  thief.got = () => w.relay.lines.slice(from).filter((x) => thief.sockets.includes(x.socket)).map((x) => w.relay.sent('down', x).map((f) => f.kind));
+  /** One more try, at once. */
+  thief.tries = async () => { thief.connection.online(); await settled(); };
+  return thief;
+}
+
+test('a stolen record without the phone\'s chip: it sees nothing and is never in', async (t) => {
+  const w = await world(t);
+  const p = await w.phone();
+  const thief = await thiefOf(w, p);
+  assert.deepEqual(thief.got(), [['data', 'data', 'data', 'close']], 'the handshake, the `hello` and "no"');
+  assert.deepEqual(thief.shows(), ['desktop-unavailable', null]);
+  assert.deepEqual([w.inSession(), w.heard], [[], []]);
+  // The real phone was pushed off by the newer connection.
+  assert.deepEqual(p.shows(), ['replaced', 'Office 0']);
+  thief.connection.stop();
+  await w.recovers(p);
+
+  // One whose chip refuses says nothing at all.
+  const silent = await w.app({ record: p.record(), hardware: softwareKeys() });
+  assert.deepEqual([silent.view().snapshot, w.inSession()], [null, []]);
+  silent.connection.stop();
+  await w.recovers(p);
+});
+
+test('what a stolen record costs the real phone: a minute for one try, longer for five, and nearly all the time if it goes on', async (t) => {
+  const w = await world(t);
+  const p = await w.phone();
+  const back = () => secondsUntil(w, () => p.view().link === 'connected', 600);
+  const thief = await thiefOf(w, p);
+  thief.connection.offline();
+  const one = await back();
+
+  // Its fifth failure within a minute of each other closes the channel to everybody for 60 seconds from then.
+  for (let i = 0; i < 5; i++) {
+    await thief.tries();
+    thief.connection.offline();
+    if (i < 4) for (let s = 0; s < 14; s++) await w.clock.advance(1000);
+  }
+  const five = 56 + await back();
+
+  // One try whenever the real phone is in.
+  let tries = 0;
+  let inside = 0;
+  for (let s = 0; s < 600; s++) {
+    if (p.view().link === 'connected') {
+      inside++;
+      tries++;
+      await thief.tries();
+      thief.connection.offline();
+    }
+    await w.clock.advance(1000);
+  }
+  t.diagnostic(`out after one try: ${one} s; after five: ${five} s; in ten minutes ${tries} tries leave it ${inside} s`);
+  assert.equal(one, 60);
+  assert.ok(five >= 116 && five <= 180, `${five}`);
+  assert.deepEqual([tries <= 11, inside <= 11], [true, true]);
+  assert.equal(thief.view().snapshot, null);
+  thief.connection.stop();
+  await w.clock.advance(MINUTE);
+  await w.recovers(p);
+});
+
+test('removing the phone and pairing it again cures a stolen record, though the relay helps the thief', async (t) => {
+  const w = await world(t);
+  const p = await w.phone();
+  const thief = await thiefOf(w, p);
+  w.store.remove(p.id);
+  await settled();
+  await w.pairs(p, 'Phone again');
+  const opened = w.relay.lines.filter((x) => p.sockets.includes(x.socket)).length;
+  for (let s = 0; s < 300; s++) {
+    await thief.tries();
+    await w.clock.advance(1000);
+    assert.equal(p.view().link, 'connected');
+  }
+  assert.equal(w.relay.lines.filter((x) => p.sockets.includes(x.socket)).length, opened, 'the phone never lost its connection');
+  assert.ok(thief.got().slice(1).every((kinds) => kinds.every((x) => x === 'close')), 'the thief isn\'t even answered');
+  assert.equal(thief.view().snapshot, null);
+  assert.deepEqual(w.inSession(), [p.id]);
+  await w.recovers(p);
+});
+
+// ── Nothing readable ─────────────────────────────────────────────────────────
+
+/** Every form `needle` could have inside something larger. In base64 that depends on where it begins. */
+function forms(needle) {
+  const bytes = Buffer.from(needle);
+  const all = { plain: bytes, hex: bytes.toString('hex'), HEX: bytes.toString('hex').toUpperCase(), utf16: Buffer.from(bytes.toString('utf8'), 'utf16le') };
+  for (let at = 0; at < 3; at++) {
+    const text = Buffer.concat([Buffer.alloc(at), bytes]).toString('base64');
+    const whole = text.slice(Math.ceil((at * 8) / 6), Math.floor(((at + bytes.length) * 8) / 6));
+    all[`base64 ${at}`] = whole;
+    all[`base64url ${at}`] = whole.replaceAll('+', '-').replaceAll('/', '_');
+  }
+  if (typeof needle === 'string') {
+    const json = JSON.stringify(needle).slice(1, -1);
+    all.json = json;
+    all['json, escaped'] = json.replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+    all.url = encodeURIComponent(needle);
+  }
+  return Object.entries(all);
+}
+
+/** Where any of the named secrets is in what the relay has seen: each frame, each connection's frames in a row, and all texts. */
+function found(relay, secrets) {
+  const rows = new Map();
+  for (const f of relay.frames) {
+    const key = `${f.way} ${f.connection} ${f.channelId}`;
+    rows.set(key, [...(rows.get(key) ?? [Buffer.from(f.channelId)]), Buffer.from(f.payload ?? [])]);
+  }
+  const places = [...[...rows.values()].map((x) => Buffer.concat(x)), ...relay.texts.map((x) => Buffer.from(x))];
+  return Object.entries(secrets).flatMap(([name, needle]) =>
+    forms(needle).filter(([, form]) => places.some((place) => place.includes(form))).map(([form]) => `${name}: ${form}`));
+}
+
+test('nothing the relay sees says anything of the office, the phones or their keys', async (t) => {
+  const words = { office: 'Marzipan "Ateliér" 7', title: 'Repaint the periwinkle lighthouse', person: 'Quillfeather', later: 'Saffron Observatory', device: 'Tangerine handset' };
+  const office = { ...snapshot(words.office), jobs: [{
+    id: 'job-1', title: words.title, state: 'open', stage: 'working', openedAt: '2026-12-31T12:00:00Z', pieces: [], events: [], by: words.person
+  }] };
+  const w = await world(t, { office });
+  const p = await w.phone(words.device);
+  const pairings = [p.record()];
+  const invitations = [scan(p.qr)];
+  await w.update(words.later);
+  await p.say();
+  // A reconnection, a phone that is removed, and a pairing again.
+  w.relay.hangUp(w.relay.line(p), 1006);
+  await w.recovers(p);
+  assert.equal(p.view().snapshot.jobs[0].title, words.title, 'the phone has the whole office');
+  const [device] = w.store.list();
+  w.store.remove(p.id);
+  await settled();
+  assert.equal(p.view().link, 'removed');
+  await w.pairs(p, words.device);
+  pairings.push(p.record());
+  invitations.push(scan(p.qr));
+
+  const { desktopPublicKey, desktopSecretKey } = w.store.keys().relay;
+  const raw = (x) => Buffer.from(x, 'base64url');
+  const secrets = {
+    ...words,
+    'desktop key': raw(desktopPublicKey), 'desktop secret': raw(desktopSecretKey),
+    ...Object.fromEntries([device, ...w.store.list()].flatMap((d, i) => [
+      [`device ID ${i}`, d.id], [`identity key ${i}`, raw(d.keys.identity)], [`authorization key ${i}`, raw(d.keys.authorize.key)]
+    ])),
+    ...Object.fromEntries(pairings.flatMap((x, i) => [
+      [`pairing ID ${i}`, x.pairingId], [`phone key ${i}`, raw(x.devicePublicKey)], [`phone secret ${i}`, raw(x.deviceSecretKey)]
+    ])),
+    ...Object.fromEntries(invitations.map((x, i) => [`pairing secret ${i}`, Buffer.from(x.pairingSecret)]))
+  };
+  assert.ok(w.relay.frames.length > 20 && w.relay.texts.length > 20);
+  for (const [name, x] of Object.entries(secrets)) assert.ok(x?.length >= 8, name);
+  assert.deepEqual(found(w.relay, secrets), []);
+
+  // The search finds each of them, in each form, in a frame, over two frames and in an address.
+  const line = { way: 'down', channelId: 'pair', connection: 5000 };
+  for (const [name, needle] of Object.entries(secrets)) {
+    for (const [form, bytes] of forms(needle)) {
+      const leak = Buffer.concat([Buffer.from('xy'), Buffer.from(bytes), Buffer.from('z')]);
+      const hits = [
+        { frames: [{ ...line, payload: leak }], texts: [] },
+        { frames: [{ ...line, payload: leak.subarray(0, 6) }, { ...line, payload: leak.subarray(6) }], texts: [] },
+        ...(form === 'plain' || form === 'utf16' ? [] : [{ frames: [], texts: [`https://relay.example/?q=${leak}`] }])
+      ];
+      for (const seen of hits) assert.ok(found(seen, { [name]: needle }).includes(`${name}: ${form}`), `${name} as ${form}`);
+    }
+  }
+  // And when the desktop itself says one on purpose, inside something else.
+  w.relay.frames.push({ ...line, kind: 'data', payload: Buffer.from(Buffer.from(JSON.stringify({ t: 'welcome', office })).toString('base64')) });
+  assert.ok(found(w.relay, words).some((x) => x.startsWith('title: base64')));
+  w.relay.frames.pop();
+  await w.recovers(p);
 });

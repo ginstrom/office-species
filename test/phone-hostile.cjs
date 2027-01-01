@@ -142,7 +142,11 @@ async function world(t, { office = snapshot('Office 0') } = {}) {
   Object.assign(w, desktopEnd(t, {
     clock, fetch: relay.fetch, connectSocket: relay.connectSocket, snapshotFor: () => ({ n: w.n, snapshot: w.office })
   }));
-  w.sessions.onMessage((s, m) => w.heard.push([s.device, m]));
+  w.sessions.onMessage((s, m) => {
+    // A quiet phone asks whether the desktop is still there. The office's alerts answer, as to one it doesn't know.
+    if (m.t === 'opened') s.send({ t: 'open', alert: m.alert });
+    else w.heard.push([s.device, m]);
+  });
   assert.ok((await w.client.register({ relayOrigin: RELAY })).ok);
   await w.client.start();
   await settled();
