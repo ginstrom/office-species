@@ -82,6 +82,9 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 | Large offices: `phone-parts-connection` (2) | 2970 | pass |
 | Large offices: types | 2971 | pass |
 | Large offices: all desktop tests (3,103; 7 skipped) | 2972 | pass |
+| 30 seconds and forged parts: `phone-parts-connection` (26) | 2991 | pass |
+| 30 seconds and forged parts: types | 2992 | pass |
+| Mutations of the 30 seconds, the joiners and the close after a refused part (12) | 2978 to 2985, 2987 to 2990 | 10 make a test fail; 2 change nothing, see below |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
@@ -90,15 +93,23 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 
 - **Done:** `channel.ts` with its tests, the X1 limits, `VIEW_BYTES`. `relayPendingBytes` is 2,097,152, moved forward from native-09. `PHONE_LIMITS.wholeMessageMs` (30,000) is new and isn't in X1's list.
 - **Wired:** both ends split and join, for pairing and sessions, and Noise's length refusal is in. `joinParts` and `say` on the phone; `sendMessage`, `handlePhoneData` and `breakPhoneChannel` on the desktop. `test/phone-parts.cjs` does the same for tests that encrypt by hand.
-- **Wired but not tested yet, and no mutation was run:** the existing tests only cover short messages, and one of two parts that is refused. Still to write:
-  - Repeated, missing, swapped and other-channel parts, at both ends.
-  - 30 seconds at both ends with dribbled parts, in pairing too, and nothing left for the next connection.
-  - The allowance counts a whole message once. The stand-in relay lets a phone send 30 frames a second, so 30 messages in two parts need more than a second.
-  - Mutations: the 30-second limit at each end, the joiner of each connection at each end, the close after a failed part, the remaining-time rule.
+- **Tested at both ends, with no defect found and `src` unchanged:** the 30 seconds, nothing left for the next connection, and parts that are repeated, missing, swapped or from another channel. On the phone each is tested in a session and after the pairing handshake.
+- **Mutations that change nothing**, both on the desktop:
+  - The 30 seconds starting again with every part (2979). A phone's message has two parts at most: a second one that says more follow is already too long, and closes the channel at once. That has its own test.
+  - The timer not stopped when its channel closes (2982). `closePhoneChannel` returns when the channel is closed already, so the old timer does nothing to the next connection.
+- **Forged parts are refused by Noise itself**, by its counter or its key, before the joiner sees them. So there is no check in the joiner to mutate. What the tests hold is the close afterwards: without it, each of them fails (2983, 2988, 2989).
+- Run 2986 isn't counted: that mutation used a name the phone's class already has. 2990 is the same one done right.
+- **Still to write:**
+  - The allowance counts a whole message once, and `fromPhoneBytes`. The stand-in relay lets a phone send 30 frames a second, so 30 messages in two parts need more than a second.
+  - A part that can't be sent, at both ends.
+  - Bytes the phone was still reading when their connection ended.
+  - The handshake gets only the time it had left after a message in parts, with its mutation.
 - **Large offices are tested** in `test/phone-parts-connection.test.cjs`: 700 KB and just over 1,020,000 bytes, through the stand-in relay, with no `left` and in one welcome.
-- **For the tests still to write**, that file already has both ends without a relay. No test uses these helpers yet, so they have never run and may need fixing:
-  - `desktop(t)`: the real relay client and sessions. `d.phone(name).connect()` signs a phone in. `c.say` sends a message, `c.data` one frame, `d.heard` is what was delivered, and `d.failAt = n` makes the nth send from now fail.
+- **For the tests still to write**, that file has both ends without a relay, and the helpers work. `failAt`, `connect({ signIn: false })` and bytes still being read haven't been used yet:
+  - `desktop(t)`: the real relay client and sessions. `d.phone(name).connect()` signs a phone in. `c.say` sends a message, `c.data` one frame, `d.heard` is what was delivered, as `[device, message]`. IDs in messages need 8 characters or more, or the desktop closes the connection. `c.closed()` tells if the desktop closed the connection, and `d.failAt = n` makes the nth send from now fail.
   - `phone(t, { paired })`: the real `PhoneConnection`. `p.connected()` or `p.pair()` gives the desktop's side, `desk.arrives` takes one frame, and `socket.failAt` is as above. For bytes still being read, pass `desk.arrives` an object whose `arrayBuffer()` is a promise the test resolves later.
+  - To connect again after a loss, advance the clock by `PHONE_LIMITS.relayFirstWaitMaxMs` and call `p.connected()` again; the first retry comes after 3 seconds. The helper fails if the phone hasn't asked yet. `p.pair()` can be called again at once.
+  - `PHONE_TIMES` runs a test both in a session and after the pairing handshake. `otherSession()` is a session with some other phone.
   - `padded(message, bytes)` fills valid JSON with spaces. `large` makes the two parts a phone may send, and `THREE_PARTS` is a size for the office.
 - **Seen while reading, not tested:**
   - The desktop takes no message from a phone during pairing: any frame after the handshake closes the connection. So the 30 seconds in pairing only concern the phone.
