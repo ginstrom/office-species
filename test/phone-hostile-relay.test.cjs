@@ -92,6 +92,118 @@ for (const [what, attack, { heard, over }] of FRAMES) {
 
 // ── Two phones ───────────────────────────────────────────────────────────────
 
+// ── What is left of an attack once the relay is honest again ─────────────────
+
+test('the relay opens 2,000 channels nobody has: an honest relay isn\'t flooded with what the desktop owes for them', async (t) => {
+  const w = await world(t);
+  const p = await w.phone();
+  let honest = false;
+  let asked = 0;
+  w.relay.http = (path, _body, good) => {
+    if (!path.includes('/revoke')) return good();
+    if (!honest) return new Promise(() => {});
+    asked++;
+    return good();
+  };
+  for (let i = 0; i < 2_000; i++) w.relay.toDesktop({ channelId: `invented_${i}`, connection: 1_000 + i, kind: 'open' });
+  await settled();
+  honest = true;
+  // The call that hangs runs out after 15 seconds.
+  await w.clock.advance(15_000);
+  for (let i = 0; i < 400; i++) await settled();
+  assert.ok(asked <= 40, `${asked} calls`);
+  await w.recovers(p);
+});
+
+const falseRefusals = [
+  ...[401, 403, 404].map((status) => [`answers its ticket with ${status}`, async (w) => {
+    w.relay.http = (path, body, good) => (path === '/v1/tickets' && body.role === 'desktop' ? answer({}, status) : good());
+    w.relay.desktop.terminate(1006);
+    for (let s = 0; s < 10; s++) await w.clock.advance(1000);
+  }]),
+  ['closes it with 4004', async (w) => { w.relay.desktop.terminate(4004); }]
+];
+for (const [what, attack] of falseRefusals) {
+  test(`the relay refuses the desktop once (it ${what}): the desktop comes back by itself after 5 minutes`, async (t) => {
+    const w = await world(t);
+    const p = await w.phone();
+    await attack(w);
+    await settled();
+    assert.equal(w.client.status(), 'error');
+    assert.deepEqual(w.store.list().map((d) => d.id), [p.id], 'no phone is forgotten');
+    w.relay.honest();
+    for (let s = 0; s < 300 && w.client.status() !== 'connected'; s++) await w.clock.advance(1000);
+    assert.equal(w.client.status(), 'connected');
+    await w.recovers(p);
+  });
+}
+
+// ── An old office for the current one ────────────────────────────────────────
+
+/** How old the view can get while the phone still says "connected": it asks every 90 seconds, and waits 40 at most. */
+const OLDEST_MS = 130_000;
+
+for (const [what, fill] of [['the office is busy', 'x'], ['each update comes in parts', 'x'.repeat(70_000)]]) {
+  test(`the relay keeps the updates and lets the oldest through every 50 seconds, and ${what}`, async (t) => {
+    const w = await world(t);
+    const p = await w.phone();
+    const madeAt = [w.clock.now()];
+    const hoard = held(w, 'down');
+    const perUpdate = fill.length > 1 ? 2 : 1;
+    let over = false;
+    for (let i = 1; i <= 300 && !over; i++) {
+      await w.clock.advance(10_000);
+      // The office was as the phone shows it until the next update was made.
+      const shown = Number(p.view().snapshot.office.name.split(' ')[1]);
+      over = p.view().link !== 'connected';
+      if (!over) assert.ok(w.clock.now() - (madeAt[shown + 1] ?? w.clock.now()) <= OLDEST_MS, `update ${i}, and the view is of ${shown}`);
+      madeAt.push(w.clock.now());
+      await w.update(`Office ${i} ${fill}`);
+      if (i % 5 === 0) for (const frame of hoard.splice(0, perUpdate)) w.relay.toPhone(frame);
+      await settled();
+    }
+    assert.ok(over, 'the phone noticed');
+    assert.ok(w.clock.now() - p.view().lastContact <= OLDEST_MS + 10_000);
+    assert.notEqual(p.view().link, 'connected');
+    assert.ok(p.view().lastContact <= madeAt[1], 'and says when it last knew: no update was let through as news');
+    await w.recovers(p);
+  });
+}
+
+test('only the answer to its latest question shows the phone that the desktop is there', async (t) => {
+  const w = await world(t);
+  const p = await w.phone();
+  const from = p.view().lastContact;
+  const late = held(w, 'down');
+  await w.clock.advance(90_000);
+  assert.equal(late.length, 1);
+  await w.clock.advance(9_000);
+  w.relay.toPhone(late.shift());
+  await settled();
+  assert.equal(p.view().lastContact, from + 90_000, 'it was there when it was asked, and nothing says it still is');
+  // The next question is 90 seconds after the last, and not after its answer.
+  await w.clock.advance(81_000);
+  assert.equal(late.length, 1);
+  await w.clock.advance(10_000);
+  assert.deepEqual(p.shows(), ['desktop-unavailable', 'Office 0']);
+  assert.equal(p.view().lastContact, from + 90_000);
+  await w.recovers(p);
+});
+
+test('a phone that stays open all day asks all day, and uses less than two thirds of its 3,500 frames', async (t) => {
+  const w = await world(t);
+  const p = await w.phone();
+  const line = w.relay.line(p);
+  const before = w.relay.frames.length;
+  for (let i = 1; i <= 200; i++) {
+    await w.clock.advance((24 * 60 * MINUTE) / 200);
+    await w.update(`Office ${i}`);
+  }
+  const used = w.relay.frames.slice(before).filter((f) => isData(f) && f.channelId === line.channelId).length;
+  assert.deepEqual(p.shows(), ['connected', 'Office 200']);
+  assert.ok(used > 1_900 && used <= 3_500 * 2 / 3, `${used} frames`);
+});
+
 test('the relay gives each of two phones what is meant for the other, in running sessions', async (t) => {
   const w = await world(t);
   const [p, q] = [await w.phone('P'), await w.phone('Q')];
