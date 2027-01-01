@@ -24,7 +24,7 @@
 | [native-10](10-pairing-with-keys.md) | Hardware keys are pinned at pairing and checked on every connection | 08 | in progress |
 | [native-11](11-desktop-settings.md) | The desktop shows native phones and hides what isn't ready | 10 | planned |
 | [native-12](12-app-foundation.md) | A real app with storage, keys, languages, tests and CI | 07 (item 4 needs 10) | in progress |
-| [native-13](13-pairing-screens.md) | Scan, compare digits, connected | 10, 12 | planned |
+| [native-13](13-pairing-screens.md) | Scan, compare digits, connected | 10, 12 | in progress |
 | [native-14](14-office-screens.md) | The office on the phone, read-only | 12 | in progress |
 | [native-15](15-demo-office.md) | A demo without a computer | 14 | planned |
 | [native-16](16-hostile-relay.md) | Attacks by the relay, as tests | 09, 10 | planned |
