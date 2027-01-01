@@ -186,6 +186,33 @@ test('cancelling while the new pairing is being saved ends with whichever was sa
   }
 });
 
+for (const [what, had] of [['another pairing', true], ['nothing', false]]) {
+  test(`a code scanned while a pairing that replaces ${what} is being saved still asks when the save ends, by the name that is saved now`, async (t) => {
+    const p = await paired(t, { paired: had });
+    const { save } = p.storage;
+    let end;
+    p.storage.save = (next) => new Promise((resolve) => { end = () => save(next).then(resolve); });
+    await replace(p);
+    p.storage.save = save;
+    // Scanned only: nobody has confirmed it.
+    const { confirmConnect } = p.connection;
+    p.connection.confirmConnect = () => {};
+    await assert.rejects(p.pair());
+    await end();
+    await settled();
+    assert.deepEqual(p.view().pairing, { step: 'confirm-replace', currentName: 'Phone' });
+    const { pairingId } = p.storage.pairing();
+    await p.connected();
+    assert.equal(p.view().pairing.step, 'confirm-replace');
+    delete p.connection.confirmConnect;
+    assert.equal(p.connection.confirmConnect, confirmConnect);
+    p.connection.confirmConnect();
+    await settled();
+    assert.equal(p.view().pairing.step, 'connecting', 'the code still works');
+    assert.equal(p.storage.pairing().pairingId, pairingId);
+  });
+}
+
 test('the keys of a removed phone go only after its record', async (t) => {
   const p = await paired(t);
   const { forget } = p.storage;

@@ -739,12 +739,14 @@ export class PhoneConnection {
       this.pairingActive = false;
       this.drop();
     }
+    // A code scanned meanwhile still asks, and would now replace this pairing.
+    const scanned = this.stagedInvitation ? { step: 'confirm-replace' as const, currentName: pairing.name } : null;
     this.set({
       device: pairing.deviceId,
       name: pairing.name,
       mode: pairing.mode,
       storage: 'ok',
-      ...(another ? {} : { pairing: null }),
+      ...(another ? {} : { pairing: scanned }),
       link: 'connecting',
       snapshot: null,
       can: [],
