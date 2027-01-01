@@ -5,13 +5,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType }
 import { Linking, Platform, StatusBar, View } from 'react-native';
 import { initialWindowMetrics, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { readInvitation, type RelayTag } from '../src/shared/phone/relayProtocol';
+import { DemoPages } from './src/demo/DemoPages';
 import { steady, type Live } from './src/follow';
 import { OfficeContext, useOffice } from './src/office';
 import { Notice } from './src/parts/Page';
 import { palettes, sizes, useColors } from './src/parts/theme';
 import { useWords, Words } from './src/parts/words';
 import { OfficePages } from './src/screens/OfficePages';
-import { ScanContext } from './src/screens/PairAgain';
+import { DemoContext, ScanContext } from './src/screens/PairAgain';
 import { PairingPage } from './src/screens/Pairing';
 import { Scanner } from './src/screens/Scanner';
 import { Button, Sheet } from './src/screens/Sheet';
@@ -53,6 +54,9 @@ function Around({ office, tag, Entry, source }: AppProps & { source: ReturnType<
   }));
   const [over, setOver] = useState<Over>(null);
   const close = useCallback(() => setOver(null), []);
+  const [demo, setDemo] = useState(false);
+  const openDemo = useCallback(() => setDemo(true), []);
+  const leaveDemo = useCallback(() => setDemo(false), []);
 
   const asking = useRef(false);
   const scan = useCallback(async () => {
@@ -86,6 +90,7 @@ function Around({ office, tag, Entry, source }: AppProps & { source: ReturnType<
 
   if (storage === 'unreadable') return <Sheet title={t('phone.app.pairing.lockedTitle')}><Words>{t('phone.app.pairing.locked')}</Words></Sheet>;
   if (!ready) return <Sheet title="Office Species"><Words>{t('phone.app.pairing.opening')}</Words></Sheet>;
+  if (demo) return <DemoPages leave={leaveDemo} />;
   if (over?.page === 'scanner') return <Scanner read={read} cancel={close} broken={() => setOver({ page: 'camera-broken' })}>{entry}</Scanner>;
   if (over) {
     const code = over.page === 'code';
@@ -110,7 +115,7 @@ function Around({ office, tag, Entry, source }: AppProps & { source: ReturnType<
       );
     }
     return (
-      <ScanContext.Provider value={() => void scan()}>
+      <DemoContext.Provider value={openDemo}><ScanContext.Provider value={() => void scan()}>
         <View style={{ flex: 1 }}>
           <View style={{ flex: 1 }}>
             <NavigationContainer><OfficePages source={source} forget={() => office.forget()} /></NavigationContainer>
@@ -118,7 +123,7 @@ function Around({ office, tag, Entry, source }: AppProps & { source: ReturnType<
           {link === 'refused' && <Bar text={t('phone.app.pairing.scan')} press={() => void scan()} />}
           {link === 'replaced' && <Bar text={t('phone.link.openHere')} press={() => office.front(true)} />}
         </View>
-      </ScanContext.Provider>
+      </ScanContext.Provider></DemoContext.Provider>
     );
   }
   const removed = link === 'removed';
@@ -135,6 +140,7 @@ function Around({ office, tag, Entry, source }: AppProps & { source: ReturnType<
       <Words>{t('phone.app.pairing.how')}</Words>
       <Button main text={t('phone.app.pairing.scan')} press={() => void scan()} />
       {entry}
+      <Button text={t('phone.app.demo.open')} press={openDemo} />
       {!removed && <Words kind="quiet" copy>{t('phone.app.pairing.getApp', { address: DOWNLOAD })}</Words>}
     </Sheet>
   );

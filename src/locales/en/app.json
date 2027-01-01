@@ -26,6 +26,11 @@
       "agent": "Agent",
       "said": "Written by an agent: {{text}}",
       "asked": "Asked at {{time}}",
+      "demo": {
+        "open": "Look at a made-up office",
+        "about": "Demo: this office is made up",
+        "leave": "Leave the demo"
+      },
       "left": {
         "questions": "More questions waiting that are not shown here: {{count}}. Read them on your computer.",
         "question": "This question is not shown here because too many are waiting, or it was answered. Look on your computer."
