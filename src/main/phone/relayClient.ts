@@ -96,6 +96,7 @@ export interface RelayClient {
     pwaOrigin: string;
   }): Promise<{ ok: true; config: PhoneRelayConfig } | { ok: false; error: RelayClientError }>;
   start(): Promise<void>;
+  /** Serves nobody any more when it returns its promise. With `removed`, the phones' goodbyes can take up to 5 s after that. */
   stop(why?: ByeWhy): Promise<void>;
   tick(): void;
   reconnectNow(): void;
@@ -482,7 +483,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     if (!last) return;
     for (let waited = 0; waited < FAREWELL_MS; waited += PACE_MS) {
       trimHanded();
-      if (socket !== ws || (!handed.includes(last) && !waiting.includes(last))) return;
+      if (socket !== ws || ws?.readyState !== WS_OPEN || (!handed.includes(last) && !waiting.includes(last))) return;
       await new Promise<void>((resolve) => { scheduleTimer(resolve, PACE_MS); });
     }
   }
@@ -1444,7 +1445,11 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       clearActiveInvitation();
       if (why) sessions.end(why);
       closeAllChannels(false);
-      forceCloseSocket(sendAllWaiting());
+      const ws = socket;
+      // At the pace, or the relay could cut all phones off first. One that misses this keeps a pairing that is no good,
+      // where one that misses another `bye` only connects again.
+      const farewell = why === 'removed' && ws !== null;
+      if (!farewell) forceCloseSocket(sendAllWaiting());
       detachStore?.();
       detachStore = null;
       for (const pairing of [...unfinished]) {
@@ -1452,6 +1457,12 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         failPairing(pairing);
       }
       emitStatus('off');
+      if (!farewell) return;
+      await untilSent(() => true);
+      // Stopped for another reason or started again meanwhile.
+      if (socket !== ws) return;
+      sendAllWaiting();
+      forceCloseSocket(true);
     },
 
     tick() {

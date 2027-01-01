@@ -224,3 +224,100 @@ for (const why of ['sleep', 'quit']) {
     assert.equal(d.sent.length, sent);
   });
 }
+
+/** Stops with each phone told that it is removed. `done` is when the socket was closed, and after how many frames. */
+function resets(d) {
+  const r = { done: null, over: false };
+  d.ws.close = () => { r.done = { at: d.clock.now(), sent: d.sent.length }; };
+  d.ws.terminate = () => assert.fail('what the socket still has would be lost');
+  r.stopped = d.client.stop('removed').then(() => { r.over = true; });
+  return r;
+}
+
+test('at a full reset with much waiting, every phone hears that it is removed, within the relay\'s 240 frames a second', async (t) => {
+  const { d, all } = await signedIn(t);
+  const windows = [];
+  let before = d.sent.length;
+  const step = async () => {
+    await d.clock.advance(WINDOW_MS);
+    windows.push(d.sent.length - before);
+    before = d.sent.length;
+  };
+  // 20 MB within a second. Half of it still waits at the end, which is the most that five phones may have: two offices each.
+  for (let n = 1; n <= 4; n++) {
+    if (n === 4) await step();
+    for (const c of all) d.sessionOf(c).send(renamed(n, office()));
+    if (n < 4) await step();
+  }
+  assert.equal(d.sessions.list().length, 5);
+  const from = d.clock.now();
+  const r = resets(d);
+  // Nothing is served any more, though the goodbyes still wait.
+  assert.deepEqual([d.client.status(), d.sessions.list().length], ['off', 0]);
+  const heard = d.heard.length;
+  for (const c of all) c.say({ t: 'front', visible: true });
+  assert.equal(d.heard.length, heard);
+  for (let i = 0; i < 15; i++) await step();
+
+  for (const c of all) {
+    assert.equal(c.messages().at(-1).why, 'removed');
+    assert.equal(c.kinds().at(-1), 'close');
+  }
+  const seconds = windows.map((_, i) => windows.slice(i, i + 6).reduce((sum, n) => sum + n, 0));
+  assert.ok(Math.max(...seconds) < 240, `in a second: ${seconds}`);
+  assert.deepEqual([r.over, r.done.sent], [true, d.sent.length]);
+  assert.ok(r.done.at - from <= 2_000, `took ${r.done.at - from} ms`);
+  assert.equal(d.clock.running(), 0);
+});
+
+test('a full reset waits for the goodbyes that the socket still has, but for 5 s at most', async (t) => {
+  for (const sends of [true, false]) {
+    const { d, all } = await signedIn(t, 2);
+    d.ws.bufferedAmount = MB;
+    const from = d.clock.now();
+    const r = resets(d);
+    for (const c of all) assert.equal(c.messages().at(-1).why, 'removed');
+    for (let ms = 0; ms < 4_800; ms += WINDOW_MS) await d.clock.advance(WINDOW_MS);
+    assert.deepEqual([r.over, r.done], [false, null]);
+    if (sends) d.ws.bufferedAmount = 0;
+    await d.clock.advance(WINDOW_MS);
+    assert.deepEqual([r.over, r.done.at - from], [true, 5_000]);
+  }
+});
+
+test('a full reset waits no longer for goodbyes once the relay is gone', async (t) => {
+  const { d } = await signedIn(t, 1);
+  d.ws.bufferedAmount = MB;
+  const r = resets(d);
+  await d.clock.advance(WINDOW_MS);
+  assert.equal(r.over, false);
+  d.ws.readyState = 3;
+  await d.clock.advance(WINDOW_MS);
+  assert.equal(r.over, true);
+});
+
+test('quitting during a full reset sends the goodbyes that still wait at once', async (t) => {
+  const { d, all: [busy] } = await signedIn(t, 1);
+  for (let n = 1; n <= 4; n++) d.sessionOf(busy).send(renamed(n, office()));
+  const r = resets(d);
+  assert.equal(busy.closed(), false);
+  await d.client.stop('quit');
+  assert.equal(busy.messages().at(-1).why, 'removed');
+  const { done } = r;
+  assert.equal(done.sent, d.sent.length);
+  await drain(d);
+  assert.deepEqual([r.over, r.done], [true, done]);
+});
+
+test('turning on again during a full reset leaves the new connection alone', async (t) => {
+  const { d, all: [busy] } = await signedIn(t, 1);
+  for (let n = 1; n <= 4; n++) d.sessionOf(busy).send(renamed(n, office()));
+  d.ws.close = () => assert.fail('the new connection was closed');
+  const stopped = d.client.stop('removed');
+  await d.client.start();
+  d.ws.emit('open');
+  await drain(d);
+  await stopped;
+  assert.equal(d.client.status(), 'connected');
+  d.ws.close = () => {};
+});
