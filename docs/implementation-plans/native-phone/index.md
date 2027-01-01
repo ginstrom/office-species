@@ -1,107 +1,209 @@
 # Native phone apps: implementation plan
 
-- **Design:** [phone-relay.md](../../designs/phone-relay.md). Its section 17 has all seven phases. Only phase 1 is planned here, because its results can change the rest.
+- **Design:** [phone-relay.md](../../designs/phone-relay.md). Its section 17 has all seven phases.
 - **Branch:** `native-phone`, from `phone-relay-main`. Neither is merged to `main` before a native client exists: the relay branch has already removed the old phone access.
 - **Earlier plan:** [phone-relay](../phone-relay/index.md), whose relay and desktop steps are still in use.
 
-## Phase 1: feasibility
+| Phase | Status |
+|---|---|
+| 1. Feasibility | done, accepted on 1 January 2027: [results](phase-1.md) |
+| **2. Pairing and read-only view** | **planned below, not started** |
+| 3 to 7 | planned one at a time, after the gate before them |
 
-| ID | Question | Status |
-| --- | --- | --- |
-| native-01 | Can existing libraries replace our Noise code? | done on the desktop |
-| native-02 | Does the same code run in React Native, fast enough on a real phone? | done |
-| native-03 | Can the phone's hardware sign the session and each approval, and can the desktop check it? | done, apart from the checks listed as not tested |
-| native-04 | Can a Cloudflare Worker send through Apple and Google within the free plan? | done. Cold starts come close to the CPU limit |
-| native-05 | Does the relay sleep and stay in the free quota with real phones? | in progress |
-| native-06 | Will Apple accept an app with a demo mode? | the question to Apple is to be sent |
+## Phase 2: pairing and the read-only view
 
-**Gate:** the maintainer accepts the results, or the design changes.
+**Result:** someone opens the app, scans the code on their computer, compares six digits and sees their office. The app can't change anything yet.
 
-### native-01: Noise on existing libraries
+**Gate:** four of five new users see their office over mobile data within a minute of opening the installed app. A hostile relay reads and changes nothing.
 
-- `src/shared/phone/noise.ts` keeps its interface. The handshake is `salty-crypto` 1.0.0-rc.4, and the primitives are `@noble`.
-- **Published vectors:** `IKpsk1` and `KK` match byte for byte, and a change to any handshake byte is refused (5 tests).
-- **Old and new code together:** 240 pairings and reconnects, each side in turn, with messages up to 200 KB. Run once from a scratch script. A kept test covers messages up to the relay's 262,144 bytes.
-- **The rest:** the 20 other test files that touch the phone's pairing, relay or sessions pass (750 tests), as do the typecheck, both builds and the license check. 
-- **What the wrapper adds,** because `salty-crypto` leaves it to the caller: key lengths, whose turn it is, one kind of error, wiping of keys, and a limit of 2^31 - 1 messages. Its counter leaves the standard's sequence after that.
-- **Open:** Noise limits a message to 65,535 bytes, and the relay allows 262,144. The code before this did too. Split larger messages in phase 2, while the wire format can still change.
-  - **Why it can't wait longer:** ordinary offices already exceed one relay frame. The relay session measured 10 agents with 100 finished jobs: 182 KB at one piece per job, 330 KB at three and 699 KB at eight.
-  - **Until then,** the desktop leaves out the oldest finished jobs and sends how many as `office.left`. The apps should show it. Approvals are never left out, so about 16 of the largest would still not fit.
-  - **Cost:** each part counts toward the relay's daily frame limits.
+| Step | Outcome | Needs | Status |
+|---|---|---|---|
+| [native-07](07-shared-client.md) | One copy of the phone's logic, used by both apps | none | planned |
+| [native-08](08-parts-and-versions.md) | Offices up to 1 MB arrive whole, and old versions say so | 07 | planned |
+| [native-09](09-relay-for-native.md) | The relay accepts native apps | 08 | planned |
+| [native-10](10-pairing-with-keys.md) | Hardware keys are pinned at pairing and checked on every connection | 08 | planned |
+| [native-11](11-desktop-settings.md) | The desktop shows native phones and hides what isn't ready | 10 | planned |
+| [native-12](12-app-foundation.md) | A real app with storage, keys, languages, tests and CI | 07 (item 4 needs 10) | planned |
+| [native-13](13-pairing-screens.md) | Scan, compare digits, connected | 10, 12 | planned |
+| [native-14](14-office-screens.md) | The office on the phone, read-only | 12 | planned |
+| [native-15](15-demo-office.md) | A demo without a computer | 14 | planned |
+| [native-16](16-hostile-relay.md) | Attacks by the relay, as tests | 09, 10 | planned |
+| [native-17](17-real-phones.md) | Results from the iPhone and the Pixel | 09, 11, 13 to 16 | planned |
+| [native-18](18-remove-web-app.md) | The web app is gone | 17 | planned |
+| [native-19](19-gate.md) | Five new users and a decision | 17, 18 | planned |
 
-### native-02 and native-03: the test app
+**Order**
 
-`mobile/` holds a test app and `mobile/phase1/desk.cjs`, a stand-in for the desktop that uses the desktop's own `noise.ts` and Node's crypto.
+1. native-07, then native-08.
+2. **At the same time:** native-09 and native-10 on the connection, native-12 on the app.
+3. **At the same time:** native-11, native-13, native-14 and native-16. Then native-15.
+4. native-17, native-18, native-19.
 
-1. `cd mobile && npm install --ignore-scripts && npm run prebuild`
-2. `cd android && ./gradlew :app:assembleRelease`, then install the APK. It needs JDK 17.
-3. `npm run desk`, and `adb reverse tcp:8799 tcp:8799`.
-4. Open the app. It pairs, reconnects and signs by itself. "Sign with biometrics" needs a person, every time.
+native-09 and native-10 both touch `limits.ts` and the stand-in relay's tests, so merge native-09 first.
 
-**Found while building:** on Android `@sbaiahmed1/react-native-biometrics` 1.0.1 says "hardware" for every key without asking the system. `mobile/modules/key-level` reads the real answer.
+## What this plan needs from the maintainer
 
-**Results on an Android 15 emulator, release build.** Its keys are in software and the Mac was heavily loaded, so this shows behavior, not hardware protection or speed.
+Nothing here blocks native-07 to native-16, apart from the staging deploy in native-09.
 
-| Check | Result |
-| --- | --- |
-| Pair, reconnect, send 200 KB both ways | works |
-| Identity key signs the session without a prompt, and Node accepts it | yes |
-| Two approvals in a row | a prompt for each, and nothing signed before the touch |
-| Approval signature checked against another command or session | refused |
-| Cancel, or a finger that isn't enrolled | nothing signed |
-| Approval key after a new fingerprint is enrolled | no prompt, "Key permanently invalidated"; `isKeyValid` says false |
+1. **Staging:** permission to deploy the changed relay in native-09, and again in native-17 if it changes. Apps and desktops from before the change may not connect afterwards. Only test registrations are there.
+2. **The phones:** permission to install the staging app on the iPhone and the Pixel, and about an hour for native-17. Face ID and the camera need a person.
+3. **The name and ID of the app:** "Office Species", `com.officespecies.phone`. The ID can't change after the first upload to a store, which is in phase 3.
+4. **Five new users** for native-19. They can use the maintainer's phones and computer, so no store is needed yet.
+5. **Pushing the branch** and a draft pull request onto the relay's branch. CI on Linux only runs after that.
 
-- **For the app:** call `isKeyValid` before an approval. When it says false, the phone has to be paired again before it can approve.
-- **For the app:** sign with the identity key through `sign`, never `signWithOptions`. In the iPhone simulator the second one asks for the passcode even for a key that needs no prompt.
+## Decisions made in this plan
 
-**Results on a Pixel 8, Android 17, release build**
+| Decision | Why | To undo it |
+|---|---|---|
+| Messages are split and not compressed | The relay sees sizes, and agents write part of the content. Compression could then leak some of it | Add compression before splitting, with a new version |
+| At most 1 MiB for one view | The largest office measured was 699 KB. More would strain the relay's limits | One number in `limits.ts` |
+| A phone states its version openly, and never changes it on the relay's word | Otherwise the relay could force an old version | The design requires this |
+| New hardware keys for every pairing | A failed or hostile pairing can't harm the one that works | Names of the keys in native-12 |
+| The authorization key is made at pairing, although it is first used in phase 5 | Otherwise every tester would have to pair again | Leave it out of `keys` |
+| Instructions are hidden until phase 5, as approvals are | The design wants the desktop's fixes first | `REMOTE_INSTRUCTIONS` |
+| The web page stays in the repository until the native app works, but can't pair after native-10 | It would need its own keys to pair. Its screens are the model for the new ones | Git history |
+| One computer for each phone, as now | It keeps the first version simple | The pairing ID already allows more |
+| No notifications in phase 2 | The app shouldn't ask for a permission it doesn't use | Phase 3 |
 
-| Check | Result |
-| --- | --- |
-| Where the keys are | both in StrongBox |
-| Approval prompt | enforced by the hardware, biometrics only, ends when a fingerprint is added |
-| Pairing, both ends on the phone | 163 ms, the first 170 ms |
-| Reconnecting, both ends on the phone | 159 ms |
-| Encrypt and decrypt 200 KB | 66 ms |
-| Two approvals with a real fingerprint, in separate sessions | both signed, and Node accepts them |
-| Cancel | nothing signed, `USER_CANCELLED` |
+## Contracts between steps
 
-**Results on an iPhone 16e, iOS 27.2.1, release build**
+Each task file repeats the contracts it needs, word for word. Change them here and there together.
 
-| Check | Result |
-| --- | --- |
-| Where the keys are | both in the Secure Enclave |
-| Session signed without a prompt | yes, and Node accepts it |
-| Pairing, both ends on the phone | 96 ms, the first 91 ms |
-| Reconnecting, both ends on the phone | 93 ms |
-| Encrypt and decrypt 200 KB | 72 ms |
-| Two approvals with Face ID | a Face ID check for each, both signed, and Node accepts them |
+**X1: opening and parts** (`src/shared/phone/channel.ts`, new; no I/O)
 
-**iPhone 17 simulator, iOS 27.2:** pairs, reconnects and signs the session without a prompt. Its keys are in software.
+```ts
+export interface VersionStatement { use: number; min: number; max: number } // each 1 to 255
+/** 'O', 'S', use, min, max: in the clear, before the handshake message. */
+export const OPENING_BYTES = 5;
+export function writeOpening(v: VersionStatement, handshake?: Uint8Array): Uint8Array;
+export function readOpening(bytes: Uint8Array): { versions: VersionStatement; handshake: Uint8Array } | null;
+/** Noise's 65,535 bytes, less its tag and the marker. */
+export const PART_BYTES = 65_518;
+/** Each part is a marker byte (1: more follow, 0: the last) and up to PART_BYTES. */
+export function splitMessage(plaintext: Uint8Array): Uint8Array[];
+/** push returns the whole message after its last part, else null. It throws on a bad marker, an empty part that isn't the last, or more than maxBytes in all. */
+export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8Array | null };
+```
 
-- **For the app:** create the keys once, with `failIfExists`. The test app makes new ones at each start. When it started twice at the same moment, each copy replaced the other's keys and one session was rightly refused.
-- **Not tested on real hardware:** Cancel on the iPhone, and a new face or fingerprint on either phone. Both work on the Android emulator.
+- Both handshake messages have an opening. Every later message, pairing's included, is split. Each part is encrypted on its own and is one relay frame. The parts of one message are never mixed with another's.
+- `use` is the version in the Noise prologue. A phone takes it from the QR code, and later from its pairing record. Only an authenticated message may change the record.
+- A desktop that can't speak `use` answers with an opening alone and closes. Neither end does anything else on the strength of an opening: it only picks which "update" text is shown.
+- Versions from now on: `RELAY_PROTOCOL_VERSION` 2 (lowest 2), `PHONE_PROTOCOL` 6 (lowest 6).
+- Limits: `relayFrameBytes` 65,608, `officeMessageBytes` 1,048,576 (office to phone, whole), `fromPhoneBytes` 65,536 (phone to office, whole).
 
-### native-04: push gateway
+**X2: the QR code** (`src/shared/phone/relayProtocol.ts`)
 
-- Signing and sealing with `jose`, measured in Node on a Mac: 0.2 ms to seal a push handle, 0.1 ms to open one, 0.1 ms for Apple's token and 1.4 ms for Google's. The free plan allows 10 ms.
-- **A deployed Worker reaches both services.** With throwaway keys, Apple answered 403 `InvalidProviderToken` and Google 400 `invalid_grant`. The test is in `mobile/phase1/push`.
-- **CPU on the deployed Worker,** 10 requests each, Cloudflare's own numbers: Apple 1 to 13 ms, Google 2 to 10 ms, all successful. Cold starts are the slow ones, and are close to the free plan's 10 ms.
-- **For the gateway:** keep Apple's and Google's tokens in memory until they run out. Don't sign one for each notification.
-- **Real notifications** from the deployed Worker reached the iPhone (Apple's sandbox) and the Pixel, each unlocked and locked. No Expo push service.
+`OS2|<tag>|<routeId>|<pairingTicket>|<desktopPublicKey>|<pairingSecret>|<lang>`
 
-### native-05: relay on staging
+```ts
+export type RelayTag = 'p' | 's' | 'd'; // production, staging, a development relay
+export function writeInvitation(i: { tag: RelayTag; routeId: string; pairingTicket: string; desktopPublicKey: string; pairingSecret: Uint8Array; lang: string }): string;
+export function readInvitation(text: string, tag: RelayTag):
+  | { ok: true; value: RelayInvitation }
+  | { ok: false; why: 'not-ours' | 'newer' | 'older' | 'other-relay' | 'broken' };
+```
 
-- `office-species-relay-staging` is deployed at `relay-staging.officespecies.com`.
-- **Reconnect test:** 5 desktops with 2 phones each, all dropped at once. All 15 came back, the last after 5.2 s, and the limits held.
-- **Idle cost: next to nothing.** `mobile/phase1/idle.cjs` kept one desktop and two phones connected for 5 h 36 min, with one message an hour. Cloudflare's totals for that whole UTC day, with the reconnect test included, were 0.545 GB-s, 273 Durable Object requests and 172 rows written. An object awake all that time would have used about 2,600 GB-s, so the relay does sleep. The free plan allows 13,000 GB-s a day.
-- **It wakes quickly.** After an hour's quiet, a message went to the desktop and back in 63 to 93 ms (six times).
-- **Connections do drop.** Four times in those hours one or more sockets closed without warning (1006). All came back in about 5 s, which is the script's own wait. The cause is unknown: it could be the Wi-Fi, the provider or Cloudflare. The app has to treat this as normal and reconnect quietly.
-- **Errors in the dashboard** are all disconnected clients. No exceptions, no CPU or memory limits reached.
-- **Strangers' requests:** 390 of the Worker's 541 requests got a 404. They are probably scanners, which wasn't checked. They count towards the free plan's 100,000 requests a day.
-- **Open:** what a phone in use costs, whether `bufferedAmount` exists on Cloudflare, and whether a socket whose client never answers Close is dropped.
+- It is plain text with no scheme, so a phone's camera app offers nothing to open. The number after `OS` is the relay protocol version.
+- The relay's address is never in the code. Each app build has its own, and the tag only explains a mismatch.
+- The field checks (`ROUTE_ID_RE`, `TICKET_RE`, 32-byte keys, a secret that isn't all zeros, `LANG_RE`) stay as they are.
 
-## What the relay branch hands to phase 2
+**X3: the phone's hardware keys** (`src/shared/phone/phoneKeys.ts`, new; no I/O)
+
+```ts
+export type KeyLevel = 'strongbox' | 'secure-enclave' | 'trusted-environment' | 'software';
+export interface PhoneKeySet { identity: string; level: KeyLevel; authorize?: { key: string; level: KeyLevel } } // keys: SPKI DER, base64url
+/** The phone's first message after the pairing handshake. */
+export type KeysMessage = { t: 'keys' } & PhoneKeySet & { sig: string }; // ECDSA P-256 with SHA-256, DER, base64url
+export function readKeysMessage(v: unknown): KeysMessage | null;
+/** `office-species-<purpose>-v1\n`, the 64-byte handshake hash, `\n`, the text. */
+export function statement(purpose: 'pair' | 'identity', handshakeHash: Uint8Array, text: string): Uint8Array;
+export function keysText(k: PhoneKeySet): string; // identity, level, authorize key or '-', authorize level or '-', joined by \n
+export type PhoneMode = 'full' | 'limited' | 'view-only';
+export function modeOf(k: PhoneKeySet): PhoneMode;
+```
+
+- **Pairing:** the identity key signs `statement('pair', hash, keysText(keys))`.
+- **Every connection:** `auth.sig` is the identity key's signature of `statement('identity', hash, signedText({ office, run, nonce, device }))`. It replaces the BLAKE2b proof. `signedText` loses `origin`, and its first line becomes `office-species-phone-2`.
+- **Mode:** `view-only` when the identity key is in software. `limited` (may pause and stop, from phase 4) when there is no authorization key in hardware. Otherwise `full`.
+- The authorization key is pinned at pairing without a prompt. Its first signature, in phase 5, is its first proof.
+
+**X4: the phone client's ports** (`src/shared/phoneClient/`)
+
+```ts
+export interface PhoneKeysPort {
+  /** Makes the keys once for this pairing and never replaces any. */
+  create(pairingId: string): Promise<PhoneKeySet>;
+  signIdentity(pairingId: string, data: Uint8Array): Promise<Uint8Array>; // DER
+  remove(pairingId: string): Promise<void>;
+}
+export interface SavedPairing {
+  schemaVersion: 3; pairingId: string; routeId: string; relayOrigin: string; protocolVersion: number;
+  desktopPublicKey: string; deviceId: string; channelId: string; devicePublicKey: string; deviceSecretKey: string;
+  renewalToken: string; channelTicket?: string; channelTicketExpiresAt?: number; pairedAt: number; name: string; mode: PhoneMode;
+}
+export interface ConnectionDeps {
+  socket(url: string, protocols: string[]): SocketLike; fetch: typeof fetch; clock: Clock;
+  storage: PhoneStorage; keys: PhoneKeysPort; relayOrigin: string; tag: RelayTag; kind: PhoneKind;
+  defaultLang?: string; random?: () => number; isOnline?: () => boolean;
+}
+```
+
+- `pairingId` is 16 random bytes in base64url, made by the phone for each attempt. Every `PhoneStorage` method that took a `deviceId` takes the `pairingId`: a hostile second computer could repeat a device ID.
+- `PhoneView` gains `mode: PhoneMode | null` and `update: 'app' | 'computer' | null`.
+
+**X5: what the desktop keeps and shows** (`src/main/phone/devices.ts`, `src/shared/phoneDesk.ts`)
+
+```ts
+interface PhoneDevice { /* as now, and */ keys: PhoneKeySet }
+interface PhoneRelayConfig { version: 3; /* as now, without pwaOrigin */ }
+beginCandidate(phone: { publicKey: string; kind: PhoneKind; verificationCode: string; keys: PhoneKeySet }): { request: string; check: string } | null;
+interface PhoneRow { /* as now, and */ mode: PhoneMode }
+interface PhoneState { /* as now, and */ remoteInstructions?: true; oldApp?: true }
+```
+
+- A file with a version 2 registration is treated like one from 0.1.x: its phones and keys are dropped, and a reset is owed to the relay.
+- `REMOTE_INSTRUCTIONS` (`src/main/phone/remoteInstructions.ts`) is `false` and works like `REMOTE_APPROVALS`: nothing can be granted, and a grant on file isn't shown to anything that asks.
+
+**X6: what the app's screens read** (`mobile/src/office.ts`)
+
+```ts
+export interface OfficeSource { view(): PhoneView; subscribe(cb: () => void): () => void }
+export interface LiveOffice extends OfficeSource {
+  stageInvitation(i: RelayInvitation | null, error?: string | null): void;
+  confirmConnect(): void; cancelPairing(): void; front(visible: boolean): void; forget(): Promise<void>;
+}
+```
+
+`PhoneConnection` is a `LiveOffice`. The demo office is an `OfficeSource`. Screens take an `OfficeSource` and don't know which one it is.
+
+## Where the design's requirements are
+
+| Requirement | Step |
+|---|---|
+| Plain QR code, two minutes, single use (7) | 10, 13 |
+| Both public keys pinned and covered by the code (6, 7) | 10 |
+| Identity signature on every connection (6) | 10, 12 |
+| Session key and last view protected on the phone (6, 10) | 12 |
+| Versions stated outside the encryption (7) | 08, 11, 13 |
+| No Origin rule (7) | 09 |
+| Removal, and the other phones go on (7) | 10, 17 |
+| Reduced modes (6) | 10, 11, 17 |
+| Demo mode (3, 17) | 15 |
+| Untrusted text (12) | 14 |
+| No `expo-updates`, no Expo services (10, 13) | 12 |
+| Hostile relay (18) | 08, 16 |
+| Real phones, sleep, networks, reinstalled app (18) | 17 |
+| macOS and Linux, English and Japanese (17) | 12, 19 |
+
+Left for later: alerts (3), pause and stop (4), instructions and the desktop fixes of section 9 (5), approvals (6), stores, guides and the previous app version with a new desktop (7).
+
+## Done when
+
+- Every step is done, its record is filled in and the gate is passed.
+- The list of what wasn't tested is in this file.
+- The maintainer accepts the results. Then phase 3 is planned.
+
+## What the relay branch handed over
 
 From the relay's final reviews (`phone-relay-main` at 7d20c8b). The phone app has to:
 
@@ -111,3 +213,5 @@ From the relay's final reviews (`phone-relay-main` at 7d20c8b). The phone app ha
 - **Stay within the limits:** 30 messages at once, then 2 a second, with stops counted separately, and 3,500 frames a day. Over the first the desktop sends `bye: quit`. Over the second the relay closes with 4029.
 - **Show `office.left`,** the number of finished jobs left out of a large view.
 - **Give the person about 2 minutes** to confirm the pairing code.
+
+**Where each one is:** the pairing's own key in 10 and 12, the ticket deadline in 08, "refused" in `C-HOSTILE-RELAY`, `office.left` in 14, two minutes in 13. The message limits matter from phase 4, when the app starts to send.
