@@ -99,7 +99,9 @@ export interface LiveOffice extends OfficeSource {
 | Mobile typecheck, licenses, check:package | 3700, 3704, 3702 | passed |
 | Root typecheck, check:locales | 3696, 3699 | passed |
 | Android bundles of all three variants, searched for the development entry | 3703 | only in `development` |
-| Simulator and emulator | | not run yet |
+| Android development build, in a scratch copy | the copy's own #2, deleted | stopped by request in its last steps (R8), after the manifests were merged. No APK |
+| The desktop's development build with the stand-in relay, in a throwaway folder | none | phone access turns on, the relay connects, the code's text is read (`OS2`, tag `d`) |
+| Simulator and emulator | | not run: no app has been installed yet |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
@@ -119,7 +121,7 @@ The app's code is written. The step is open until the device run below.
 - **Development app.** `APP_VARIANT=development` is a third app, `com.officespecies.phone.dev`, tag `d`, fixed to `http://127.0.0.1:8787`, and the only one that may use plain HTTP.
 - **The entry for a code's text** (`mobile/src/dev/entry.tsx`) is left out in two ways: `metro.config.js` puts `none.ts` in its place for every other variant and for none, and `index.ts` passes it on only for tag `d`. `test/entry.test.ts` checks the first, `test/start.test.ts` the second for production, and run 3703 searched the bundles. Only Android's were searched; the rule doesn't look at the system.
 - **netinfo is not in.** Version 12.0.1 asks Google (`clients3.google.com/generate_204`) whether there is a connection unless told otherwise, wants two more Android permissions, and has code to read the Wi-Fi's name. Without it, a phone that gets its network back in front waits for the next try, up to 60 seconds.
-- **expo-camera 58.0.15.** Read: its config plugin, build file, manifest and the imports and network use of its Android and iOS code, not every line. It makes no network calls itself. On Android it brings Google's ML Kit, which is under Google's terms and not an open license, and reports usage to Google. `app.config.ts` removes the service that does the sending, and leaves out the document scanner and the microphone. The service's name is from memory and not read in the library: see the device run. The iOS barcode library (`ExpoCameraBarcodeScanning.podspec`) wasn't read.
+- **expo-camera 58.0.15.** Read: its config plugin, build file, manifest and the imports and network use of its Android and iOS code, not every line. It makes no network calls itself. On Android it brings Google's ML Kit, which is under Google's terms and not an open license, and reports usage to Google. `app.config.ts` removes the service that does the sending, and the microphone. It is meant to leave out the document scanner too, but doesn't: see "Device run so far". The iOS barcode library (`ExpoCameraBarcodeScanning.podspec`) wasn't read.
 - The camera's text in iOS's question is in English only, like Face ID's.
 
 **Device run**
@@ -133,3 +135,34 @@ The app's code is written. The step is open until the device run below.
 7. Remove the phone on the computer. Refuse the camera, then press for the settings.
 8. Largest text, in English and Japanese. VoiceOver and TalkBack on the digits.
 9. Android's merged manifest (`android/app/build/intermediates/merged_manifests`) has no `TransportBackendDiscovery`, `RECORD_AUDIO` or cleartext in a staging build, and the scanner still reads a code. That last one needs a real phone.
+
+**Device run so far**
+
+It was stopped on 2027-01-01, before any app was installed, to go on on another computer. No app code changed.
+
+| Step | Android | iOS (needs a Mac) |
+|---|---|---|
+| 1 Relay and desktop | done, without a phone | the same |
+| 2 Build | prebuild passed; the build was stopped at R8 | prebuild passed; no pods, no build |
+| 3-8 | not run | not run |
+| 9 Merged manifest | read for `development` only; staging and scanning not checked | does not apply |
+| Staging and production bundles searched for the entry | done before (3703) | not run. `expo export --platform ios` may also work on Linux: not tried |
+| Screenshots, VoiceOver, TalkBack | not run | not run |
+| native-12's check that a deleted key is gone | not run | does not apply |
+
+Linux can do the whole Android column with an emulator. Everything that builds or runs the iOS app needs a Mac.
+
+**ML Kit, from the merged manifest of the development build** (`manifest-merger-release-report.txt` and the merged file):
+
+- `com.google.android.datatransport.runtime.backends.TransportBackendDiscovery` is the right name. Two libraries declare it, `transport-backend-cct` 2.3.3 (with the sender, `CctBackendFactory`) and `transport-runtime` 2.2.6. Both are rejected and it is not in the merged file. `RECORD_AUDIO` isn't either.
+- Still there: `JobInfoSchedulerService` and `AlarmManagerSchedulerBroadcastReceiver`, which schedule the sending, `MlKitComponentDiscoveryService`, `MlKitInitProvider` and `GoogleApiActivity`. That nothing is sent without the removed service is expected, and was neither read in the library's code nor seen on a device.
+- **Open defect: the document scanner is in the app.** `play-services-mlkit-document-scanner` 16.0.0-beta1 and its `GmsDocumentScanningDelegateActivity` are in the merged file, though `gradle.properties` has `expo.camera.document-scanner-enabled=false`. Expo links expo-camera as a ready-made library from its `local-maven-repo`, whose `.pom` always asks for the scanner; only expo-camera's own `build.gradle` reads the setting. Likely fix, not tried: have Expo's autolinking build expo-camera from source (`buildFromSource`), then look at the merged manifest again.
+- The code scanner of Google Play services (`play-services-code-scanner`) comes along with the barcode reader. The app doesn't use it.
+
+**Building and driving, for the next engineer**
+
+- Scratch copy: `git ls-files` into an empty folder, root `node_modules` linked, `mobile/node_modules` copied, and `git init` there. Run `node ../tools/phone-texts.cjs`, `node ../tools/mobile-licenses.cjs`, then `APP_VARIANT=development npm run prebuild` in `mobile`.
+- Android, JDK 17: `APP_VARIANT=development ./gradlew :app:assembleRelease -PreactNativeArchitectures=<arm64-v8a or x86_64> --max-workers=4`. An emulator on an Intel or AMD computer needs `x86_64`. A first build took native-14 about 11 minutes.
+- iOS: CocoaPods 1.17.0 on Homebrew's Ruby worked for native-14. Pods took 2 minutes, the simulator build 5.
+- `tools/phone-device-run/` has the desktop, the relay that can be shut, and a way to press and read the app on both systems. Its README says what has been tried: the desktop and relay, on a Mac. The phone side hasn't.
+- The stand-in forgets its registrations when it stops. To lose the connection, shut the door in front of it (`cut`, `down`) instead.
