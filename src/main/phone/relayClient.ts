@@ -9,6 +9,7 @@
  * Electron free: store, sessions, fetch, WebSocket factory, clock, and logger are injected.
  */
 import WebSocket from 'ws';
+import { createJoiner, splitMessage, type Joiner } from '../../shared/phone/channel';
 import { PHONE_LIMITS } from '../../shared/phone/limits';
 import {
   createPairingHandshake,
@@ -212,6 +213,10 @@ interface PhoneChannelState {
   session: NoiseSession | null;
   conn: Connection | null;
   hsTimer: unknown;
+  /** What the phone says, put together from its parts. */
+  joiner: Joiner;
+  /** Runs out when a message in parts isn't whole in time. */
+  wholeTimer: unknown;
   revoked: boolean;
   closed: boolean;
 }
@@ -360,6 +365,20 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     }
   }
 
+  /** All parts of a message in one go. False: without one of them the rest are useless, so the caller has to close the connection. */
+  function sendMessage(session: NoiseSession, channelId: string, connection: number, text: string): boolean {
+    const message = textEncoder.encode(text);
+    if (message.byteLength > PHONE_LIMITS.officeMessageBytes) {
+      log('[phone] a message to a phone is too long');
+      return false;
+    }
+    try {
+      return splitMessage(message).every((part) => sendOuterFrame({ channelId, connection, kind: 'data', payload: session.encrypt(part) }));
+    } catch {
+      return false;
+    }
+  }
+
   function closeConnection(channelId: string, connection: number): void {
     sendOuterFrame({ channelId, connection, kind: 'close' });
   }
@@ -374,10 +393,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       pairHs = null;
     }
     if (pendingPair) {
-      try {
-        const ct = pendingPair.pairSession.encrypt(textEncoder.encode(JSON.stringify({ t: 'no', why: 'declined' })));
-        sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection: pendingPair.connection, kind: 'data', payload: ct });
-      } catch { /* ignore */ }
+      const told = sendMessage(pendingPair.pairSession, PAIR_CHANNEL_ID, pendingPair.connection, JSON.stringify({ t: 'no', why: 'declined' }));
+      if (!told) sendCloseFrame = true;
       pendingPair.pairSession.destroy();
       // Nobody is there to be let in any more, so nobody may be confirmed.
       store.decline(pendingPair.request);
@@ -399,6 +416,10 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     if (ch.hsTimer !== null) {
       cancelTimer(ch.hsTimer);
       ch.hsTimer = null;
+    }
+    if (ch.wholeTimer !== null) {
+      cancelTimer(ch.wholeTimer);
+      ch.wholeTimer = null;
     }
     if (ch.hs) {
       ch.hs.destroy();
@@ -837,10 +858,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       verificationCode
     });
     if (!cand) {
-      try {
-        const ct = pairSession.encrypt(textEncoder.encode(JSON.stringify({ t: 'no', why: 'declined' })));
-        sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection, kind: 'data', payload: ct });
-      } catch { /* ignore */ }
+      sendMessage(pairSession, PAIR_CHANNEL_ID, connection, JSON.stringify({ t: 'no', why: 'declined' }));
       pairSession.destroy();
       closeConnection(PAIR_CHANNEL_ID, connection);
       return;
@@ -912,6 +930,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       session: null,
       conn: null,
       hsTimer: null,
+      joiner: createJoiner(PHONE_LIMITS.fromPhoneBytes),
+      wholeTimer: null,
       revoked: false,
       closed: false
     };
@@ -1006,14 +1026,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
           closePhoneChannel(state, true, true);
           return;
         }
-        let ct: Uint8Array;
-        try {
-          ct = state.session.encrypt(textEncoder.encode(text));
-        } catch {
-          closePhoneChannel(state, true, true);
-          return;
-        }
-        sendOuterFrame({ channelId: state.channelId, connection: state.connection, kind: 'data', payload: ct });
+        if (!sendMessage(state.session, state.channelId, state.connection, text)) closePhoneChannel(state, true, true);
       },
       end() {
         closePhoneChannel(state, true, false);
@@ -1032,6 +1045,13 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     });
   }
 
+  /** What the phone sent is no good, or isn't whole in time. */
+  function breakPhoneChannel(state: PhoneChannelState): void {
+    const { conn } = state;
+    closePhoneChannel(state, true, false);
+    conn?.broke();
+  }
+
   function handlePhoneData(state: PhoneChannelState, payload: Uint8Array): void {
     if (state.revoked || state.closed) {
       closePhoneChannel(state, true, true);
@@ -1046,32 +1066,26 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       return;
     }
 
-    let plaintextBytes: Uint8Array;
-    try {
-      plaintextBytes = state.session.decrypt(payload);
-    } catch {
-      log('[phone] relay channel frame failed authentication');
-      const conn = state.conn;
-      closePhoneChannel(state, true, false);
-      conn.broke();
-      return;
-    }
-
-    // Enforce decoded payload size cap BEFORE UTF-8 decode or JSON parsing.
-    if (plaintextBytes.byteLength === 0 || plaintextBytes.byteLength > PHONE_LIMITS.fromPhoneBytes) {
-      const conn = state.conn;
-      closePhoneChannel(state, true, false);
-      conn.broke();
-      return;
-    }
-
     let text: string;
     try {
-      text = textDecoder.decode(plaintextBytes);
+      // The joiner keeps no more than `fromPhoneBytes`, and after one that's too long nothing more is decrypted.
+      const message = state.joiner.push(state.session.decrypt(payload));
+      if (!message) {
+        // From the first part: the ones after it get no more time.
+        state.wholeTimer ??= scheduleTimer(() => {
+          state.wholeTimer = null;
+          breakPhoneChannel(state);
+        }, PHONE_LIMITS.wholeMessageMs);
+        return;
+      }
+      if (state.wholeTimer !== null) {
+        cancelTimer(state.wholeTimer);
+        state.wholeTimer = null;
+      }
+      text = textDecoder.decode(message);
     } catch {
-      const conn = state.conn;
-      closePhoneChannel(state, true, false);
-      conn.broke();
+      log('[phone] relay channel frame was refused');
+      breakPhoneChannel(state);
       return;
     }
 
@@ -1145,14 +1159,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         // Stopped meanwhile: it has failed already.
         if (!unfinished.has(pairing)) return;
         const here = mine === generation && pairConnection === confirmed.connection;
-        const send = (message: object): boolean => {
-          try {
-            const payload = confirmed.pairSession.encrypt(textEncoder.encode(JSON.stringify(message)));
-            return sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection: confirmed.connection, kind: 'data', payload });
-          } catch {
-            return false;
-          }
-        };
+        const send = (message: object): boolean =>
+          sendMessage(confirmed.pairSession, PAIR_CHANNEL_ID, confirmed.connection, JSON.stringify(message));
         if (here && minted?.ok && minted.renewalToken && send({
           type: 'paired',
           channelId: device.channelId,

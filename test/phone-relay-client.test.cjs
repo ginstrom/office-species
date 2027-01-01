@@ -12,6 +12,7 @@ const { randomBytes } = require('node:crypto');
 const { setTimeout: wait } = require('node:timers/promises');
 const { WebSocket, WebSocketServer } = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { opener, sealed } = require('./phone-parts.cjs');
 
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
@@ -25,7 +26,6 @@ const relayProto = loadTs('src/shared/phone/relayProtocol.ts');
 
 const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
 const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder('utf-8', { fatal: true });
 
 async function startRelay(t, opts = {}) {
   const { startStandinRelay } = await import('../relay/local/standin.mjs');
@@ -1688,6 +1688,7 @@ test('decoded payload size limit (64 KB + 1) and invalid inner JSON drop the cha
   t.after(() => ws.terminate());
 
   let session = null;
+  let open = null;
   let welcomed = false;
   const closedP = new Promise((resolve) => ws.on('close', (code) => resolve(code)));
   ws.on('open', () => {
@@ -1705,22 +1706,24 @@ test('decoded payload size limit (64 KB + 1) and invalid inner JSON drop the cha
     if (!session) {
       hs.readMessage(bytes);
       session = hs.split();
+      open = opener(session);
       return;
     }
-    const msg = JSON.parse(textDecoder.decode(session.decrypt(bytes)));
+    const msg = open(bytes);
+    if (!msg) return;
     if (msg.t === 'hello') {
       const signed = loadTs('src/shared/phone/protocol.ts').signedText({
         office: msg.office, run: msg.run, nonce: msg.nonce, device: saved.deviceId, origin: PWA_ORIGIN
       });
       const proof = noise.computeHandshakeProof(session.handshakeHash, signed);
-      ws.send(session.encrypt(textEncoder.encode(JSON.stringify({
+      for (const frame of sealed(session, {
         t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: saved.deviceId, sig: relayProto.encodeBase64Url(proof)
-      }))), { binary: true });
+      })) ws.send(frame, { binary: true });
     } else if (msg.t === 'welcome') {
       welcomed = true;
-      // Send 64 KB + 1 byte inner payload (still < 256 KB outer relayFrameBytes)
+      // Send 64 KB + 1 byte inner payload, in two parts
       const huge = 'x'.repeat(PHONE_LIMITS.fromPhoneBytes + 1);
-      ws.send(session.encrypt(textEncoder.encode(huge)), { binary: true });
+      for (const frame of sealed(session, huge)) ws.send(frame, { binary: true });
     }
   });
 
@@ -1770,6 +1773,7 @@ test('inner deviceId spoofing across valid KK channels is rejected by sessions.t
   t.after(() => ws.terminate());
 
   let session = null;
+  let open = null;
   let refusedAuth = false;
   const closedP = new Promise((resolve) => ws.on('close', resolve));
   ws.on('open', () => {
@@ -1783,18 +1787,20 @@ test('inner deviceId spoofing across valid KK channels is rejected by sessions.t
     if (!session) {
       hs.readMessage(bytes);
       session = hs.split();
+      open = opener(session);
       return;
     }
-    const msg = JSON.parse(textDecoder.decode(session.decrypt(bytes)));
+    const msg = open(bytes);
+    if (!msg) return;
     if (msg.t === 'hello') {
       // Spoof Phone B's deviceId on Phone A's Noise KK channel
       const signed = loadTs('src/shared/phone/protocol.ts').signedText({
         office: msg.office, run: msg.run, nonce: msg.nonce, device: savedB.deviceId, origin: PWA_ORIGIN
       });
       const proof = noise.computeHandshakeProof(session.handshakeHash, signed);
-      ws.send(session.encrypt(textEncoder.encode(JSON.stringify({
+      for (const frame of sealed(session, {
         t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: savedB.deviceId, sig: relayProto.encodeBase64Url(proof)
-      }))), { binary: true });
+      })) ws.send(frame, { binary: true });
     } else if (msg.t === 'no' && msg.why === 'auth') {
       refusedAuth = true;
     }
@@ -1847,6 +1853,7 @@ test('relay mode rejects inner auth missing or downgraded protocol version with 
     t.after(() => ws.terminate());
 
     let session = null;
+    let open = null;
     let gotByeVersion = false;
     const closedP = new Promise((resolve) => ws.on('close', resolve));
     ws.on('open', () => {
@@ -1860,15 +1867,17 @@ test('relay mode rejects inner auth missing or downgraded protocol version with 
       if (!session) {
         hs.readMessage(bytes);
         session = hs.split();
+        open = opener(session);
         return;
       }
-      const msg = JSON.parse(textDecoder.decode(session.decrypt(bytes)));
+      const msg = open(bytes);
+      if (!msg) return;
       if (msg.t === 'hello') {
         const signed = loadTs('src/shared/phone/protocol.ts').signedText({
           office: msg.office, run: msg.run, nonce: msg.nonce, device: saved.deviceId, origin: PWA_ORIGIN
         });
         const proof = noise.computeHandshakeProof(session.handshakeHash, signed);
-        ws.send(session.encrypt(textEncoder.encode(JSON.stringify(badAuth(saved.deviceId, relayProto.encodeBase64Url(proof))))), { binary: true });
+        for (const frame of sealed(session, badAuth(saved.deviceId, relayProto.encodeBase64Url(proof)))) ws.send(frame, { binary: true });
       } else if (msg.t === 'bye' && msg.why === 'version') {
         gotByeVersion = true;
       }

@@ -88,6 +88,10 @@ function assertLen(b: Uint8Array, expected: number, label: string): void {
   }
 }
 
+function assertFits(bytes: number): void {
+  if (bytes > NOISE_MESSAGE_BYTES) throw new Error('Noise message is too long');
+}
+
 // ── @noble's primitives, in the shape salty-crypto asks for ──────────────────
 
 const notUsed = (): never => { throw new Error('Not used by Noise'); };
@@ -249,12 +253,15 @@ class SessionImpl implements NoiseSession {
   }
 
   encrypt(plaintext: Uint8Array, ad: Uint8Array = new Uint8Array(0)): Uint8Array {
-    return this.ready(this.transport.send).encrypt(plaintext, ad);
+    const cipher = this.ready(this.transport.send);
+    assertFits(plaintext.byteLength + TAGLEN);
+    return cipher.encrypt(plaintext, ad);
   }
 
   /** A message that fails leaves the counter where it was (section 5.1). */
   decrypt(ciphertext: Uint8Array, ad: Uint8Array = new Uint8Array(0)): Uint8Array {
     const cipher = this.ready(this.transport.recv);
+    assertFits(ciphertext.byteLength);
     try {
       return cipher.decrypt(ciphertext, ad);
     } catch {
@@ -327,6 +334,7 @@ class HandshakeImpl implements NoiseHandshake {
     this.secrets.push(secretKey);
     return this.orOver(() => {
       const { packet, finished } = this.noise.writeMessage(payload);
+      assertFits(packet.byteLength);
       this.transport = finished;
       return packet;
     });
@@ -334,6 +342,7 @@ class HandshakeImpl implements NoiseHandshake {
 
   readMessage(message: Uint8Array): Uint8Array {
     this.assertTurn('readMessage', false);
+    this.orOver(() => assertFits(message.byteLength));
     return this.orOver(() => {
       const read = this.noise.readMessage(message);
       this.transport = read.finished;

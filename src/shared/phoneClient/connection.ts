@@ -4,6 +4,7 @@
  * No React, no DOM: handed a WebSocket factory, fetch, clock, and versioned storage so
  * automated tests run in Node against the local stand-in relay.
  */
+import { createJoiner, splitMessage } from '../phone/channel';
 import { PHONE_LIMITS } from '../phone/limits';
 import {
   createPairingHandshake,
@@ -271,6 +272,10 @@ export class PhoneConnection {
   private retryTimer: unknown = null;
   /** The limit of a handshake, and then of the wait for the digits to be confirmed. */
   private handshakeTimer: unknown = null;
+  /** When that limit runs out, and what happens then. Null: there's none. */
+  private handshakeLimit: { until: number; over: () => void } | null = null;
+  /** Runs out when a message in parts isn't whole in time. */
+  private wholeTimer: unknown = null;
   /** Runs out when the desktop has been quiet for too long, or hasn't answered. */
   private quietTimer: unknown = null;
   private attempts = 0;
@@ -415,8 +420,9 @@ export class PhoneConnection {
     this.generation++;
     this.deps.clock.clearTimeout(this.retryTimer);
     this.retryTimer = null;
-    this.deps.clock.clearTimeout(this.handshakeTimer);
-    this.handshakeTimer = null;
+    this.endHandshakeLimit();
+    this.deps.clock.clearTimeout(this.wholeTimer);
+    this.wholeTimer = null;
     this.stopWatching();
     if (this.session) {
       this.session.destroy();
@@ -436,6 +442,54 @@ export class PhoneConnection {
         ...(this.state.snapshot ? { snapshot: withoutActions(this.state.snapshot) } : {})
       });
     }
+  }
+
+  private limitHandshake(ms: number, over: () => void): void {
+    this.handshakeLimit = { until: this.deps.clock.now() + ms, over };
+    this.runHandshakeLimit();
+  }
+
+  /** For what is left of it. */
+  private runHandshakeLimit(): void {
+    this.deps.clock.clearTimeout(this.handshakeTimer);
+    this.handshakeTimer = null;
+    if (!this.handshakeLimit) return;
+    const { until, over } = this.handshakeLimit;
+    this.handshakeTimer = this.deps.clock.setTimeout(over, Math.max(0, until - this.deps.clock.now()));
+  }
+
+  private endHandshakeLimit(): void {
+    this.handshakeLimit = null;
+    this.runHandshakeLimit();
+  }
+
+  /**
+   * Puts the messages of one connection together: give it each decrypted part, and it returns a message that's whole.
+   * A large one takes a while on a slow network, which isn't silence. So while one arrives only its own limit runs,
+   * and after it the handshake gets no more time than it had left.
+   */
+  private joinParts(late: () => void): (part: Uint8Array) => Uint8Array | null {
+    const joiner = createJoiner(PHONE_LIMITS.officeMessageBytes);
+    const { clock } = this.deps;
+    let handshakeLeft = 0;
+    return (part) => {
+      const whole = joiner.push(part);
+      if (!whole) {
+        if (this.wholeTimer !== null) return null;
+        this.stopWatching();
+        clock.clearTimeout(this.handshakeTimer);
+        this.handshakeTimer = null;
+        handshakeLeft = this.handshakeLimit ? this.handshakeLimit.until - clock.now() : 0;
+        this.wholeTimer = clock.setTimeout(late, PHONE_LIMITS.wholeMessageMs);
+        return null;
+      }
+      if (this.wholeTimer !== null) {
+        clock.clearTimeout(this.wholeTimer);
+        this.wholeTimer = null;
+        if (this.handshakeLimit) this.limitHandshake(handshakeLeft, this.handshakeLimit.over);
+      }
+      return whole;
+    };
   }
 
   private async pairWithInvitation(invitation: RelayInvitation): Promise<void> {
@@ -481,9 +535,8 @@ export class PhoneConnection {
       socket.binaryType = 'arraybuffer';
       this.socket = socket;
 
-      this.handshakeTimer = this.deps.clock.setTimeout(() => {
-        fail('lost');
-      }, HANDSHAKE_TIMEOUT_MS);
+      this.limitHandshake(HANDSHAKE_TIMEOUT_MS, () => fail('lost'));
+      const join = this.joinParts(() => fail('lost'));
 
       const queue = (run: () => void | Promise<void>): void => {
         this.inbox = this.inbox
@@ -509,7 +562,7 @@ export class PhoneConnection {
       socket.onmessage = (event) => queue(async () => {
         if (step === 'done') return;
         const bytes = await toUint8Array(event.data);
-        if (!bytes) return;
+        if (!bytes || mine !== this.generation) return;
 
         if (step === 'await-msg2') {
           try {
@@ -518,8 +571,7 @@ export class PhoneConnection {
             hs = null;
             const check = pairSession.verificationCode();
             step = 'await-paired';
-            this.deps.clock.clearTimeout(this.handshakeTimer);
-            this.handshakeTimer = this.deps.clock.setTimeout(() => fail('code'), CONFIRM_TIMEOUT_MS);
+            this.limitHandshake(CONFIRM_TIMEOUT_MS, () => fail('code'));
             this.set({ pairing: { step: 'check', check } });
           } catch {
             fail('code');
@@ -530,7 +582,8 @@ export class PhoneConnection {
         if (step === 'await-paired' && pairSession) {
           let msg: Record<string, unknown>;
           try {
-            const pt = pairSession.decrypt(bytes);
+            const pt = join(pairSession.decrypt(bytes));
+            if (!pt) return;
             msg = JSON.parse(textDecoder.decode(pt)) as Record<string, unknown>;
           } catch {
             return fail('lost');
@@ -556,8 +609,7 @@ export class PhoneConnection {
 
           step = 'done';
           this.pairingActive = false;
-          this.deps.clock.clearTimeout(this.handshakeTimer);
-          this.handshakeTimer = null;
+          this.endHandshakeLimit();
           pairSession.destroy();
           pairSession = null;
 
@@ -752,12 +804,13 @@ export class PhoneConnection {
     let wsOpened = false;
     let welcomed = false;
 
-    this.handshakeTimer = this.deps.clock.setTimeout(() => {
+    this.limitHandshake(HANDSHAKE_TIMEOUT_MS, () => {
       if (mine !== this.generation || welcomed) return;
       hs?.destroy();
       hs = null;
       this.lost(wsOpened ? 'desktop-unavailable' : (this.isOffline() ? 'offline' : 'relay-unavailable'));
-    }, HANDSHAKE_TIMEOUT_MS);
+    });
+    const join = this.joinParts(() => this.lost('desktop-unavailable'));
 
     const queue = (run: () => void | Promise<void>): void => {
       this.inbox = this.inbox
@@ -794,7 +847,8 @@ export class PhoneConnection {
       }
 
       const bytes = await toUint8Array(event.data);
-      if (!bytes) return;
+      // Another connection may have begun meanwhile.
+      if (!bytes || mine !== this.generation) return;
 
       if (!this.session) {
         try {
@@ -820,7 +874,8 @@ export class PhoneConnection {
 
       let raw: unknown;
       try {
-        const pt = this.session.decrypt(bytes);
+        const pt = join(this.session.decrypt(bytes));
+        if (!pt) return;
         raw = JSON.parse(textDecoder.decode(pt));
       } catch {
         this.lost('desktop-unavailable');
@@ -942,10 +997,17 @@ export class PhoneConnection {
     }, waitMs);
   }
 
-  private say(m: FromPhone): void {
-    if (!this.socket || !this.session) return;
-    const ciphertext = this.session.encrypt(textEncoder.encode(JSON.stringify(m)));
-    this.socket.send(ciphertext);
+  /** All its parts in one go. Without one of them the rest are useless, and so is the connection. */
+  private say(m: FromPhone): boolean {
+    const { socket, session } = this;
+    if (!socket || !session) return false;
+    try {
+      for (const part of splitMessage(textEncoder.encode(JSON.stringify(m)))) socket.send(session.encrypt(part));
+      return true;
+    } catch {
+      this.lost('desktop-unavailable');
+      return false;
+    }
   }
 
   // ── Inner Office Protocol (`X5`) ───────────────────────────────────────────
@@ -981,8 +1043,7 @@ export class PhoneConnection {
           this.outdated();
           return false;
         }
-        this.deps.clock.clearTimeout(this.handshakeTimer);
-        this.handshakeTimer = null;
+        this.endHandshakeLimit();
         this.attempts = 0;
         this.retriedAtOnce = false;
         this.n = m.n;
@@ -1158,8 +1219,7 @@ export class PhoneConnection {
 
   send(m: Extract<FromPhone, { t: 'command' | 'ask' }>): boolean {
     if (this.state.link !== 'connected' || !this.socket || !this.session) return false;
-    this.say(m);
-    return true;
+    return this.say(m);
   }
 
   onOutcome(cb: (m: Extract<FromOffice, { t: 'outcome' }>) => void): () => void {

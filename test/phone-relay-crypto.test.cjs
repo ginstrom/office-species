@@ -312,7 +312,7 @@ test('transport decrypt rejects bit-flipped ciphertext, replayed frames, reorder
   assert.equal(fromUtf8(chA.ds.decrypt(adBound, utf8('chan_A'))), 'secret');
 });
 
-test('a session carries messages up to the size of a relay frame, past the 65,535 bytes the Noise standard allows', () => {
+test('a session refuses to send or take a message over the 65,535 bytes the Noise standard allows, and goes on', () => {
   const desktop = noise.generateStaticKeyPair();
   const phone = noise.generateStaticKeyPair();
   const both = { protocolVersion: 1, routeId: 'route_0123456789', channelId: 'chn_0123456789' };
@@ -321,11 +321,39 @@ test('a session carries messages up to the size of a relay frame, past the 65,53
   b.readMessage(a.writeMessage());
   a.readMessage(b.writeMessage());
   const [phoneSession, desktopSession] = [a.split(), b.split()];
-  for (const size of [65_519, 65_520, 100_000, PHONE_LIMITS.relayFrameBytes]) {
-    const view = new Uint8Array(crypto.randomBytes(size));
-    assert.ok(Buffer.from(phoneSession.decrypt(desktopSession.encrypt(view))).equals(view), `${size} bytes to the phone`);
-    assert.ok(Buffer.from(desktopSession.decrypt(phoneSession.encrypt(view))).equals(view), `${size} bytes to the desktop`);
+  const LONGEST = 65_535 - 16;
+  for (const [from, to] of [[desktopSession, phoneSession], [phoneSession, desktopSession]]) {
+    const longest = new Uint8Array(crypto.randomBytes(LONGEST));
+    const sent = from.encrypt(longest);
+    assert.equal(sent.byteLength, 65_535);
+    assert.ok(Buffer.from(to.decrypt(sent)).equals(longest));
+    for (const size of [LONGEST + 1, 100_000]) assert.throws(() => from.encrypt(new Uint8Array(size)), /too long/, `${size} bytes`);
+    // Refused for its length, and not only because it's no good.
+    assert.throws(() => to.decrypt(new Uint8Array(65_536)), /too long/);
+    assert.throws(() => to.decrypt(new Uint8Array(65_535)), /cannot be decrypted/);
+    // Neither refusal used up a number.
+    assert.equal(fromUtf8(to.decrypt(from.encrypt(utf8('next')))), 'next');
   }
+});
+
+test('a handshake message over 65,535 bytes is neither sent nor taken', () => {
+  const desktop = noise.generateStaticKeyPair();
+  const phone = noise.generateStaticKeyPair();
+  const both = { protocolVersion: 1, routeId: 'route_0123456789', channelId: 'chn_0123456789' };
+  const pair = () => [
+    noise.createSessionHandshake({ ...both, role: 'phone', localStatic: phone, remoteStaticPublicKey: desktop.publicKey }),
+    noise.createSessionHandshake({ ...both, role: 'desktop', localStatic: desktop, remoteStaticPublicKey: phone.publicKey })
+  ];
+  // An ephemeral key and a tag go with it.
+  const LONGEST = 65_535 - 32 - 16;
+  const [a, b] = pair();
+  const message = a.writeMessage(new Uint8Array(LONGEST));
+  assert.equal(message.byteLength, 65_535);
+  assert.equal(b.readMessage(message).byteLength, LONGEST);
+  const [c, d] = pair();
+  assert.throws(() => c.writeMessage(new Uint8Array(LONGEST + 1)), /too long/);
+  assert.throws(() => c.split(), 'nothing can be done with it after that');
+  assert.throws(() => d.readMessage(new Uint8Array(65_536)), /too long/);
 });
 
 test('Noise primitives and full IK transcript match independent node:crypto BLAKE2b-512, X25519, and ChaCha20-Poly1305', () => {

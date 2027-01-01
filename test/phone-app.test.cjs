@@ -10,6 +10,7 @@ const { setTimeout: wait } = require('node:timers/promises');
 const WebSocket = require('ws');
 const QRCode = require('qrcode');
 const loadTs = require('./load-ts.cjs');
+const { opener, sealed } = require('./phone-parts.cjs');
 
 const {
   PhoneConnection,
@@ -31,7 +32,6 @@ async function startRelay(t, opts) {
 }
 
 const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder('utf-8', { fatal: true });
 
 const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
 
@@ -172,6 +172,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
     devices: new Map(), // channelId -> { deviceId, publicKey, name }
     handshakes: new Map(),
     sessions: new Map(),
+    openers: new Map(), // channelId -> what puts its session's messages together
     receivedFromPhone: [],
     lastPairCode: null,
     async mintTicket(role, channelId) {
@@ -232,8 +233,10 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
     sendInner(channelId, msg) {
       const session = peer.sessions.get(channelId);
       if (!session) return;
-      const ct = session.encrypt(textEncoder.encode(JSON.stringify(msg)));
-      peer.sendFrame({ channelId, kind: 'data', payload: ct });
+      for (const payload of sealed(session, msg)) peer.sendFrame({ channelId, kind: 'data', payload });
+    },
+    sendPairing(pairSession, msg) {
+      for (const payload of sealed(pairSession, msg)) peer.sendFrame({ channelId: relayProto.PAIR_CHANNEL_ID, kind: 'data', payload });
     },
     async confirmPending(deviceName = 'Test Phone') {
       assert.ok(peer.pendingConfirm, 'no pending pairing candidate');
@@ -243,7 +246,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
       assert.equal(minted.status, 200);
       const deviceId = peer.deviceId ?? `dev-${minted.body.channelId}`;
       peer.devices.set(minted.body.channelId, { deviceId, publicKey: new Uint8Array(phonePub), name: deviceName });
-      const payload = textEncoder.encode(JSON.stringify({
+      peer.sendPairing(pairSession, {
         type: 'paired',
         channelId: minted.body.channelId,
         phoneTicket: minted.body.ticket,
@@ -252,8 +255,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
         deviceId,
         deviceName,
         protocolVersion: relayProto.RELAY_PROTOCOL_VERSION
-      }));
-      peer.sendFrame({ channelId: relayProto.PAIR_CHANNEL_ID, kind: 'data', payload: pairSession.encrypt(payload) });
+      });
       pairSession.destroy();
       peer.pairSession = null;
       return { channelId: minted.body.channelId, deviceId };
@@ -262,8 +264,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
       assert.ok(peer.pendingConfirm, 'no pending pairing candidate');
       const { pairSession } = peer.pendingConfirm;
       peer.pendingConfirm = null;
-      const payload = textEncoder.encode(JSON.stringify({ t: 'no', why: 'declined' }));
-      peer.sendFrame({ channelId: relayProto.PAIR_CHANNEL_ID, kind: 'data', payload: pairSession.encrypt(payload) });
+      peer.sendPairing(pairSession, { t: 'no', why: 'declined' });
       pairSession.destroy();
       peer.pairSession = null;
     },
@@ -301,7 +302,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
           peer.pairingSecret = null;
           peer.lastPairCode = pairSession.verificationCode();
           if (peer.devices.size >= maxPhones) {
-            peer.sendFrame({ channelId: 'pair', kind: 'data', payload: pairSession.encrypt(textEncoder.encode(JSON.stringify({ t: 'no', why: 'full' }))) });
+            peer.sendPairing(pairSession, { t: 'no', why: 'full' });
             pairSession.destroy();
             return;
           }
@@ -351,6 +352,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
           peer.sendFrame({ channelId: chId, kind: 'data', payload: msg2 });
           session = hs.split();
           peer.sessions.set(chId, session);
+          peer.openers.set(chId, opener(session, PHONE_LIMITS.fromPhoneBytes));
           if (peer.dropBeforeWelcome) {
             peer.dropBeforeWelcome = false;
             peer.sendFrame({ channelId: chId, kind: 'close' });
@@ -367,9 +369,9 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
           });
           return;
         }
-        let plain;
+        let raw;
         try {
-          plain = session.decrypt(frame.payload);
+          raw = peer.openers.get(chId)(frame.payload);
         } catch (e) {
           if (!peer.tamperExpected) throw e;
           // As the real desktop does (relayClient.ts, handlePhoneData).
@@ -379,7 +381,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
           peer.sendFrame({ channelId: chId, kind: 'close' });
           return;
         }
-        const raw = JSON.parse(textDecoder.decode(plain));
+        if (!raw) return;
         const m = readFromPhone(raw);
         if (!m) return;
         peer.receivedFromPhone.push(m);

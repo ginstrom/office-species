@@ -10,6 +10,7 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { setImmediate: settled } = require('node:timers/promises');
 const loadTs = require('./load-ts.cjs');
+const { opener, sealed } = require('./phone-parts.cjs');
 const { pairPhone } = require('./phone-pairing.cjs');
 const { removeHive } = require('./hive-cleanup.cjs');
 
@@ -1350,9 +1351,9 @@ async function app(t, can = ['command'], over = {}) {
       remoteStaticPublicKey: relayProto.decodeBase64UrlExact(cfg.desktopPublicKey, 32)
     });
     let session = null;
+    let open = null;
     const heard = [];
     const textEncoder = new TextEncoder();
-    const textDecoder = new TextDecoder('utf-8', { fatal: true });
 
     socket.on('open', () => {
       const msg1 = hs.writeMessage(textEncoder.encode(JSON.stringify({
@@ -1369,14 +1370,16 @@ async function app(t, can = ['command'], over = {}) {
       if (!session) {
         hs.readMessage(bytes);
         session = hs.split();
+        open = opener(session);
         return;
       }
-      heard.push(JSON.parse(textDecoder.decode(session.decrypt(bytes))));
+      const m = open(bytes);
+      if (m) heard.push(m);
     });
     socket.on('error', () => {});
 
     const sendEncrypted = (obj) => {
-      socket.send(session.encrypt(textEncoder.encode(JSON.stringify(obj))), { binary: true });
+      for (const frame of sealed(session, obj)) socket.send(frame, { binary: true });
     };
     const hello = await until('hello', () => heard.find((m) => m.t === 'hello'));
     const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: o.device, origin: PWA_ORIGIN });
