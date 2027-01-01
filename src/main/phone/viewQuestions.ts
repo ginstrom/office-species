@@ -64,7 +64,7 @@ export function phoneQuestions(cards: readonly unknown[]): {
   for (const card of cards) {
     const { id, title, status, assignee, humanQA } = (card ?? {}) as Record<string, unknown>;
     if (typeof id !== 'string' || isDoneCard({ status }) || !Array.isArray(humanQA)) continue;
-    const taskId = clean(id);
+    const taskId = shown(id, ID_MAX);
     const usable = taskId === id && id.trim() !== '' && id.length <= ID_MAX;
     const qa = humanQA.filter(isEntry);
     const earlier: PhoneQuestion['earlier'] = [];
@@ -85,7 +85,7 @@ export function phoneQuestions(cards: readonly unknown[]): {
       const asked = normalizeHumanQA({ ...e, options })!;
       const agent = typeof e.from === 'string' && e.from ? e.from : typeof assignee === 'string' ? assignee : '';
       questions.push({
-        taskId, ref, card: shown(typeof title === 'string' ? title : '', TITLE_MAX), ...(agent ? { agent: clean(agent) } : {}), q: shown(e.q, Q_MAX),
+        taskId, ref, card: shown(typeof title === 'string' ? title : '', TITLE_MAX), ...(agent ? { agent: shown(agent, ID_MAX) } : {}), q: shown(e.q, Q_MAX),
         ...(asked.options ? { options: asked.options } : {}),
         ...(asked.recommended !== undefined ? { recommended: asked.recommended } : {}),
         ...(asked.multi ? { multi: true } : {}),
@@ -96,6 +96,6 @@ export function phoneQuestions(cards: readonly unknown[]): {
   return {
     questions,
     refFor: (taskId, ref) => hidden.get(named(ref, taskId))
-      ?? { taskId: clean(taskId), ref: clean(taskId) === taskId && sendable(ref) ? copy(ref) : { q: '' } }
+      ?? { taskId: shown(taskId, ID_MAX), ref: clean(taskId) === taskId && sendable(ref) ? copy(ref) : { q: '' } }
   };
 }

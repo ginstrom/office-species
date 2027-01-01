@@ -85,10 +85,48 @@ export function modeOf(k: PhoneKeySet): PhoneMode;
 
 ## Execution record
 
-| Check | Run ID | Result |
-|---|---|---|
+Done. All seven items are done, and every finding is fixed or answered below.
 
-| Round | Found | Fixed | Disputed |
+Checks on `50f2719`, on the Omarchy machine. There is no run log there, so there are no run IDs.
+
+| Check | Result |
+|---|---|
+| `npm run test:focused`, in four shards | 3524 pass, 7 skipped, 0 fail |
+| `npm run typecheck`, `check:locales`, `build` | pass |
+| `mobile/`: `typecheck`, `npm test`, `check:package`, `check:licenses` | pass |
+| `relay/`: `typecheck`, `npm test` | pass, 102 and 24 tests |
+| New tests before their fixes | each failed: attacker 1's nine, and one or more for each fixed finding below |
+
+| Round | Found | Fixed | Answered |
 |---|---|---|---|
+| Attacker 1 | 3 | 3 | 0 |
+| Attacker 2, by reading only | 5 | 1, 3 and 5, each confirmed by a test first | 2 accepted by the maintainer; 4 is with the maintainer |
+| Review of those fixes | 5, none blocking | 2, 3 and 4 | 1 and 5, see below |
+| Attacker 3 ([review](reviews/native-16-attacker-3.md)) | 8, none blocking | 1 to 4, each with a test | 5 to 8 are for later steps, see below |
+
+**How it works now**
+
+- **The phone asks every 90 seconds,** counted from the question before, with a new ID each time. Only the answer to its latest question sets `lastContact`, to when it was asked; `welcome` sets it to when `auth` was sent. It waits 10 seconds, or 40 once anything has arrived. So a view that looks current is at most 130 seconds old, unless the phone was frozen. A clock that is set back can't make a wait longer. The test of a whole open day counts under two thirds of the 3,500 frames, with 200 updates.
+- **Channels nobody has:** only what the store has room for (20) is revoked, at most once a minute. Removing a phone isn't limited.
+- **A refused desktop** stays on `error` and tries again every 5 minutes: one ticket request each time, no socket. Off and on works at once.
+- **`front` runs out** after 2 minutes without a word from the phone.
+- **Questions** take at most half of a view that is too large. The last ones of whoever takes the most room go first, and all names that aren't on the roster count as one. `office.leftQuestions` counts them: a new optional field of `PhoneSnapshot`, and **the app has to show it** (native-13 does).
+- **Names and IDs** are cut at 200 characters in the phone's view. The command record names a card or job only if the office has it.
+- **The relay** counts a frame for a phone that has left against that phone. This is in `relay/`, so staging needs a deployment in native-17.
+
+**Left as it is, with the reason**
+
+- A finished or failed job that ends within 2 minutes of a phone vanishing in front isn't alerted to it (review, 5). Alerts are phase 3: decide there whether those rows should wait.
+- Jobs that wait for the person are still sent whole. Very many of them, each with a long text, can make a view too large. The desktop logs it. It takes hundreds of jobs.
+- The app switcher's picture shows the office, and Android doesn't bind the stored keys to an unlocked phone. Both are in `handoff.md`, under later steps.
 
 **Deviations and hand-off:**
+
+- The relay is `test/phone-hostile.cjs`, on the ends in `test/phone-parts.cjs`. It doesn't start from `standin.mjs`, which has real sockets and a real clock. `phone()` there now takes `clock`, `fetch` and `onSocket`.
+- **4001** alone shows "Open somewhere else" and tries again after 60 seconds. Coming back to the front still connects at once, as before; the network coming back doesn't.
+- **The desktop never says `bye: replaced` in ordinary use.** The newer connection closes the older one when it opens, before it signs in. So two apps with one pairing take turns, once a minute, without end. The test sends that `bye` by hand.
+- **A stolen record** shows nothing of the office and never gets in, but it keeps the real phone out: 60 seconds for one try, 157 for five tries 14 seconds apart, and in ten minutes 10 tries leave the phone 10 seconds. Removing the phone and pairing again cures it.
+  - The failed sign-ins matter little: one connection is enough, because the relay lets the newest one take the place of the one before. Not counting them would leave the 60 seconds.
+  - Proposal, not built: the desktop tells the owner when a sign-in on a phone's channel passes the handshake and fails the signature, and advises removing that phone and pairing it again.
+- **4004 from the relay** is shown as an error, and the desktop tries again every 5 minutes. No phone is forgotten.
+- A last pairing message that is lost leaves a phone in the desktop's list that never connects. Its owner can remove it. Not changed.

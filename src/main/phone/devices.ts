@@ -108,7 +108,7 @@ export interface DeviceStore {
   keys(): PhoneKeys;
   setKeys(k: PhoneKeys): void;
   /** For a channel the relay knows and this office doesn't. Removing a phone already does this. */
-  oweRevoke(channelId: string): void;
+  oweRevoke(channelId: string): boolean;
   /** The relay on this route has dropped the channel. */
   revokeSent(routeId: string, channelId: string): void;
   onChange(cb: (e: DeviceChange) => void): () => void;
@@ -690,9 +690,10 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     oweRevoke(channelId) {
       ready();
       const owed = keys.relay?.pendingRevokes ?? [];
-      if (!keys.relay || owed.includes(channelId) || owed.length >= UNKNOWN_REVOKES_MAX) return;
+      if (!keys.relay || owed.includes(channelId) || owed.length >= UNKNOWN_REVOKES_MAX) return false;
       keys = owing([channelId]);
       takeAway(devices);
+      return true;
     },
 
     revokeSent(routeId, channelId) {
