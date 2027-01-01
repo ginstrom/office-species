@@ -412,3 +412,15 @@ test('what couldn\'t be deleted is no longer said to be there once the computer\
   await settled();
   assert.deepEqual([p.storage.pairing(), p.view().link, p.view().storage], [null, 'removed', 'ok']);
 });
+
+test('a phone that couldn\'t save its view and is then removed doesn\'t go on warning about it', async (t) => {
+  const p = await paired(t);
+  p.storage.keep = refuses;
+  await p.connected();
+  p.connection.front(false);
+  await settled();
+  assert.equal(p.view().storage, 'refused');
+  p.connection.front(true);
+  await (await p.connected()).say({ t: 'bye', why: 'removed' });
+  assert.deepEqual([p.view().link, p.view().storage], ['removed', 'ok']);
+});

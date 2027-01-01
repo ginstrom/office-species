@@ -1,7 +1,7 @@
 /** The camera, for one QR code. */
 import { CameraView } from 'expo-camera';
-import { useRef, type ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { AccessibilityInfo, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { sizes, useColors } from '../parts/theme';
 import { useWords, Words } from '../parts/words';
@@ -18,9 +18,11 @@ export function Scanner({ read, cancel, broken, children }: { read: (text: strin
   // The camera can give more codes before this is gone.
   const done = useRef(false);
   useBack(cancel);
+  const ask = t('phone.app.pairing.cameraAsk');
+  useEffect(() => { AccessibilityInfo.announceForAccessibility(ask); }, [ask]);
   return (
     <ScrollView testID="scanner" style={{ flex: 1, backgroundColor: c.paper }} contentContainerStyle={{ flexGrow: 1, paddingTop: top, paddingBottom: bottom }}>
-      <View style={{ padding: sizes.page }}><Words>{t('phone.app.pairing.cameraAsk')}</Words></View>
+      <View style={{ padding: sizes.page }}><Words>{ask}</Words></View>
       <CameraView style={{ flex: 1, minHeight: LEAST_PICTURE }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onMountError={broken}
         onBarcodeScanned={({ data }) => {
           if (done.current) return;

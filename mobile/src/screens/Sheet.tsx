@@ -14,7 +14,8 @@ export function Sheet({ title, back, children }: { title: string; back?: () => v
   useEffect(() => { AccessibilityInfo.announceForAccessibility(title); }, [title]);
   useBack(back);
   return (
-    <ScrollView testID="sheet" style={{ flex: 1, backgroundColor: c.paper }} contentContainerStyle={{
+    // A new page starts at its top.
+    <ScrollView key={title} testID="sheet" style={{ flex: 1, backgroundColor: c.paper }} contentContainerStyle={{
       flexGrow: 1, gap: sizes.page, paddingTop: sizes.page * 2 + top, paddingBottom: sizes.page + bottom, paddingLeft: sizes.page + left, paddingRight: sizes.page + right
     }}>
       <Words kind="title">{title}</Words>

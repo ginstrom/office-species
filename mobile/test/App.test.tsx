@@ -1,6 +1,6 @@
 // The app around the office's pages: everything from the first start to being connected, in both languages.
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Linking } from 'react-native';
+import { AccessibilityInfo, Linking } from 'react-native';
 import type { Link, Pairing, PairingFailure, PhoneView } from '../../src/shared/phoneClient/connection';
 import { writeInvitation } from '../../src/shared/phone/relayProtocol';
 import App from '../App';
@@ -125,7 +125,7 @@ describe.each(CODES)('in %s', (code) => {
   });
 
   test.each([['app', t.app.oldApp], ['computer', t.link.outdated]] as const)('a pairing that failed because the %s is too old says that, and nothing about the code', async (update, words) => {
-    await open(unpaired({ pairing: { step: 'failed', why: 'code' }, update }), code);
+    await open(unpaired({ pairing: { step: 'failed', why: 'code', update } }), code);
     expect(page()).toContain(words);
     expect(page()).not.toContain(p.failed.code);
   });
@@ -280,6 +280,42 @@ test('in a build with the entry, a paired phone can replace its computer without
   await again();
   await give(codeText());
   expect(office.calls).toEqual(['stage', 'stage', 'stage']);
+});
+
+describe('what the second review found', () => {
+  const t = () => texts('en').app;
+
+  test('what the paired computer says later doesn\'t change why a pairing failed', async () => {
+    const office = await open(viewOf(offices.en.snapshot, { pairing: { step: 'failed', why: 'code', update: 'app' } }));
+    await act(() => office.change({ update: null }));
+    expect(page()).toContain(t().oldApp);
+    await act(() => office.change({ pairing: { step: 'failed', why: 'declined' }, update: 'computer' }));
+    expect(page()).toContain(t().pairing.failed.declined);
+  });
+
+  test('a limited phone that was removed and comes back whole isn\'t told that it is limited', async () => {
+    const office = await open(unpaired({ pairing: { step: 'connecting' } }));
+    await act(() => office.change({ ...viewOf(offices.en.snapshot), mode: 'limited', pairing: null }));
+    expect(page()).toContain(t().mode.limited);
+    await act(() => office.change({ ...unpaired(), link: 'removed' }));
+    await act(() => office.change({ pairing: { step: 'connecting' } }));
+    await act(() => office.change({ ...viewOf(offices.en.snapshot), mode: 'full', pairing: null }));
+    expect(page()).not.toContain(t().mode.limited);
+  });
+
+  test('the scanner is announced', async () => {
+    const said = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    await open(unpaired());
+    await press(t().pairing.scan);
+    expect(said).toHaveBeenLastCalledWith(t().pairing.cameraAsk);
+    said.mockRestore();
+  });
+
+  test('without an office the app speaks the phone\'s language again', async () => {
+    const office = await open(viewOf(offices.ja.snapshot), 'ja');
+    await act(() => office.change(unpaired()));
+    expect(page()).toContain(t().pairing.about);
+  });
 });
 
 test('on Android the clock can be read on every page around the office', async () => {
