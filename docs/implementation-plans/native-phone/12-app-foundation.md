@@ -89,7 +89,7 @@ export interface ConnectionDeps {
 
 ## Execution record
 
-Items 1, 2, 5, 6 and 7 are built. Items 3 and 4, the device runs and the release builds are left, so the step is `in progress`.
+Items 1, 2, 3, 5, 6 and 7 are built. Item 4, the device runs and the release builds are left, so the step is `in progress`.
 
 | Check (head 9cf4502) | Run ID | Result |
 |---|---|---|
@@ -105,6 +105,18 @@ Items 1, 2, 5, 6 and 7 are built. Items 3 and 4, the device runs and the release
 | `expo export` for both systems (JavaScript only) | #3125 | both bundle |
 | CI workflow on Linux | none | open: the branch isn't pushed |
 
+**Item 3, storage** (head 360c460)
+
+| Check | Run ID | Result |
+|---|---|---|
+| `mobile`: `npm test` | #3150 | 74 passed |
+| `mobile`: `npm run typecheck` | #3151 | pass |
+| `mobile`: `check:package`, `check:licenses` | #3153, #3154 | pass: 475 packages, 200 notices |
+| Root typecheck | #3152 | pass |
+| Root `test:focused` | none | open: left to the coordinator |
+| 18 protections removed from `storage.ts`, one at a time | #3146, #3149 | each fails a test. In #3146 one survived (ID not listed before the record), so a test was added, and one was a bad mutant; #3149 reruns those two |
+| `expo prebuild`, production, in a scratch copy | exit 0, in the copy's own runlog (#1) | source manifest: `allowBackup="false"`, the four permissions `tools:node="remove"`, secure store's backup rules; our Face ID text is kept. The merged manifest of a built app is still to be checked |
+
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
 
@@ -116,7 +128,21 @@ Items 1, 2, 5, 6 and 7 are built. Items 3 and 4, the device runs and the release
 - `react-native-screens` 4.31.0 (53,000 lines): **searched only**, not read line by line. Nothing found for the search. On iOS it swaps `UIViewController` methods for status bar and orientation (`UIViewController+RNScreens.mm`). Android adds AndroidX and Material libraries.
 - `intl-pluralrules` 2.0.1, `@react-navigation/*`, `i18next`, `react-i18next`: no native code.
 
+- `expo-secure-store` 58.0.4: read `SecureStoreModule.swift`, `SecureStoreModule.kt`, `AESEncryptor.kt`, the backup rules and the config plugin. No network in those.
+  - iOS: the accessibility class is set on every add, and on an update only when it is passed. So every call passes it. A missing entry reads as null; any other status, a locked phone too, rejects.
+  - Android: AES-GCM with a Keystore key, in `SharedPreferences`. **A read whose Keystore key is gone or doesn't fit deletes that entry itself and returns null**; we can't prevent it, and the value can't be decrypted any more. A write ignores a failed `commit()`, so a full disk can lose a write without an error.
+  - No way to list entries. No size limit in the code; the documentation says some old iOS versions refused more than about 2048 bytes. `os-open-<id>` can pass that (100 commands), from phase 4.
+- `expo-file-system` 58.0.18 (was already inside `expo`): read `FileSystemFile.swift`, `FileSystemPath.swift` and the delete, move, write and list parts of the Kotlin. It can download and upload; we call neither.
+  - iOS: a write isn't atomic, and a move over a file deletes that file first. `create` doesn't report a failure. `exists` is false when it can't tell; `list` throws.
+  - No option to leave a file out of a backup.
+
 **Deviations and hand-off:**
+
+- **Storage** (`mobile/src/storage.ts`, `createStorage()`). `os-pairings` lists the current pairing ID and every ID that may have something left; writing it is the commit. What a crash leaves is deleted at the next start. The X4 types are a copy in `mobile/src/contract.ts`, to delete when native-10 is in.
+- The last view is in the cache folder, since that is the only one iOS leaves out of backups that Expo offers. The system may empty it when space is short: the view is then gone until the next connection, and the pairing stays.
+- `load` rejects on a locked phone. `connection.ts` `start()` and `connect()` turn that into "not paired" on the screen (with `storage: 'refused'`) when nothing was loaded before. native-10 or native-13 must show something else and try again, or a person pairs anew for nothing.
+- `forget` ends the pairing first and then deletes. If a deletion fails it rejects, `load` gives null, and the next `forget` or start goes on with it.
+- `package.json` has jest's `transformIgnorePatterns` from `jest-expo`, with `@noble` added: compare it when `jest-expo` changes.
 
 - **Hermes `Intl`.** `libhermesvm.so` of `hermes-android` 260318099.0.5 (React Native 0.88.2) has `DateTimeFormat` and no `PluralRules`, and Hermes's `IntlAPIs.md` doesn't list `PluralRules` for either system. So `intl-pluralrules` is in. Open for the simulator and emulator runs: that `PluralRules` and `DateTimeFormat` behave, iOS above all, where no binary was looked at.
 - `app.json` is replaced by `app.config.ts`. `APP_VARIANT=production` builds the real app; without it, staging. The app reads its tag and relay with `appVariant()` (`mobile/src/variant.ts`). iOS 16.4 is set with `ios.deploymentTarget`, since the `expo-build-properties` field is deprecated.
@@ -128,7 +154,11 @@ Items 1, 2, 5, 6 and 7 are built. Items 3 and 4, the device runs and the release
 
 **Left to do**
 
-- Item 3: storage. Set `android.allowBackup: false` in `app.config.ts`. `mobile/random.ts` already gives `@noble` its random bytes, and `metro.config.js` resolves `@noble` for files in `src/shared`. `expo-secure-store` is to be added at the version Expo 58 names (`~58.0.4`), exact.
 - Item 4: hardware keys, with `mobile/modules/key-level` and the biometrics library. Its `faceIDPermission` text is in `app.config.ts`, in English only.
+  - Fill in `removeHardwareKeys(pairingId)` in `mobile/src/hardwareKeys.ts`. Storage calls it for replaced, forgotten, half-made and reinstalled pairings. Resolve when there is no key, reject when one couldn't be deleted. `PhoneKeysPort.remove` can be the same function.
+  - Call `storage.noteKeys(pairingId)` and wait for it **before** making the first key. The library's `getAllKeys` gives only the exact alias asked for, so a key whose ID wasn't noted is never found again. It also runs the clearing after a reinstall first.
+  - Use one `createStorage()` for the whole app. A second one would delete the keys of a pairing in progress as leftovers.
+  - iOS `deleteKeys` resolves when there is no key and checks that the key is gone.
+  - `metro.config.js` and `random.ts` already serve `@noble`.
 - Both: `ConnectionDeps.tag` and `relayOrigin` come from `appVariant()`. Jest tests go in `mobile/test/`. If `src/shared` code imports a root package that the list in `metro.config.js` doesn't name, add it there and to `mobile/package.json`.
 - The simulator and emulator runs, release builds of both variants, the manifest `grep` on a built app, and CI on Linux.
