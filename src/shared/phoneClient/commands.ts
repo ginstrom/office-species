@@ -9,8 +9,8 @@
  *
  * No React, no DOM: the connection, the clock and the IDs are handed in.
  */
-import { PHONE_LIMITS } from '../shared/phone/limits';
-import type { Command, FromOffice, FromPhone, OutcomeDetail, RefusedWhy, Stage } from '../shared/phone/protocol';
+import { PHONE_LIMITS } from '../phone/limits';
+import type { Command, FromOffice, FromPhone, OutcomeDetail, RefusedWhy, Stage } from '../phone/protocol';
 import type { PhoneView } from './connection';
 import type { SavedPairing } from './storage';
 

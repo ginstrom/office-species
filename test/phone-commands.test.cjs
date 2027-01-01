@@ -1700,8 +1700,8 @@ test('R8: grant downgrade immediately invalidates waiting instructions in app wi
 });
 
 test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero duplicate jobs, and desktop restart transitions acknowledged to unknown', async (t) => {
-  const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
-  const { PhoneCommands } = loadTs('src/phone/commands.ts');
+  const { PhoneConnection, captureAndStripInvitation } = loadTs('src/shared/phoneClient/connection.ts');
+  const { PhoneCommands } = loadTs('src/shared/phoneClient/commands.ts');
 
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-stage4-'));
   const hive = new HiveManager(() => home);
@@ -2012,9 +2012,9 @@ test('relay-10: the app has no phone approvals by default: no grant, no switch, 
 });
 
 test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, changed digest, expiry, desktop race, revocation cascade, malicious relay, zero cached contents)', async (t) => {
-  const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
-  const { PhoneCommands } = loadTs('src/phone/commands.ts');
-  const { decide } = loadTs('src/phone/approval.ts');
+  const { PhoneConnection, captureAndStripInvitation } = loadTs('src/shared/phoneClient/connection.ts');
+  const { PhoneCommands } = loadTs('src/shared/phoneClient/commands.ts');
+  const { decide } = loadTs('src/shared/phoneClient/approval.ts');
   const { createStorage } = loadTs('src/phone/storage.ts');
   const fakeIndexedDB = require('./fake-indexeddb.cjs');
   t.after(() => { delete globalThis.indexedDB; });

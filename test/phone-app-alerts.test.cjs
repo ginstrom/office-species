@@ -16,9 +16,9 @@ const loadTs = require('./load-ts.cjs');
 const { createPushService, toStandIn } = require('../tools/phone-fixture/push.cjs');
 
 const { PhoneAlerts } = loadTs('src/phone/alerts.ts');
-const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
-const { openTarget } = loadTs('src/phone/model.ts');
-const { routeOf } = loadTs('src/phone/routes.ts');
+const { PhoneConnection, captureAndStripInvitation } = loadTs('src/shared/phoneClient/connection.ts');
+const { openTarget } = loadTs('src/shared/phoneClient/model.ts');
+const { routeOf } = loadTs('src/shared/phoneClient/routes.ts');
 const { createAlertOutbox, makePushKeys, takeAlertMessage } = loadTs('src/main/phone/alerts.ts');
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { createRelayClient } = loadTs('src/main/phone/relayClient.ts');

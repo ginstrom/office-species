@@ -19,7 +19,7 @@ const { createPhone } = loadTs('src/main/phone/index.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
 const { createSealedStore } = loadTs('src/main/sealedStore.ts');
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
-const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
+const { PhoneConnection, captureAndStripInvitation } = loadTs('src/shared/phoneClient/connection.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
 
 const PWA_ORIGIN = 'https://phone-staging.officespecies.com';

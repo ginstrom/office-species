@@ -1,10 +1,9 @@
 /** What the pages show, worked out from the snapshot. No React, so tests run it in Node. */
-import type { PieceState } from '../shared/jobs';
-import type { Need } from '../shared/attention';
-import type { PhoneAgent, PhoneJob, PhoneQuestion, PhoneSnapshot } from '../shared/phone/protocol';
+import type { PieceState } from '../jobs';
+import type { Need } from '../attention';
+import type { PhoneAgent, PhoneJob, PhoneQuestion, PhoneSnapshot } from '../phone/protocol';
 import type { Opened, PhoneView } from './connection';
 import { hrefOf } from './routes';
-import type { PhonePlatform } from './platform/types';
 
 const HAS_WORK = new Set<PieceState>(['assigned', 'working', 'blocked']);
 /** Finished jobs listed before "show all". */
@@ -88,9 +87,6 @@ export function questionOf(questions: readonly PhoneQuestion[], need: Need): Pho
   // Somebody else may have asked for the agent whose work waits, so one match alone is taken as it is.
   return found.find((q) => q.agent === need.agent) ?? (found.length === 1 ? found[0] : undefined);
 }
-
-/** May a code be used here? Any supported phone browser (including iOS Safari before Add to Home Screen) can pair. */
-export const mayPair = ({ state }: ReturnType<PhonePlatform['install']>): boolean => state !== 'unsupported';
 
 /** What the app's icon should count, or null to leave it as it is. */
 export function badgeFor({ ready, device, link, snapshot }: PhoneView): number | null {

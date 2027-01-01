@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { RelayInvitation } from '../../shared/phone/relayProtocol';
-import type { Pairing } from '../connection';
+import type { Pairing } from '../../shared/phoneClient/connection';
 import type { PhonePlatform } from '../platform/types';
 import { readPairInvitation } from '../scan';
 import { Steps } from './Settings';

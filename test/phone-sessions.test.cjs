@@ -467,7 +467,7 @@ test('connecting again does not give a phone a new allowance, and another phone 
 test('a start and three quick reconnects stay far under the limit', (t) => {
   const env = room(t);
   const who = pairDirect(env.store);
-  // All that a phone says of itself each time it connects: src/phone/connection.ts, commands.ts and alerts.ts.
+  // All that a phone says of itself each time it connects: src/shared/phoneClient/connection.ts, commands.ts and alerts.ts.
   const start = [
     { t: 'front', visible: true }, { t: 'opened', alert: 'alert-0001' }, { t: 'ask', ids: ['command-1'] },
     { t: 'alerts', kinds: ['decision'], subscription: null }

@@ -4,17 +4,17 @@
  * No React, no DOM: handed a WebSocket factory, fetch, clock, and versioned storage so
  * automated tests run in Node against the local stand-in relay.
  */
-import * as sodiumModule from 'libsodium-wrappers';
-import { PHONE_LIMITS } from '../shared/phone/limits';
+import { PHONE_LIMITS } from '../phone/limits';
 import {
   createPairingHandshake,
+  computeHandshakeProof,
   createSessionHandshake,
   generateStaticKeyPair,
   readyNoise,
   type NoiseHandshake,
   type NoiseKeyPair,
   type NoiseSession
-} from '../shared/phone/noise';
+} from '../phone/noise';
 import {
   MIN_PHONE_PROTOCOL,
   negotiatePhoneVersion,
@@ -30,7 +30,7 @@ import {
   type Permission,
   type PhoneKind,
   type PhoneSnapshot
-} from '../shared/phone/protocol';
+} from '../phone/protocol';
 import {
   decodeBase64UrlExact,
   encodeBase64Url,
@@ -40,14 +40,11 @@ import {
   RELAY_PROTOCOL_VERSION,
   RELAY_SUBPROTOCOL,
   type RelayInvitation
-} from '../shared/phone/relayProtocol';
+} from '../phone/relayProtocol';
 import type { SentCommand } from './commands';
 import { withoutActions, type PhoneStorage, type SavedPairing, type SavedPhone, type SavedView } from './storage';
 
 export type { PhonePrefs, PhoneStorage, SavedPairing, SavedPhone, SavedView } from './storage';
-
-type SodiumApi = typeof sodiumModule;
-const sodium: SodiumApi = (sodiumModule as unknown as { default?: SodiumApi }).default ?? sodiumModule;
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8', { fatal: true });
@@ -236,9 +233,9 @@ async function toUint8Array(data: unknown): Promise<Uint8Array | null> {
   if (ArrayBuffer.isView(data)) {
     return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
   }
-  if (typeof Blob !== 'undefined' && data instanceof Blob) {
-    return new Uint8Array(await data.arrayBuffer());
-  }
+  // A browser's socket that wasn't told `arraybuffer` gives its bytes this way.
+  const held = data as { arrayBuffer?: () => Promise<ArrayBuffer> } | null | undefined;
+  if (typeof held?.arrayBuffer === 'function') return new Uint8Array(await held.arrayBuffer());
   return null;
 }
 
@@ -965,7 +962,7 @@ export class PhoneConnection {
         this.set({ lang: m.lang });
         const pairing = this.saved!.pairing;
         const text = signedText({ office: m.office, run: m.run, nonce: m.nonce, device: pairing.deviceId, origin: this.deps.origin });
-        const proof = sodium.crypto_generichash(64, textEncoder.encode(text), this.session!.handshakeHash);
+        const proof = computeHandshakeProof(this.session!.handshakeHash, text);
         this.say({
           t: 'auth',
           v: negotiated,

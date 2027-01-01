@@ -1,5 +1,5 @@
 'use strict';
-// The phone's end of a command (src/phone/commands.ts): one for each tap, never sent again by itself,
+// The phone's end of a command (src/shared/phoneClient/commands.ts): one for each tap, never sent again by itself,
 // open ones asked about after a reconnect, and what was typed kept until the office has it.
 
 const test = require('node:test');
@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const { setImmediate: settled } = require('node:timers/promises');
 const loadTs = require('./load-ts.cjs');
 
-const { PhoneCommands } = loadTs('src/phone/commands.ts');
+const { PhoneCommands } = loadTs('src/shared/phoneClient/commands.ts');
 const { readFromPhone } = loadTs('src/shared/phone/protocol.ts');
 
 /** A connection made of plain data: what was sent, and what is saved. */

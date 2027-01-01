@@ -8,10 +8,10 @@ import { useTranslation } from 'react-i18next';
 import { composeAnswer, togglePick } from '../../shared/humanQuestion';
 import { PHONE_LIMITS } from '../../shared/phone/limits';
 import type { PhoneAgent, PhoneJob, PhoneQuestion, PhoneSnapshot } from '../../shared/phone/protocol';
-import { slotOf, type PhoneCommands, type SentCommand, type Target } from '../commands';
-import type { PhoneView } from '../connection';
-import { nameOf } from '../model';
-import { hrefOf } from '../routes';
+import { slotOf, type PhoneCommands, type SentCommand, type Target } from '../../shared/phoneClient/commands';
+import type { PhoneView } from '../../shared/phoneClient/connection';
+import { nameOf } from '../../shared/phoneClient/model';
+import { hrefOf } from '../../shared/phoneClient/routes';
 import { Said, useTime } from '../text';
 
 export const CommandsContext = createContext<{ commands?: PhoneCommands; view?: PhoneView }>({});

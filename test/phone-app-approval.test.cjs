@@ -1,16 +1,16 @@
 'use strict';
 // The phone's approval page: when "Allow once" may be pressed, what a tap sends, where an alert leads, how far an
-// answer got, and what the page says when a phone can't answer (src/phone/approval.ts, screens/Approval.tsx).
+// answer got, and what the page says when a phone can't answer (src/shared/phoneClient/approval.ts, screens/Approval.tsx).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { setImmediate: settled } = require('node:timers/promises');
 const loadTs = require('./load-ts.cjs');
 
-const { AllowGate, decide, stageWords } = loadTs('src/phone/approval.ts');
-const { PhoneCommands } = loadTs('src/phone/commands.ts');
-const { openTarget } = loadTs('src/phone/model.ts');
-const { routeOf, hrefOf } = loadTs('src/phone/routes.ts');
+const { AllowGate, decide, stageWords } = loadTs('src/shared/phoneClient/approval.ts');
+const { PhoneCommands } = loadTs('src/shared/phoneClient/commands.ts');
+const { openTarget } = loadTs('src/shared/phoneClient/model.ts');
+const { routeOf, hrefOf } = loadTs('src/shared/phoneClient/routes.ts');
 
 /** A clock that only moves when told to, with what was asked of it. */
 function clock() {
@@ -300,7 +300,7 @@ test('an answer that was taken isn\'t followed by the reason of some other promp
   const other = { id: 'need-2', kind: 'terminal', agent: 'pig', since: 0, why: 'cannot-show' };
   const view = { snapshot: { ...snapshot, approvals: [], needs: [other] } };
   const sent = (stage, more = {}) => [{ id: 'made-up-command', a: 'approve', slot: `approve ${held.id}`, page: held.id, decision: 'allow', at: 0, stage, ...more }];
-  const { reasonFor } = loadTs('src/phone/approval.ts');
+  const { reasonFor } = loadTs('src/shared/phoneClient/approval.ts');
   assert.equal(reasonFor(view.snapshot.needs, 'pig', undefined), 'cannot-show');
   assert.equal(reasonFor(view.snapshot.needs, 'pig', sent('refused', { reason: 'gone' })[0]), 'cannot-show');
   for (const stage of ['sending', 'acknowledged', 'applied', 'unknown']) assert.equal(reasonFor(view.snapshot.needs, 'pig', sent(stage)[0]), undefined, stage);
@@ -310,7 +310,7 @@ test('an answer that was taken isn\'t followed by the reason of some other promp
 test('an answer refused because it was answered already isn\'t followed by an older prompt\'s reason', () => {
   const older = { id: 'need-2', kind: 'terminal', agent: 'pig', since: 0, why: 'timed-out' };
   const gone = { snapshot: { ...snapshot, approvals: [], needs: [older] } };
-  const { reasonFor } = loadTs('src/phone/approval.ts');
+  const { reasonFor } = loadTs('src/shared/phoneClient/approval.ts');
   for (const by of ['desktop', 'phone']) assert.equal(reasonFor(gone.snapshot.needs, 'pig', { stage: 'refused', reason: 'answered', detail: { by } }), undefined, by);
 });
 
@@ -373,7 +373,7 @@ test('buttons that move other than by scrolling start the second again', () => {
 });
 
 test('the end is seen only inside what a pinch zoom shows', () => {
-  const { inView } = loadTs('src/phone/approval.ts');
+  const { inView } = loadTs('src/shared/phoneClient/approval.ts');
   const mark = { left: 12, top: 300, right: 308, bottom: 301 };
   const whole = { offsetLeft: 0, offsetTop: 0, width: 320, height: 700 };
   assert.equal(inView(mark, whole), true);

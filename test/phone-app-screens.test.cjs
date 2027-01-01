@@ -203,7 +203,7 @@ test('a job the phone was not sent may still be on the computer, and the jobs li
 
 // ── What a phone with permission can press ───────────────────────────────────
 
-const { PhoneCommands } = loadTs('src/phone/commands.ts');
+const { PhoneCommands } = loadTs('src/shared/phoneClient/commands.ts');
 const ref = { q: 'Which one?', askedAt: 'then', labels: ['A', 'B'] };
 const office = {
   ...snapshot,
@@ -356,10 +356,10 @@ test('nothing sends on Enter, so the Enter that picks a kanji never does', () =>
 
 // ── What the app decides ─────────────────────────────────────────────────────
 
-const model = loadTs('src/phone/model.ts');
+const model = loadTs('src/shared/phoneClient/model.ts');
 
 test('a code is used wherever a browser can pair, including iOS Safari before Add to Home Screen', () => {
-  assert.deepEqual(['ready', 'optional', 'needs-install', 'unsupported'].map((state) => model.mayPair({ state, steps: [] })), [true, true, true, false]);
+  assert.deepEqual(['ready', 'optional', 'needs-install', 'unsupported'].map((state) => loadTs('src/phone/mayPair.ts').mayPair({ state, steps: [] })), [true, true, true, false]);
 });
 
 test('the badge follows the office, and goes with it', () => {
@@ -590,7 +590,7 @@ test('Pages _headers enforces strict CSP, Referrer-Policy, wasm-unsafe-eval, and
 
 // ── Somebody waits: said wherever the person is ──────────────────────────────
 
-const { jobHeld } = loadTs('src/phone/model.ts');
+const { jobHeld } = loadTs('src/shared/phoneClient/model.ts');
 const bear = { id: 'god', name: 'Bear', character: 'bear', title: '', engine: 'claude', state: 'waiting', bear: true, start: 's0' };
 const newJob = (id, more = {}) => ({ id, title: id, state: 'open', stage: 'asked', openedAt: '2026-12-28T00:00:00Z', pieces: [], events: [], ...more });
 const held = { id: 'held-1', agent: 'god', engine: 'claude', tool: 'Bash', at: 0, until: 540_000 };
@@ -753,7 +753,7 @@ test('a phone that may only look is told to answer at the computer', () => {
 });
 
 test('an alert for a reply opens its job', () => {
-  assert.equal(loadTs('src/phone/model.ts').openTarget({ need: 'need-9', job: 'job-1' }, replying), '#/job/job-1');
+  assert.equal(loadTs('src/shared/phoneClient/model.ts').openTarget({ need: 'need-9', job: 'job-1' }, replying), '#/job/job-1');
 });
 
 test('a request the bear has not taken says so on its job and on Home', () => {

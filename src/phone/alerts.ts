@@ -9,7 +9,7 @@
  */
 import type { AlertKind } from '../shared/phone/protocol';
 import type { StepId } from './steps';
-import type { PhoneView } from './connection';
+import type { PhoneView } from '../shared/phoneClient/connection';
 import type { PhonePlatform } from './platform/types';
 
 export type AlertProblem = { why: 'failed' | 'denied' | 'needs-install' | 'unsupported'; steps: StepId[] };

@@ -3,7 +3,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AlertKind } from '../../shared/phone/protocol';
 import type { AlertProblem, PhoneAlerts } from '../alerts';
-import type { PhoneView } from '../connection';
+import type { PhoneView } from '../../shared/phoneClient/connection';
 import type { PhonePlatform } from '../platform/types';
 import { STEPS, type StepId } from '../steps';
 import { Said } from '../text';

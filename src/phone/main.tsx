@@ -2,17 +2,18 @@
 import { createRoot } from 'react-dom/client';
 import { PhoneAlerts } from './alerts';
 import { App } from './App';
-import { PhoneCommands } from './commands';
+import { PhoneCommands } from '../shared/phoneClient/commands';
 import {
   captureAndStripInvitation,
   deriveRelayOrigin,
   PhoneConnection,
   type SocketLike
-} from './connection';
+} from '../shared/phoneClient/connection';
 import { speak, startI18n } from './i18n';
 import { platform } from './platform';
 import { dropSubscription } from './platform/browser';
-import { badgeFor, mayPair } from './model';
+import { mayPair } from './mayPair';
+import { badgeFor } from '../shared/phoneClient/model';
 import { createStorage } from './storage';
 import './phone.css';
 

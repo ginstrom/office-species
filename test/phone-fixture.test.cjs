@@ -15,7 +15,7 @@ const { WebSocket } = require('ws');
 const loadTs = require('./load-ts.cjs');
 const { createPushService } = require('../tools/phone-fixture/push.cjs');
 
-const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
+const { PhoneConnection, captureAndStripInvitation } = loadTs('src/shared/phoneClient/connection.ts');
 const { redactSecrets } = loadTs('src/shared/redactSecrets.ts');
 
 const SERVE = path.resolve(__dirname, '..', 'tools/phone-fixture/serve.cjs');

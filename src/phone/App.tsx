@@ -1,12 +1,12 @@
 /** The frame around every page: the office's name, how the connection is, and the page the address asks for. */
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { PhoneCommands } from './commands';
-import type { PhoneConnection, PhoneView } from './connection';
+import type { PhoneCommands } from '../shared/phoneClient/commands';
+import type { PhoneConnection, PhoneView } from '../shared/phoneClient/connection';
 import { setBear, speak } from './i18n';
 import { platform } from './platform';
-import { routeOf, type Route } from './routes';
-import { openTarget } from './model';
+import { routeOf, type Route } from '../shared/phoneClient/routes';
+import { openTarget } from '../shared/phoneClient/model';
 import { CommandsContext } from './screens/Commands';
 import { ApprovalPage } from './screens/Approval';
 import { keepClear } from './keepClear';

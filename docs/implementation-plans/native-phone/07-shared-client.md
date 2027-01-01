@@ -38,8 +38,35 @@ Move the phone's logic out of the web app, so that both the old page and the new
 
 | Check | Run ID | Result |
 |---|---|---|
+| Five phone-app test files, before | 2924 | 170 tests, 170 pass |
+| Boundary test, before the move | 2925 | fails: no shared folder |
+| Boundary test, after | 2926 | 2 pass |
+| `window` added to `routes.ts` (then removed) | 2934 | boundary test fails |
+| Five phone-app test files, after | 2932 | 170 tests, 170 pass |
+| `npm run typecheck` | 2927 | pass |
+| `npm run build:phone` | 2928 | pass |
+| `npm run check:locales` | 2929 | pass |
+| `npm run check:licenses` | 2930 | pass |
+| `mobile` typecheck with a scratch import | 2931 | pass; import not committed |
+| `relay` typecheck and tests | 2933 | 99 pass |
+| `npm run test:focused` | 2935 | 3076 pass, 7 skipped, 0 fail |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
 
 **Deviations and hand-off:**
+
+- `approval.ts` moved whole: none of it touched React or the page. From `text.tsx`, `engineName` and the time
+  formatting (now `timeText(at, language)`) are in `phoneClient/text.ts`; `useTime` and `Said` stay.
+- `mayPair` is in the new `src/phone/mayPair.ts`, so that `model.ts` moves as a rename.
+- `connection.ts` can't name `Blob`, so it takes anything with `arrayBuffer()`. No test feeds it one.
+- `libsodium-wrappers` is still a development dependency: `test/phone-noise-vectors.test.cjs` uses it as the
+  independent implementation. `@types/libsodium-wrappers` is gone.
+- Tests outside `phone-app*` (`phone-commands`, `phone-fixture`, `phone-relay-client`, `phone-sessions`,
+  `phone-wiring`) changed too: paths only. The boundary test is the new `test/phone-app-shared.test.cjs`.
+- Open: `tools/check-locales.cjs` checks hardcoded text and keys in tables only under `src/renderer` and
+  `src/phone`, so the moved files are no longer checked for those. It was outside this step's files.
+- For native-12: import from `src/shared/phoneClient/`. The app supplies `PhoneStorage` (`storage.ts`),
+  `ConnectionDeps` (`socket`, `fetch`, `clock`, `reload` and so on) and `newId` for `PhoneCommands`. The shared
+  code uses `TextEncoder`, `TextDecoder` with `fatal`, `URL`, `Intl.DateTimeFormat` and
+  `crypto.getRandomValues`. Only types were checked in `mobile/`: nothing was bundled with Metro or run on a phone.

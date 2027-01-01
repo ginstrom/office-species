@@ -1,5 +1,5 @@
 'use strict';
-// The phone app's relay connection (src/phone/connection.ts) against the local stand-in relay
+// The phone app's relay connection (src/shared/phoneClient/connection.ts) against the local stand-in relay
 // (relay/local/standin.mjs) and a Noise-speaking desktop peer, plus QR scanner, routes, and model tests.
 
 const test = require('node:test');
@@ -16,8 +16,8 @@ const {
   captureAndStripInvitation,
   computeJitteredBackoffMs,
   deriveRelayOrigin
-} = loadTs('src/phone/connection.ts');
-const { PhoneCommands } = loadTs('src/phone/commands.ts');
+} = loadTs('src/shared/phoneClient/connection.ts');
+const { PhoneCommands } = loadTs('src/shared/phoneClient/commands.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
 const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL, readFromPhone } = loadTs('src/shared/phone/protocol.ts');
 const noise = loadTs('src/shared/phone/noise.ts');
@@ -1372,7 +1372,7 @@ test('the scanner reads a relay QR invitation for this origin, rotated too, and 
 const job = (id, more) => ({ id, title: id, state: 'open', stage: 'working', openedAt: '2026-01-01T00:00:00Z', pieces: [], events: [], ...more });
 
 test('home lists who is waiting oldest first, then cut off jobs, active jobs and the last ten results', () => {
-  const { homeLists } = loadTs('src/phone/model.ts');
+  const { homeLists } = loadTs('src/shared/phoneClient/model.ts');
   const closed = Array.from({ length: 12 }, (_, i) =>
     job(`done-${i}`, { state: i % 2 ? 'failed' : 'delivered', closedAt: `2026-01-01T00:00:${String(i).padStart(2, '0')}Z` }));
   const lists = homeLists({
@@ -1389,7 +1389,7 @@ test('home lists who is waiting oldest first, then cut off jobs, active jobs and
 });
 
 test('a job shows who has work on it, and names outlive a temp', () => {
-  const { atWork, nameOf, questionOf } = loadTs('src/phone/model.ts');
+  const { atWork, nameOf, questionOf } = loadTs('src/shared/phoneClient/model.ts');
   const piece = (owner, state) => ({ id: owner, title: owner, owner, state, attempt: 1 });
   assert.deepEqual(atWork(job('j', { pieces: [piece('pig', 'working'), piece('frog', 'finished'), piece('pig', 'assigned'), piece('cat', 'dropped')] })), ['pig']);
   assert.deepEqual(atWork(job('j', { by: 'shark' })), ['shark']);
@@ -1403,7 +1403,7 @@ test('a job shows who has work on it, and names outlive a temp', () => {
 });
 
 test('a page has an address', () => {
-  const { routeOf, hrefOf } = loadTs('src/phone/routes.ts');
+  const { routeOf, hrefOf } = loadTs('src/shared/phoneClient/routes.ts');
   assert.deepEqual(routeOf(''), { page: 'home' });
   assert.deepEqual(routeOf('#/settings'), { page: 'settings' });
   assert.deepEqual(routeOf(hrefOf('job', 'job-1')), { page: 'job', id: 'job-1' });

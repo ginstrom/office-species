@@ -4,8 +4,8 @@
  */
 import { useTranslation } from 'react-i18next';
 import type { PhoneJob, PhoneSnapshot } from '../../shared/phone/protocol';
-import { nameOf, type JobHeld } from '../model';
-import { hrefOf, type Route } from '../routes';
+import { nameOf, type JobHeld } from '../../shared/phoneClient/model';
+import { hrefOf, type Route } from '../../shared/phoneClient/routes';
 
 /** The oldest held request. Not over a live request's own page, where it would move the buttons. */
 export function HeldBanner({ snapshot, route }: { snapshot: PhoneSnapshot; route: Route }) {

@@ -7,11 +7,11 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExtern
 import { useTranslation } from 'react-i18next';
 import type { PhoneApproval, PhoneSnapshot } from '../../shared/phone/protocol';
 import { hasRtl, showAction, showText, type Line, type ShownAction, type ShownField } from '../../shared/showAction';
-import { AllowGate, decide, inView, isPaused, reasonFor, stageWords } from '../approval';
-import type { SentCommand } from '../commands';
+import { AllowGate, decide, inView, isPaused, reasonFor, stageWords } from '../../shared/phoneClient/approval';
+import type { SentCommand } from '../../shared/phoneClient/commands';
 import { Face } from '../faces';
 import { flavorNow } from '../i18n';
-import { hrefOf } from '../routes';
+import { hrefOf } from '../../shared/phoneClient/routes';
 import { engineName, Said, useTime } from '../text';
 import { CommandsContext } from './Commands';
 

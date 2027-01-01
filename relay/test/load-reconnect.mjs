@@ -18,7 +18,7 @@ import { startStandinRelay } from '../local/standin.mjs';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const loadTs = createRequire(import.meta.url)(path.join(repoRoot, 'test', 'load-ts.cjs'));
 const desktopBackoff = loadTs('src/main/phone/relayClient.ts').computeJitteredBackoffMs;
-const phoneBackoff = loadTs('src/phone/connection.ts').computeJitteredBackoffMs;
+const phoneBackoff = loadTs('src/shared/phoneClient/connection.ts').computeJitteredBackoffMs;
 const { ADMISSION } = loadTs('relay/src/admission.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
 const { PAIR_CHANNEL_ID, RELAY_SUBPROTOCOL } = loadTs('src/shared/phone/relayProtocol.ts');
