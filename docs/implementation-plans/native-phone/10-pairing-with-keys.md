@@ -123,6 +123,9 @@ interface PhoneState { /* as now, and */ remoteInstructions?: true; oldApp?: tru
 | Build, web page build | 3320, 3326 | pass |
 | Relay types and tests | 3328 | pass |
 | Each check removed in turn | 3296-3301, 3315-3319 | a test fails each time |
+| Part 2 (item 2, and the desktop's store), on 1487fcd: all desktop tests | 3367 | 3301 pass, 1 fails: text in the code of `src/phone/main.tsx`, fixed in the next commit |
+| Types, licenses, web page build, phone app types, relay tests and types | 3368, 3372-3375, 3380 | pass |
+| Each new check removed in turn (`test/phone-pairing-keys.test.cjs`, `phone-devices`) | 3361-3366 | a test fails each time |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
@@ -139,3 +142,12 @@ Part 1 is done: the QR code, the shared key code, the desktop's signature check 
 - The feasibility page keeps its own link form in `relay/feasibility/invitation.ts`. native-18 deletes it.
 - `tools/demo-phone.cjs` pairs the web page, so it can't run, and `.github/workflows/ci.yml` still calls it. native-11 lists it as a check.
 
+Part 2 is done: the desktop's store (version 3, pinned `keys`) and pairing with the keys. **Item 3 is open: a connection is still proved with BLAKE2b, so a copied pairing record still connects.** What it needs:
+
+- Desktop: `auth` in `sessions.ts` checks `signedBy(device.keys.identity, statement('identity', handshakeHash, text), m.sig)`. Then `computeHandshakeProof`, `verifyHandshakeProof`, their vector test and libsodium's part in it can go. libsodium also makes public keys in `test/phone-noise-vectors.test.cjs`.
+- Phone: `case 'hello'` in `connection.ts` signs with `keys.signIdentity(pairing.pairingId, ...)`. Don't await it in `receive`: that holds the inbox, so a connection that ends meanwhile isn't noticed. Do as `sendKeys` does, and compare `generation` afterwards. A refusal by the chip may use `refused()`, which keeps the pairing and tries again every 60 seconds.
+- Tests: `HARDWARE` in each `test/phone-*.test.cjs` is the phones' software chip. Pairings written by hand (`phone-parts.cjs`, `phone-alert-answers`, `phone-app`, `phone-app-screens`) have no `pairingId` or `mode` yet. `pairPhone` takes `keys`, and without them pins keys nobody holds.
+
+Deviations: the store and pairing are one commit, because `beginCandidate` needs the keys. The phone shows the digits once its keys are signed and sent, since no message says that the desktop has checked them; the desktop shows them only after the check. A chip that can't make keys gives the failure `storage`, and one that won't sign gives `lost`: native-13 may want its own text. The desktop also refuses an authorization key that is no point on P-256. A phone on file without valid keys is dropped, and the relay is owed its channel.
+
+`SavedPairing` has `pairingId` and `mode` but is still version 2, and `src/phone/storage.ts` doesn't check for them. A failed attempt removes its own keys. Nothing removes the keys of a pairing that was replaced or deleted, or those left when the app is killed while it pairs.

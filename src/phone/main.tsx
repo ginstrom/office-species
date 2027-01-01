@@ -26,8 +26,8 @@ const connection = new PhoneConnection({
   storage,
   // A web page has no hardware keys, so it can't pair or connect.
   keys: {
-    create: () => Promise.reject(new Error('no hardware keys')),
-    signIdentity: () => Promise.reject(new Error('no hardware keys')),
+    create: () => Promise.reject(new Error()),
+    signIdentity: () => Promise.reject(new Error()),
     remove: () => Promise.resolve()
   },
   relayOrigin: __RELAY_ORIGIN__ || 'https://relay.officespecies.com',
