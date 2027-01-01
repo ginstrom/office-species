@@ -335,7 +335,8 @@ export class PhoneConnection {
         this.deps.storage.loadPrefs().catch(() => ({} as { lang?: string }))
       ]);
       if (this.state.storage === 'unreadable') this.set({ storage: 'ok' });
-      if (saved) this.adopt(saved);
+      // `adopt` says so only for a pairing it didn't have: after a failed read, the one it had is the usual case.
+      if (saved) { this.adopt(saved); this.set({ ready: true }); }
       else this.set({ ready: true, lang: lang ?? prefs.lang ?? this.deps.defaultLang ?? null });
     } catch {
       this.set({ ready: false, storage: 'unreadable', lang: lang ?? this.state.lang ?? this.deps.defaultLang ?? null });
