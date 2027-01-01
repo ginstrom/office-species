@@ -3,6 +3,10 @@ import type { SavedPairing } from '../src/contract';
 import { createStorage } from '../src/storage';
 import { change, deleteApp, newPhone, phone } from './fakes/phone';
 
+/** For `storage.android.test.ts`, which runs this file too. */
+export { createStorage };
+export * from './fakes/phone';
+
 jest.mock('expo-secure-store', () => jest.requireActual('./fakes/phone').secureStore);
 jest.mock('expo-file-system', () => jest.requireActual('./fakes/phone').fileSystem);
 jest.mock('../src/hardwareKeys', () => ({
@@ -13,25 +17,25 @@ jest.mock('../src/hardwareKeys', () => ({
 }));
 
 const OFFICE = 'Fixture Office 事務所';
-const pairing = (n: number, more: Partial<SavedPairing> = {}): SavedPairing => ({
+export const pairing = (n: number, more: Partial<SavedPairing> = {}): SavedPairing => ({
   schemaVersion: 3, pairingId: `pairing-${n}_AAAAAAAAAAAA`, routeId: `route-${n}`, relayOrigin: 'https://relay.example', protocolVersion: 5,
   desktopPublicKey: 'desk', deviceId: 'the-same-device', channelId: 'channel', devicePublicKey: 'pub', deviceSecretKey: `secret-${n}`,
   renewalToken: 'renew', channelTicket: 'ticket', channelTicketExpiresAt: 9, pairedAt: n, name: 'Mac', mode: 'full', ...more
 });
-const view = (at: number): SavedView => ({
+export const view = (at: number): SavedView => ({
   at, lang: 'ja', can: ['view'] as unknown as SavedView['can'],
   snapshot: {
     office: { name: OFFICE, lang: 'ja' }, people: 1, needs: [], questions: [], jobs: [], agents: [], controls: [],
     approvals: [{ id: 'a1', action: { secret: 'the contents' } }], features: { claude: null, codex: null }
   } as unknown as SavedView['snapshot']
 });
-const shown = (at: number): SavedView => {
+export const shown = (at: number): SavedView => {
   const v = view(at);
   return { ...v, snapshot: { ...v.snapshot, approvals: [{ id: 'a1' }] as never } };
 };
 const A = pairing(1);
 const B = pairing(2);
-const open = [{ id: 'c1', a: 'pause', slot: 's', at: 1, stage: 'sent' }] as unknown as Parameters<ReturnType<typeof createStorage>['keepOpen']>[1];
+export const open = [{ id: 'c1', a: 'pause', slot: 's', at: 1, stage: 'sent' }] as unknown as Parameters<ReturnType<typeof createStorage>['keepOpen']>[1];
 
 /** Everything the phone holds, to compare. */
 const held = () => ({ entries: [...phone.entries], files: [...phone.files].map(([name, bytes]) => [name, [...bytes]]), keys: [...phone.hardwareKeys] });
@@ -399,7 +403,8 @@ test.each(['remove keys', 'delete file:', 'delete os-open-', 'delete os-view-key
   phone.refuses = what;
   phone.did = [];
   await expect(s.forget()).rejects.toThrow('refused');
-  expect(phone.did.find((d) => /^(delete|remove)/.test(d))).toBe(`delete os-pairing-${A.pairingId}`);
+  // `os-nothing` is never there: deleting it is how Android says that a write failed.
+  expect(phone.did.find((d) => /^(delete|remove)/.test(d) && d !== 'delete os-nothing')).toBe(`delete os-pairing-${A.pairingId}`);
   expect(JSON.stringify([...phone.entries])).not.toContain(A.deviceSecretKey);
   const left = entry('os-open-').length + entry('os-view-key-').length + phone.hardwareKeys.size + [...phone.files.keys()].filter((f) => f.includes('last-view')).length;
   expect(left).toBe(1);

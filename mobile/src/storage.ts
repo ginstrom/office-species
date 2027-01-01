@@ -16,6 +16,7 @@ import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { bytesToHex, bytesToUtf8, hexToBytes, managedNonce, randomBytes, utf8ToBytes } from '@noble/ciphers/utils.js';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 import { withoutActions, type PhonePrefs, type SavedView } from '../../src/shared/phoneClient/storage';
 import type { PhoneStorage, SavedPairing } from './contract';
 import { removeHardwareKeys } from './hardwareKeys';
@@ -39,7 +40,19 @@ const OPTIONS: SecureStore.SecureStoreOptions = {
   keychainService: 'office-species'
 };
 const remove = (name: string) => SecureStore.deleteItemAsync(name, OPTIONS);
-const write = (name: string, value: unknown) => SecureStore.setItemAsync(name, JSON.stringify(value), OPTIONS);
+/** Never written. */
+const NOTHING = 'os-nothing';
+/**
+ * Rejects when something written isn't on the disk. Android's `setItemAsync` doesn't say so, and reads come from
+ * memory. `deleteItemAsync` does say so, also for a name that isn't there: it first writes what an earlier write left.
+ */
+async function written(): Promise<void> {
+  if (Platform.OS === 'android') await remove(NOTHING);
+}
+async function write(name: string, value: unknown): Promise<void> {
+  await SecureStore.setItemAsync(name, JSON.stringify(value), OPTIONS);
+  await written();
+}
 /** Null when there is none, or none that makes sense. Rejects when it can't be read. */
 async function read(name: string): Promise<unknown> {
   const text = await SecureStore.getItemAsync(name, OPTIONS);
@@ -110,7 +123,7 @@ async function writeView(id: string, view: SavedView): Promise<void> {
   if (!key) {
     key = randomBytes(32);
     await write(viewKeyEntry(id), bytesToHex(key));
-  }
+  } else await written();
   const kept: SavedView = { snapshot: withoutActions(view.snapshot), can: view.can, lang: view.lang, at: view.at };
   const bytes = cipher(key, id).encrypt(utf8ToBytes(JSON.stringify(kept)));
   await finishMove(id);
@@ -210,9 +223,9 @@ export function createStorage(): AppStorage {
   });
 
   const note = async (id: string): Promise<Pairings> => {
-    const pairings = await readPairings();
-    if (pairings.ids.includes(id)) return pairings;
-    const noted = { ...pairings, ids: [...pairings.ids, id] };
+    const { current, ids } = await readPairings();
+    const noted = { current, ids: [...new Set([...ids, id])] };
+    // Also when it is listed: that may be in memory only, after a write that failed.
     await write(PAIRINGS, noted);
     return noted;
   };

@@ -2,11 +2,21 @@
  * The phone under `PhoneStorage`: its Keychain and its files, which outlive the app's process.
  * Every change is one step, and the process can die at any of them. Modelled on the native code of
  * expo-secure-store 58.0.4 and expo-file-system 58.0.18: on iOS a move over a file deletes it first.
+ *
+ * Which of the two phones it is, `Platform.OS` says. Android's entries are `SharedPreferences`: a change is made in
+ * memory and then the whole file is written. When that write fails, the change stays in memory, `setItemAsync` says
+ * nothing and `deleteItemAsync` rejects. The next one writes everything again, also if it changes nothing itself.
  */
+import { Platform } from 'react-native';
+
+const android = () => Platform.OS === 'android';
+
 export class Died extends Error {}
 
 export const phone = {
   entries: new Map<string, string>(),
+  /** Android: the entries as last written. `restart` reads them again. */
+  disk: new Map<string, string>(),
   options: [] as unknown[],
   files: new Map<string, Uint8Array>(),
   hardwareKeys: new Set<string>(),
@@ -20,16 +30,26 @@ export const phone = {
   /** Changes left before the process dies. */
   steps: Infinity,
   /** iOS's `createFile` doesn't say when it fails. */
-  createsNothing: false
+  createsNothing: false,
+  /** Changes left before the disk is full. */
+  room: Infinity,
+  /** What a full disk refuses: everything, or only the entries (a small file may still fit). */
+  full: 'all' as 'all' | 'entries'
 };
 
 export function newPhone(): void {
   phone.entries.clear();
+  phone.disk.clear();
   phone.files.clear();
   phone.hardwareKeys.clear();
   phone.options = [];
   phone.did = [];
-  Object.assign(phone, { locked: false, unreadable: null, refuses: null, steps: Infinity, createsNothing: false });
+  Object.assign(phone, { locked: false, unreadable: null, refuses: null, steps: Infinity, createsNothing: false, room: Infinity, full: 'all' });
+}
+
+/** The app's process ends and starts: on Android, what never reached the disk is gone. */
+export function restart(): void {
+  if (android()) phone.entries = new Map(phone.disk);
 }
 
 /** Deleting the iPhone app takes its files and leaves the Keychain. */
@@ -43,6 +63,7 @@ export function change(what: string, apply: () => void, half?: () => void): void
   }
   if (phone.refuses && what.includes(phone.refuses)) throw new Error('refused');
   phone.steps--;
+  phone.room--;
   phone.did.push(what);
   apply();
 }
@@ -56,6 +77,17 @@ function unlocked(): void {
   if (phone.locked) throw new Error('errSecInteractionNotAllowed');
 }
 
+/** Android's `commit()`. */
+function commit(): boolean {
+  if (phone.room < 0) return false;
+  phone.disk = new Map(phone.entries);
+  return true;
+}
+/** Half of the file is there, and the call fails. */
+function needsRoom(): void {
+  if (phone.room < 0 && phone.full === 'all') throw new Error('ENOSPC');
+}
+
 export const secureStore = {
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
   async getItemAsync(key: string, options: unknown) {
@@ -67,11 +99,18 @@ export const secureStore = {
     if (!/^[\w.-]+$/.test(key)) throw new Error('Invalid key');
     phone.options.push(options);
     unlocked();
-    change(`set ${key}`, () => phone.entries.set(key, value));
+    change(`set ${key}`, () => {
+      if (!android() && phone.room < 0) throw new Error('errSecIO');
+      phone.entries.set(key, value);
+      commit();
+    });
   },
   async deleteItemAsync(key: string, options: unknown) {
     phone.options.push(options);
-    change(`delete ${key}`, () => phone.entries.delete(key));
+    change(`delete ${key}`, () => {
+      phone.entries.delete(key);
+      if (!commit() && android()) throw new Error('Could not delete the item from SecureStore');
+    });
   }
 };
 
@@ -82,7 +121,7 @@ class File {
   get exists() { return !phone.unreadable?.includes('file:') && phone.files.has(this.uri); }
   create() {
     if (phone.files.has(this.uri)) throw new Error('exists');
-    change(`create ${this.uri}`, () => { if (!phone.createsNothing) phone.files.set(this.uri, new Uint8Array()); });
+    change(`create ${this.uri}`, () => { needsRoom(); if (!phone.createsNothing) phone.files.set(this.uri, new Uint8Array()); });
   }
   delete() {
     if (!phone.files.has(this.uri)) throw new Error('path does not exist');
@@ -96,8 +135,12 @@ class File {
     });
   }
   async write(bytes: Uint8Array) {
-    change(`write ${this.uri}`, () => phone.files.set(this.uri, bytes.slice()),
-      () => phone.files.set(this.uri, bytes.slice(0, bytes.length / 2)));
+    const half = () => phone.files.set(this.uri, bytes.slice(0, bytes.length / 2));
+    change(`write ${this.uri}`, () => {
+      half();
+      needsRoom();
+      phone.files.set(this.uri, bytes.slice());
+    }, half);
   }
   async move(to: File, options?: { overwrite?: boolean }) {
     const bytes = phone.files.get(this.uri);
