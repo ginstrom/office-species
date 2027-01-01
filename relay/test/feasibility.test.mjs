@@ -50,7 +50,7 @@ test('captureAndStripInvitation strips fragment before network activity and vali
   const validPub = encodeBase64Url(new Uint8Array(32).fill(1));
   const validSecret = encodeBase64Url(new Uint8Array(32).fill(2));
   const validUrl =
-    `${PWA_ORIGIN}/#v=1&r=route_test_1234&t=ticket.abcdefgh` +
+    `${PWA_ORIGIN}/#v=2&r=route_test_1234&t=ticket.abcdefgh` +
     `&k=${validPub}&s=${validSecret}&l=en`;
 
   const res = captureAndStripInvitation(validUrl, (next) => replaced.push(next));
@@ -63,7 +63,7 @@ test('captureAndStripInvitation strips fragment before network activity and vali
   // Query parameters and HTTP (non-localhost) must be rejected while still stripping fragment
   const replacedBad = [];
   const badRes = captureAndStripInvitation(
-    `http://phone-staging.officespecies.com/?leak=1#v=1&r=route_test_1234&t=ticket.abcdefgh&k=${validPub}&s=${validSecret}&l=en`,
+    `http://phone-staging.officespecies.com/?leak=1#v=2&r=route_test_1234&t=ticket.abcdefgh&k=${validPub}&s=${validSecret}&l=en`,
     (next) => replacedBad.push(next)
   );
   assert.deepEqual(replacedBad, ['/?leak=1']);
@@ -401,6 +401,9 @@ test('DesktopSim consumes pairingSecret before async mintTicket so duplicate msg
     'src/shared/phone/noise.ts'
   );
   const { PAIR_CHANNEL_ID, RELAY_PROTOCOL_VERSION } = loadTs('src/shared/phone/relayProtocol.ts');
+  const { ownVersions, writeOpening } = loadTs('src/shared/phone/channel.ts');
+  const versions = ownVersions(RELAY_PROTOCOL_VERSION);
+  const opening = writeOpening(versions);
   await readyNoise();
 
   const sim = new DesktopSim({
@@ -436,23 +439,23 @@ test('DesktopSim consumes pairingSecret before async mintTicket so duplicate msg
   const phoneKeys = generateStaticKeyPair();
   const hs1 = createPairingHandshake({
     role: 'phone',
-    protocolVersion: RELAY_PROTOCOL_VERSION,
+    opening,
     routeId: sim.routeId,
     localStatic: phoneKeys,
     remoteStaticPublicKey: sim.desktopKeys.publicKey,
     pairingSecret: sim.pairingSecret
   });
-  const msg1a = hs1.writeMessage(new Uint8Array(0));
+  const msg1a = writeOpening(versions, hs1.writeMessage(new Uint8Array(0)));
 
   const hs2 = createPairingHandshake({
     role: 'phone',
-    protocolVersion: RELAY_PROTOCOL_VERSION,
+    opening,
     routeId: sim.routeId,
     localStatic: phoneKeys,
     remoteStaticPublicKey: sim.desktopKeys.publicKey,
     pairingSecret: sim.pairingSecret
   });
-  const msg1b = hs2.writeMessage(new Uint8Array(0));
+  const msg1b = writeOpening(versions, hs2.writeMessage(new Uint8Array(0)));
 
   // Fire two IKpsk1 msg1 frames back-to-back while mintTicket is suspended
   const p1 = sim.handlePairFrame({ channelId: PAIR_CHANNEL_ID, kind: 'data', payload: msg1a });

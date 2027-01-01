@@ -3,6 +3,7 @@
  * before the handshake, and parts for messages larger than Noise allows after it. No I/O.
  */
 import { NOISE_MESSAGE_BYTES, NOISE_TAG_BYTES } from './noise';
+import { RELAY_MIN_PROTOCOL_VERSION, RELAY_PROTOCOL_VERSION } from './relayProtocol';
 
 /** Each 1 to 255. `use` is the version in the Noise prologue. */
 export interface VersionStatement { use: number; min: number; max: number }
@@ -33,6 +34,30 @@ export function readOpening(bytes: Uint8Array): { versions: VersionStatement; ha
   if (!use || !min || !max) return null;
   // A copy, because salty-crypto reads from the start of the array's buffer.
   return { versions: { use, min, max }, handshake: Uint8Array.from(bytes.subarray(OPENING_BYTES)) };
+}
+
+/** What this end states. */
+export const ownVersions = (use: number): VersionStatement =>
+  ({ use, min: RELAY_MIN_PROTOCOL_VERSION, max: RELAY_PROTOCOL_VERSION });
+
+export const canSpeak = (use: number): boolean =>
+  use >= RELAY_MIN_PROTOCOL_VERSION && use <= RELAY_PROTOCOL_VERSION;
+
+/**
+ * The desktop's opening comes too late for the prologue, so it states its `min` and `max` again in the encrypted
+ * payload of its handshake message. Only these may be believed.
+ */
+export const repeatVersions = ({ min, max }: VersionStatement): Uint8Array =>
+  new TextEncoder().encode(JSON.stringify({ min, max }));
+
+/** False: the relay changed the opening, or the payload states nothing. */
+export function versionsRepeated(payload: Uint8Array, { min, max }: VersionStatement): boolean {
+  try {
+    const stated = JSON.parse(new TextDecoder().decode(payload)) as { min?: unknown; max?: unknown } | null;
+    return stated?.min === min && stated.max === max;
+  } catch {
+    return false;
+  }
 }
 
 /** Each part is a marker byte (1: more follow, 0: the last) and up to PART_BYTES. */

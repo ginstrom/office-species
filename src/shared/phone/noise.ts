@@ -149,28 +149,27 @@ export function generatePairingSecret(): Uint8Array {
   return secret;
 }
 
-/** Length-prefixed binary prologue binding version, mode, routeId, and channelId. */
+/** Length-prefixed binary prologue binding the phone's opening, mode, routeId, and channelId. */
 export function encodePrologue(params: {
-  protocolVersion: number;
+  opening: Uint8Array;
   mode: 'pair' | 'session';
   routeId: string;
   channelId: string;
 }): Uint8Array {
-  if (!Number.isSafeInteger(params.protocolVersion) || params.protocolVersion < 1 || params.protocolVersion > 0xffff) {
-    throw new Error('Invalid protocolVersion for Noise prologue');
-  }
+  if (params.opening.byteLength === 0 || params.opening.byteLength > 255) throw new Error('Invalid opening length');
   const modeBytes = encoder.encode(params.mode);
   const routeBytes = encoder.encode(params.routeId);
   const channelBytes = encoder.encode(params.channelId);
   if (routeBytes.byteLength === 0 || routeBytes.byteLength > 255) throw new Error('Invalid routeId length');
   if (channelBytes.byteLength === 0 || channelBytes.byteLength > 255) throw new Error('Invalid channelId length');
 
-  const out = new Uint8Array(PROLOGUE_TAG.byteLength + 2 + 1 + modeBytes.byteLength + 1 + routeBytes.byteLength + 1 + channelBytes.byteLength);
+  const out = new Uint8Array(PROLOGUE_TAG.byteLength + 1 + params.opening.byteLength + 1 + modeBytes.byteLength + 1 + routeBytes.byteLength + 1 + channelBytes.byteLength);
   let off = 0;
   out.set(PROLOGUE_TAG, off);
   off += PROLOGUE_TAG.byteLength;
-  out[off++] = (params.protocolVersion >> 8) & 0xff;
-  out[off++] = params.protocolVersion & 0xff;
+  out[off++] = params.opening.byteLength;
+  out.set(params.opening, off);
+  off += params.opening.byteLength;
   out[off++] = modeBytes.byteLength;
   out.set(modeBytes, off);
   off += modeBytes.byteLength;
@@ -402,7 +401,8 @@ export function createHandshake(opts: HandshakeInput): NoiseHandshake {
 /** Create an initial QR-pinned pairing handshake (`Noise_IKpsk1_25519_ChaChaPoly_BLAKE2b`). */
 export function createPairingHandshake(opts: {
   role: NoiseRole;
-  protocolVersion: number;
+  /** The phone's, whole, as it was sent. */
+  opening: Uint8Array;
   routeId: string;
   localStatic: NoiseKeyPair;
   remoteStaticPublicKey?: Uint8Array;
@@ -413,7 +413,7 @@ export function createPairingHandshake(opts: {
     throw new Error('Phone pairing handshake requires remoteStaticPublicKey');
   }
   const prologue = encodePrologue({
-    protocolVersion: opts.protocolVersion,
+    opening: opts.opening,
     mode: 'pair',
     routeId: opts.routeId,
     channelId: 'pair'
@@ -431,14 +431,15 @@ export function createPairingHandshake(opts: {
 /** Create a subsequent reconnect session handshake (`Noise_KK_25519_ChaChaPoly_BLAKE2b`). */
 export function createSessionHandshake(opts: {
   role: NoiseRole;
-  protocolVersion: number;
+  /** The phone's, whole, as it was sent. */
+  opening: Uint8Array;
   routeId: string;
   channelId: string;
   localStatic: NoiseKeyPair;
   remoteStaticPublicKey: Uint8Array;
 }): NoiseHandshake {
   const prologue = encodePrologue({
-    protocolVersion: opts.protocolVersion,
+    opening: opts.opening,
     mode: 'session',
     routeId: opts.routeId,
     channelId: opts.channelId

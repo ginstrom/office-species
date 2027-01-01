@@ -41,6 +41,7 @@ const isValidPairing = (v: unknown): v is SavedPairing => {
   const r = v as Partial<SavedPairing>;
   return (
     r.schemaVersion === 2 &&
+    (r.protocolVersion === undefined || (Number.isInteger(r.protocolVersion) && r.protocolVersion >= 1 && r.protocolVersion <= 255)) &&
     typeof r.routeId === 'string' && r.routeId.length > 0 &&
     typeof r.desktopPublicKey === 'string' && r.desktopPublicKey.length > 0 &&
     typeof r.deviceId === 'string' && r.deviceId.length > 0 &&

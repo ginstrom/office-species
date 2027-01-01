@@ -7,308 +7,23 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { EventEmitter } = require('node:events');
-const { randomBytes } = require('node:crypto');
-const { setImmediate: turn, setTimeout: wait } = require('node:timers/promises');
+const { setTimeout: wait } = require('node:timers/promises');
 const WebSocket = require('ws');
 const loadTs = require('./load-ts.cjs');
-const { opener, sealed } = require('./phone-parts.cjs');
-const { pairPhone } = require('./phone-pairing.cjs');
+const {
+  ORIGIN, HELLO, PAIRED, answer, bytesOf, desktop, desktopEnd, fakeClock, large, memoryStorage, opened, padded, phone, renamed, sealed, sessionHandshake, settled, snapshot, until, welcome
+} = require('./phone-parts.cjs');
 const { createOffice } = require('../tools/phone-fixture/office.cjs');
 
-const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
-const { createKeyCipher } = loadTs('src/core/secrets.ts');
-const { createSessions } = loadTs('src/main/phone/sessions.ts');
-const { createRelayClient } = loadTs('src/main/phone/relayClient.ts');
 const { PhoneConnection } = loadTs('src/shared/phoneClient/connection.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
 const { PART_BYTES } = loadTs('src/shared/phone/channel.ts');
-const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL, signedText } = loadTs('src/shared/phone/protocol.ts');
 const noise = loadTs('src/shared/phone/noise.ts');
 const relayProto = loadTs('src/shared/phone/relayProtocol.ts');
 
-const ORIGIN = 'https://phone-staging.officespecies.com';
-const RELAY = 'http://127.0.0.1:8787';
 const WHOLE_MS = PHONE_LIMITS.wholeMessageMs;
 /** The phone's limit for a handshake, up to the welcome. */
 const HANDSHAKE_MS = 15_000;
-const START = Date.UTC(2026, 11, 31, 12, 0, 0);
-
-const textEncoder = new TextEncoder();
-const b64u = relayProto.encodeBase64Url;
-const bytesOf = (text) => Buffer.byteLength(text);
-
-/** As JSON of this many bytes: spaces at the end change nothing about what it says. */
-function padded(message, bytes) {
-  const text = JSON.stringify(message);
-  assert.ok(bytesOf(text) <= bytes);
-  return text + ' '.repeat(bytes - bytesOf(text));
-}
-
-async function until(what, check, ms = 15_000) {
-  const end = Date.now() + ms;
-  for (;;) {
-    const got = check();
-    if (got) return got;
-    assert.ok(Date.now() < end, `never happened: ${what}`);
-    await wait(5);
-  }
-}
-
-/** Lets everything that waits for no clock and no network happen. */
-async function settled() {
-  for (let i = 0; i < 5; i++) await turn();
-}
-
-function fakeClock() {
-  let now = START;
-  let next = 0;
-  const timers = new Map();
-  return {
-    now: () => now,
-    setTimeout: (cb, ms) => { timers.set(++next, { cb, at: now + ms }); return next; },
-    clearTimeout: (id) => { timers.delete(id); },
-    async advance(ms) {
-      now += ms;
-      for (const [id, x] of [...timers]) if (x.at <= now && timers.delete(id)) x.cb();
-      await settled();
-    }
-  };
-}
-
-function memoryStorage(pairing = null) {
-  let view = null;
-  return {
-    pairing: () => pairing,
-    async load() { return pairing && structuredClone({ pairing, ...(view ? { view } : {}) }); },
-    async save(next) { pairing = structuredClone(next); view = null; },
-    async keep(_, next) { view = structuredClone(next); },
-    async spendTicket() { delete pairing.channelTicket; },
-    async keepOpen() {},
-    async forget() { pairing = null; view = null; return true; },
-    async loadPrefs() { return {}; },
-    async savePrefs() {}
-  };
-}
-
-const snapshot = (name = 'Office') => ({
-  office: { name, lang: 'en' }, people: 1, needs: [], questions: [], approvals: [], jobs: [], agents: [], controls: [],
-  features: { claude: null, codex: null }
-});
-
-const answer = (body, status = 200) => new Response(JSON.stringify(body), { status });
-
-// ── The desktop, with the test as its phones ─────────────────────────────────
-
-function desktopEnd(t, { clock, fetch: fetchFn, connectSocket, snapshotFor }) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-parts-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const cipher = { available: () => true, ...createKeyCipher(randomBytes(32)) };
-  const log = () => {};
-  const store = createDeviceStore({ dir, cipher: () => cipher, now: clock.now, log });
-  const sessions = createSessions({
-    store, office: () => 'office-1', run: 'run-1', origin: () => ORIGIN, lang: () => 'en', snapshotFor, now: clock.now, log
-  });
-  t.after(sessions.attach());
-  const client = createRelayClient({
-    store, sessions, fetch: fetchFn, now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
-    random: () => 0.5, log, pingIntervalMs: 0, ...(connectSocket ? { connectSocket } : {})
-  });
-  t.after(() => client.stop('off'));
-  return { store, sessions, client };
-}
-
-async function desktop(t) {
-  await noise.readyNoise();
-  const clock = fakeClock();
-  const d = { clock, sent: [], heard: [], snapshot: snapshot(), failAt: 0 };
-  const ws = Object.assign(new EventEmitter(), {
-    readyState: 1,
-    bufferedAmount: 0,
-    send(data) {
-      if (d.failAt && --d.failAt === 0) throw new Error('not sent');
-      d.sent.push(relayProto.decodeRelayFrame(new Uint8Array(data)));
-    },
-    close() {},
-    terminate() {}
-  });
-  Object.assign(d, desktopEnd(t, {
-    clock,
-    fetch: async (url) => (url.endsWith('/v1/register')
-      ? answer({ routeId: 'route_test_01', desktopToken: 'desktop_token_01' }, 201)
-      : answer({ ticket: 'ticket_test_02', expiresAt: START + 60_000, renewalToken: 'renewal_token_01' })),
-    connectSocket: () => ws,
-    snapshotFor: () => ({ n: 0, snapshot: d.snapshot })
-  }));
-  d.sessions.onMessage((s, m) => d.heard.push([s.device, m]));
-  assert.ok((await d.client.register({ relayOrigin: RELAY, pwaOrigin: ORIGIN })).ok);
-  await d.client.start();
-  ws.emit('open');
-  assert.equal(d.client.status(), 'connected');
-
-  const { routeId, desktopPublicKey } = d.store.keys().relay;
-  const remote = relayProto.decodeBase64UrlExact(desktopPublicKey, 32);
-  let connections = 0;
-  d.arrives = (frame) => ws.emit('message', relayProto.encodeRelayFrame(frame), true);
-
-  /** A phone that was let in. `connect` gives it a new connection, signed in as far as `auth`. */
-  d.phone = (name) => {
-    const keys = noise.generateStaticKeyPair();
-    const { id, channelId } = pairPhone(d.store, name, { publicKey: b64u(keys.publicKey) });
-    return {
-      id,
-      connect({ signIn = true } = {}) {
-        const connection = ++connections;
-        const from = d.sent.length;
-        const frames = () => d.sent.slice(from).filter((f) => f.channelId === channelId && f.connection === connection);
-        const data = (payload) => d.arrives({ channelId, connection, kind: 'data', payload });
-        d.arrives({ channelId, connection, kind: 'open' });
-        const hs = noise.createSessionHandshake({
-          role: 'phone', protocolVersion: relayProto.RELAY_PROTOCOL_VERSION, routeId, channelId, localStatic: keys, remoteStaticPublicKey: remote
-        });
-        data(hs.writeMessage(new Uint8Array(0)));
-        hs.readMessage(frames()[0].payload);
-        const session = hs.split();
-        const open = opener(session);
-        const hello = open(frames()[1].payload);
-        let read = 2;
-        const c = {
-          data,
-          session,
-          say: (message) => { for (const part of sealed(session, message)) data(part); },
-          /** The office's messages since the last look. */
-          messages: () => {
-            const payloads = frames().filter((f) => f.kind === 'data').map((f) => f.payload);
-            return payloads.slice(read, read = payloads.length).map(open).filter(Boolean);
-          },
-          kinds: () => frames().map((f) => f.kind),
-          closed: () => frames().some((f) => f.kind === 'close')
-        };
-        const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: id, origin: ORIGIN });
-        c.auth = {
-          t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: id, sig: b64u(noise.computeHandshakeProof(session.handshakeHash, text))
-        };
-        if (signIn) {
-          c.say(c.auth);
-          assert.deepEqual(c.messages().map((m) => m.t), ['welcome']);
-        }
-        return c;
-      }
-    };
-  };
-  return d;
-}
-
-const opened = (alert) => ({ t: 'opened', alert });
-/** Two parts: the most a phone may say. */
-const large = (message) => padded(message, PHONE_LIMITS.fromPhoneBytes);
-
-// ── The phone, with the test as its desktop ──────────────────────────────────
-
-/** `paired: false`: the phone hasn't been let in yet, and starts with a QR code. */
-async function phone(t, { paired = true } = {}) {
-  await noise.readyNoise();
-  const clock = fakeClock();
-  const desktopKeys = noise.generateStaticKeyPair();
-  const phoneKeys = noise.generateStaticKeyPair();
-  const routeId = 'route_test_01';
-  const storage = memoryStorage(paired ? {
-    schemaVersion: 2, routeId, desktopPublicKey: b64u(desktopKeys.publicKey), deviceId: 'device-1', channelId: 'channel_test_01',
-    devicePublicKey: b64u(phoneKeys.publicKey), deviceSecretKey: b64u(phoneKeys.secretKey),
-    renewalToken: 'renewal_token_01', pairedAt: START, pwaOrigin: ORIGIN, relayOrigin: RELAY, name: 'Office'
-  } : null);
-  const sockets = [];
-  const connection = new PhoneConnection({
-    socket: () => {
-      const socket = {
-        protocol: relayProto.RELAY_SUBPROTOCOL,
-        sent: [],
-        failAt: 0,
-        closed: false,
-        send(data) {
-          if (socket.failAt && --socket.failAt === 0) throw new Error('not sent');
-          socket.sent.push(data);
-        },
-        close() { socket.closed = true; }
-      };
-      sockets.push(socket);
-      return socket;
-    },
-    fetch: async () => answer({ ticket: 'ticket_test_02', expiresAt: START + 3_600_000 }),
-    clock, storage, origin: ORIGIN, relayOrigin: RELAY, kind: 'ios', reload: { once: () => false, done() {} },
-    defaultLang: 'en', random: () => 0.5, allowInsecureLocalhost: true, isOnline: () => true
-  });
-  t.after(() => connection.stop());
-
-  const p = { clock, storage, sockets, connection, view: () => connection.view() };
-
-  /** The handshake on the phone's newest socket, answered by the desktop. */
-  async function answered(hs) {
-    await settled();
-    const socket = sockets.at(-1);
-    assert.deepEqual([socket.closed, socket.sent.length], [false, 0], 'the phone has asked for a new connection');
-    socket.onopen();
-    await settled();
-    assert.equal(socket.sent.length, 1, 'the phone begins the handshake');
-    hs.readMessage(socket.sent[0]);
-    const arrives = async (data) => { socket.onmessage({ data }); await settled(); };
-    await arrives(hs.writeMessage(new Uint8Array(0)));
-    const session = hs.split();
-    const open = opener(session, PHONE_LIMITS.fromPhoneBytes);
-    let read = 1;
-    return {
-      socket,
-      session,
-      arrives,
-      say: async (message) => { for (const part of sealed(session, message)) await arrives(part); },
-      messages: () => socket.sent.slice(read, read = socket.sent.length).map(open).filter(Boolean)
-    };
-  }
-
-  /** The desktop's side of the connection the phone has just asked for, as far as the handshake. */
-  p.answer = () => answered(noise.createSessionHandshake({
-    role: 'desktop', protocolVersion: relayProto.RELAY_PROTOCOL_VERSION, routeId, channelId: 'channel_test_01',
-    localStatic: desktopKeys, remoteStaticPublicKey: phoneKeys.publicKey
-  }));
-
-  p.connected = async () => {
-    const desk = await p.answer();
-    await desk.say(HELLO);
-    await desk.say(welcome());
-    assert.equal(p.view().link, 'connected');
-    desk.messages();
-    return desk;
-  };
-
-  /** Scans a new QR code, and goes on until the digits are on the screen. */
-  p.pair = async () => {
-    const pairingSecret = noise.generatePairingSecret();
-    const invitation = relayProto.readRelayInvitation(relayProto.encodeRelayInvitation({
-      origin: ORIGIN, version: relayProto.RELAY_PROTOCOL_VERSION, routeId, pairingTicket: 'ticket_test_01',
-      desktopPublicKey: desktopKeys.publicKey, pairingSecret, lang: 'en'
-    }));
-    connection.stageInvitation(invitation);
-    connection.confirmConnect();
-    const desk = await answered(noise.createPairingHandshake({
-      role: 'desktop', protocolVersion: relayProto.RELAY_PROTOCOL_VERSION, routeId, localStatic: desktopKeys, pairingSecret
-    }));
-    assert.equal(p.view().pairing.step, 'check');
-    return desk;
-  };
-
-  await connection.start();
-  return p;
-}
-
-const HELLO = { t: 'hello', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, office: 'office-1', run: 'run-1', nonce: 'A'.repeat(43), lang: 'en' };
-const welcome = (name) => ({
-  t: 'welcome', v: PHONE_PROTOCOL, time: START, can: [], n: 0, snapshot: snapshot(name), alerts: { key: '', kinds: [], stopped: false }
-});
-const renamed = (n, name) => ({ t: 'update', n, change: { office: { name, lang: 'en' } } });
-const PAIRED = {
-  type: 'paired', channelId: 'channel_test_02', phoneTicket: 'ticket_test_03', expiresAt: START + 3_600_000, renewalToken: 'renewal_token_02',
-  deviceId: 'device-2', deviceName: 'Phone', protocolVersion: relayProto.RELAY_PROTOCOL_VERSION
-};
 const THREE_PARTS = 2 * PART_BYTES + 1;
 
 // ── 1. Large offices, whole, through the stand-in relay ──────────────────────
@@ -623,11 +338,11 @@ for (const [what, forge] of Object.entries(FORGED)) {
 /** The desktop's side of a session with some other phone. */
 function otherSession() {
   const [desktopKeys, phoneKeys] = [noise.generateStaticKeyPair(), noise.generateStaticKeyPair()];
-  const both = { protocolVersion: relayProto.RELAY_PROTOCOL_VERSION, routeId: 'route_test_01', channelId: 'channel_test_03' };
-  const asPhone = noise.createSessionHandshake({
+  const both = { routeId: 'route_test_01', channelId: 'channel_test_03' };
+  const asPhone = sessionHandshake({
     role: 'phone', ...both, localStatic: phoneKeys, remoteStaticPublicKey: desktopKeys.publicKey
   });
-  const asDesktop = noise.createSessionHandshake({
+  const asDesktop = sessionHandshake({
     role: 'desktop', ...both, localStatic: desktopKeys, remoteStaticPublicKey: phoneKeys.publicKey
   });
   asDesktop.readMessage(asPhone.writeMessage(new Uint8Array(0)));

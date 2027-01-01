@@ -12,7 +12,7 @@ const { randomBytes } = require('node:crypto');
 const { setTimeout: wait } = require('node:timers/promises');
 const { WebSocket, WebSocketServer } = require('ws');
 const loadTs = require('./load-ts.cjs');
-const { opener, sealed } = require('./phone-parts.cjs');
+const { opener, pairingHandshake, sealed, sessionHandshake } = require('./phone-parts.cjs');
 
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
@@ -1390,9 +1390,8 @@ test('malicious relay test double: zero plaintext on wire; tamper, replay, reord
   await noise.readyNoise();
   const attackerKeys = noise.generateStaticKeyPair();
   const wrongSecret = noise.generatePairingSecret();
-  const mitmHs = noise.createPairingHandshake({
+  const mitmHs = pairingHandshake({
     role: 'phone',
-    protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
     routeId: parsedInv.routeId,
     localStatic: attackerKeys,
     remoteStaticPublicKey: parsedInv.desktopPublicKey,
@@ -1405,7 +1404,7 @@ test('malicious relay test double: zero plaintext on wire; tamper, replay, reord
   t.after(() => mitmWs.terminate());
   const mitmClosed = new Promise((resolve) => mitmWs.on('close', resolve));
   mitmWs.on('open', () => {
-    mitmWs.send(mitmHs.writeMessage(textEncoder.encode(JSON.stringify({ type: 'pair-hello', protocolVersion: 1, platform: 'ios' }))), { binary: true });
+    mitmWs.send(mitmHs.writeMessage(textEncoder.encode(JSON.stringify({ type: 'pair-hello', platform: 'ios' }))), { binary: true });
   });
   await Promise.race([
     mitmClosed,
@@ -1669,9 +1668,8 @@ test('a message of 64 KB + 1 that is fine but for its size drops the channel bef
     body: JSON.stringify({ routeId: saved.routeId, role: 'phone', channelId: saved.channelId })
   });
   const { ticket } = await mintRes.json();
-  const hs = noise.createSessionHandshake({
+  const hs = sessionHandshake({
     role: 'phone',
-    protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
     routeId: saved.routeId,
     channelId: saved.channelId,
     localStatic: {
@@ -1696,8 +1694,6 @@ test('a message of 64 KB + 1 that is fine but for its size drops the channel bef
   ws.on('open', () => {
     ws.send(hs.writeMessage(textEncoder.encode(JSON.stringify({
       type: 'hello',
-      protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
-      minProtocolVersion: relayProto.RELAY_MIN_PROTOCOL_VERSION,
       innerProtocol: PHONE_PROTOCOL,
       minInnerProtocol: MIN_PHONE_PROTOCOL
     }))), { binary: true });
@@ -1757,9 +1753,8 @@ test('inner deviceId spoofing across valid KK channels is rejected by sessions.t
     body: JSON.stringify({ routeId: savedA.routeId, role: 'phone', channelId: savedA.channelId })
   });
   const { ticket } = await mintRes.json();
-  const hs = noise.createSessionHandshake({
+  const hs = sessionHandshake({
     role: 'phone',
-    protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
     routeId: savedA.routeId,
     channelId: savedA.channelId,
     localStatic: {
@@ -1781,7 +1776,7 @@ test('inner deviceId spoofing across valid KK channels is rejected by sessions.t
   const closedP = new Promise((resolve) => ws.on('close', resolve));
   ws.on('open', () => {
     ws.send(hs.writeMessage(textEncoder.encode(JSON.stringify({
-      type: 'hello', protocolVersion: 1, minProtocolVersion: 1, innerProtocol: PHONE_PROTOCOL, minInnerProtocol: MIN_PHONE_PROTOCOL
+      type: 'hello', innerProtocol: PHONE_PROTOCOL, minInnerProtocol: MIN_PHONE_PROTOCOL
     }))), { binary: true });
   });
   ws.on('message', (data, isBinary) => {
@@ -1838,9 +1833,8 @@ test('relay mode rejects inner auth missing or downgraded protocol version with 
       body: JSON.stringify({ routeId: saved.routeId, role: 'phone', channelId: saved.channelId })
     });
     const { ticket } = await mintRes.json();
-    const hs = noise.createSessionHandshake({
+    const hs = sessionHandshake({
       role: 'phone',
-      protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
       routeId: saved.routeId,
       channelId: saved.channelId,
       localStatic: {
@@ -1861,7 +1855,7 @@ test('relay mode rejects inner auth missing or downgraded protocol version with 
     const closedP = new Promise((resolve) => ws.on('close', resolve));
     ws.on('open', () => {
       ws.send(hs.writeMessage(textEncoder.encode(JSON.stringify({
-        type: 'hello', protocolVersion: 1, minProtocolVersion: 1, innerProtocol: PHONE_PROTOCOL, minInnerProtocol: MIN_PHONE_PROTOCOL
+        type: 'hello', innerProtocol: PHONE_PROTOCOL, minInnerProtocol: MIN_PHONE_PROTOCOL
       }))), { binary: true });
     });
     ws.on('message', (data, isBinary) => {

@@ -8,6 +8,8 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-n
 import {
   createPairingHandshake, createSessionHandshake, generateStaticKeyPair, type NoiseKeyPair, type NoiseSession
 } from '../src/shared/phone/noise';
+import { ownVersions, writeOpening } from '../src/shared/phone/channel';
+import { RELAY_PROTOCOL_VERSION } from '../src/shared/phone/relayProtocol';
 import { statement } from './phase1/statement.cjs';
 
 /** Phase 1 only: it answers whether the design's assumptions hold on a real phone. The app itself comes later. */
@@ -17,6 +19,8 @@ const IDENTITY = 'office-species-identity';
 const AUTHORIZE = 'office-species-authorize';
 const ACTION = 'Bash\n/Users/me/project\ngit push';
 const BIG = 200_000;
+/** The same as in desk.cjs. This stand-in has only one version, so neither end sends it. */
+const OPENING = writeOpening(ownVersions(RELAY_PROTOCOL_VERSION));
 
 // Show it while the app is open too.
 setNotificationHandler({
@@ -39,7 +43,7 @@ function timeNoise(): Record<string, number> {
   const once = (): { pair: number; session: number; seal: number } => {
     const phone = generateStaticKeyPair();
     const desktop = generateStaticKeyPair();
-    const both = { protocolVersion: 1, routeId: 'time', channelId: 'c', pairingSecret: new Uint8Array(32).fill(7) };
+    const both = { opening: OPENING, routeId: 'time', channelId: 'c', pairingSecret: new Uint8Array(32).fill(7) };
     const run = (kind: 'pair' | 'session'): [number, NoiseSession, NoiseSession] => {
       const start = now();
       const make = (role: 'phone' | 'desktop', own: NoiseKeyPair, other: NoiseKeyPair) => (kind === 'pair'
@@ -108,7 +112,7 @@ export default function App() {
           desktopKey = bytes(invite.desktopKey);
           routeId = invite.routeId;
           handshake = createPairingHandshake({
-            role: 'phone', protocolVersion: 1, routeId, localStatic: own, remoteStaticPublicKey: desktopKey, pairingSecret: bytes(invite.secret)
+            role: 'phone', opening: OPENING, routeId, localStatic: own, remoteStaticPublicKey: desktopKey, pairingSecret: bytes(invite.secret)
           });
           return ws.send(handshake.writeMessage() as Uint8Array<ArrayBuffer>);
         }
@@ -122,7 +126,7 @@ export default function App() {
             stage = 'paired';
             send({ t: 'reconnect' });
             handshake = createSessionHandshake({
-              role: 'phone', protocolVersion: 1, routeId, channelId: 'one', localStatic: own, remoteStaticPublicKey: desktopKey
+              role: 'phone', opening: OPENING, routeId, channelId: 'one', localStatic: own, remoteStaticPublicKey: desktopKey
             });
             return ws.send(handshake.writeMessage() as Uint8Array<ArrayBuffer>);
           }

@@ -20,8 +20,8 @@ import {
 
 export type { DeskReason } from '../attention';
 
-export const PHONE_PROTOCOL = 5;
-export const MIN_PHONE_PROTOCOL = 5;
+export const PHONE_PROTOCOL = 6;
+export const MIN_PHONE_PROTOCOL = 6;
 export interface ProtocolRange { min: number; max: number }
 export const SUPPORTED_PHONE_PROTOCOL: ProtocolRange = { min: MIN_PHONE_PROTOCOL, max: PHONE_PROTOCOL };
 export type PhoneKind = 'ios' | 'android' | 'other';

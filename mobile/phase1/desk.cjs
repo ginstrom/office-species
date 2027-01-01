@@ -7,7 +7,10 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 // The desktop's own copy: React Native brings an older one.
 const { WebSocketServer } = require('../../node_modules/ws');
-const noise = require('../../test/load-ts.cjs')('src/shared/phone/noise.ts');
+const loadTs = require('../../test/load-ts.cjs');
+const noise = loadTs('src/shared/phone/noise.ts');
+const { ownVersions, writeOpening } = loadTs('src/shared/phone/channel.ts');
+const { RELAY_PROTOCOL_VERSION } = loadTs('src/shared/phone/relayProtocol.ts');
 const { statement } = require('./statement.cjs');
 
 const say = (what, more) => console.log(JSON.stringify({ at: new Date().toISOString(), what, ...more }));
@@ -16,6 +19,8 @@ const verify = (key, data, signature) => crypto.verify('sha256', data,
   crypto.createPublicKey({ key: Buffer.from(key, 'base64'), format: 'der', type: 'spki' }), Buffer.from(signature, 'base64'));
 const curve = (key) => crypto.createPublicKey({ key: Buffer.from(key, 'base64'), format: 'der', type: 'spki' }).asymmetricKeyDetails.namedCurve;
 
+/** The same as in App.tsx. The stand-in has only one version, so neither end sends it. */
+const OPENING = writeOpening(ownVersions(RELAY_PROTOCOL_VERSION));
 const desktop = noise.generateStaticKeyPair();
 const server = new WebSocketServer({ host: process.env.HOST ?? '127.0.0.1', port: Number(process.env.PORT ?? 8799) });
 server.on('listening', () => say('listening', server.address()));
@@ -23,7 +28,7 @@ server.on('listening', () => say('listening', server.address()));
 server.on('connection', (socket, request) => {
   say('connected', { origin: request.headers.origin ?? null });
   const secret = noise.generatePairingSecret();
-  const base = { role: 'desktop', protocolVersion: 1, routeId: 'phase1' };
+  const base = { role: 'desktop', opening: OPENING, routeId: 'phase1' };
   let handshake = noise.createPairingHandshake({ ...base, localStatic: desktop, pairingSecret: secret });
   let session = null;
   let phoneKey = null;

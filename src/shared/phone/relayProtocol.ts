@@ -8,8 +8,8 @@
  */
 import { PHONE_LIMITS } from './limits';
 
-export const RELAY_PROTOCOL_VERSION = 1;
-export const RELAY_MIN_PROTOCOL_VERSION = 1;
+export const RELAY_PROTOCOL_VERSION = 2;
+export const RELAY_MIN_PROTOCOL_VERSION = 2;
 export const RELAY_SUBPROTOCOL = 'officespecies-v1';
 export const PAIR_CHANNEL_ID = 'pair';
 export const RELAY_HEARTBEAT_PING = 'ping';

@@ -10,7 +10,7 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { setImmediate: settled } = require('node:timers/promises');
 const loadTs = require('./load-ts.cjs');
-const { opener, sealed } = require('./phone-parts.cjs');
+const { opener, sealed, sessionHandshake } = require('./phone-parts.cjs');
 const { pairPhone } = require('./phone-pairing.cjs');
 const { removeHive } = require('./hive-cleanup.cjs');
 
@@ -1342,9 +1342,8 @@ async function app(t, can = ['command'], over = {}) {
     socket.binaryType = 'arraybuffer';
     t.after(() => socket.terminate());
 
-    const hs = noise.createSessionHandshake({
+    const hs = sessionHandshake({
       role: 'phone',
-      protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
       routeId: cfg.routeId,
       channelId: o.channelId,
       localStatic: phoneKeys,
@@ -1357,8 +1356,6 @@ async function app(t, can = ['command'], over = {}) {
 
     socket.on('open', () => {
       const msg1 = hs.writeMessage(textEncoder.encode(JSON.stringify({
-        protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
-        minProtocolVersion: relayProto.RELAY_MIN_PROTOCOL_VERSION,
         innerProtocol: PHONE_PROTOCOL,
         minInnerProtocol: MIN_PHONE_PROTOCOL
       })));

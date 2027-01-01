@@ -14,6 +14,7 @@ const loadTs = require(path.join(repoRoot, 'test', 'load-ts.cjs'));
 
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
 const noise = loadTs('src/shared/phone/noise.ts');
+const { canSpeak, ownVersions, readOpening, repeatVersions, writeOpening } = loadTs('src/shared/phone/channel.ts');
 const relayProto = loadTs('src/shared/phone/relayProtocol.ts');
 
 const textEncoder = new TextEncoder();
@@ -33,6 +34,15 @@ function toWsOrigin(httpOrigin) {
   const url = new URL(httpOrigin);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   return url.origin;
+}
+
+const VERSIONS = ownVersions(relayProto.RELAY_PROTOCOL_VERSION);
+
+/** The phone's handshake message, and the opening before it, which goes in the prologue. */
+function openingOf(payload) {
+  const read = readOpening(payload);
+  if (!read || !canSpeak(read.versions.use)) throw new Error('Unsupported phone protocol version');
+  return { handshake: read.handshake, opening: writeOpening(read.versions) };
 }
 
 function toUint8Array(data) {
@@ -59,10 +69,8 @@ export class DesktopSim {
     this.pairingSecret = null;
     this.pairedChannels = new Map(); // channelId -> { publicKey: Uint8Array }
     this.channelConnections = new Map(); // channelId -> its current connection number
-    this.channelHandshakes = new Map(); // channelId -> NoiseHandshake
     this.channelSessions = new Map(); // channelId -> NoiseSession
     this.channelCodes = new Map(); // channelId -> string
-    this.pairHandshake = null;
     this.lastPairingVerificationCode = null;
 
     this.ws = null;
@@ -321,60 +329,34 @@ export class DesktopSim {
 
   async handlePairFrame(frame) {
     if (frame.kind === 'open') {
-      if (this.pairHandshake) {
-        this.pairHandshake.destroy();
-        this.pairHandshake = null;
-      }
       if (!this.pairingSecret) {
         this.sendOuterFrame({ channelId: relayProto.PAIR_CHANNEL_ID, kind: 'close' });
         return;
       }
-      this.pairHandshake = noise.createPairingHandshake({
-        role: 'desktop',
-        protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
-        routeId: this.routeId,
-        localStatic: this.desktopKeys,
-        pairingSecret: this.pairingSecret
-      });
       this.log('Pairing slot opened');
       return;
     }
 
-    if (frame.kind === 'close' || frame.kind === 'error') {
-      if (this.pairHandshake) {
-        this.pairHandshake.destroy();
-        this.pairHandshake = null;
-      }
-      return;
-    }
+    if (frame.kind === 'close' || frame.kind === 'error') return;
 
     if (frame.kind === 'data' && frame.payload) {
-      if (!this.pairHandshake) {
-        if (!this.pairingSecret) {
-          this.sendOuterFrame({ channelId: relayProto.PAIR_CHANNEL_ID, kind: 'close' });
-          return;
-        }
-        this.pairHandshake = noise.createPairingHandshake({
+      if (!this.pairingSecret) {
+        this.sendOuterFrame({ channelId: relayProto.PAIR_CHANNEL_ID, kind: 'close' });
+        return;
+      }
+      let hs = null;
+      let pairSession = null;
+      try {
+        const { handshake, opening } = openingOf(frame.payload);
+        hs = noise.createPairingHandshake({
           role: 'desktop',
-          protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
+          opening,
           routeId: this.routeId,
           localStatic: this.desktopKeys,
           pairingSecret: this.pairingSecret
         });
-      }
-
-      const hs = this.pairHandshake;
-      this.pairHandshake = null;
-      let pairSession = null;
-      try {
-        const msg1Payload = hs.readMessage(frame.payload);
-        if (msg1Payload.byteLength > 0) {
-          const parsed = JSON.parse(textDecoder.decode(msg1Payload));
-          if (parsed.protocolVersion !== undefined && parsed.protocolVersion !== relayProto.RELAY_PROTOCOL_VERSION) {
-            throw new Error('Unsupported pairing protocol version');
-          }
-        }
-        const msg2 = hs.writeMessage(new Uint8Array(0));
+        hs.readMessage(handshake);
+        const msg2 = writeOpening(VERSIONS, hs.writeMessage(repeatVersions(VERSIONS)));
         this.sendOuterFrame({
           channelId: relayProto.PAIR_CHANNEL_ID,
           connection: frame.connection,
@@ -403,8 +385,7 @@ export class DesktopSim {
             channelId: minted.channelId,
             phoneTicket: minted.ticket,
             expiresAt: minted.expiresAt,
-            renewalToken: minted.renewalToken,
-            protocolVersion: relayProto.RELAY_PROTOCOL_VERSION
+            renewalToken: minted.renewalToken
           })
         );
         const encryptedPaired = pairSession.encrypt(pairedJson);
@@ -435,17 +416,6 @@ export class DesktopSim {
 
     if (frame.kind === 'open') {
       this.cleanupChannel(channelId);
-      this.channelHandshakes.set(
-        channelId,
-        noise.createSessionHandshake({
-          role: 'desktop',
-          protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
-          routeId: this.routeId,
-          channelId,
-          localStatic: this.desktopKeys,
-          remoteStaticPublicKey: known.publicKey
-        })
-      );
       this.log('Phone channel opened; awaiting Noise KK message 1');
       return;
     }
@@ -457,34 +427,22 @@ export class DesktopSim {
     }
 
     if (frame.kind === 'data' && frame.payload) {
-      let hs = this.channelHandshakes.get(channelId);
       const existingSession = this.channelSessions.get(channelId);
 
       if (!existingSession) {
-        if (!hs) {
+        let hs = null;
+        try {
+          const { handshake, opening } = openingOf(frame.payload);
           hs = noise.createSessionHandshake({
             role: 'desktop',
-            protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
+            opening,
             routeId: this.routeId,
             channelId,
             localStatic: this.desktopKeys,
             remoteStaticPublicKey: known.publicKey
           });
-        } else {
-          this.channelHandshakes.delete(channelId);
-        }
-        try {
-          const helloBytes = hs.readMessage(frame.payload);
-          if (helloBytes.byteLength > 0) {
-            const hello = JSON.parse(textDecoder.decode(helloBytes));
-            if (hello.protocolVersion !== undefined && hello.protocolVersion !== relayProto.RELAY_PROTOCOL_VERSION) {
-              throw new Error('Incompatible phone protocol version');
-            }
-          }
-          const welcomeBytes = textEncoder.encode(
-            JSON.stringify({ type: 'welcome', protocolVersion: relayProto.RELAY_PROTOCOL_VERSION })
-          );
-          const msg2 = hs.writeMessage(welcomeBytes);
+          hs.readMessage(handshake);
+          const msg2 = writeOpening(VERSIONS, hs.writeMessage(repeatVersions(VERSIONS)));
           this.sendOuterFrame({ channelId, kind: 'data', payload: msg2 });
 
           const session = hs.split();
@@ -493,7 +451,7 @@ export class DesktopSim {
           this.channelCodes.set(channelId, code);
           this.log(`Noise KK session established (code=${code})`);
         } catch (err) {
-          hs.destroy();
+          hs?.destroy();
           this.log(`Noise KK handshake rejected: ${err instanceof Error ? err.message : 'unknown error'}`);
           this.sendOuterFrame({ channelId, kind: 'error' });
         }
@@ -532,11 +490,6 @@ export class DesktopSim {
   }
 
   cleanupChannel(channelId) {
-    const hs = this.channelHandshakes.get(channelId);
-    if (hs) {
-      hs.destroy();
-      this.channelHandshakes.delete(channelId);
-    }
     const sess = this.channelSessions.get(channelId);
     if (sess) {
       sess.destroy();
@@ -545,13 +498,6 @@ export class DesktopSim {
   }
 
   clearActiveSessions(reason) {
-    if (this.pairHandshake) {
-      this.pairHandshake.destroy();
-      this.pairHandshake = null;
-    }
-    for (const channelId of Array.from(this.channelHandshakes.keys())) {
-      this.cleanupChannel(channelId);
-    }
     for (const channelId of Array.from(this.channelSessions.keys())) {
       this.cleanupChannel(channelId);
     }

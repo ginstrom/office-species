@@ -10,7 +10,7 @@ const { setTimeout: wait } = require('node:timers/promises');
 const WebSocket = require('ws');
 const QRCode = require('qrcode');
 const loadTs = require('./load-ts.cjs');
-const { opener, sealed } = require('./phone-parts.cjs');
+const { opener, pairingHandshake, sealed, sessionHandshake } = require('./phone-parts.cjs');
 
 const {
   PhoneConnection,
@@ -253,8 +253,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
         expiresAt: minted.body.expiresAt,
         renewalToken: minted.body.renewalToken,
         deviceId,
-        deviceName,
-        protocolVersion: relayProto.RELAY_PROTOCOL_VERSION
+        deviceName
       });
       pairSession.destroy();
       peer.pairSession = null;
@@ -276,9 +275,8 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
         if (frame.kind === 'open') {
           peer.pairHs?.destroy();
           if (!peer.pairingSecret) return peer.sendFrame({ channelId: 'pair', kind: 'close' });
-          peer.pairHs = noise.createPairingHandshake({
+          peer.pairHs = pairingHandshake({
             role: 'desktop',
-            protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
             routeId: peer.routeId,
             localStatic: peer.desktopKeys,
             pairingSecret: peer.pairingSecret
@@ -295,7 +293,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
           if (!hs || !peer.pairingSecret) return peer.sendFrame({ channelId: 'pair', kind: 'close' });
           peer.pairHs = null;
           hs.readMessage(frame.payload);
-          const msg2 = hs.writeMessage(new Uint8Array(0));
+          const msg2 = hs.writeMessage();
           peer.sendFrame({ channelId: 'pair', kind: 'data', payload: msg2 });
           const pairSession = hs.split();
           peer.pairSession = pairSession;
@@ -324,9 +322,8 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
       if (frame.kind === 'open') {
         peer.sessions.get(chId)?.destroy();
         peer.sessions.delete(chId);
-        peer.handshakes.set(chId, noise.createSessionHandshake({
+        peer.handshakes.set(chId, sessionHandshake({
           role: 'desktop',
-          protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
           routeId: peer.routeId,
           channelId: chId,
           localStatic: peer.desktopKeys,
@@ -348,7 +345,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
           if (!hs) return;
           peer.handshakes.delete(chId);
           hs.readMessage(frame.payload);
-          const msg2 = hs.writeMessage(textEncoder.encode(JSON.stringify({ type: 'welcome', protocolVersion: relayProto.RELAY_PROTOCOL_VERSION })));
+          const msg2 = hs.writeMessage();
           peer.sendFrame({ channelId: chId, kind: 'data', payload: msg2 });
           session = hs.split();
           peer.sessions.set(chId, session);
@@ -1355,7 +1352,7 @@ test('the scanner reads a relay QR invitation for this origin, rotated too, and 
   const origin = 'https://phone.officespecies.com';
   const k = relayProto.encodeBase64Url(new Uint8Array(32).fill(3));
   const s = relayProto.encodeBase64Url(new Uint8Array(32).fill(4));
-  const url = `${origin}/#v=1&r=route_test_1234&t=ticket_12345678&k=${k}&s=${s}&l=ja`;
+  const url = `${origin}/#v=2&r=route_test_1234&t=ticket_12345678&k=${k}&s=${s}&l=ja`;
 
   const direct = readPairInvitation(drawn(url), origin);
   assert.equal(direct.invitation.routeId, 'route_test_1234');
@@ -1364,7 +1361,7 @@ test('the scanner reads a relay QR invitation for this origin, rotated too, and 
   const turned = readPairInvitation(drawn(url, { turn: Math.PI / 2 }), origin);
   assert.equal(turned.invitation.routeId, 'route_test_1234');
 
-  assert.deepEqual(readPairInvitation(drawn(`https://evil.example/#v=1&r=route_test_1234&t=ticket_12345678&k=${k}&s=${s}&l=en`), origin), { other: true });
+  assert.deepEqual(readPairInvitation(drawn(`https://evil.example/#v=2&r=route_test_1234&t=ticket_12345678&k=${k}&s=${s}&l=en`), origin), { other: true });
   assert.deepEqual(readPairInvitation(drawn('hello'), origin), { other: true });
   assert.equal(readPairInvitation({ data: new Uint8ClampedArray(400).fill(255), width: 10, height: 10 }, origin), null);
 });

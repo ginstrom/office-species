@@ -4,7 +4,9 @@
  * No React, no DOM: handed a WebSocket factory, fetch, clock, and versioned storage so
  * automated tests run in Node against the local stand-in relay.
  */
-import { createJoiner, splitMessage } from '../phone/channel';
+import {
+  createJoiner, ownVersions, readOpening, splitMessage, versionsRepeated, writeOpening
+} from '../phone/channel';
 import { PHONE_LIMITS } from '../phone/limits';
 import {
   createPairingHandshake,
@@ -37,8 +39,6 @@ import {
   encodeBase64Url,
   parseRelayInvitation,
   RELAY_HEARTBEAT_PONG,
-  RELAY_MIN_PROTOCOL_VERSION,
-  RELAY_PROTOCOL_VERSION,
   RELAY_SUBPROTOCOL,
   type RelayInvitation
 } from '../phone/relayProtocol';
@@ -66,6 +66,22 @@ const FROZEN_MS = 15_000;
  * it only says it back: nothing is recorded, and it doesn't count as the person being there, as `front` does.
  */
 const STILL_THERE = 'still-there';
+
+/** What a pairing saved without a version speaks. */
+const UNSTATED_VERSION = 2;
+
+/**
+ * Reads the desktop's handshake message. False: an opening alone, which anyone can have sent. It throws on one
+ * that's no good, and on an opening the desktop didn't send.
+ */
+function readAnswer(hs: NoiseHandshake, use: number, bytes: Uint8Array): boolean {
+  const opening = readOpening(bytes);
+  if (!opening) throw new Error('No opening');
+  if (opening.handshake.byteLength === 0) return false;
+  const payload = hs.readMessage(opening.handshake);
+  if (opening.versions.use !== use || !versionsRepeated(payload, opening.versions)) throw new Error('A changed opening');
+  return true;
+}
 
 export interface Clock {
   now(): number;
@@ -532,9 +548,10 @@ export class PhoneConnection {
       if (mine !== this.generation) return;
 
       const deviceKeys: NoiseKeyPair = generateStaticKeyPair();
+      const versions = ownVersions(invitation.version);
       hs = createPairingHandshake({
         role: 'phone',
-        protocolVersion: RELAY_PROTOCOL_VERSION,
+        opening: writeOpening(versions),
         routeId: invitation.routeId,
         localStatic: deviceKeys,
         remoteStaticPublicKey: invitation.desktopPublicKey,
@@ -564,11 +581,10 @@ export class PhoneConnection {
         const hello = textEncoder.encode(
           JSON.stringify({
             type: 'pair-hello',
-            protocolVersion: RELAY_PROTOCOL_VERSION,
             platform: this.deps.kind
           })
         );
-        socket.send(hs!.writeMessage(hello));
+        socket.send(writeOpening(versions, hs!.writeMessage(hello)));
       });
 
       socket.onmessage = (event) => queue(async () => {
@@ -578,7 +594,7 @@ export class PhoneConnection {
 
         if (step === 'await-msg2') {
           try {
-            hs!.readMessage(bytes);
+            if (!readAnswer(hs!, versions.use, bytes)) return fail('code');
             pairSession = hs!.split();
             hs = null;
             const check = pairSession.verificationCode();
@@ -630,6 +646,7 @@ export class PhoneConnection {
 
           const pairing: SavedPairing = {
             schemaVersion: 2,
+            protocolVersion: invitation.version,
             routeId: invitation.routeId,
             desktopPublicKey: invitation.desktopPublicKeyB64u,
             deviceId,
@@ -799,9 +816,10 @@ export class PhoneConnection {
       return;
     }
 
+    const versions = ownVersions(pairing.protocolVersion ?? UNSTATED_VERSION);
     let hs: NoiseHandshake | null = createSessionHandshake({
       role: 'phone',
-      protocolVersion: RELAY_PROTOCOL_VERSION,
+      opening: writeOpening(versions),
       routeId: pairing.routeId,
       channelId: pairing.channelId,
       localStatic: { publicKey: devicePub, secretKey: deviceSec },
@@ -843,13 +861,11 @@ export class PhoneConnection {
       const hello = textEncoder.encode(
         JSON.stringify({
           type: 'hello',
-          protocolVersion: RELAY_PROTOCOL_VERSION,
-          minProtocolVersion: RELAY_MIN_PROTOCOL_VERSION,
           innerProtocol: PHONE_PROTOCOL,
           minInnerProtocol: MIN_PHONE_PROTOCOL
         })
       );
-      socket.send(hs!.writeMessage(hello));
+      socket.send(writeOpening(versions, hs!.writeMessage(hello)));
     });
 
     socket.onmessage = (event) => queue(async () => {
@@ -864,15 +880,11 @@ export class PhoneConnection {
 
       if (!this.session) {
         try {
-          const payload = hs!.readMessage(bytes);
-          if (payload.byteLength > 0) {
-            const msg2 = JSON.parse(textDecoder.decode(payload)) as { protocolVersion?: unknown };
-            if (msg2.protocolVersion !== undefined && msg2.protocolVersion !== RELAY_PROTOCOL_VERSION) {
-              hs!.destroy();
-              hs = null;
-              this.outdated();
-              return;
-            }
+          if (!readAnswer(hs!, versions.use, bytes)) {
+            hs!.destroy();
+            hs = null;
+            this.lost('desktop-unavailable');
+            return;
           }
           this.session = hs!.split();
           hs = null;

@@ -50,7 +50,7 @@ function open(vector) {
 
 test('the vectors are for the protocols the app pairs and reconnects with', () => {
   const keys = keyPair(vectors[0].init_static);
-  const common = { role: 'phone', protocolVersion: 1, routeId: 'r', localStatic: keys, remoteStaticPublicKey: keys.publicKey };
+  const common = { role: 'phone', opening: Uint8Array.of(0x4f, 0x53, 2, 2, 2), routeId: 'r', localStatic: keys, remoteStaticPublicKey: keys.publicKey };
   const used = [
     noise.createPairingHandshake({ ...common, pairingSecret: new Uint8Array(32).fill(1) }),
     noise.createSessionHandshake({ ...common, channelId: 'c' })

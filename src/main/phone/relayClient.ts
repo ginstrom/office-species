@@ -9,7 +9,9 @@
  * Electron free: store, sessions, fetch, WebSocket factory, clock, and logger are injected.
  */
 import WebSocket from 'ws';
-import { createJoiner, splitMessage, type Joiner } from '../../shared/phone/channel';
+import {
+  canSpeak, createJoiner, ownVersions, readOpening, repeatVersions, splitMessage, writeOpening, type Joiner
+} from '../../shared/phone/channel';
 import { PHONE_LIMITS } from '../../shared/phone/limits';
 import {
   createPairingHandshake,
@@ -34,7 +36,6 @@ import {
   PAIR_CHANNEL_ID,
   RELAY_HEARTBEAT_PING,
   RELAY_HEARTBEAT_PONG,
-  RELAY_MIN_PROTOCOL_VERSION,
   RELAY_PROTOCOL_VERSION,
   type RelayFrame
 } from '../../shared/phone/relayProtocol';
@@ -209,7 +210,9 @@ interface PhoneChannelState {
   channelId: string;
   connection: number;
   deviceId: string;
-  hs: NoiseHandshake | null;
+  /** Until its handshake message is here. */
+  awaitsHandshake: boolean;
+  phoneKey: Uint8Array;
   session: NoiseSession | null;
   conn: Connection | null;
   hsTimer: unknown;
@@ -262,7 +265,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
   let activeInvitation: { secret: Uint8Array; until: number } | null = null;
   let pairConnection: number | null = null; // the pairing slot's current connection, if any
-  let pairHs: NoiseHandshake | null = null;
+  let pairAwaitsHandshake = false;
   let pairHsTimer: unknown = null;
   let pendingPair: PendingPair | null = null;
   const unfinished = new Set<UnfinishedPairing>();
@@ -388,10 +391,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       cancelTimer(pairHsTimer);
       pairHsTimer = null;
     }
-    if (pairHs) {
-      pairHs.destroy();
-      pairHs = null;
-    }
+    pairAwaitsHandshake = false;
     if (pendingPair) {
       const told = sendMessage(pendingPair.pairSession, PAIR_CHANNEL_ID, pendingPair.connection, JSON.stringify({ t: 'no', why: 'declined' }));
       if (!told) sendCloseFrame = true;
@@ -420,10 +420,6 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     if (ch.wholeTimer !== null) {
       cancelTimer(ch.wholeTimer);
       ch.wholeTimer = null;
-    }
-    if (ch.hs) {
-      ch.hs.destroy();
-      ch.hs = null;
     }
     if (ch.session) {
       ch.session.destroy();
@@ -595,6 +591,11 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     closeConnection(PAIR_CHANNEL_ID, connection);
   }
 
+  /** Says what can be spoken here. The relay may have sent the opening itself, so nothing else comes of it: no invitation is used up. */
+  function refuseVersion(channelId: string, connection: number): void {
+    sendOuterFrame({ channelId, connection, kind: 'data', payload: writeOpening(ownVersions(RELAY_PROTOCOL_VERSION)) });
+  }
+
   function abortPhoneHandshake(state: PhoneChannelState, hs: NoiseHandshake): void {
     hs.destroy();
     closePhoneChannel(state, true, false);
@@ -733,30 +734,13 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         closeConnection(PAIR_CHANNEL_ID, connection);
         return;
       }
-      const desktopKeys = readDesktopKeys(config);
-      if (!desktopKeys) {
-        closeConnection(PAIR_CHANNEL_ID, connection);
-        return;
-      }
-      try {
-        pairHs = createPairingHandshake({
-          role: 'desktop',
-          protocolVersion: RELAY_PROTOCOL_VERSION,
-          routeId: config.routeId,
-          localStatic: desktopKeys,
-          pairingSecret: activeInvitation.secret
-        });
-      } catch {
-        closePairState(true);
-        return;
-      }
+      pairAwaitsHandshake = true;
       const mine = generation;
       pairHsTimer = scheduleTimer(() => {
         pairHsTimer = null;
         if (mine !== generation) return;
-        if (pairHs) {
-          pairHs.destroy();
-          pairHs = null;
+        if (pairAwaitsHandshake) {
+          pairAwaitsHandshake = false;
           closeConnection(PAIR_CHANNEL_ID, connection);
         }
       }, handshakeTimeoutMs);
@@ -778,30 +762,52 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         cancelTimer(pairHsTimer);
         pairHsTimer = null;
       }
-      if (pairHs) {
-        pairHs.destroy();
-        pairHs = null;
-      }
+      pairAwaitsHandshake = false;
       return;
     }
 
     if (frame.kind !== 'data' || !frame.payload) return;
-    if (!pairHs || !activeInvitation || now() >= activeInvitation.until) {
+    if (!pairAwaitsHandshake || !activeInvitation || now() >= activeInvitation.until) {
       closePairState(false);
       closeConnection(PAIR_CHANNEL_ID, connection);
       return;
     }
 
-    const hs = pairHs;
-    pairHs = null;
+    pairAwaitsHandshake = false;
     if (pairHsTimer !== null) {
       cancelTimer(pairHsTimer);
       pairHsTimer = null;
     }
 
+    const opening = readOpening(frame.payload);
+    if (opening && !canSpeak(opening.versions.use)) {
+      refuseVersion(PAIR_CHANNEL_ID, connection);
+      closePairState(true);
+      return;
+    }
+    const desktopKeys = readDesktopKeys(config);
+    if (!opening || !desktopKeys) {
+      clearActiveInvitation();
+      closePairState(true);
+      return;
+    }
+    let hs: NoiseHandshake;
+    try {
+      hs = createPairingHandshake({
+        role: 'desktop',
+        opening: writeOpening(opening.versions),
+        routeId: config.routeId,
+        localStatic: desktopKeys,
+        pairingSecret: activeInvitation.secret
+      });
+    } catch {
+      closePairState(true);
+      return;
+    }
+
     let helloBytes: Uint8Array;
     try {
-      helloBytes = hs.readMessage(frame.payload);
+      helloBytes = hs.readMessage(opening.handshake);
     } catch {
       return abortPairHandshake(hs, connection);
     }
@@ -820,7 +826,6 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     if (
       !isRecord(hello) ||
       hello.type !== 'pair-hello' ||
-      hello.protocolVersion !== RELAY_PROTOCOL_VERSION ||
       (hello.platform !== 'ios' && hello.platform !== 'android' && hello.platform !== 'other')
     ) {
       return abortPairHandshake(hs, connection);
@@ -829,7 +834,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     let msg2: Uint8Array;
     let pairSession: NoiseSession;
     try {
-      msg2 = hs.writeMessage(new Uint8Array(0));
+      const versions = ownVersions(opening.versions.use);
+      msg2 = writeOpening(versions, hs.writeMessage(repeatVersions(versions)));
       pairSession = hs.split();
     } catch {
       return abortPairHandshake(hs, connection);
@@ -900,24 +906,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       return;
     }
 
-    const desktopKeys = readDesktopKeys(config);
-    const phonePub = decodeBase64UrlExact(device.publicKey, 32);
-    if (!desktopKeys || !phonePub) {
-      closeConnection(channelId, connection);
-      return;
-    }
-
-    let hs: NoiseHandshake;
-    try {
-      hs = createSessionHandshake({
-        role: 'desktop',
-        protocolVersion: RELAY_PROTOCOL_VERSION,
-        routeId: config.routeId,
-        channelId,
-        localStatic: desktopKeys,
-        remoteStaticPublicKey: phonePub
-      });
-    } catch {
+    const phoneKey = decodeBase64UrlExact(device.publicKey, 32);
+    if (!phoneKey) {
       closeConnection(channelId, connection);
       return;
     }
@@ -926,7 +916,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       channelId,
       connection,
       deviceId: device.id,
-      hs,
+      awaitsHandshake: true,
+      phoneKey,
       session: null,
       conn: null,
       hsTimer: null,
@@ -944,17 +935,42 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     channels.set(channelId, state);
   }
 
-  function completePhoneHandshake(state: PhoneChannelState, payload: Uint8Array): void {
-    const hs = state.hs!;
-    state.hs = null;
+  function completePhoneHandshake(config: PhoneRelayConfig, state: PhoneChannelState, payload: Uint8Array): void {
+    state.awaitsHandshake = false;
     if (state.hsTimer !== null) {
       cancelTimer(state.hsTimer);
       state.hsTimer = null;
     }
 
+    const opening = readOpening(payload);
+    if (opening && !canSpeak(opening.versions.use)) {
+      refuseVersion(state.channelId, state.connection);
+      closePhoneChannel(state, true, false);
+      return;
+    }
+    const desktopKeys = readDesktopKeys(config);
+    if (!opening || !desktopKeys) {
+      closePhoneChannel(state, true, false);
+      return;
+    }
+    let hs: NoiseHandshake;
+    try {
+      hs = createSessionHandshake({
+        role: 'desktop',
+        opening: writeOpening(opening.versions),
+        routeId: config.routeId,
+        channelId: state.channelId,
+        localStatic: desktopKeys,
+        remoteStaticPublicKey: state.phoneKey
+      });
+    } catch {
+      closePhoneChannel(state, true, false);
+      return;
+    }
+
     let helloBytes: Uint8Array;
     try {
-      helloBytes = hs.readMessage(payload);
+      helloBytes = hs.readMessage(opening.handshake);
     } catch {
       return abortPhoneHandshake(state, hs);
     }
@@ -971,11 +987,6 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         return abortPhoneHandshake(state, hs);
       }
       if (!isRecord(hello)) {
-        return abortPhoneHandshake(state, hs);
-      }
-      const protoV = typeof hello.protocolVersion === 'number' ? hello.protocolVersion : 0;
-      const protoMin = typeof hello.minProtocolVersion === 'number' ? hello.minProtocolVersion : protoV;
-      if (protoV < RELAY_MIN_PROTOCOL_VERSION || protoMin > RELAY_PROTOCOL_VERSION || protoMin > protoV) {
         return abortPhoneHandshake(state, hs);
       }
       if (hello.innerProtocol !== undefined) {
@@ -998,9 +1009,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     let msg2: Uint8Array;
     let session: NoiseSession;
     try {
-      msg2 = hs.writeMessage(
-        textEncoder.encode(JSON.stringify({ type: 'welcome', protocolVersion: RELAY_PROTOCOL_VERSION }))
-      );
+      const versions = ownVersions(opening.versions.use);
+      msg2 = writeOpening(versions, hs.writeMessage(repeatVersions(versions)));
       session = hs.split();
     } catch {
       return abortPhoneHandshake(state, hs);
@@ -1052,13 +1062,13 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     conn?.broke();
   }
 
-  function handlePhoneData(state: PhoneChannelState, payload: Uint8Array): void {
+  function handlePhoneData(config: PhoneRelayConfig, state: PhoneChannelState, payload: Uint8Array): void {
     if (state.revoked || state.closed) {
       closePhoneChannel(state, true, true);
       return;
     }
-    if (state.hs) {
-      completePhoneHandshake(state, payload);
+    if (state.awaitsHandshake) {
+      completePhoneHandshake(config, state, payload);
       return;
     }
     if (!state.session || !state.conn) {
@@ -1113,7 +1123,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         return;
       }
       if (ch.connection !== frame.connection) return;
-      handlePhoneData(ch, frame.payload);
+      handlePhoneData(config, ch, frame.payload);
     }
   }
 
@@ -1168,8 +1178,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
           expiresAt: minted.expiresAt,
           renewalToken: minted.renewalToken,
           deviceId: device.id,
-          deviceName: device.name,
-          protocolVersion: RELAY_PROTOCOL_VERSION
+          deviceName: device.name
         })) {
           unfinished.delete(pairing);
           confirmed.pairSession.destroy();

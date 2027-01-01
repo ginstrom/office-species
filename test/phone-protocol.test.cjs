@@ -257,7 +257,7 @@ test('askedAt is whatever string the card holds, blank included', () => {
 
 test('the signed text is fixed', () => {
   // 5: a page from before the reasons `paused` and `gated` can't read an outcome that has one.
-  assert.equal(PHONE_PROTOCOL, 5);
+  assert.equal(PHONE_PROTOCOL, 6);
   assert.equal(
     signedText({ office: 'office-1', run: 'run-2', nonce: 'nonce-3', device: 'device-4', origin: 'https://phone.example' }),
     'office-species-phone-1\noffice-1\nrun-2\nnonce-3\ndevice-4\nhttps://phone.example'

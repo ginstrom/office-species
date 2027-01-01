@@ -13,6 +13,10 @@ const {
 const noise = loadTs('src/shared/phone/noise.ts');
 const relay = loadTs('src/shared/phone/relayProtocol.ts');
 
+const { ownVersions, writeOpening } = loadTs('src/shared/phone/channel.ts');
+const OPENING = writeOpening(ownVersions(relay.RELAY_PROTOCOL_VERSION));
+const OTHER_OPENING = writeOpening({ use: 2, min: 1, max: 2 });
+
 const utf8 = (s) => new TextEncoder().encode(s);
 const fromUtf8 = (b) => new TextDecoder().decode(b);
 
@@ -35,20 +39,20 @@ test('PHONE_LIMITS includes relay bounds while keeping existing limits intact', 
 });
 
 test('inner protocol version negotiation rejects downgrades and unsupported versions', () => {
-  assert.equal(MIN_PHONE_PROTOCOL, 5);
-  assert.equal(PHONE_PROTOCOL, 5);
-  assert.deepEqual(SUPPORTED_PHONE_PROTOCOL, { min: 5, max: 5 });
+  assert.equal(MIN_PHONE_PROTOCOL, 6);
+  assert.equal(PHONE_PROTOCOL, 6);
+  assert.deepEqual(SUPPORTED_PHONE_PROTOCOL, { min: 6, max: 6 });
 
-  assert.equal(negotiatePhoneVersion({ v: 5 }), 5);
-  assert.equal(negotiatePhoneVersion({ v: 6, minV: 5 }), 5);
-  assert.equal(negotiatePhoneVersion({ v: 5, minV: 4 }), 5);
+  assert.equal(negotiatePhoneVersion({ v: 6 }), 6);
+  assert.equal(negotiatePhoneVersion({ v: 7, minV: 6 }), 6);
+  assert.equal(negotiatePhoneVersion({ v: 6, minV: 5 }), 6);
 
   // Downgrades and unsupported versions
-  assert.equal(negotiatePhoneVersion({ v: 4 }), null);
-  assert.equal(negotiatePhoneVersion({ v: 4, minV: 3 }), null);
-  assert.equal(negotiatePhoneVersion({ v: 6 }), null);
-  assert.equal(negotiatePhoneVersion({ v: 7, minV: 6 }), null);
-  assert.equal(negotiatePhoneVersion({ v: 5, minV: 6 }), null);
+  assert.equal(negotiatePhoneVersion({ v: 5 }), null);
+  assert.equal(negotiatePhoneVersion({ v: 5, minV: 4 }), null);
+  assert.equal(negotiatePhoneVersion({ v: 7 }), null);
+  assert.equal(negotiatePhoneVersion({ v: 8, minV: 7 }), null);
+  assert.equal(negotiatePhoneVersion({ v: 6, minV: 7 }), null);
   assert.equal(negotiatePhoneVersion({ v: 0 }), null);
 
   // Welcome negotiation check rejects silent downgrade
@@ -56,21 +60,21 @@ test('inner protocol version negotiation rejects downgrades and unsupported vers
     office: { name: 'Mac', lang: 'en' }, people: 0, needs: [], questions: [], approvals: [],
     jobs: [], agents: [], controls: [], features: { claude: null, codex: null }
   };
-  const welcomeV5 = { t: 'welcome', v: 5, time: 1, can: [], n: 0, snapshot, alerts: { key: 'k', kinds: [], stopped: false } };
-  assert.equal(verifyNegotiatedWelcome(welcomeV5, 5), true);
-  assert.equal(verifyNegotiatedWelcome({ ...welcomeV5, v: 4 }, 5), false);
-  assert.equal(verifyNegotiatedWelcome({ ...welcomeV5, v: 6 }, 5), false);
+  const welcomeV6 = { t: 'welcome', v: 6, time: 1, can: [], n: 0, snapshot, alerts: { key: 'k', kinds: [], stopped: false } };
+  assert.equal(verifyNegotiatedWelcome(welcomeV6, 6), true);
+  assert.equal(verifyNegotiatedWelcome({ ...welcomeV6, v: 5 }, 6), false);
+  assert.equal(verifyNegotiatedWelcome({ ...welcomeV6, v: 7 }, 6), false);
 
   // Validators reject downgraded welcome.v / auth.v and malformed minV > v
-  assert.equal(readFromOffice({ t: 'hello', v: 5, minV: 6, office: 'o', run: 'r', nonce: 'n', lang: 'en' }), null);
-  assert.notEqual(readFromOffice({ t: 'hello', v: 5, minV: 5, office: 'o', run: 'r', nonce: 'n', lang: 'en' }), null);
-  assert.equal(readFromOffice({ ...welcomeV5, v: 4 }), null);
-  assert.notEqual(readFromOffice(welcomeV5), null);
+  assert.equal(readFromOffice({ t: 'hello', v: 6, minV: 7, office: 'o', run: 'r', nonce: 'n', lang: 'en' }), null);
+  assert.notEqual(readFromOffice({ t: 'hello', v: 6, minV: 6, office: 'o', run: 'r', nonce: 'n', lang: 'en' }), null);
+  assert.equal(readFromOffice({ ...welcomeV6, v: 5 }), null);
+  assert.notEqual(readFromOffice(welcomeV6), null);
 
-  const auth = { t: 'auth', v: 5, minV: 5, device: 'device-01', sig: 'A'.repeat(86) };
+  const auth = { t: 'auth', v: 6, minV: 6, device: 'device-01', sig: 'A'.repeat(86) };
   assert.notEqual(readFromPhone(auth), null);
-  assert.equal(readFromPhone({ ...auth, v: 4 }), null);
-  assert.equal(readFromPhone({ ...auth, v: 5, minV: 6 }), null);
+  assert.equal(readFromPhone({ ...auth, v: 5 }), null);
+  assert.equal(readFromPhone({ ...auth, v: 6, minV: 7 }), null);
 });
 
 // ── Noise Pairing Handshake (IKpsk1) ─────────────────────────────────────────
@@ -83,7 +87,7 @@ test('pairing handshake succeeds with matching desktop key and QR secret and yie
 
   const phone = noise.createPairingHandshake({
     role: 'phone',
-    protocolVersion: relay.RELAY_PROTOCOL_VERSION,
+    opening: OPENING,
     routeId,
     localStatic: phoneKeys,
     remoteStaticPublicKey: desktopKeys.publicKey,
@@ -91,7 +95,7 @@ test('pairing handshake succeeds with matching desktop key and QR secret and yie
   });
   const desktop = noise.createPairingHandshake({
     role: 'desktop',
-    protocolVersion: relay.RELAY_PROTOCOL_VERSION,
+    opening: OPENING,
     routeId,
     localStatic: desktopKeys,
     pairingSecret: psk
@@ -139,11 +143,11 @@ test('pairing fails when desktop public key, QR secret, route, version, or role 
   // 1. Mismatched desktop public key
   {
     const phone = noise.createPairingHandshake({
-      role: 'phone', protocolVersion: 1, routeId,
+      role: 'phone', opening: OPENING, routeId,
       localStatic: phoneKeys, remoteStaticPublicKey: wrongDesktopKeys.publicKey, pairingSecret: psk
     });
     const desktop = noise.createPairingHandshake({
-      role: 'desktop', protocolVersion: 1, routeId,
+      role: 'desktop', opening: OPENING, routeId,
       localStatic: desktopKeys, pairingSecret: psk
     });
     const msg1 = phone.writeMessage();
@@ -153,11 +157,11 @@ test('pairing fails when desktop public key, QR secret, route, version, or role 
   // 2. Mismatched QR pairing secret (desktop must reject msg1 immediately)
   {
     const phone = noise.createPairingHandshake({
-      role: 'phone', protocolVersion: 1, routeId,
+      role: 'phone', opening: OPENING, routeId,
       localStatic: phoneKeys, remoteStaticPublicKey: desktopKeys.publicKey, pairingSecret: wrongPsk
     });
     const desktop = noise.createPairingHandshake({
-      role: 'desktop', protocolVersion: 1, routeId,
+      role: 'desktop', opening: OPENING, routeId,
       localStatic: desktopKeys, pairingSecret: psk
     });
     const msg1 = phone.writeMessage();
@@ -167,37 +171,37 @@ test('pairing fails when desktop public key, QR secret, route, version, or role 
   // 3. Mismatched role (two phones or two desktops, or pairing vs session mode)
   {
     const phoneA = noise.createPairingHandshake({
-      role: 'phone', protocolVersion: 1, routeId,
+      role: 'phone', opening: OPENING, routeId,
       localStatic: phoneKeys, remoteStaticPublicKey: desktopKeys.publicKey, pairingSecret: psk
     });
     const phoneB = noise.createPairingHandshake({
-      role: 'phone', protocolVersion: 1, routeId,
+      role: 'phone', opening: OPENING, routeId,
       localStatic: desktopKeys, remoteStaticPublicKey: desktopKeys.publicKey, pairingSecret: psk
     });
     const msg1 = phoneA.writeMessage();
     assert.throws(() => phoneB.readMessage(msg1));
 
     const desktopA = noise.createPairingHandshake({
-      role: 'desktop', protocolVersion: 1, routeId,
+      role: 'desktop', opening: OPENING, routeId,
       localStatic: desktopKeys, pairingSecret: psk
     });
     assert.throws(() => desktopA.writeMessage());
   }
 
-  // 4. Mismatched routeId or protocolVersion
+  // 4. Mismatched routeId or opening
   {
     const phone = noise.createPairingHandshake({
-      role: 'phone', protocolVersion: 1, routeId: 'route_A',
+      role: 'phone', opening: OPENING, routeId: 'route_A',
       localStatic: phoneKeys, remoteStaticPublicKey: desktopKeys.publicKey, pairingSecret: psk
     });
     const desktopWrongRoute = noise.createPairingHandshake({
-      role: 'desktop', protocolVersion: 1, routeId: 'route_B',
+      role: 'desktop', opening: OPENING, routeId: 'route_B',
       localStatic: desktopKeys, pairingSecret: psk
     });
     assert.throws(() => desktopWrongRoute.readMessage(phone.writeMessage()));
 
     const desktopWrongVer = noise.createPairingHandshake({
-      role: 'desktop', protocolVersion: 2, routeId: 'route_A',
+      role: 'desktop', opening: OTHER_OPENING, routeId: 'route_A',
       localStatic: desktopKeys, pairingSecret: psk
     });
     assert.throws(() => desktopWrongVer.readMessage(phone.writeMessage()));
@@ -205,10 +209,10 @@ test('pairing fails when desktop public key, QR secret, route, version, or role 
 
   // 5. All-zero or wrong-length pairing secret rejected
   assert.throws(() => noise.createPairingHandshake({
-    role: 'desktop', protocolVersion: 1, routeId, localStatic: desktopKeys, pairingSecret: new Uint8Array(32)
+    role: 'desktop', opening: OPENING, routeId, localStatic: desktopKeys, pairingSecret: new Uint8Array(32)
   }));
   assert.throws(() => noise.createPairingHandshake({
-    role: 'desktop', protocolVersion: 1, routeId, localStatic: desktopKeys, pairingSecret: new Uint8Array(16)
+    role: 'desktop', opening: OPENING, routeId, localStatic: desktopKeys, pairingSecret: new Uint8Array(16)
   }));
 });
 
@@ -222,11 +226,11 @@ test('reconnect handshake authenticates pinned keys and binds channelId', () => 
   const channelId = 'chan_abc123';
 
   const phone = noise.createSessionHandshake({
-    role: 'phone', protocolVersion: 1, routeId, channelId,
+    role: 'phone', opening: OPENING, routeId, channelId,
     localStatic: phoneKeys, remoteStaticPublicKey: desktopKeys.publicKey
   });
   const desktop = noise.createSessionHandshake({
-    role: 'desktop', protocolVersion: 1, routeId, channelId,
+    role: 'desktop', opening: OPENING, routeId, channelId,
     localStatic: desktopKeys, remoteStaticPublicKey: phoneKeys.publicKey
   });
 
@@ -240,22 +244,22 @@ test('reconnect handshake authenticates pinned keys and binds channelId', () => 
 
   // Wrong pinned phone key fails immediately
   const p2 = noise.createSessionHandshake({
-    role: 'phone', protocolVersion: 1, routeId, channelId,
+    role: 'phone', opening: OPENING, routeId, channelId,
     localStatic: wrongPhoneKeys, remoteStaticPublicKey: desktopKeys.publicKey
   });
   const d2 = noise.createSessionHandshake({
-    role: 'desktop', protocolVersion: 1, routeId, channelId,
+    role: 'desktop', opening: OPENING, routeId, channelId,
     localStatic: desktopKeys, remoteStaticPublicKey: phoneKeys.publicKey
   });
   assert.throws(() => d2.readMessage(p2.writeMessage()));
 
   // Channel mismatch (malicious relay swaps phone onto another channel) fails immediately
   const p3 = noise.createSessionHandshake({
-    role: 'phone', protocolVersion: 1, routeId, channelId: 'chan_1',
+    role: 'phone', opening: OPENING, routeId, channelId: 'chan_1',
     localStatic: phoneKeys, remoteStaticPublicKey: desktopKeys.publicKey
   });
   const d3 = noise.createSessionHandshake({
-    role: 'desktop', protocolVersion: 1, routeId, channelId: 'chan_2',
+    role: 'desktop', opening: OPENING, routeId, channelId: 'chan_2',
     localStatic: desktopKeys, remoteStaticPublicKey: phoneKeys.publicKey
   });
   assert.throws(() => d3.readMessage(p3.writeMessage()));
@@ -268,11 +272,11 @@ test('transport decrypt rejects bit-flipped ciphertext, replayed frames, reorder
 
   function openPair(pKeys, channelId) {
     const p = noise.createSessionHandshake({
-      role: 'phone', protocolVersion: 1, routeId: 'r1', channelId,
+      role: 'phone', opening: OPENING, routeId: 'r1', channelId,
       localStatic: pKeys, remoteStaticPublicKey: desktopKeys.publicKey
     });
     const d = noise.createSessionHandshake({
-      role: 'desktop', protocolVersion: 1, routeId: 'r1', channelId,
+      role: 'desktop', opening: OPENING, routeId: 'r1', channelId,
       localStatic: desktopKeys, remoteStaticPublicKey: pKeys.publicKey
     });
     d.readMessage(p.writeMessage());
@@ -315,7 +319,7 @@ test('transport decrypt rejects bit-flipped ciphertext, replayed frames, reorder
 test('a session refuses to send or take a message over the 65,535 bytes the Noise standard allows, and goes on', () => {
   const desktop = noise.generateStaticKeyPair();
   const phone = noise.generateStaticKeyPair();
-  const both = { protocolVersion: 1, routeId: 'route_0123456789', channelId: 'chn_0123456789' };
+  const both = { opening: OPENING, routeId: 'route_0123456789', channelId: 'chn_0123456789' };
   const a = noise.createSessionHandshake({ ...both, role: 'phone', localStatic: phone, remoteStaticPublicKey: desktop.publicKey });
   const b = noise.createSessionHandshake({ ...both, role: 'desktop', localStatic: desktop, remoteStaticPublicKey: phone.publicKey });
   b.readMessage(a.writeMessage());
@@ -339,7 +343,7 @@ test('a session refuses to send or take a message over the 65,535 bytes the Nois
 test('a handshake message over 65,535 bytes is neither sent nor taken', () => {
   const desktop = noise.generateStaticKeyPair();
   const phone = noise.generateStaticKeyPair();
-  const both = { protocolVersion: 1, routeId: 'route_0123456789', channelId: 'chn_0123456789' };
+  const both = { opening: OPENING, routeId: 'route_0123456789', channelId: 'chn_0123456789' };
   const pair = () => [
     noise.createSessionHandshake({ ...both, role: 'phone', localStatic: phone, remoteStaticPublicKey: desktop.publicKey }),
     noise.createSessionHandshake({ ...both, role: 'desktop', localStatic: desktop, remoteStaticPublicKey: phone.publicKey })
@@ -526,11 +530,11 @@ test('QR invitation fragment round-trips and rejects malformed parameters or que
   assert.equal(u.origin, 'https://phone.example.com');
   assert.equal(u.pathname, '/');
   assert.equal(u.search, '');
-  assert.ok(u.hash.startsWith('#v=1&'));
+  assert.ok(u.hash.startsWith('#v=2&'));
 
   const parsed = relay.readRelayInvitation(url);
   assert.ok(parsed);
-  assert.equal(parsed.version, 1);
+  assert.equal(parsed.version, 2);
   assert.equal(parsed.routeId, 'route_0123456789');
   assert.equal(parsed.pairingTicket, 'tkt_abcdef0123456789');
   assert.deepEqual(parsed.desktopPublicKey, desktopKeys.publicKey);
@@ -539,7 +543,7 @@ test('QR invitation fragment round-trips and rejects malformed parameters or que
 
   // Query-string credentials MUST be rejected
   assert.equal(relay.readRelayInvitation(url.replace('/#', '/?s=leak#')), null);
-  assert.equal(relay.readRelayInvitation('https://phone.example.com/?v=1&r=route_0123456789&t=tkt_abcdef0123456789'), null);
+  assert.equal(relay.readRelayInvitation('https://phone.example.com/?v=2&r=route_0123456789&t=tkt_abcdef0123456789'), null);
 
   // Insecure HTTP, embedded credentials, non-root path rejected
   assert.equal(relay.readRelayInvitation(url.replace('https://', 'http://')), null);
@@ -552,8 +556,8 @@ test('QR invitation fragment round-trips and rejects malformed parameters or que
   assert.equal(relay.readRelayInvitation(url.replace(/&k=[^&]+/, '')), null);
   assert.equal(relay.readRelayInvitation(`${url}&r=route_0123456789`), null);
   assert.equal(relay.readRelayInvitation(`${url}&extra=1`), null);
-  assert.equal(relay.readRelayInvitation(url.replace('#v=1&', '#v=0&')), null);
-  assert.equal(relay.readRelayInvitation(url.replace('#v=1&', '#v=99&')), null);
+  assert.equal(relay.readRelayInvitation(url.replace('#v=2&', '#v=0&')), null);
+  assert.equal(relay.readRelayInvitation(url.replace('#v=2&', '#v=99&')), null);
   assert.equal(relay.readRelayInvitation(url.replace(/&k=[^&]+/, '&k=short')), null);
   assert.equal(relay.readRelayInvitation(url.replace(/&s=[^&]+/, `&s=${relay.encodeBase64Url(new Uint8Array(32))}`)), null);
 });

@@ -4,6 +4,8 @@ import type { SentCommand } from './commands';
 
 export interface SavedPairing {
   schemaVersion: 2;
+  /** The version the desktop is spoken to in: from the QR code, and after that only from an authenticated message. Without one it's 2. */
+  protocolVersion?: number;
   routeId: string;
   desktopPublicKey: string;
   deviceId: string;
