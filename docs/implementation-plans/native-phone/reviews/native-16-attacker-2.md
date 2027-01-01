@@ -14,7 +14,7 @@ Phone screens were read on branch native-13, `src/phone/text.tsx` on native-14.
    - Fix: let `front` expire unless the phone was heard from recently. The phone's quiet check (`watch`, connection.ts:1052) restarts with every message it HEARS, so a busy office can keep a live phone silent. It must then ask every minute while visible, whatever it hears.
    - Test to write: in `test/phone-sessions.test.cjs`, sign in, send `front: true`, move the clock an hour with ticks and no close, expect `front()` false. By reading, it fails today.
 
-2. **Medium harm, low likelihood. A hostile computer replaces the first pairing before anyone compares the digits.**
+2. **(Accepted by the maintainer on 1 January 2027: no fix needed.)** **Medium harm, low likelihood. A hostile computer replaces the first pairing before anyone compares the digits.**
    - Where: `src/shared/phoneClient/connection.ts`, `pairWithInvitation` (step `await-paired`) and `replaceWith`.
    - Path: the person scans the hostile code and taps "Replace and connect". The hostile desktop sends `paired` as soon as it has the keys. The phone accepts it, saves it, and deletes the old record and keys. A Cancel during the save is too late by design ("Cancelled too late, it's paired all the same").
    - Result: the first pairing is lost on the phone, which shows the hostile office. The first computer's keys and content are not exposed. The digits protect the computer, not the phone.

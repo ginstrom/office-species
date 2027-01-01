@@ -1,6 +1,23 @@
 # Carrying on with phase 2 on another machine
 
-Written on 1 January 2027, when work moved from the Mac to the Omarchy (Linux) machine. Read this first, then [index.md](index.md) and [constraints.md](constraints.md). Delete this page when phase 2 is done.
+**If you are the agent taking over, start here.** Two machines work on phase 2 and pass work through GitHub: the Omarchy (Linux) machine leads, and the Mac does what only a Mac can. Find out which one you are on (`uname`), then:
+
+1. `git fetch origin`, and read this page on the newest `origin/native-phone`.
+2. Read [index.md](index.md), [constraints.md](constraints.md), and [handoff-mac.md](handoff-mac.md) for what the Mac has to do or has found.
+3. **On Omarchy:** carry on at "What to do next". **On the Mac:** do the open requests in `handoff-mac.md`, and nothing else unless the maintainer asks.
+
+Keep this page current: whoever stops working updates it. Delete both pages when phase 2 is done.
+
+## Passing work between the machines
+
+- **Only Omarchy pushes to `native-11` to `native-18`.** The Mac never does, so the two can't overwrite each other.
+- **The Mac works on its own branch for each step,** named with `-ios`: for example `native-13-ios`, from the newest `origin/native-13`. It pushes that branch, and Omarchy merges it into the step's branch.
+- **`native-phone`:** Omarchy merges finished steps into it and edits this page. The Mac changes only `handoff-mac.md` there. Before pushing, both run `git pull --rebase`.
+- **To ask for something from the Mac,** Omarchy adds a request to `handoff-mac.md`: the branch and commit, what to do and what counts as done. The Mac writes the result under it, with its branch and commit.
+- **Before you stop:** commit everything, with `WIP` in the message and the failing tests named if it is half done. Push, and update the page that is yours. Work that isn't pushed doesn't exist for the other machine.
+- **When you start:** fetch first, and merge what the other machine has finished before you build on a branch.
+- Never force-push a shared branch. The repository is public: no secrets, device IDs, real office content or private paths in commits, records or screenshots. Screenshots stay on the machine that took them; the record says what they showed.
+- Don't rely on anything outside the repository: local run logs, reports and an agent's memory don't travel. Write the result of each check in the record, with its commit.
 
 ## Where things are
 
@@ -43,8 +60,8 @@ npm ci && (cd relay && npm ci) && (cd mobile && npm ci)
    - The phone asks every 90 seconds whatever it has heard, and only the answer to its own latest question counts as contact. A view can then be at most 130 seconds old while it looks current. By calculation this takes 1,920 of the 3,500 frames a phone has for a day, before updates.
    - Only revocations that were really saved are queued, with a limit on the queue and its rate.
    - After a refusal the desktop says so and tries again every 5 minutes, without dropping its registration or phones.
-2. **native-16, second attacker.** [reviews/native-16-attacker-2.md](reviews/native-16-attacker-2.md) is unfinished, and everything in it comes from reading only. Write tests for findings 1 and 3, fix them if the tests confirm them, and fix finding 5. Then have someone cover what it didn't, starting with the phone's storage (role 4).
-3. **native-13.** Fix the findings in [reviews/native-13-round-1.md](reviews/native-13-round-1.md); `native-13-probe.test.tsx.txt` beside it can seed the tests. Numbers 1 and 2 block the step. Number 4 is in `connection.ts`, which native-16 also changes. First merge native-14's current head, which already fixes numbers 5 and 6 in part. Google's document scanner is also still in the Android app although it is switched off: the record has the likely fix, which hasn't been tried. Then do the device run at the end of the record, with the helpers in `tools/phone-device-run/`. Linux can do all of the Android part.
+2. **native-16, second attacker.** [reviews/native-16-attacker-2.md](reviews/native-16-attacker-2.md) is unfinished, and everything in it comes from reading only. Write tests for findings 1 and 3, fix them if the tests confirm them, and fix finding 5. Finding 2 is accepted as it is (see the decisions below). Then have someone cover what it didn't, starting with the phone's storage (role 4).
+3. **native-13.** Fix the findings in [reviews/native-13-round-1.md](reviews/native-13-round-1.md); `native-13-probe.test.tsx.txt` beside it can seed the tests. Numbers 1 and 2 block the step. Number 4 is in `connection.ts`, which native-16 also changes. First merge native-14's current head, which already fixes numbers 5 and 6 in part. Google's document scanner is also still in the Android app although it is switched off: the record has the likely fix, which hasn't been tried. Then do the device run at the end of the record, with the helpers in `tools/phone-device-run/`. Linux can do all of the Android part; the iPhone part is in [handoff-mac.md](handoff-mac.md).
 4. **native-14.** Run the checks its record lists, have the fixes reviewed (first round: [reviews/native-14-round-1.md](reviews/native-14-round-1.md)), and take the screenshots again.
 5. **native-11.** Run the checks its record lists, take and look at the screenshots, then review.
 6. Merge each into `native-phone` once its full run is clean and its review is settled. native-11 and native-16 both change `connection.ts`. Then native-15, 17, 18 and 19, an overall review, and one full set of checks on the last commit.
@@ -70,10 +87,9 @@ No attribution lines in commits or pull requests. Use existing libraries where p
 | `netinfo` is left out, because it contacts Google by default. Reconnecting with the app open can take a minute | Coordinator | Add the library |
 | "Get the app" says that the app isn't out yet, with no QR code | Coordinator | native-11's texts |
 | A warning on the computer when someone uses a stolen pairing record is left for a later phase | Coordinator | Add a step |
+| The phone doesn't ask about the digits before it replaces a pairing. People sit at their own computer when they scan, so attacker 2's finding 2 is accepted and needs no fix | Maintainer | Ask on the phone before `replaceWith` in `connection.ts` |
 | The phone asks every 90 seconds; every 60 would take 2,880 frames a day | Coordinator | The interval in `connection.ts` |
 | The desktop tries again every 5 minutes after a refusal | Coordinator | `relayClient.ts` |
-
-**Open question for the maintainer** (attacker 2, finding 2): should the phone also ask whether the digits match before it *replaces* a pairing? Today only the computer asks, so a hostile computer whose code was scanned, and whose replacement was confirmed, can replace the phone's first pairing. Recommended: yes. Nothing waits for the answer yet.
 
 ## Keep in mind for later steps
 
