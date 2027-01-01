@@ -139,3 +139,79 @@ test('a phone whose chip refuses, or that gives up, keeps no keys of that attemp
     }
   }
 });
+
+/** From now on `what` of the chip answers only when the test says so. */
+function slowChip(t, p, what) {
+  const works = p.hardware[what];
+  t.after(() => { p.hardware[what] = works; });
+  const asked = [];
+  p.hardware[what] = (...args) => new Promise((resolve, reject) => {
+    asked.push(async () => { await works(...args).then(resolve, reject); await settled(); });
+  });
+  return asked;
+}
+/** Scans and shakes hands, and doesn't ask for the digits yet. */
+const begins = (p) => p.pair((bytes) => bytes);
+
+test('a slow signature shows no digits before it is there, and then pairs', async (t) => {
+  const p = await phone(t, { paired: false });
+  const asked = slowChip(t, p, 'signIdentity');
+  const desk = await begins(p);
+  await p.clock.advance(14_000);
+  assert.deepEqual([asked.length, p.view().pairing.step, desk.messages()], [1, 'connecting', []]);
+  await asked[0]();
+  assert.equal(p.view().pairing.step, 'check');
+  assert.deepEqual(desk.messages().map((m) => m.t), ['keys']);
+  await desk.say(PAIRED);
+  assert.equal(p.storage.pairing().deviceId, PAIRED.deviceId);
+});
+
+test('a pairing that ends during signing fails at once, and the chip\'s late answer changes nothing', async (t) => {
+  const p = await phone(t, { paired: false });
+  const before = [...p.hardware.made.keys()];
+  const asked = slowChip(t, p, 'signIdentity');
+  for (const ends of [(desk) => desk.socket.onclose({ code: 1006 }), () => p.clock.advance(15_000)]) {
+    const first = await begins(p);
+    const late = asked.pop();
+    await ends(first);
+    await settled();
+    assert.deepEqual(p.view().pairing, { step: 'failed', why: 'lost' });
+    assert.deepEqual([...p.hardware.made.keys()], before, 'its keys are gone');
+    await late();
+    assert.deepEqual([first.messages(), p.view().pairing.step, p.storage.pairing()], [[], 'failed', null]);
+  }
+});
+
+test('a late signature of an abandoned pairing is not sent in the next one', async (t) => {
+  const p = await phone(t, { paired: false });
+  const { signIdentity } = p.hardware;
+  const asked = [];
+  t.after(() => { p.hardware.signIdentity = signIdentity; });
+  // The chip has signed before the keys go, and is slow to say so.
+  p.hardware.signIdentity = async (...args) => {
+    const sig = await signIdentity(...args);
+    await new Promise((resolve) => { asked.push(resolve); });
+    return sig;
+  };
+  const first = await begins(p);
+  p.connection.cancelPairing();
+  const second = await begins(p);
+  asked[0]();
+  await settled();
+  assert.deepEqual([first.messages(), second.messages(), p.view().pairing.step], [[], [], 'connecting']);
+  asked[1]();
+  await settled();
+  assert.deepEqual([second.messages().map((m) => m.t), p.view().pairing.step], [['keys'], 'check']);
+});
+
+test('cancelling while the keys are being made opens no connection, and the keys go once they are there', async (t) => {
+  const p = await phone(t, { paired: false });
+  const before = [...p.hardware.made.keys()];
+  const asked = slowChip(t, p, 'create');
+  await assert.rejects(p.pair(), 'there is no connection yet');
+  assert.equal(asked.length, 1);
+  p.connection.cancelPairing();
+  await asked[0]();
+  assert.deepEqual([p.sockets.length, p.view().pairing, p.storage.pairing()], [0, null, null]);
+  assert.deepEqual([...p.hardware.made.keys()], before);
+});
