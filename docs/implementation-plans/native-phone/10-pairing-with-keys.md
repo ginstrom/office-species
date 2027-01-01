@@ -131,13 +131,16 @@ interface PhoneState { /* as now, and */ remoteInstructions?: true; oldApp?: tru
 | Types, text, licenses, web page build | 3429, 3432, 3433, 3434 | pass |
 | Phone app types, relay types and tests | 3435, 3436, 3437 | pass |
 | Each part of the check removed in turn, on both ends and at pairing | 3404-3405, 3407-3414, 3416-3424 | a test fails each time. 3415 found none for a changed office, so one was added (3424) |
+| Part 4 (item 4), on 2d98118: the ten phone client test files | 3488 | 344 pass |
+| Types, text, web page build, phone app types | 3489, 3492, 3493, 3494 | pass |
+| Each protection of item 4 removed in turn (`test/phone-pairing-replace.test.cjs`) | 3474-3487 | a test fails each time |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
 
 **Deviations and hand-off:**
 
-Part 1 is done: the QR code, the shared key code, the desktop's signature check (`signedBy` in `src/main/phone/signatures.ts`), the software `PhoneKeysPort`, and the web page that can't pair. Items 4 and 5 are open.
+Part 1 is done: the QR code, the shared key code, the desktop's signature check (`signedBy` in `src/main/phone/signatures.ts`), the software `PhoneKeysPort`, and the web page that can't pair. Item 5 is open.
 
 - `signedText` has already lost `origin` and starts with `office-species-phone-2`, because the desktop no longer has an origin to sign.
 - `PhoneRelayConfig` and `SavedPairing` have no `pwaOrigin`, but are still version 2. An old file's extra field is ignored. Version 3 belongs with the device records' keys.
@@ -156,8 +159,16 @@ Part 3 is done: every connection needs the identity key's signature, so a copied
 - Tests: `test/phone-connecting-keys.test.cjs`. `pairingKeys(hardware)` in `test/phone-keys.cjs` gives a pairing written by hand its `pairingId`, `mode` and keys, and `signIn` makes an `auth.sig`.
 - The failures of the full runs were other ones each time, except one that came twice: `phone-wiring` ended by an error inside Node's own fetch (`onParserTimeout`, `parser.deref(...)` is undefined). No earlier log has it. The cause isn't proved. All desktop tests need one clean run on a quiet machine.
 
-Left: the rest of `SavedPairing` 3 and storage by `pairingId`, item 4 (replacing a pairing safely, a failed `load` or `save`), item 5 (permissions by mode, `REMOTE_INSTRUCTIONS`), and `tools/demo-phone.cjs`.
+Part 4 is done: the phone's record (X4, `schemaVersion: 3`), storage by `pairingId`, replacing a pairing, and storage or a chip that can't be used for now.
+
+- `PhoneStorage.save` makes the new pairing the current one and then deletes the old record. The client removes the old keys after it. A save that is rejected must leave the old pairing whole, its `alertsOptIn` included: the attempt ends with `storage`, its keys go, and the old pairing connects again. Saving isn't in the inbox, so a write that stalls holds nothing up. Cancelling during it ends with whichever was saved.
+- `PhoneView.mode` is new. `PhoneView.storage` can be `unreadable`: then `ready` is false, `device` is null, an invitation fails with `storage`, and `forget` does nothing. It is read again after 10 seconds, and when the app comes to the front (`front(true)`).
+- A signature rejected with the code `KEY_REQUIRES_AUTHENTICATION` (`isLocked` in `phoneClient/keys.ts`) leaves `link` at `connecting`, and is asked again after 60 seconds or at the front. Every other refusal is still `refused`.
+- The keys of a removed or forgotten phone go once its record is deleted, not before: without them it couldn't sign in and hear `removed` again.
+- Keys left when the app is killed while it pairs, or before the old ones are removed, are the storage's to find: native-12 lists the IDs, the old web page doesn't.
+- The old web page shows `phone.storageRefused` for `unreadable`. Its version 2 records are no longer read.
+- `ConnectionDeps` still has no `tag`.
+
+Left: item 5 (`permit` by mode, `REMOTE_INSTRUCTIONS`, `PhoneRow.mode`, `PhoneState.remoteInstructions` and `oldApp`), one run of all desktop tests after it, and `tools/demo-phone.cjs`.
 
 Deviations: the store and pairing are one commit, because `beginCandidate` needs the keys. The phone shows the digits once its keys are signed and sent, since no message says that the desktop has checked them; the desktop shows them only after the check. A chip that can't make keys gives the failure `storage`, and one that won't sign gives `lost`: native-13 may want its own text. The desktop also refuses an authorization key that is no point on P-256. A phone on file without valid keys is dropped, and the relay is owed its channel.
-
-`SavedPairing` has `pairingId` and `mode` but is still version 2, and `src/phone/storage.ts` doesn't check for them. A failed attempt removes its own keys. Nothing removes the keys of a pairing that was replaced or deleted, or those left when the app is killed while it pairs.
