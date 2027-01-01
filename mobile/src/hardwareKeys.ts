@@ -7,6 +7,7 @@ import {
   BiometricStrength, createKeysWithOptions, deleteKeys, InputEncoding, isSensorAvailable, sign, SignatureAlgorithm
 } from '@sbaiahmed1/react-native-biometrics';
 import { requireNativeModule } from 'expo';
+import { Platform } from 'react-native';
 import { isPhoneKey, isPhoneSignature, type KeyLevel, type PhoneKeySet } from '../../src/shared/phone/phoneKeys';
 import { decodeBase64UrlExact, encodeBase64Url } from '../../src/shared/phone/relayProtocol';
 import type { PhoneKeysPort } from '../../src/shared/phoneClient/keys';
@@ -74,12 +75,18 @@ async function make(name: string, options: Parameters<typeof createKeysWithOptio
   return key;
 }
 
+/** On Android the library takes any error of the key store for "no such key", and says it was deleted. So look again. */
+async function removeKey(name: string): Promise<void> {
+  await native(deleteKeys(name));
+  if (Platform.OS === 'android' && isThere(name)) throw failed('KEY_DELETION_FAILED');
+}
+
 /**
  * Deletes both keys of a pairing. One that isn't there is no failure. Rejects when one couldn't be deleted, after
  * trying the other: storage then keeps the ID and asks again at the next start.
  */
 export async function removeHardwareKeys(pairingId: string): Promise<void> {
-  const results = await Promise.allSettled([identityName(pairingId), authorizeName(pairingId)].map((name) => native(deleteKeys(name))));
+  const results = await Promise.allSettled([identityName(pairingId), authorizeName(pairingId)].map(removeKey));
   const bad = results.find((r) => r.status === 'rejected');
   if (bad) throw bad.reason;
 }

@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { keysText, modeOf, readKeysMessage, statement } from '../../src/shared/phone/phoneKeys';
 import { encodeBase64Url } from '../../src/shared/phone/relayProtocol';
 import { signedBy } from '../../src/main/phone/signatures';
@@ -24,6 +25,7 @@ const names = () => [...native.keys.keys()];
 
 beforeEach(() => {
   newKeys();
+  Platform.OS = native.os;
   noted = async () => {};
 });
 
@@ -37,7 +39,7 @@ const SIGNED = {
 
 describe.each(['ios', 'android'] as const)('on %s', (os) => {
   beforeEach(() => {
-    native.os = os;
+    Platform.OS = native.os = os;
     native.level = os === 'ios' ? 'secure-enclave' : 'strongbox';
   });
 
@@ -236,6 +238,24 @@ describe('removing', () => {
     expect(names()).toEqual([`${which}-${ID}`]);
     native.fail.clear();
     await removeHardwareKeys(ID);
+    expect(names()).toEqual([]);
+  });
+
+  test('on Android, a key store error that looks like a deletion is none, and can be tried again', async () => {
+    await keys.create(ID);
+    native.storeFails = true;
+    const error = await removeHardwareKeys(ID).catch((e) => e);
+    expect(error?.message).toBe('hardware keys: KEY_READ_FAILED');
+    expect(names()).toHaveLength(2);
+    native.storeFails = false;
+    await removeHardwareKeys(ID);
+    expect(names()).toEqual([]);
+  });
+
+  test.each(['os-identity', 'os-authorize'])('on Android, %s still being there after its deletion is a failure', async (which) => {
+    await keys.create(ID);
+    native.read[which] = () => ({ level: 'tee' });
+    await expect(removeHardwareKeys(ID)).rejects.toThrow('KEY_DELETION_FAILED');
     expect(names()).toEqual([]);
   });
 });
