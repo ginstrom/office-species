@@ -1,6 +1,6 @@
 /** A LiveOffice that only writes down what it is asked. */
 import type { PhoneView } from '../../../src/shared/phoneClient/connection';
-import type { Live } from '../../src/live';
+import type { Live } from '../../src/follow';
 import { officeOf } from './source';
 
 export interface FakeLive extends Live { calls: string[]; staged: unknown[]; change(more: Partial<PhoneView>): void }

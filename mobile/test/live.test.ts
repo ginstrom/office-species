@@ -2,7 +2,8 @@
 import type { Link, PhoneView } from '../../src/shared/phoneClient/connection';
 import { fixtures, viewOf } from './fakes/source';
 import { liveOf } from './fakes/live';
-import { followApp, openOffice, steady } from '../src/live';
+import { followApp, steady } from '../src/follow';
+import { openOffice } from '../src/live';
 
 const mockDeps: { socket: (url: string, protocols: string[]) => unknown; fetch: typeof fetch; relayOrigin: string; kind: string }[] = [];
 jest.mock('../../src/shared/phoneClient/connection', () => ({ PhoneConnection: class { constructor(deps: never) { mockDeps.push(deps); } } }));

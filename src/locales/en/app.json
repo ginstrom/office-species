@@ -47,6 +47,54 @@
         "limited": "No fingerprint or face was set up on this phone when it was paired, so it won't be able to answer approvals. Set one up in the phone's settings. Then forget this computer here and pair again.",
         "view-only": "This phone can only show the office. It can't protect keys in its hardware, so it will never give instructions or answer approvals.",
         "now": "For now, the app only shows the office. Give instructions and answers on your computer."
+      },
+      "pairing": {
+        "about": "Office Species runs on your computer. This app shows your office on your phone.",
+        "how": "On your computer, open Settings, then Phone. A code appears there.",
+        "scan": "Scan the code on your computer",
+        "getApp": "No Office Species on your computer yet? Get it at {{address}}",
+        "opening": "Opening…",
+        "lockedTitle": "Can't read what this phone saved",
+        "locked": "It isn't known whether this phone is connected to a computer. Unlock the phone and keep the app open. It tries again by itself every few seconds.",
+        "cameraAsk": "Hold the phone so that the whole code is in the picture.",
+        "cameraOffTitle": "The camera can't be used",
+        "cameraOff": "The app needs the camera to read the code on your computer, and for nothing else. Allow the camera in the phone's settings, then try again here.",
+        "cameraBroken": "The camera didn't start. Close other apps that use it, then try again.",
+        "openSettings": "Open the phone's settings",
+        "again": "Try again",
+        "close": "Close",
+        "code": {
+          "title": "This code can't be used",
+          "not-ours": "This isn't an Office Species code. On your computer, open Office Species, then Settings, then Phone, and scan the code shown there.",
+          "newer": "This code is from a newer Office Species. Update this app, then scan again.",
+          "older": "This code is from an older Office Species. Update Office Species on your computer, then scan again.",
+          "other-relay": "This code is for a test version, or this app is one. Use the same kind on the computer and the phone.",
+          "broken": "The code is incomplete. Show a new code on your computer, then scan again."
+        },
+        "connectBody": "Nothing has been sent yet. Press Connect to link this phone to the computer whose code you scanned.",
+        "replaceBody": "This phone is connected to the computer with the office “{{office}}”. If you go on, that connection is replaced by the new one.",
+        "replaceBodyUnknown": "This phone is already connected to a computer. If you go on, that connection is replaced by the new one.",
+        "checkTitle": "Check that your computer shows the same",
+        "check": "If the numbers match, accept this phone on your computer. If they don't, cancel. You have about two minutes.",
+        "digits": "The numbers are {{digits}}",
+        "failedTitle": "The phone wasn't connected",
+        "failedOld": "Your earlier connection is still saved.",
+        "failed": {
+          "code": "The code was used already, ran out of time, or couldn't reach your computer. Check that this phone is online, then show a new code on your computer.",
+          "invalid-qr": "This code can't be used. Show a new code on your computer.",
+          "auth": "The computer couldn't check this phone. Show a new code on your computer and try again.",
+          "full": "Your computer already has as many phones as it can. Remove one there, under Settings, then Phone.",
+          "declined": "It was cancelled on the computer, or the computer made a new code.",
+          "lost": "The connection was lost before the phone was accepted. Check that this phone is online, then show a new code on your computer.",
+          "storage": "This phone couldn't make or save its keys. Unlock it, check that it has free space, then try again.",
+          "relay": "The relay service can't be reached right now. Try again in a few minutes."
+        },
+        "connectedTitle": "Connected",
+        "goOn": "See the office",
+        "removedTitle": "This phone was removed",
+        "removed": "Someone removed this phone on the computer, so it no longer shows the office. To connect again, scan a new code.",
+        "deleteAgain": "Try deleting again",
+        "another": "Scan a new code to connect again or to another computer"
       }
     },
     "link": {
@@ -2311,7 +2359,11 @@
     }
   },
   "jobs": {
-    "held": {"badge": "Waiting for an unfinished job", "line": "“{{title}}” was cut off. {{who}} won’t start this one until you go on with it or close it.", "see": "Show that job"},
+    "held": {
+      "badge": "Waiting for an unfinished job",
+      "line": "“{{title}}” was cut off. {{who}} won’t start this one until you go on with it or close it.",
+      "see": "Show that job"
+    },
     "open_one": "{{count}} open job",
     "open_other": "{{count}} open jobs",
     "none": "Nothing is open. Ask {{godName}} for something, and you can follow it here.",
