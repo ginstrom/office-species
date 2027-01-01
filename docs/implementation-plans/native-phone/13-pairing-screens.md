@@ -108,7 +108,7 @@ export interface LiveOffice extends OfficeSource {
 
 **Deviations and hand-off:**
 
-The app's code is written. The step is open until the device run below.
+The app's code is written, and the Android device run is done.
 
 - **Parts.** `mobile/src/live.ts` makes the one connection. `mobile/src/follow.ts` closes it behind other apps (`followApp`) and keeps `connected` on the screen for 3 seconds after a drop (`steady`). `mobile/App.tsx` chooses the page; the pages are in `mobile/src/screens` (`Sheet`, `Scanner`, `Pairing`, `PairAgain`).
 - **For native-15:** the first screen has no demo button. `OfficePages` needs a `ScanContext` only for the settings' row about another code; without one the row is hidden.
@@ -136,28 +136,28 @@ The app's code is written. The step is open until the device run below.
 8. Largest text, in English and Japanese. VoiceOver and TalkBack on the digits.
 9. Android's merged manifest (`android/app/build/intermediates/merged_manifests`) has no `TransportBackendDiscovery`, `RECORD_AUDIO` or cleartext in a staging build, and the scanner still reads a code. That last one needs a real phone.
 
-**Device run so far**
+**Android device run**
 
-It was stopped on 2027-01-01, before any app was installed, to go on on another computer. No app code changed.
+Done on 2027-01-01, on an emulator: Android 15, x86_64, a Pixel 7's screen, without secure hardware. The app was the development build of `bfaf494`, then of `41406d7` for what was fixed. The computer was the real built desktop over the stand-in relay, in English and then in Japanese.
 
-| Step | Android | iOS (needs a Mac) |
-|---|---|---|
-| 1 Relay and desktop | done, without a phone | the same |
-| 2 Build | prebuild passed; the build was stopped at R8 | prebuild passed; no pods, no build |
-| 3-8 | not run | not run |
-| 9 Merged manifest | read for `development` only; staging and scanning not checked | does not apply |
-| Staging and production bundles searched for the entry | done before (3703) | not run. `expo export --platform ios` may also work on Linux: not tried |
-| Screenshots, VoiceOver, TalkBack | not run | not run |
-| native-12's check that a deleted key is gone | not run | does not apply |
+| Step | Seen |
+|---|---|
+| 3, 4 Pairing | Both ends show the same six digits, and a screen reader gets them one by one. Cancel on the phone and decline on the computer end it. `OS3`, `OS1`, tag `s` and a web address each give their own reason, and half a code says it is incomplete |
+| 4 Time runs out at the digits | The phone is told, and keeps its earlier pairing. Its words left out the time: fixed |
+| 4 Replacing | Asks first and names the office. Cancel keeps the old one; going on replaces it, and the old keys are gone |
+| 5 Behind another app | The relay sees the socket close at once, and a new one at the return |
+| 5 Relay gone | 2 seconds: still "Connected". 10 seconds: dim, with the time of the last contact; connected again 8 seconds after the relay was back |
+| 6 Lock with a PIN and unlock | Disconnected, and connected again |
+| 7 Removed on the computer | The phone says so. Its hardware key, the saved office and the list of pairings are gone: looked up in the phone's keystore and storage as root. This is also native-12's check that a deleted key is gone |
+| 7 Camera refused | The page says why, opens the phone's settings, and "Try again" gives the camera |
+| 8 Largest text, in Japanese | Everything fits or scrolls |
+| 9 Merged manifests | Development and staging: no document scanner, `TransportBackendDiscovery` or `RECORD_AUDIO`. Plain HTTP is not allowed in staging |
+| 9 Bundles | Staging and production, Android and iOS: no code entry and nothing from `test/` |
+| ML Kit | Its store for reports stayed empty, and the app had no connection but the one to the relay |
 
-Linux can do the whole Android column with an emulator. Everything that builds or runs the iOS app needs a Mac.
+Fixed after it: the clock in the system's bar was white on cream on every page around the office; "cancel" had no capital in English; the document scanner (expo-camera is now built from source).
 
-**ML Kit, from the merged manifest of the development build** (`manifest-merger-release-report.txt` and the merged file):
-
-- `com.google.android.datatransport.runtime.backends.TransportBackendDiscovery` is the right name. Two libraries declare it, `transport-backend-cct` 2.3.3 (with the sender, `CctBackendFactory`) and `transport-runtime` 2.2.6. Both are rejected and it is not in the merged file. `RECORD_AUDIO` isn't either.
-- Still there: `JobInfoSchedulerService` and `AlarmManagerSchedulerBroadcastReceiver`, which schedule the sending, `MlKitComponentDiscoveryService`, `MlKitInitProvider` and `GoogleApiActivity`. That nothing is sent without the removed service is expected, and was neither read in the library's code nor seen on a device.
-- **Open defect: the document scanner is in the app.** `play-services-mlkit-document-scanner` 16.0.0-beta1 and its `GmsDocumentScanningDelegateActivity` are in the merged file, though `gradle.properties` has `expo.camera.document-scanner-enabled=false`. Expo links expo-camera as a ready-made library from its `local-maven-repo`, whose `.pom` always asks for the scanner; only expo-camera's own `build.gradle` reads the setting. Likely fix, not tried: have Expo's autolinking build expo-camera from source (`buildFromSource`), then look at the merged manifest again.
-- The code scanner of Google Play services (`play-services-code-scanner`) comes along with the barcode reader. The app doesn't use it.
+Not seen: TalkBack itself, which this Android image doesn't have (the labels were read from the accessibility tree); mode `limited`, since the emulator has no secure hardware; a code read by a real camera; everything on iOS, which is issue #94.
 
 **Building and driving, for the next engineer**
 
