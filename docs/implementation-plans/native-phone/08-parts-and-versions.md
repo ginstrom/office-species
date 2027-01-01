@@ -79,6 +79,9 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 | Wiring: types | 2966 | pass |
 | Wiring: relay types and tests | 2967 | pass |
 | Wiring: all desktop tests (3,094) | 2968 | pass |
+| Large offices: `phone-parts-connection` (2) | 2970 | pass |
+| Large offices: types | 2971 | pass |
+| Large offices: all desktop tests (3,103; 7 skipped) | 2972 | pass |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
@@ -88,11 +91,19 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 - **Done:** `channel.ts` with its tests, the X1 limits, `VIEW_BYTES`. `relayPendingBytes` is 2,097,152, moved forward from native-09. `PHONE_LIMITS.wholeMessageMs` (30,000) is new and isn't in X1's list.
 - **Wired:** both ends split and join, for pairing and sessions, and Noise's length refusal is in. `joinParts` and `say` on the phone; `sendMessage`, `handlePhoneData` and `breakPhoneChannel` on the desktop. `test/phone-parts.cjs` does the same for tests that encrypt by hand.
 - **Wired but not tested yet, and no mutation was run:** the existing tests only cover short messages, and one of two parts that is refused. Still to write:
-  - A view of 700 KB from `office.cjs` with no `left`, and an office of about 1 MiB in one welcome. `office.jobs()` is the live array, so jobs can be added to it.
   - Repeated, missing, swapped and other-channel parts, at both ends.
   - 30 seconds at both ends with dribbled parts, in pairing too, and nothing left for the next connection.
   - The allowance counts a whole message once. The stand-in relay lets a phone send 30 frames a second, so 30 messages in two parts need more than a second.
   - Mutations: the 30-second limit at each end, the joiner of each connection at each end, the close after a failed part, the remaining-time rule.
+- **Large offices are tested** in `test/phone-parts-connection.test.cjs`: 700 KB and just over 1,020,000 bytes, through the stand-in relay, with no `left` and in one welcome.
+- **For the tests still to write**, that file already has both ends without a relay. No test uses these helpers yet, so they have never run and may need fixing:
+  - `desktop(t)`: the real relay client and sessions. `d.phone(name).connect()` signs a phone in. `c.say` sends a message, `c.data` one frame, `d.heard` is what was delivered, and `d.failAt = n` makes the nth send from now fail.
+  - `phone(t, { paired })`: the real `PhoneConnection`. `p.connected()` or `p.pair()` gives the desktop's side, `desk.arrives` takes one frame, and `socket.failAt` is as above. For bytes still being read, pass `desk.arrives` an object whose `arrayBuffer()` is a promise the test resolves later.
+  - `padded(message, bytes)` fills valid JSON with spaces. `large` makes the two parts a phone may send, and `THREE_PARTS` is a size for the office.
+- **Seen while reading, not tested:**
+  - The desktop takes no message from a phone during pairing: any frame after the handshake closes the connection. So the 30 seconds in pairing only concern the phone.
+  - `if (!told) sendCloseFrame = true` in `closePairState` seems to change nothing: the callers that pass `false` close the connection themselves, or have no use for a close. Expect no test to fail without it.
+  - Without the stale-bytes guard in pairing, a `paired` still being read when the person cancels may be saved after all. That makes a good test for it.
 - The 64 KB + 1 test sends text that isn't JSON, so it would pass without the desktop's size limit. It needs valid JSON padded with spaces.
 - **Added to the phone:** a part that can't be sent ends the connection there too. Bytes that were still being read when their connection ended are ignored; before, they could cut off the next one. Neither has a test yet.
 - **Not done:** the openings, the versions, `update` and the ticket limit.
