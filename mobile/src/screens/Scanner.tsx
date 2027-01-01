@@ -27,7 +27,7 @@ export function Scanner({ read, cancel, broken, children }: { read: (text: strin
           done.current = true;
           read(data);
         }} />
-      <View style={{ padding: sizes.page, gap: sizes.page }}><Button text={t('common.cancel')} press={cancel} />{children}</View>
+      <View style={{ padding: sizes.page, gap: sizes.page }}><Button text={t('phone.app.cancel')} press={cancel} />{children}</View>
     </ScrollView>
   );
 }

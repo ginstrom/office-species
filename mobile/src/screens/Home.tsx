@@ -9,10 +9,10 @@ import { useOffice } from '../office';
 import { stateOf } from '../parts/held';
 import { Page, Row, Who, type Line } from '../parts/Page';
 import { useTime, useWords, Words } from '../parts/words';
-import type { Navigation, Target } from './routes';
+import { openPage, type Navigation, type Target } from './routes';
 
 type HomeItem = { key: string } & (
-  | { is: 'clear' | 'left' } | { is: 'heading'; words: string; count?: number }
+  | { is: 'clear' | 'left' | 'left-questions' } | { is: 'heading'; words: string; count?: number }
   | { is: 'need' | 'job'; id: string } | { is: 'more'; count: number; all: boolean }
 );
 
@@ -25,6 +25,7 @@ function itemsOf(snapshot: PhoneSnapshot, all: boolean): HomeItem[] {
       ...waiting.map(({ id }) => ({ key: `need ${id}`, is: 'need', id }) as const),
       ...jobs(cutOff)
     ]),
+    ...(snapshot.office.leftQuestions ? [{ key: 'left questions', is: 'left-questions' } as const] : []),
     { key: 'active', is: 'heading', words: 'native.tray.jobs', count: active.length },
     ...jobs(active),
     ...(recent.length + earlier.length ? [{ key: 'closed', is: 'heading', words: 'jobs.closed' } as const] : []),
@@ -46,10 +47,11 @@ export function Home() {
 
 const Other = memo(function Other({ item, toggle }: { item: HomeItem; toggle: () => void }) {
   const t = useWords();
-  const { left, bear } = useOffice((v) => ({ left: v.snapshot?.office.left, bear: v.snapshot?.agents.find((a) => a.bear)?.character }));
+  const { left, leftQuestions, bear } = useOffice((v) => ({ left: v.snapshot?.office.left, leftQuestions: v.snapshot?.office.leftQuestions, bear: v.snapshot?.agents.find((a) => a.bear)?.character }));
   if (item.is === 'heading') return <Words kind="heading">{t(item.words, { count: item.count })}</Words>;
   if (item.is === 'clear') return <Who character={bear}>{flavorNow().signs?.phoneClear ?? ''}</Who>;
   if (item.is === 'left') return <Words kind="quiet">{t('phone.left.count', { count: left })}</Words>;
+  if (item.is === 'left-questions') return <Words>{t('phone.app.left.questions', { count: leftQuestions })}</Words>;
   if (item.is !== 'more') return null;
   return <Row lines={[{ text: item.all ? t('jobs.showLess') : t('jobs.showAll', { count: item.count }) }]} open={toggle} />;
 });
@@ -90,7 +92,7 @@ const NeedRow = memo(function NeedRow({ id }: { id: string }) {
     ...(facts.tool ? [{ text: facts.tool }] : []),
     ...(facts.why ? [{ text: t(`phone.approval.why.${facts.why}`) }] : [])
   ];
-  return <Row lines={lines} open={target && (() => navigation.push(target.page, { id: target.id }))} />;
+  return <Row lines={lines} open={target && (() => openPage(navigation, target.page, target.id))} />;
 });
 
 const JobRow = memo(function JobRow({ id }: { id: string }) {
@@ -114,5 +116,5 @@ const JobRow = memo(function JobRow({ id }: { id: string }) {
     ...(facts.waits ? [{ text: t(facts.waits.key, facts.waits.more) }] : []),
     ...facts.who.map((who) => ({ ...who, kind: 'who' }) as const)
   ];
-  return <Row lines={lines} open={() => navigation.push('Job', { id })} />;
+  return <Row lines={lines} open={() => openPage(navigation, 'Job', id)} />;
 });

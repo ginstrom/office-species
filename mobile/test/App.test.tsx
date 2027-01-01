@@ -21,7 +21,7 @@ jest.mock('expo-camera', () => ({
 const offices = fixtures();
 type Code = 'en' | 'ja';
 const texts = (code: Code) => require(`../../src/locales/${code}/app.json`).phone;
-const CANCEL: string = require('../../src/locales/en/app.json').common.cancel;
+const CANCEL: string = require('../../src/locales/en/app.json').phone.app.cancel;
 const CODES: Code[] = ['en', 'ja'];
 const KEY = Buffer.alloc(32, 7).toString('base64url');
 const codeText = (tag: 'p' | 's' | 'd' = 's') => writeInvitation({
@@ -112,7 +112,7 @@ describe.each(CODES)('in %s', (code) => {
   ])('the step %s has words and can be cancelled', async (step, pairing, words) => {
     const office = await open(step === 'replace' ? viewOf(offices[code].snapshot, { pairing }) : unpaired({ pairing }), code);
     expect(page()).toContain(words);
-    await press(require(`../../src/locales/${code}/app.json`).common.cancel);
+    await press(require(`../../src/locales/${code}/app.json`).phone.app.cancel);
     expect(office.calls).toEqual(['cancel']);
   });
 
@@ -280,4 +280,21 @@ test('in a build with the entry, a paired phone can replace its computer without
   await again();
   await give(codeText());
   expect(office.calls).toEqual(['stage', 'stage', 'stage']);
+});
+
+test('on Android the clock can be read on every page around the office', async () => {
+  const { Platform, StatusBar } = jest.requireActual('react-native');
+  const was = Platform.OS;
+  Platform.OS = 'android';
+  const set = jest.spyOn(StatusBar, 'setBarStyle');
+  const pushed = jest.spyOn(StatusBar, 'pushStackEntry');
+  try {
+    await open(unpaired());
+    const styles = [...set.mock.calls.map(([style]) => style), ...pushed.mock.calls.map(([props]) => (props as { barStyle?: string }).barStyle)];
+    expect(styles).toContain('dark-content');
+  } finally {
+    Platform.OS = was;
+    set.mockRestore();
+    pushed.mockRestore();
+  }
 });

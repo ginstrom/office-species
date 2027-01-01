@@ -3,13 +3,14 @@ import { useNavigation, type RouteProp } from '@react-navigation/native';
 import { memo, useCallback } from 'react';
 import { View } from 'react-native';
 import { nameOf } from '../../../src/shared/phoneClient/model';
+import { flavorNow } from '../i18n';
 import { useOffice } from '../office';
 import { stateOf } from '../parts/held';
 import { Notice, Page, Row } from '../parts/Page';
 import { sizes } from '../parts/theme';
 import { Said, Tag, useTime, useWords, Words } from '../parts/words';
 import { Gone } from './Gone';
-import type { Navigation, Pages } from './routes';
+import { openPage, type Navigation, type Pages } from './routes';
 
 type JobItem = { key: string } & ({ is: 'gone' | 'top' | 'history' } | { is: 'piece'; piece: string } | { is: 'event'; seq: number });
 const GONE: JobItem[] = [{ key: 'gone', is: 'gone' }];
@@ -52,8 +53,8 @@ const Top = memo(function Top({ id }: { id: string }) {
       <Words kind="title" copy>{facts.title}</Words>
       <Tag>{t(facts.tag)}</Tag>
       {waits && <Notice><Words>{t(waits.key, waits.more)}</Words></Notice>}
-      {approval && <Row lines={[{ text: t('phone.approval.open') }]} open={() => navigation.push('Approval', { id: approval })} />}
-      {behind && <Row lines={[{ text: t('phone.held.see') }]} open={() => navigation.push('Job', { id: behind })} />}
+      {approval && <Row lines={[{ text: t('phone.approval.open') }]} open={() => openPage(navigation, 'Approval', approval)} />}
+      {behind && <Row lines={[{ text: t('phone.held.see') }]} open={() => openPage(navigation, 'Job', behind)} />}
       {facts.cutOff && <Words>{t('jobs.stopped.what')}</Words>}
       {asks && (
         <Notice>
@@ -107,7 +108,7 @@ const Event = memo(function Event({ id, seq }: { id: string; seq: number }) {
     // The room is below the two, so that the time is seen to belong to what follows it.
     <View testID="event" style={{ gap: 0, paddingBottom: sizes.gap }}>
       <Words kind="quiet">{time(facts.at)}</Words>
-      <Words copy>{t(`jobs.event.${facts.kind}`, { who: facts.who, what: facts.what })}</Words>
+      <Words copy>{t(`jobs.event.${facts.kind}`, { who: facts.who || flavorNow().cast?.bear?.name || '', what: facts.what })}</Words>
     </View>
   );
 });

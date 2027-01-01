@@ -105,6 +105,32 @@ describe('daily frame cap of a channel', () => {
     expect((await connect(channelId)).res.status).toBe(101);
   });
 
+  it('counts what the desktop sent a phone that has left, and nothing for a channel that was never here', async () => {
+    const { stub, mint, connect, frames, counted } = await setUp();
+    await mint('p1');
+    const desktop = await connect('desktop');
+    await connect('p1');
+    await frames('p1', 50);
+    const late = (channelId: string, count: number) => runInDurableObject(stub, async (instance, state) => {
+      const [ws] = state.getWebSockets('ch:desktop');
+      const bytes = encodeRelayFrame({ channelId, connection: 1, kind: 'data', payload: new Uint8Array(1) });
+      for (let i = 0; i < count; i++) {
+        if (i % 25 === 0) vi.setSystemTime(Date.now() + 1000);
+        await instance.webSocketMessage(ws, bytes.slice().buffer as ArrayBuffer);
+      }
+    });
+    await runInDurableObject(stub, (instance, state) => instance.webSocketClose(state.getWebSockets('ch:p1')[0], 1000, '', true));
+    await late('p1', 101);
+    expect(await counted('p1')).toBe(200);
+    await late('never-here', 200);
+    expect(await counted('never-here')).toBe(0);
+
+    // All of its day, without ever being there for it.
+    await late('p1', 3_300);
+    await expectCapped((await connect('p1')).res);
+    expect(desktop.closes).toEqual([]);
+  });
+
   it('keeps its count through sleep and handshakes, starting each wake at a random point of the 100', async () => {
     const { stub, mint, connect, frames, counted } = await setUp();
     await mint('p1');

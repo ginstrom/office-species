@@ -81,7 +81,9 @@ export interface CommandOutcome { id: string; stage: Stage; reason?: RefusedWhy;
 
 export interface PhoneSnapshot {
   /** `left`: how many jobs were left out because the view was too large to send. Not there when none was. */
-  office: { name: string; lang: string; left?: number };
+  office: { name: string; lang: string; left?: number;
+    /** The same for open questions. They are on the computer. */
+    leftQuestions?: number };
   people: number;
   needs: Need[]; questions: PhoneQuestion[]; approvals: PhoneApproval[];
   jobs: PhoneJob[]; agents: PhoneAgent[]; controls: PhoneControl[];
@@ -316,7 +318,7 @@ const engineAnswers = nullable(object<Record<EngineFeature, FeatureAnswer>>(
 ));
 const features = object<PhoneSnapshot['features']>({ claude: engineAnswers, codex: engineAnswers });
 
-const office = object<PhoneSnapshot['office']>({ name: str, lang: str, left: optional(whole()) });
+const office = object<PhoneSnapshot['office']>({ name: str, lang: str, left: optional(whole()), leftQuestions: optional(whole()) });
 const needs = list(need);
 const questions = list(phoneQuestion);
 const approvals = list(approval);

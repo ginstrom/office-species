@@ -70,7 +70,7 @@ test('forgetting asks in the page, names the computer, says what goes, and can b
   expect(shown('Forget the computer with the office “Dog Tech”?')).toBeOnTheScreen();
   expect(shown(/deletes the connection, the keys, and everything/)).toBeOnTheScreen();
   expect(shown(/still lists this phone, as “My phone”/)).toBeOnTheScreen();
-  await press('cancel');
+  await press('Cancel');
   expect(screen.queryByText(/“Dog Tech”/)).toBeNull();
   expect(forget).not.toHaveBeenCalled();
   await press('Forget this computer');

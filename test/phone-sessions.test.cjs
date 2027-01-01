@@ -171,13 +171,13 @@ test('before it proves itself a phone can only answer hello, and junk ends it', 
   assert.deepEqual(env.messages, []);
 });
 
-// Visibility is updated on transitions and persists while idle without a beat loop (C-HIBERNATION).
-test('front tracks visibility transitions and holds while idle until changed or closed', (t) => {
+// Visibility is updated on transitions, without a beat loop (C-HIBERNATION).
+test('front tracks visibility transitions and holds between two questions of a quiet phone', (t) => {
   const env = room(t);
   const who = pairDirect(env.store);
   const phone = env.signIn(who);
   phone.say({ t: 'front', visible: true });
-  env.time += PHONE_LIMITS.staleMs * 4;
+  env.time += 90_000;
   env.sessions.tick();
   assert.equal(env.sessions.list()[0].front(), true);
   phone.say({ t: 'front', visible: false });
@@ -234,6 +234,26 @@ test('a newer connection replaces the older one', (t) => {
   assert.equal(env.sessions.list().length, 1);
   assert.deepEqual(env.messages, []);
   assert.equal(next.link.ended, false);
+});
+
+test('a phone that vanished while in front counts as in front for two minutes, and again once it is heard', (t) => {
+  const env = room(t);
+  const phone = env.signIn(pairDirect(env.store));
+  const [session] = env.sessions.list();
+  phone.say({ t: 'front', visible: true });
+  // A visible phone asks every 90 seconds.
+  for (let i = 0; i < 5; i++) {
+    env.time += 90_000;
+    env.sessions.tick();
+    assert.equal(session.front(), true);
+    phone.say({ t: 'opened', alert: `still-there-${i}` });
+  }
+  env.time += 120_000;
+  env.sessions.tick();
+  assert.equal(session.front(), false);
+  assert.equal(phone.link.ended, false);
+  phone.say({ t: 'opened', alert: 'still-there-9' });
+  assert.equal(session.front(), true);
 });
 
 test('commands, questions, alert settings and opened alerts are passed on; front is remembered', (t) => {

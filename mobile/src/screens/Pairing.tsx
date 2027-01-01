@@ -9,7 +9,7 @@ import { Button, Sheet } from './Sheet';
 export function PairingPage({ pairing, confirm, cancel, scan }: { pairing: Pairing; confirm: () => void; cancel: () => void; scan: () => void }) {
   const t = useWords();
   const { paired, office, update } = useOffice((v) => ({ paired: v.device !== null, office: v.snapshot?.office.name, update: v.update }));
-  const no = <Button text={t('common.cancel')} press={cancel} />;
+  const no = <Button text={t('phone.app.cancel')} press={cancel} />;
   switch (pairing.step) {
     case 'confirm-connect':
       return (

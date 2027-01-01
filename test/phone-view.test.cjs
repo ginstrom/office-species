@@ -1028,6 +1028,47 @@ test('a view that is too large with only what waits for the person is sent whole
   assert.ok(!o.lines[0].includes('job-'));
 });
 
+/** A card with this many open questions of 4,000 characters, each different. */
+const asking = (id, from, count, letter = 'x') => ({
+  id, title: id, status: 'doing', assignee: from,
+  humanQA: Array.from({ length: count }, (_, i) => ({ q: `${i} `.padEnd(4000, letter), from, askedAt: minute(i) }))
+});
+
+test('an agent that asks far too much can\'t keep the office from the phone, nor another agent\'s question', () => {
+  const cards = [asking('flood', 'pig', 300, '問'), asking('real', 'cat', 1)];
+  const needs = cards.flatMap((c) => c.humanQA.map((e) => ({
+    id: `need-${c.id}-${e.askedAt}`, kind: 'question', agent: e.from, since: START, question: { taskId: c.id, ref: { q: e.q, askedAt: e.askedAt } }
+  })));
+  const o = holding(saved(1, 5, 'open'), { cards: () => cards, attention: { now: () => ({ agents: {}, needs, people: 1 }), onChange: () => () => {} } });
+  const p = phone(o);
+  assert.ok(bytesOf(p.has) <= VIEW_BYTES, `${bytesOf(p.has)} bytes`);
+  assert.deepEqual(o.lines, [], 'it is not too large');
+  const from = (who) => p.has.questions.filter((q) => q.agent === who);
+  assert.equal(from('cat').length, 1);
+  assert.ok(from('pig').length > 10);
+  assert.ok(from('pig')[0].q.startsWith('0 '), 'the first ones stay');
+  assert.equal(p.has.office.leftQuestions, 301 - p.has.questions.length);
+  assert.equal(p.has.needs.length, p.has.questions.length, 'no need is left without its question');
+  assert.equal(p.has.jobs.length, 5);
+
+  cards[0].humanQA.splice(1);
+  needs.splice(1, 299);
+  settle(o);
+  assert.deepEqual([p.has.questions.length, p.has.needs.length, p.has.office.leftQuestions], [2, 2, undefined]);
+});
+
+test('an agent that asks under many invented names can\'t push out another\'s question either, nor hold up the computer', () => {
+  const flood = { id: 'flood', title: 'flood', status: 'doing', humanQA: Array.from({ length: 20_000 }, (_, i) => ({ q: `${i} `.padEnd(300, 'x'), from: `nobody-${i}`, askedAt: minute(i) })) };
+  const o = holding(saved(1, 5, 'open'), { cards: () => [flood, asking('real', 'pig', 1)] });
+  const from = performance.now();
+  const { snapshot } = welcome(o);
+  const took = performance.now() - from;
+  assert.equal(snapshot.questions.filter((q) => q.agent === 'pig').length, 1);
+  assert.ok(snapshot.questions.length > 100);
+  assert.equal(snapshot.office.leftQuestions, 20_001 - snapshot.questions.length);
+  assert.ok(took < 4_000, `${Math.round(took)} ms`);
+});
+
 test('each job is written once for the size, and at most once more when its texts are cut', () => {
   const o = holding(saved(1, 1600, 'open'));
   let written = 0;

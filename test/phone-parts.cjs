@@ -312,11 +312,14 @@ const large = (message) => padded(message, PHONE_LIMITS.fromPhoneBytes);
 
 /**
  * `paired: false`: the phone hasn't been let in yet, and starts with a QR code. `ports` is what the app gets for
- * `{ storage, keys }`, for a test that breaks them or ends the app at one of their calls.
+ * `{ storage, keys }`, for a test that breaks them or ends the app at one of their calls. A relay between this and the
+ * real desktop gives `clock` and `fetch`, and hears of every socket (test/phone-hostile.cjs).
  */
-async function phone(t, { paired = true, protocolVersion = 2, hardware = HARDWARE, ports = (x) => x } = {}) {
+async function phone(t, {
+  paired = true, protocolVersion = 2, hardware = HARDWARE, ports = (x) => x, clock = fakeClock(), onSocket = () => {},
+  fetch: fetchFn = async () => answer({ ticket: 'ticket_test_02', expiresAt: START + 3_600_000 })
+} = {}) {
   await noise.readyNoise();
-  const clock = fakeClock();
   const desktopKeys = noise.generateStaticKeyPair();
   const phoneKeys = noise.generateStaticKeyPair();
   const routeId = 'route_test_01';
@@ -326,10 +329,10 @@ async function phone(t, { paired = true, protocolVersion = 2, hardware = HARDWAR
     renewalToken: 'renewal_token_01', pairedAt: START, relayOrigin: RELAY, name: 'Office'
   } : null);
   const sockets = [];
-  const p = { clock, storage, sockets, noSocket: false, fetch: async () => answer({ ticket: 'ticket_test_02', expiresAt: START + 3_600_000 }) };
+  const p = { clock, storage, sockets, noSocket: false, fetch: fetchFn };
   /** The app, started again each time with what the phone has kept. */
   const launch = () => new PhoneConnection({
-    socket: (_url, protocols) => {
+    socket: (url, protocols) => {
       // As a browser does: a subprotocol has to be a token.
       if (p.noSocket || protocols.some((x) => !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(x))) throw new SyntaxError('invalid subprotocol');
       const socket = {
@@ -345,6 +348,7 @@ async function phone(t, { paired = true, protocolVersion = 2, hardware = HARDWAR
         close() { socket.closed = true; }
       };
       sockets.push(socket);
+      onSocket(socket, url);
       return socket;
     },
     // What the relay answers. A test may put another one here.

@@ -2,13 +2,13 @@
 import { NavigationContainer } from '@react-navigation/native';
 import { Camera } from 'expo-camera';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
-import { Linking, View } from 'react-native';
+import { Linking, Platform, StatusBar, View } from 'react-native';
 import { initialWindowMetrics, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { readInvitation, type RelayTag } from '../src/shared/phone/relayProtocol';
 import { steady, type Live } from './src/follow';
 import { OfficeContext, useOffice } from './src/office';
 import { Notice } from './src/parts/Page';
-import { sizes, useColors } from './src/parts/theme';
+import { palettes, sizes, useColors } from './src/parts/theme';
 import { useWords, Words } from './src/parts/words';
 import { OfficePages } from './src/screens/OfficePages';
 import { ScanContext } from './src/screens/PairAgain';
@@ -30,10 +30,17 @@ export default function App(props: AppProps) {
   const source = useMemo(() => steady(props.office), [props.office]);
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+      <Clock />
       <OfficeContext.Provider value={source}><Around {...props} source={source} /></OfficeContext.Provider>
     </SafeAreaProvider>
   );
 }
+
+/** The system's bar, to be read on our paper. The office's pages set their own. iOS follows light and dark by itself. */
+const Clock = () => {
+  const dark = useColors() === palettes.dark;
+  return Platform.OS === 'android' ? <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} /> : null;
+};
 
 type Unread = Extract<ReturnType<typeof readInvitation>, { ok: false }>['why'];
 /** What covers the rest until the person closes it. */

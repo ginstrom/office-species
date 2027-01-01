@@ -1,0 +1,18 @@
+# native-14, reviewer, round 1 (15a5cd0)
+
+Verdict: changes needed.
+
+Runs by the reviewer, in a scratch copy of 15a5cd0 (the run IDs are that copy's own list, not the worktree's): #1 mobile tests, 371 passed. #2 probe, failed: the fixture's process hit its 60 s limit while builds were running. #3 the same probe with a small made-up office, passed; B1, B2 and B4 come from it.
+
+- B1 blocking, mobile/src/parts/words.tsx:54: `Tag` draws its text without `inPieces`. `jobs.stage.asked` and `finishing` hold the bear's name, so a name with U+202E reaches the screen raw (run #3). Breaks C-TEXT. Fix: mark in `Tag`, and test a tag with such a name.
+- B2 blocking, mobile/src/screens/Question.tsx:68: a request that timed out or went back to the terminal while its page is open shows "It finished or was removed" (run #3), though the agent still waits. The web page says why (src/phone/screens/Approval.tsx `Over`, with `reasonFor`). Fix: remember the approval's agent and use `reasonFor`. screens.test.tsx:130 asserts the present text with no needs, and no test compares approval pages with the web.
+- B3 blocking, src/locales/{en,ja}/app.json `phone.app.settings.forgetFailed`: "The app also tries to clean up the next time it starts" is false in the case where this page stays up. If the pairing list can't be written, the pairing is still current: `forget()` reconnects, and the next start loads it and deletes nothing. If the list was written and deleting failed, `connect()` finds no pairing and `device` becomes null, so the pages go and this text goes with them. Found by reading connection.ts `forget`/`connect`/`unpaired` and storage.ts:389-405. Fix: here say that the phone is still connected and to try again; native-13 has to show `kept` when no pairing is left.
+- B4 blocking, mobile/src/parts/marks.ts:18 and words.tsx:43: each hidden character becomes its own nested Text. One job result with 2,000 of them took 11.0 s to draw, one with 8,000 took 16.4 s (run #3: Jest, busy machine, the first figure includes warming up; not measured on a phone). Agents write this text. Fix: join neighboring codes, limit the pieces per text, and measure on the Pixel 8.
+- N1 non-blocking, marks.ts:9: stacked accents aren't marked (30 on one letter pass), and can paint over the lines around them; showAction.ts allows 3. A lone surrogate passes too. The flags of England, Scotland and Wales are broken into codes.
+- N2 non-blocking, mobile/src/office.ts:50: each new touch starts the 10 s again and keeps the first view. If a touch's end is lost, touches less than 10 s apart hold the page for as long as they go on, the connection line too. Fix: count from the first touch.
+- N3 non-blocking, `phone.app.mode.limited`: also shown when the approval key is only in software (phoneKeys.ts:93). Then "No fingerprint or face was set up" is false, and pairing again may not help.
+- N4 non-blocking, Job.tsx:63: an agent's result has the same look as the app's own sentences, with its line breaks, so it can imitate one. Fix: a box or an edge around office text.
+- N5 non-blocking, screens.test.tsx:104: "sends nothing" can't fail through `send`: the pages get no `send`, and the fake's is never reached. Its checks for links, switches and filled inputs are real; an empty text box would pass.
+- N6 non-blocking: no cited run has all desktop tests on a native-14 commit, which C-CHECKS asks for. 3571 is native-12's (951f9df), as are 3572 to 3574. 3620 and 3622 are native-10's (6f81fdc).
+
+Not verified: anything on a device (scrolling, touch cancel, VoiceOver and TalkBack, largest text, first paint, lone surrogates in native text); whether the office limits the length of a result; how the web page sets office text apart; a check of each test by removing its code.

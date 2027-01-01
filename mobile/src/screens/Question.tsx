@@ -1,6 +1,6 @@
 /** A question and a held request: what each is about. Both are answered on the computer. */
 import type { RouteProp } from '@react-navigation/native';
-import { memo, useCallback, useEffect, useRef, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { reasonFor } from '../../../src/shared/phoneClient/approval';
 import { questionOf } from '../../../src/shared/phoneClient/model';
 import { engineName } from '../../../src/shared/phoneClient/text';
@@ -34,13 +34,13 @@ const Question = memo(function Question({ id }: { id: string }) {
     const agent = question && snapshot.agents.find((a) => a.id === question.agent);
     return question ? { question, agent: agent?.name, character: agent?.character } : null;
   });
-  if (!facts) return <Gone />;
+  if (!facts) return <Gone question />;
   const { question: { card, q, options, multi, recommended, earlier }, agent, character } = facts;
   return (
     <>
-      <Words kind="title" copy>{card}</Words>
+      {!!card.trim() && <Words kind="title" copy>{card}</Words>}
       {!!agent && <Who character={character}>{agent}</Who>}
-      <Said kind="strong" copy>{q}</Said>
+      {!!q.trim() && <Said kind="strong" copy>{q}</Said>}
       {options && multi && <Words kind="quiet">{t('askMe.pickAny')}</Words>}
       {options?.map(({ label, detail }, i) => (
         <Row key={`${i} ${label}`} lines={[
@@ -63,18 +63,31 @@ const Over = memo(function Over({ agent }: { agent: string | null }) {
   return why ? <Notice><Words>{t(why === 'at-desk' ? 'phone.approval.back' : `phone.approval.why.${why}`)}</Words></Notice> : <Gone />;
 });
 
+/** Whether this time of the phone's clock has passed, also while the page is open. */
+function usePassed(at: number): boolean {
+  const [, drawAgain] = useState(0);
+  const left = at - Date.now();
+  useEffect(() => {
+    if (left <= 0) return;
+    const timer = setTimeout(() => drawAgain((n) => n + 1), left + 50);
+    return () => clearTimeout(timer);
+  }, [at, left <= 0]);
+  return left <= 0;
+}
+
 /** Who asks and when. What it would do is sent only to a phone that may answer. `asker` keeps who asked for when it's over. */
 const Approval = memo(function Approval({ id, asker }: { id: string; asker: RefObject<string | null> }) {
   const t = useWords();
   const time = useTime();
-  const facts = useOffice(({ snapshot }) => {
+  const facts = useOffice(({ snapshot, offset }) => {
     const approval = snapshot?.approvals.find((a) => a.id === id);
     if (!snapshot || !approval) return null;
-    const { agent, helper, engine, tool, at, same } = approval;
+    const { agent, helper, engine, tool, at, until, same } = approval;
     const who = snapshot.agents.find((a) => a.id === agent);
-    return { agent, name: who?.name ?? agent, character: who?.character, helper: !!helper, engine, tool, at, same };
+    return { agent, name: who?.name ?? agent, character: who?.character, helper: !!helper, engine, tool, at, until: until - offset, same };
   });
   useEffect(() => { if (facts) asker.current = facts.agent; }, [facts, asker]);
+  const late = usePassed(facts?.until ?? 0);
   if (!facts) return <Over agent={asker.current} />;
   const { name, character, helper, engine, tool, at, same = 1 } = facts;
   const lines: Line[] = [
@@ -85,8 +98,8 @@ const Approval = memo(function Approval({ id, asker }: { id: string; asker: RefO
     <>
       <Words kind="title">{t('phone.held.tag.approval')}</Words>
       <Row lines={lines} />
-      {same > 1 && <Words>{t('phone.approval.same', { count: same })}</Words>}
-      <OnComputer />
+      {same > 1 && <Words>{t('phone.app.same', { count: same })}</Words>}
+      {late ? <Notice><Words kind="strong">{t('phone.approval.why.timed-out')}</Words></Notice> : <OnComputer />}
     </>
   );
 });
