@@ -204,4 +204,34 @@ describe('a list of pairings that Android cannot decrypt', () => {
     expect(await createStorage().load()).toEqual({ pairing: A, view: shown(5), open });
     expect(await restarted().load()).toEqual({ pairing: A, view: shown(5), open });
   });
+
+  test('a second place that cannot be written refuses a new pairing before anything changes, and no forgetting', async () => {
+    const s = await whole();
+    const before = JSON.stringify([[...phone.entries], [...phone.files.keys()]]);
+    phone.refuses = `write ${COPY}`;
+    await expect(s.save(B)).rejects.toThrow('refused');
+    await expect(s.noteKeys(B.pairingId)).rejects.toThrow('refused');
+    expect(JSON.stringify([[...phone.entries], [...phone.files.keys()]])).toBe(before);
+    await s.forget();
+    nothingOf(A.pairingId);
+  });
+
+  test('a wrong second place that cannot be put right on a full disk ends nothing', async () => {
+    await whole();
+    phone.files.set(COPY, new TextEncoder().encode(JSON.stringify({ current: null, ids: [A.pairingId] })));
+    phone.room = 0;
+    expect(await createStorage().load()).toEqual({ pairing: A, view: shown(5), open });
+    lose();
+    await restarted().load();
+    expect(entry(A.pairingId)).toHaveLength(3);
+    expect([...phone.hardwareKeys]).toEqual([A.pairingId]);
+  });
+
+  test('goes with everything else when the marker is gone', async () => {
+    await whole();
+    phone.files.delete('file:documents/installed');
+    expect(await restarted().load()).toBeNull();
+    nothingOf(A.pairingId);
+    expect([...phone.files.keys()]).toEqual(['file:documents/installed']);
+  });
 });

@@ -107,7 +107,6 @@ async function readCopy(): Promise<Pairings | null> {
   }
 }
 
-/** The new one first: alone, it would count. */
 function deleteCopy(): void {
   for (const file of [next(copyFile()), copyFile()]) if (file.exists) file.delete();
 }
