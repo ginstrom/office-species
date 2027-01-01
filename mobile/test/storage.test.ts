@@ -1,6 +1,5 @@
 import { Platform } from 'react-native';
-import type { SavedView } from '../../src/shared/phoneClient/storage';
-import type { SavedPairing } from '../src/contract';
+import type { SavedPairing, SavedView } from '../../src/shared/phoneClient/storage';
 import { createStorage } from '../src/storage';
 import { change, deleteApp, newPhone, phone } from './fakes/phone';
 

@@ -20,8 +20,7 @@ import { bytesToHex, bytesToUtf8, hexToBytes, managedNonce, randomBytes, utf8ToB
 import { Directory, File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { withoutActions, type PhonePrefs, type SavedView } from '../../src/shared/phoneClient/storage';
-import type { PhoneStorage, SavedPairing } from './contract';
+import { withoutActions, type PhonePrefs, type PhoneStorage, type SavedPairing, type SavedView } from '../../src/shared/phoneClient/storage';
 import { removeHardwareKeys } from './hardwareKeys';
 
 export interface AppStorage extends PhoneStorage {

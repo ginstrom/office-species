@@ -1,6 +1,6 @@
 /** All of `storage.test.ts` on Android, and what only Android's secure store does. */
 import { Platform } from 'react-native';
-import type { SavedPairing } from '../src/contract';
+import type { SavedPairing } from '../../src/shared/phoneClient/storage';
 
 Platform.OS = 'android';
 // Brings the replaced Expo modules, and `beforeEach(newPhone)`. Importing storage first would give it the real ones.

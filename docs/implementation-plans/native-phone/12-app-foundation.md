@@ -48,7 +48,7 @@ export interface SavedPairing {
 }
 export interface ConnectionDeps {
   socket(url: string, protocols: string[]): SocketLike; fetch: typeof fetch; clock: Clock;
-  storage: PhoneStorage; keys: PhoneKeysPort; relayOrigin: string; tag: RelayTag; kind: PhoneKind;
+  storage: PhoneStorage; keys: PhoneKeysPort; relayOrigin: string; kind: PhoneKind;
   defaultLang?: string; random?: () => number; isOnline?: () => boolean;
 }
 ```
@@ -236,7 +236,7 @@ iPhone 17 simulator, iOS 27.2. Android emulators: 15 (API 35) and 11 (API 30), p
   - Errors say `hardware keys: <code>` and have `code`; they never name the pairing.
 - **Android 11:** see the device runs.
 
-- **Storage** (`mobile/src/storage.ts`, `createStorage()`). `os-pairings` lists the current pairing ID and every ID that may have something left; writing it is the commit. What a crash leaves is deleted at the next start. The X4 types are a copy in `mobile/src/contract.ts`, to delete when native-10 is in.
+- **Storage** (`mobile/src/storage.ts`, `createStorage()`). `os-pairings` lists the current pairing ID and every ID that may have something left; writing it is the commit. What a crash leaves is deleted at the next start.
 - The last view is in the cache folder, since that is the only one iOS leaves out of backups that Expo offers. The system may empty it when space is short: the view is then gone until the next connection, and the pairing stays.
 - `load` rejects on a locked phone. `connection.ts` `start()` and `connect()` turn that into "not paired" on the screen (with `storage: 'refused'`) when nothing was loaded before. native-10 or native-13 must show something else and try again, or a person pairs anew for nothing.
 - `forget` ends the pairing first and then deletes, the entry with the session key and renewal token first. Every deletion and every ID is tried, whatever fails. If one failed it rejects, `load` gives null, and the next `forget` or start goes on with what is left.
@@ -268,5 +268,5 @@ iPhone 17 simulator, iOS 27.2. Android emulators: 15 (API 35) and 11 (API 30), p
   7. `remove` gives null for both keys, and again the second time. After `create` and `save`, `forget` gives `forgot: true` and null for both.
   8. Reinstall: `create`, `save`, write down the ID, delete the app, install it again. `load` gives `id: null`. Then, for the old keys: build again with `let id = '<the old ID>'` in the screen, install it over that one without deleting, and `load` has to give null for both keys. The simulator is the real test, since an iPhone's Keychain outlives the app.
 - The package check allows links and `file:` specs only for the names in its `LOCAL` list (`key-level`). A new module in `mobile/modules` goes there.
-- Both: `ConnectionDeps.tag` and `relayOrigin` come from `appVariant()`. Jest tests go in `mobile/test/`. If `src/shared` code imports a root package that the list in `metro.config.js` doesn't name, add it there and to `mobile/package.json`.
+- Both: the tag for `readInvitation` and `ConnectionDeps.relayOrigin` come from `appVariant()`. `ConnectionDeps` has no `tag`. Jest tests go in `mobile/test/`. If `src/shared` code imports a root package that the list in `metro.config.js` doesn't name, add it there and to `mobile/package.json`.
 - CI on Linux, when the branch is pushed.
