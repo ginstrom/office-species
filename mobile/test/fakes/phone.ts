@@ -6,6 +6,7 @@
  * Which of the two phones it is, `Platform.OS` says. Android's entries are `SharedPreferences`: a change is made in
  * memory and then the whole file is written. When that write fails, the change stays in memory, `setItemAsync` says
  * nothing and `deleteItemAsync` rejects. The next one writes everything again, also if it changes nothing itself.
+ * One that changes nothing when nothing is behind writes nothing, and so can't fail.
  * A read there of an entry it can't decrypt deletes that entry and gives null, as if it had never been.
  */
 import { Platform } from 'react-native';
@@ -18,6 +19,8 @@ export const phone = {
   entries: new Map<string, string>(),
   /** Android: the entries as last written. `restart` reads them again. */
   disk: new Map<string, string>(),
+  /** Android: a change in memory isn't on the disk. */
+  behind: false,
   options: [] as unknown[],
   files: new Map<string, Uint8Array>(),
   hardwareKeys: new Set<string>(),
@@ -29,7 +32,7 @@ export const phone = {
   /** Android: the names of entries whose Keystore key doesn't fit any more, until they are written again. */
   undecryptable: new Set<string>(),
   /** Changes that fail, by part of what would be in `did`. */
-  refuses: null as string | null,
+  refuses: null as string | ((what: string) => boolean) | null,
   /** Changes left before the process dies. */
   steps: Infinity,
   /** iOS's `createFile` doesn't say when it fails. */
@@ -48,12 +51,14 @@ export function newPhone(): void {
   phone.hardwareKeys.clear();
   phone.options = [];
   phone.did = [];
-  Object.assign(phone, { locked: false, unreadable: null, refuses: null, steps: Infinity, createsNothing: false, room: Infinity, full: 'all' });
+  Object.assign(phone, { behind: false, locked: false, unreadable: null, refuses: null, steps: Infinity, createsNothing: false, room: Infinity, full: 'all' });
 }
 
 /** The app's process ends and starts: on Android, what never reached the disk is gone. */
 export function restart(): void {
-  if (android()) phone.entries = new Map(phone.disk);
+  if (!android()) return;
+  phone.entries = new Map(phone.disk);
+  phone.behind = false;
 }
 
 /** Deleting the iPhone app takes its files and leaves the Keychain. */
@@ -65,7 +70,8 @@ export function change(what: string, apply: () => void, half?: () => void): void
     phone.steps = -1;
     throw new Died();
   }
-  if (phone.refuses && what.includes(phone.refuses)) throw new Error('refused');
+  const { refuses } = phone;
+  if (typeof refuses === 'function' ? refuses(what) : refuses && what.includes(refuses)) throw new Error('refused');
   phone.steps--;
   phone.room--;
   phone.did.push(what);
@@ -83,8 +89,10 @@ function unlocked(): void {
 
 /** Android's `commit()`. */
 function commit(): boolean {
+  if (!phone.behind) return true;
   if (phone.room < 0) return false;
   phone.disk = new Map(phone.entries);
+  phone.behind = false;
   return true;
 }
 /** Half of the file is there, and the call fails. */
@@ -100,6 +108,7 @@ export const secureStore = {
     return read(key, () => {
       if (android() && phone.undecryptable.delete(key)) {
         phone.entries.delete(key);
+        phone.behind = true;
         if (!commit()) throw new Error('Could not delete the item from SecureStore');
       }
       return phone.entries.get(key) ?? null;
@@ -112,6 +121,7 @@ export const secureStore = {
     change(`set ${key}`, () => {
       if (!android() && phone.room < 0) throw new Error('errSecIO');
       phone.entries.set(key, value);
+      phone.behind = true;
       phone.undecryptable.delete(key);
       commit();
     });
@@ -119,7 +129,7 @@ export const secureStore = {
   async deleteItemAsync(key: string, options: unknown) {
     phone.options.push(options);
     change(`delete ${key}`, () => {
-      phone.entries.delete(key);
+      if (phone.entries.delete(key)) phone.behind = true;
       if (!commit() && android()) throw new Error('Could not delete the item from SecureStore');
     });
   }

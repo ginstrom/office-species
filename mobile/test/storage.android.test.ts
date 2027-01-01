@@ -44,7 +44,7 @@ describe.each(['all', 'entries'] as const)('a full disk that refuses %s', (full)
     await kept(restarted());
   });
 
-  test('at any moment of a new pairing leaves one of them whole, and the new one if it was said to be saved', async () => {
+  test('at any moment of a new pairing leaves the new one whole if it was said to be saved, and else the old one', async () => {
     const seen = new Set<string>();
     for (let room = 0; ; room++) {
       newPhone();
@@ -62,7 +62,7 @@ describe.each(['all', 'entries'] as const)('a full disk that refuses %s', (full)
       const enough = phone.room >= 0;
       const got: { pairing: SavedPairing } | null = await restarted().load();
       const id = got?.pairing.pairingId;
-      expect(got).toEqual({ pairing: saved || id === B.pairingId ? B : A });
+      expect(got).toEqual({ pairing: saved ? B : A });
       expect([...phone.hardwareKeys]).toEqual([id]);
       expect([...phone.entries.keys()].filter((k) => k.startsWith('os-pairing-'))).toEqual([`os-pairing-${id}`]);
       seen.add(`${id} ${saved}`);
@@ -70,6 +70,123 @@ describe.each(['all', 'entries'] as const)('a full disk that refuses %s', (full)
     }
     expect(seen).toContain(`${A.pairingId} false`);
     expect(seen).toContain(`${B.pairingId} true`);
+  });
+});
+
+describe('a new pairing whose last write fails', () => {
+  const COPY = 'file:documents/pairings';
+  /** The disk is full from the write that makes B the current one. What `refused` names fails after that, if it can. */
+  const failLast = (full: 'all' | 'entries', refused?: string) => {
+    let failed = false;
+    phone.full = full;
+    phone.refuses = (what) => {
+      // The second list is written first, so it says which write this is.
+      const last = what === 'set os-pairings' && new TextDecoder().decode(phone.files.get(COPY)).includes(`"current":"${B.pairingId}"`);
+      if (last && !failed) {
+        phone.room = 0;
+        failed = true;
+        return false;
+      }
+      return failed && refused !== undefined && what.startsWith(refused);
+    };
+  };
+  const before = async () => {
+    const s = createStorage();
+    await s.save(A);
+    await s.keep(A.pairingId, view(5));
+    await s.keepOpen(A.pairingId, open);
+    phone.hardwareKeys.add(A.pairingId);
+    await s.noteKeys(B.pairingId);
+    phone.hardwareKeys.add(B.pairingId);
+    return s;
+  };
+  const whole = { pairing: A, view: shown(5), open };
+  const calls: [string, (s: Storage) => Promise<unknown>][] = [
+    ['load', (s) => s.load()],
+    ['forget of the new one', async (s) => expect(await s.forget(B.pairingId)).toBe(false)],
+    ['savePrefs', (s) => s.savePrefs({ lang: 'ja' })],
+    ['noteKeys', (s) => s.noteKeys(pairing(3).pairingId)],
+    ['keep of the new one', (s) => s.keep(B.pairingId, view(6))]
+  ];
+  const disks = ['all', 'entries'] as const;
+  const again = () => Object.assign(phone, { refuses: null, room: Infinity });
+
+  test.each(disks.flatMap((full) => calls.map(([name, call]) => [full, name, call] as const)))(
+    'rejects and keeps the old one (the disk refuses %s, then %s)', async (full, _, call) => {
+      const s = await before();
+      failLast(full);
+      await expect(s.save(B)).rejects.toThrow('Could not delete');
+      phone.hardwareKeys.delete(B.pairingId); // the attempt removes its own
+      expect(await s.load()).toEqual(whole);
+      again();
+      await call(s);
+      expect(await s.load()).toEqual(whole);
+      expect(await restarted().load()).toEqual(whole);
+      expect([...phone.hardwareKeys]).toEqual([A.pairingId]);
+      expect(entry('os-pairing-')).toEqual([`os-pairing-${A.pairingId}`]);
+    });
+
+  test.each(disks)('keeps the old one when the app is closed with the disk still full (%s)', async (full) => {
+    const s = await before();
+    failLast(full);
+    await expect(s.save(B)).rejects.toThrow('Could not delete');
+    await s.forget(B.pairingId);
+    expect(await restarted().load()).toEqual(whole);
+    expect([...phone.hardwareKeys]).toEqual([A.pairingId]);
+  });
+
+  test.each(['set os-pairings', `delete ${COPY}`].flatMap((refused) => calls.map(([name, call]) => [refused, name, call] as const)))(
+    'keeps the old one when "%s" fails too, then %s', async (refused, _, call) => {
+      const s = await before();
+      failLast('entries', refused);
+      await expect(s.save(B)).rejects.toThrow('Could not delete');
+      // Not put back yet: nothing is done on top of it.
+      phone.room = Infinity;
+      await expect(call(s)).rejects.toThrow('refused');
+      await expect(s.forget(B.pairingId)).rejects.toThrow('refused');
+      again();
+      await call(s);
+      expect(await s.load()).toEqual(whole);
+      expect(await restarted().load()).toEqual(whole);
+      expect([...phone.hardwareKeys]).toEqual([A.pairingId]);
+    });
+
+  test.each(disks)('never leaves a second list that ends the old one (the disk refuses %s)', async (full) => {
+    const s = await before();
+    failLast(full);
+    await expect(s.save(B)).rejects.toThrow('Could not delete');
+    phone.undecryptable.add('os-pairings');
+    again();
+    const got = await restarted().load();
+    // On a disk that refuses everything there is no second list: nothing is known, and nothing deleted.
+    expect(got).toEqual(full === 'all' ? null : whole);
+    expect(entry(A.pairingId)).toHaveLength(3);
+    expect(phone.hardwareKeys.has(A.pairingId)).toBe(true);
+  });
+
+  test.each(disks)('dying at any moment of it, or of putting the old one back, keeps the old one (the disk refuses %s)', async (full) => {
+    const steps = await dyingAnywhere(async () => { await before(); }, (s) => {
+      // This start ended the attempt above.
+      phone.hardwareKeys.add(B.pairingId);
+      failLast(full);
+      return s.save(B);
+    }, async () => {
+      phone.refuses = null;
+      expect(await restarted().load()).toEqual(whole);
+      expect(entry(B.pairingId)).toEqual([]);
+      expect(phone.hardwareKeys.has(A.pairingId)).toBe(true);
+    });
+    expect(steps).toBeGreaterThan(10);
+  });
+
+  test('the same pairing can be saved afterwards', async () => {
+    const s = await before();
+    failLast('all');
+    await expect(s.save(B)).rejects.toThrow('Could not delete');
+    again();
+    await s.save(B);
+    expect(await restarted().load()).toEqual({ pairing: B });
+    expect([...phone.hardwareKeys]).toEqual([B.pairingId]);
   });
 });
 

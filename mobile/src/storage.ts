@@ -147,6 +147,20 @@ async function matchCopy(): Promise<void> {
   }
 }
 
+/**
+ * After a write that failed: makes `old` the list again. Rejects while a read could still give the other one.
+ * That `old` can't reach the disk is no failure: the one that failed isn't there either, and the next write brings it.
+ */
+async function putBack(old: Pairings): Promise<void> {
+  const same = async () => JSON.stringify(toPairings(await read(PAIRINGS))) === JSON.stringify(old);
+  await tryAll([
+    // Deleted first, as in `matchCopy`.
+    () => { if (ANDROID()) deleteCopy(); },
+    async () => { if (!(await same())) await SecureStore.setItemAsync(PAIRINGS, JSON.stringify(old), OPTIONS); }
+  ]);
+  await writeCopy(old).catch(() => undefined);
+}
+
 const TEXTS = ['routeId', 'relayOrigin', 'desktopPublicKey', 'deviceId', 'channelId', 'devicePublicKey', 'deviceSecretKey', 'renewalToken'] as const;
 async function readPairing(id: string): Promise<SavedPairing | null> {
   const v = await read(pairingEntry(id));
@@ -264,7 +278,15 @@ export function createStorage(): AppStorage {
   let ready = false;
   /** The pairing whose keys were noted last in this run, until one is saved. */
   let making: string | null = null;
+  /** The list from before a save that was rejected, until it is put back. */
+  let undo: Pairings | null = null;
   let last: Promise<unknown> = Promise.resolve();
+
+  async function undoSave(): Promise<void> {
+    if (!undo) return;
+    await putBack(undo);
+    undo = null;
+  }
 
   /** One call at a time, each after the clearing that this start owes. */
   function turn<T>(work: () => Promise<T>): Promise<T> {
@@ -278,6 +300,7 @@ export function createStorage(): AppStorage {
         await eraseOthers(pairings).catch(() => undefined);
         ready = true;
       }
+      await undoSave();
       return work();
     });
     last = mine.catch(() => undefined);
@@ -309,11 +332,18 @@ export function createStorage(): AppStorage {
 
     save: (pairing) => turn(async () => {
       const id = pairing.pairingId;
-      const { ids } = await note(id);
+      const old = await note(id);
       await write(pairingEntry(id), pairing);
       await endAlerts();
-      const now = { current: id, ids };
-      await writePairings(now);
+      const now = { current: id, ids: old.ids };
+      try {
+        await writePairings(now);
+      } catch (e) {
+        // Rejected is not saved, also in memory: what the caller does next must not end the old one.
+        undo = old;
+        await undoSave().catch(() => undefined);
+        throw e;
+      }
       making = null;
       // The new one is saved, whatever becomes of the old one: that is tried again at the next start.
       await eraseOthers(now).catch(() => undefined);
