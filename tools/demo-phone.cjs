@@ -22,6 +22,7 @@ const { WebSocket } = require('ws');
 const { words } = require('./app-driver.cjs');
 const { office } = require('./demo-office.cjs');
 const { within, runLimit } = require('./limits.cjs');
+const { readQr } = require('./read-qr.cjs');
 const loadTs = require('../test/load-ts.cjs');
 const { softwareKeys } = require('../test/phone-keys.cjs');
 const { memoryStorage } = require('../test/phone-parts.cjs');
@@ -116,29 +117,6 @@ async function main() {
     await pressNamed(text.settings.nav.phone);
     await here('[data-phone-section]');
   };
-  /** The text of the QR code on the desktop, read from its picture as a phone's camera would. */
-  async function readQr() {
-    await here('[data-phone-qr]');
-    const size = 600;
-    const pixels = await ui.run(`(async () => {
-      const img = document.querySelector('[data-phone-qr]');
-      await img.decode();
-      const canvas = Object.assign(document.createElement('canvas'), { width: ${size}, height: ${size} });
-      const picture = canvas.getContext('2d');
-      picture.fillStyle = '#fff';
-      picture.fillRect(0, 0, ${size}, ${size});
-      picture.drawImage(img, 20, 20, ${size - 40}, ${size - 40});
-      const { data } = picture.getImageData(0, 0, ${size}, ${size});
-      let dark = '';
-      for (let i = 0; i < data.length; i += 4) dark += data[i] < 128 ? 1 : 0;
-      return dark;
-    })()`);
-    const rgba = Uint8ClampedArray.from({ length: size * size * 4 }, (_, i) => (i % 4 < 3 && pixels[i >> 2] === '1' ? 0 : 255));
-    const jsqr = require('jsqr');
-    const read = (jsqr.default ?? jsqr)(rgba, size, size);
-    assert.ok(read, 'the QR code on the desktop cannot be read');
-    return read.data;
-  }
   const away = (yes) => (yes ? fs.writeFileSync(ui.at('away'), '') : fs.rmSync(ui.at('away'), { force: true }));
   /** The command line the app registered for the pig's `PermissionRequest`, in the hive's private folder. */
   function hookLine(agent) {
@@ -189,7 +167,7 @@ async function main() {
     await ui.shot('phone-code');
 
     limit.at('pairing');
-    const invitation = readInvitation(await readQr(), 'd');
+    const invitation = readInvitation(await readQr(ui), 'd');
     assert.ok(invitation.ok, `the phone cannot use the QR code: ${invitation.why}`);
     await phone.connection.start({ invitation: invitation.value });
     phone.connection.confirmConnect();
