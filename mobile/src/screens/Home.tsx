@@ -7,7 +7,7 @@ import type { Need } from '../../../src/shared/attention';
 import { flavorNow } from '../i18n';
 import { useOffice } from '../office';
 import { stateOf } from '../parts/held';
-import { Page, Row, type Line } from '../parts/Page';
+import { Page, Row, Who, type Line } from '../parts/Page';
 import { useTime, useWords, Words } from '../parts/words';
 import type { Navigation, Target } from './routes';
 
@@ -46,9 +46,9 @@ export function Home() {
 
 const Other = memo(function Other({ item, toggle }: { item: HomeItem; toggle: () => void }) {
   const t = useWords();
-  const left = useOffice((v) => v.snapshot?.office.left);
+  const { left, bear } = useOffice((v) => ({ left: v.snapshot?.office.left, bear: v.snapshot?.agents.find((a) => a.bear)?.character }));
   if (item.is === 'heading') return <Words kind="heading">{t(item.words, { count: item.count })}</Words>;
-  if (item.is === 'clear') return <Words>{flavorNow().signs?.phoneClear ?? ''}</Words>;
+  if (item.is === 'clear') return <Who character={bear}>{flavorNow().signs?.phoneClear ?? ''}</Who>;
   if (item.is === 'left') return <Words kind="quiet">{t('phone.left.count', { count: left })}</Words>;
   if (item.is !== 'more') return null;
   return <Row lines={[{ text: item.all ? t('jobs.showLess') : t('jobs.showAll', { count: item.count }) }]} open={toggle} />;

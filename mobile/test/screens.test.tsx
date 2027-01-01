@@ -15,7 +15,7 @@ beforeAll(startI18n);
 let go: ReturnType<typeof useNavigationContainerRef<Pages>>;
 function App({ office }: { office: FakeOffice }) {
   go = useNavigationContainerRef<Pages>();
-  return <NavigationContainer ref={go}><OfficePages source={office} /></NavigationContainer>;
+  return <NavigationContainer ref={go}><OfficePages source={office} forget={null} /></NavigationContainer>;
 }
 
 const openPage = () => screen.getAllByTestId('page').at(-1)!;

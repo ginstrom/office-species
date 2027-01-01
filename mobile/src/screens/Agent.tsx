@@ -3,7 +3,7 @@ import { useNavigation, type RouteProp } from '@react-navigation/native';
 import { memo, useCallback } from 'react';
 import { engineName } from '../../../src/shared/phoneClient/text';
 import { useOffice } from '../office';
-import { Notice, Page, Row } from '../parts/Page';
+import { Notice, Page, Row, Who } from '../parts/Page';
 import { Tag, useWords, Words } from '../parts/words';
 import { Gone } from './Gone';
 import type { Navigation, Pages } from './routes';
@@ -27,7 +27,7 @@ const Agent = memo(function Agent({ id }: { id: string }) {
   const about = [['engine', engineName(agent.engine)], ['state', t(`phone.agent.states.${agent.state}`)], ...(agent.work ? [['work', agent.work]] : [])];
   return (
     <>
-      <Words kind="title" copy>{agent.name}</Words>
+      <Who kind="title" character={agent.character} copy>{agent.name}</Who>
       <Words>{agent.title}</Words>
       {about.map(([name, text]) => <Row key={name} lines={[{ text: t(`phone.agent.${name}`), kind: 'quiet' }, { text }]} />)}
       {control?.paused && <Words>{t('phone.agent.paused')}</Words>}

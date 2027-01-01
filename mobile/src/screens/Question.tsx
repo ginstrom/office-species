@@ -4,7 +4,7 @@ import { memo, useCallback } from 'react';
 import { questionOf } from '../../../src/shared/phoneClient/model';
 import { engineName } from '../../../src/shared/phoneClient/text';
 import { useOffice } from '../office';
-import { Notice, Page, Row, type Line } from '../parts/Page';
+import { Notice, Page, Row, Who, type Line } from '../parts/Page';
 import { useTime, useWords, Words } from '../parts/words';
 import { Gone } from './Gone';
 import type { Pages } from './routes';
@@ -29,14 +29,15 @@ const Question = memo(function Question({ id }: { id: string }) {
   const facts = useOffice(({ snapshot }) => {
     const need = snapshot?.needs.find((n) => n.id === id);
     const question = snapshot && need && questionOf(snapshot.questions, need);
-    return question ? { question, agent: snapshot.agents.find((a) => a.id === question.agent)?.name } : null;
+    const agent = question && snapshot.agents.find((a) => a.id === question.agent);
+    return question ? { question, agent: agent?.name, character: agent?.character } : null;
   });
   if (!facts) return <Gone />;
-  const { question: { card, q, options, multi, recommended, earlier }, agent } = facts;
+  const { question: { card, q, options, multi, recommended, earlier }, agent, character } = facts;
   return (
     <>
       <Words kind="title" copy>{card}</Words>
-      {!!agent && <Words>{agent}</Words>}
+      {!!agent && <Who character={character}>{agent}</Who>}
       <Words kind="strong" copy>{q}</Words>
       {options && multi && <Words kind="quiet">{t('askMe.pickAny')}</Words>}
       {options?.map(({ label, detail }, i) => (
@@ -61,12 +62,13 @@ const Approval = memo(function Approval({ id }: { id: string }) {
     const approval = snapshot?.approvals.find((a) => a.id === id);
     if (!snapshot || !approval) return null;
     const { agent, helper, engine, tool, at, same } = approval;
-    return { name: snapshot.agents.find((a) => a.id === agent)?.name ?? agent, helper: !!helper, engine, tool, at, same };
+    const who = snapshot.agents.find((a) => a.id === agent);
+    return { name: who?.name ?? agent, character: who?.character, helper: !!helper, engine, tool, at, same };
   });
   if (!facts) return <Gone />;
-  const { name, helper, engine, tool, at, same = 1 } = facts;
+  const { name, character, helper, engine, tool, at, same = 1 } = facts;
   const lines: Line[] = [
-    { text: helper ? t('phone.approval.helperOf', { agent: name }) : name, kind: 'strong' }, { text: engineName(engine) },
+    { text: helper ? t('phone.approval.helperOf', { agent: name }) : name, kind: 'who', character }, { text: engineName(engine) },
     ...(tool ? [{ text: tool, kind: 'path' } as const] : []), { text: t('phone.app.asked', { time: time(at) }), kind: 'quiet' }
   ];
   return (

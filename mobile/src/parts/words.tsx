@@ -32,11 +32,14 @@ const styleOf = (kind: WordsKind, c: Palette): TextStyle => ({
   path: text(sizes.small, c.ink, { fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }) })
 }[kind]);
 
-export function Words({ children, kind = 'body', copy = false }: { children: string; kind?: WordsKind; /** Can be selected, to copy. */ copy?: boolean }) {
+export function Words({ children, kind = 'body', copy = false, most }: {
+  children: string; kind?: WordsKind; /** Can be selected, to copy. */ copy?: boolean;
+  /** How far it grows with the phone's text size. Only for where the system sets the height. */ most?: number;
+}) {
   const c = useColors();
   const heading = kind === 'title' || kind === 'heading';
   return (
-    <Text style={styleOf(kind, c)} selectable={copy} accessibilityRole={heading ? 'header' : undefined} dataDetectorType="none">
+    <Text style={styleOf(kind, c)} selectable={copy} accessibilityRole={heading ? 'header' : undefined} dataDetectorType="none" maxFontSizeMultiplier={most}>
       {inPieces(children).map((p, i) => ('code' in p
         ? <Text key={i} style={{ backgroundColor: c.ink, color: c.paper }}>{p.code}</Text>
         : p.text))}

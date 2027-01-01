@@ -3,6 +3,7 @@ import { memo, useContext, useMemo, type ReactElement } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { OfficeContext, useOffice, type StillOffice } from '../office';
+import { Face } from './Face';
 import { plainly } from './marks';
 import { DIM, sizes, useColors } from './theme';
 import { Tag, useTime, useWords, Words, type WordsKind } from './words';
@@ -15,12 +16,16 @@ const keyOf = (item: Item): string => item.key;
 const STAY = { minIndexForVisible: 0 };
 
 /** `render` has to be the same function each time, and draw a memoized component. */
-export function Page<T extends Item>({ items, render }: { items: T[]; render: (item: T) => ReactElement | null }) {
+export function Page<T extends Item>({ items, render, fixed = false }: {
+  items: T[]; render: (item: T) => ReactElement | null;
+  /** It is about the app and not the office: it is never old, and doesn't say how the connection is. */
+  fixed?: boolean;
+}) {
   const c = useColors();
   const { bottom, left, right } = useSafeAreaInsets();
   const still = useContext(OfficeContext) as Partial<StillOffice> | null;
-  const old = useOffice((v) => v.link !== 'connected');
-  const data = useMemo<Item[]>(() => [FRAME, ...items], [items]);
+  const old = useOffice((v) => !fixed && v.link !== 'connected');
+  const data = useMemo<Item[]>(() => (fixed ? items : [FRAME, ...items]), [items, fixed]);
   return (
     <View style={{ flex: 1, backgroundColor: c.paper }} onTouchStart={() => still?.hold?.()}
       onTouchEnd={(e) => { if (!e.nativeEvent.touches?.length) still?.letGo?.(); }} onTouchCancel={() => still?.letGo?.()}>
@@ -28,7 +33,7 @@ export function Page<T extends Item>({ items, render }: { items: T[]; render: (i
         testID="page" data={data} keyExtractor={keyOf} extraData={old} maintainVisibleContentPosition={STAY}
         contentContainerStyle={{ paddingTop: sizes.gap, paddingBottom: sizes.page + bottom, paddingLeft: sizes.page + left, paddingRight: sizes.page + right }}
         renderItem={({ item }) => (item === FRAME ? <Frame /> : (
-          <View testID="part" style={{ marginVertical: sizes.gap / 2, opacity: old ? DIM : 1 }}>{render(item as T)}</View>
+          <View testID="part" style={{ marginVertical: sizes.gap / 2, gap: sizes.gap, opacity: old ? DIM : 1 }}>{render(item as T)}</View>
         ))}
       />
     </View>
@@ -71,8 +76,19 @@ export function Notice({ children }: { children: React.ReactNode }) {
 export interface Line { text: string; kind?: WordsKind | 'tag' | 'who'; character?: string }
 
 export function Lines({ lines, copy }: { lines: Line[]; copy?: boolean }) {
-  return lines.map(({ text, kind = 'body' }, i) => (kind === 'tag' ? <Tag key={i}>{text}</Tag>
-    : <Words key={i} copy={copy} kind={kind === 'who' ? 'body' : kind}>{text}</Words>));
+  return lines.map(({ text, kind = 'body', character }, i) => (kind === 'tag' ? <Tag key={i}>{text}</Tag>
+    : kind === 'who' ? <Who key={i} character={character} copy={copy}>{text}</Who>
+      : <Words key={i} copy={copy} kind={kind}>{text}</Words>));
+}
+
+/** Somebody's words or name, with their face. */
+export function Who({ children, character, kind, copy }: { children: string; character: string | undefined; kind?: WordsKind; copy?: boolean }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: sizes.gap }}>
+      <Face character={character} />
+      <View style={{ flexShrink: 1 }}><Words kind={kind} copy={copy}>{children}</Words></View>
+    </View>
+  );
 }
 
 /** With `open` it can be pressed, and is read out as one thing. */

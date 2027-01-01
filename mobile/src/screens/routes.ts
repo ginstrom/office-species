@@ -1,4 +1,4 @@
-/** The office's pages. Each but home is about one thing, by its ID. */
+/** The office's pages. Those with an ID are about one thing. */
 import type { NavigationProp } from '@react-navigation/native';
 
 export type Pages = {
@@ -9,6 +9,11 @@ export type Pages = {
   Question: { id: string };
   /** The ID is the held request's. */
   Approval: { id: string };
+  Settings: undefined;
+  Licenses: undefined;
+  License: { id: string };
 };
-export type Navigation = NavigationProp<Pages> & { push<P extends Exclude<keyof Pages, 'Home'>>(page: P, params: Pages[P]): void };
-export type Target = { [P in Exclude<keyof Pages, 'Home'>]: { page: P; id: string } }[Exclude<keyof Pages, 'Home'>];
+/** About something in the office. One can lead to another of its kind. */
+type About = 'Job' | 'Agent' | 'Question' | 'Approval';
+export type Navigation = NavigationProp<Pages> & { push<P extends About>(page: P, params: Pages[P]): void };
+export type Target = { [P in About]: { page: P; id: string } }[About];

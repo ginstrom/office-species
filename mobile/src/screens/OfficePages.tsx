@@ -1,4 +1,4 @@
-/** The office's pages, for inside a NavigationContainer. Give it the connection or the demo office. */
+/** The office's pages, for inside a NavigationContainer. Give it the connection or the demo office, and how to forget it. */
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useEffect, useMemo } from 'react';
 import { setBear, speak } from '../i18n';
@@ -10,16 +10,18 @@ import { AgentPage } from './Agent';
 import { Home } from './Home';
 import { JobPage } from './Job';
 import { ApprovalPage, QuestionPage } from './Question';
+import { LicensePage, LicensesPage } from './Licenses';
 import type { Pages } from './routes';
+import { SettingsButton, SettingsPage, type Forget } from './Settings';
 
 const Stack = createNativeStackNavigator<Pages>();
 
-export function OfficePages({ source }: { source: OfficeSource }) {
+export function OfficePages({ source, forget }: { source: OfficeSource; forget: Forget }) {
   const still = useMemo(() => heldStill(source), [source]);
-  return <OfficeContext.Provider value={still}><Navigator /></OfficeContext.Provider>;
+  return <OfficeContext.Provider value={still}><Navigator forget={forget} /></OfficeContext.Provider>;
 }
 
-function Navigator() {
+function Navigator({ forget }: { forget: Forget }) {
   const t = useWords();
   const c = useColors();
   const { name, lang, bear } = useOffice((v) => ({ name: v.snapshot?.office.name, lang: v.lang, bear: v.snapshot?.agents.find((a) => a.bear)?.name }));
@@ -27,11 +29,14 @@ function Navigator() {
   useEffect(() => { void (lang ? speak(lang) : Promise.resolve()).then(() => setBear(bear)); }, [lang, bear]);
   return (
     <Stack.Navigator screenOptions={{ headerStyle: { backgroundColor: c.paper }, headerTintColor: c.ink, contentStyle: { backgroundColor: c.paper } }}>
-      <Stack.Screen name="Home" component={Home} options={{ title: plainly(name ?? 'Office Species') }} />
+      <Stack.Screen name="Home" component={Home} options={{ title: plainly(name ?? 'Office Species'), headerRight: SettingsButton }} />
       <Stack.Screen name="Job" component={JobPage} options={{ title: t('phone.app.job') }} />
       <Stack.Screen name="Agent" component={AgentPage} options={{ title: t('phone.app.agent') }} />
       <Stack.Screen name="Question" component={QuestionPage} options={{ title: t('phone.need.question') }} />
       <Stack.Screen name="Approval" component={ApprovalPage} options={{ title: t('phone.approval.title') }} />
+      <Stack.Screen name="Settings" options={{ title: t('phone.settings.title') }}>{() => <SettingsPage forget={forget} />}</Stack.Screen>
+      <Stack.Screen name="Licenses" component={LicensesPage} options={{ title: t('phone.app.settings.licenses') }} />
+      <Stack.Screen name="License" component={LicensePage} options={{ title: t('phone.app.settings.licenses') }} />
     </Stack.Navigator>
   );
 }
