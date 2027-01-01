@@ -52,6 +52,8 @@ Remove the relay's rules that protected a web page and would block a native app,
 | No clean-up when the socket ends; when a phone closes | 3272, 3260 | 1 fails each |
 | `bye` dropped; nothing sent at stop; revoke doesn't wait | 3261, 3262, 3266 | 3, 2 and 1 fail |
 | `measure:sockets` and `measure:day`, stand-in | 3263, 3273 | pass |
+| Root types; relay types, `npm test`, `load:reconnect` | 3276; 3281, 3282, 3283 | pass |
+| All desktop tests | 3284 | pass |
 | On staging | open | the maintainer deploys |
 
 | Round | Found | Fixed | Disputed |
