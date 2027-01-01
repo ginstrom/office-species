@@ -93,18 +93,31 @@ export interface LiveOffice extends OfficeSource {
 
 ## Execution record
 
-| Check | Run ID | Result |
-|---|---|---|
-| Mobile tests | 3697 | 466 passed |
-| Mobile typecheck, licenses, check:package | 3700, 3704, 3702 | passed |
-| Root typecheck, check:locales | 3696, 3699 | passed |
-| Android bundles of all three variants, searched for the development entry | 3703 | only in `development` |
-| Android development build, in a scratch copy | the copy's own #2, deleted | stopped by request in its last steps (R8), after the manifests were merged. No APK |
-| The desktop's development build with the stand-in relay, in a throwaway folder | none | phone access turns on, the relay connects, the code's text is read (`OS2`, tag `d`) |
-| Simulator and emulator | | not run: no app has been installed yet |
+Checks on `56da0d6`, with native-11, native-14 and native-16 merged, on the Omarchy machine. It has no run log: the commit stands for the run. Run numbers further down are from the Mac's log.
 
-| Round | Found | Fixed | Disputed |
+| Check | Result |
+|---|---|
+| `test:focused`, in four shards | 3,545 passed, 0 failed, 7 skipped |
+| Root `typecheck`, `check:locales`, `build` | pass |
+| `mobile/`: `typecheck`, `npm test`, `check:package`, `check:licenses` | pass, 513 tests |
+| Android device run | done, see below. What round 2 changed hasn't been seen on a device |
+
+| Round | Found | Fixed | Answered |
 |---|---|---|---|
+| 1 ([review](reviews/native-13-round-1.md)) | 8, two blocking | all | |
+| 2, of `33d592b` | 7, none blocking | all, see below | |
+
+**Review round 2**
+
+1. The reason of a failed pairing changed while its page was open, when the phone went back to its old computer. It now belongs to the failed try (`Pairing.update` in `connection.ts`).
+2. A phone that was `limited`, removed, and paired again as `full` was told once more that it is limited.
+3. The scanner said nothing to a screen reader.
+4. A page could open scrolled down to where the page before it was.
+5. Two reasons for a failure left out a cause: that the computer may already list the phone, and that it couldn't finish.
+6. "This phone couldn't save anything" stayed after a removal had deleted everything.
+7. Without an office the app stayed in the last office's language until a restart.
+
+Each has a test that failed before, but for 4 and the words of 5.
 
 **Deviations and hand-off:**
 
