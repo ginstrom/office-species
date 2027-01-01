@@ -117,8 +117,20 @@ Items 1, 2, 3, 5, 6 and 7 are built. Item 4, the device runs and the release bui
 | 18 protections removed from `storage.ts`, one at a time | #3146, #3149 | each fails a test. In #3146 one survived (ID not listed before the record), so a test was added, and one was a bad mutant; #3149 reruns those two |
 | `expo prebuild`, production, in a scratch copy | exit 0, in the copy's own runlog (#1) | source manifest: `allowBackup="false"`, the four permissions `tools:node="remove"`, secure store's backup rules; our Face ID text is kept. The merged manifest of a built app is still to be checked |
 
+**Review fixes** (head f604d04)
+
+| Check | Run ID | Result |
+|---|---|---|
+| `mobile`: `npm run typecheck`, `npm test` | #3210, #3214 | pass, 86 passed |
+| `mobile`: `check:package`, `check:licenses` | #3206, #3208 | pass: 476 packages, 205 notices, 1 without (reviewed) |
+| Root typecheck, `check:licenses` | #3211, #3209 | pass |
+| `mobile-package` and `phone-texts` root tests | #3207 | 17 passed |
+| `expo export` for both systems (JavaScript only) | #3215 | both bundle |
+| `expo prebuild` staging in a scratch copy, then `getAppConfig.js` for each system and variant | exit 0, in the copy's own runlog (#1) | the other variant exits 1, its own exits 0; the referrer permission is removed in the manifest |
+
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
+| Reviewer a, 1 | 1 blocking, 4 non-blocking | all 5 | none |
 
 **Native code read** (new packages). "Searched" means for network, storage, Keychain, dynamic loading and device identifiers; it is not a reading of every line.
 
@@ -126,6 +138,8 @@ Items 1, 2, 3, 5, 6 and 7 are built. Item 4, the device runs and the release bui
 - `expo-constants` 58.0.16 (already inside `expo`; 425 lines): embeds `app.config` at build time by running Node from Gradle and from a pod script phase. Has a Keychain installation ID provider; `EXConstantsService.m` imports it and doesn't call it. No network.
 - `react-native-safe-area-context` 5.11.1 (3,200 lines): searched, and listed the Android module's methods. Reads window insets. Nothing found.
 - `react-native-screens` 4.31.0 (53,000 lines): **searched only**, not read line by line. Nothing found for the search. On iOS it swaps `UIViewController` methods for status bar and orientation (`UIViewController+RNScreens.mm`). Android adds AndroidX and Material libraries.
+- `expo-application` 58.1.2: read `ApplicationModule.swift` and `ApplicationModule.kt`; searched `EXProvisioningProfile.m`. The source was read, not the prebuilt Android archive the package also ships. We read `applicationId` only. Android has `androidId` as a constant of the module (a device identifier, never read by us) and `getInstallReferrerAsync`, which needs Google's `installreferrer` 2.2 (not read); its permission is blocked in `app.config.ts`. No network in what was read.
+- `spdx-expression-parse` 5.0.0 (root, development only, with `spdx-exceptions` and `spdx-license-ids`): plain JavaScript, not in the app.
 - `intl-pluralrules` 2.0.1, `@react-navigation/*`, `i18next`, `react-i18next`: no native code.
 
 - `expo-secure-store` 58.0.4: read `SecureStoreModule.swift`, `SecureStoreModule.kt`, `AESEncryptor.kt`, the backup rules and the config plugin. No network in those.
@@ -145,11 +159,11 @@ Items 1, 2, 3, 5, 6 and 7 are built. Item 4, the device runs and the release bui
 - `package.json` has jest's `transformIgnorePatterns` from `jest-expo`, with `@noble` added: compare it when `jest-expo` changes.
 
 - **Hermes `Intl`.** `libhermesvm.so` of `hermes-android` 260318099.0.5 (React Native 0.88.2) has `DateTimeFormat` and no `PluralRules`, and Hermes's `IntlAPIs.md` doesn't list `PluralRules` for either system. So `intl-pluralrules` is in. Open for the simulator and emulator runs: that `PluralRules` and `DateTimeFormat` behave, iOS above all, where no binary was looked at.
-- `app.json` is replaced by `app.config.ts`. `APP_VARIANT=production` builds the real app; without it, staging. The app reads its tag and relay with `appVariant()` (`mobile/src/variant.ts`). iOS 16.4 is set with `ios.deploymentTarget`, since the `expo-build-properties` field is deprecated.
+- `app.json` is replaced by `app.config.ts`. `APP_VARIANT=production` builds the real app; without it, staging. The two are listed in `mobile/variants.json`. The app reads its tag and relay with `appVariant()` (`mobile/src/variant.ts`), which takes the variant from the installed app ID (`expo-application`) and throws when the built-in configuration is another's or the ID is unknown. `index.ts` calls it before anything is mounted: keep connections and storage reads after it. A native build also stops in `app.config.ts` when the generated project has the other ID. A start that fails this way shows no text of ours: the app closes (a red screen in debug). iOS 16.4 is set with `ios.deploymentTarget`, since the `expo-build-properties` field is deprecated.
 - Texts: `tools/phone-texts.cjs` writes `mobile/src/locales/` (not in git) from Metro's config and before `typecheck` and `test`. Its selection is a copy of `vite.phone.config.ts`'s; `test/phone-texts.test.cjs` fails if they differ.
 - Language: the first of the phone's languages that is offered, by whole tag or language, else Japanese. The web app takes exact codes only. `speak(view.lang)` is for the office's language; nothing calls it yet. Right-to-left is not handled (Arabic is a draft).
-- Licenses: `tools/mobile-licenses.cjs` writes `mobile/src/generated/licenses.json` (not in git). No screen shows it yet. Not in it: native libraries from CocoaPods and Gradle. A few packages, `salty-crypto` among them, ship no notice file; their entry has the author only. `MPL-2.0` is allowed for `lightningcss` alone, a build tool.
-- The Android manifest of a prebuild has no cleartext and no notification permission. It still has `allowBackup="true"` (item 3), and Expo's template adds `SYSTEM_ALERT_WINDOW`, `VIBRATE` and the old external storage permissions, which the app doesn't need. Consider `android.blockedPermissions`.
+- Licenses: `tools/mobile-licenses.cjs` writes `mobile/src/generated/licenses.json` (not in git). No screen shows it yet. Not in it: native libraries from CocoaPods and Gradle. A package without a notice file gets it from its README, from a copy of its repository's file in `tools/mobile-notices/`, or from another package of the same repository and license. Every lockfile package that isn't development only is listed and counts as shipped. One has none, `jimp-compact` (reviewed in the script, with the reason); any other without one fails the check. The copies in `tools/mobile-notices/` don't follow upgrades by themselves. `MPL-2.0` is allowed for `lightningcss` alone, a build tool.
+- The Android manifest of a prebuild has no cleartext and no notification permission. `allowBackup` and the unneeded permissions are settled by item 3 and `blockedPermissions`.
 - The phase 1 app can't run from this tree (`mobile/phase1/README.md`). `App.tsx` no longer uses `key-level` or the biometrics library; both are still installed and configured.
 
 **Left to do**
@@ -160,5 +174,6 @@ Items 1, 2, 3, 5, 6 and 7 are built. Item 4, the device runs and the release bui
   - Use one `createStorage()` for the whole app. A second one would delete the keys of a pairing in progress as leftovers.
   - iOS `deleteKeys` resolves when there is no key and checks that the key is gone.
   - `metro.config.js` and `random.ts` already serve `@noble`.
+- The package check allows links and `file:` specs only for the names in its `LOCAL` list (`key-level`). A new module in `mobile/modules` goes there.
 - Both: `ConnectionDeps.tag` and `relayOrigin` come from `appVariant()`. Jest tests go in `mobile/test/`. If `src/shared` code imports a root package that the list in `metro.config.js` doesn't name, add it there and to `mobile/package.json`.
 - The simulator and emulator runs, release builds of both variants, the manifest `grep` on a built app, and CI on Linux.
