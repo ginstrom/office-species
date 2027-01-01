@@ -259,6 +259,9 @@ test('native-10: Settings hears that a phone with an old app tried to connect', 
   await old.conn.start({ invitation: scan(state.pairing.url) });
   old.conn.confirmConnect();
   await until('the old app is noticed', async () => (await env.state()).oldApp === true);
+  // An open Settings hears of it with the next tick, and asks for nothing.
+  await env.phone.tick();
+  assert.equal(env.window.sent.at(-1)[1].oldApp, true);
 });
 
 test('off by default: no folder, nothing asks the keychain, relayStatus is off', async (t) => {

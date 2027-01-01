@@ -1,7 +1,7 @@
 /**
  * Settings → スマホ (contract X7): outbound Cloudflare relay toggle, 2-minute QR
  * pairing with Cancel/Refresh, confirmation with verification code + editable label + Replace existing phone, View-only
- * paired phone list, and Full Reset.
+ * paired phone list, and Full Reset. What phase 2 can't do (instructions, approvals, alerts) isn't offered.
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,11 +15,12 @@ import {
   canAnswerApprovals,
   canGiveInstructions,
   canShowPairQr,
-  canTest,
   defaultReplaceId,
   formatVerificationCode,
+  modeWords,
   nextApprovalGrant,
   nextCommandGrant,
+  pairingFailedWords,
   permissionSummaryKey,
   problemOf,
   replaceOptions,
@@ -36,6 +37,17 @@ const link: CSSProperties = { background: 'none', border: 'none', padding: 0, cu
 
 function Qr({ svg, label }: { svg: string; label: string }) {
   return <img data-phone-qr src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`} alt={label} width={200} height={200} style={{ background: '#fff' }} />;
+}
+
+/** The first of the two parts of pairing. No QR code until the app is in the stores. */
+function GetApp() {
+  const { t } = useTranslation();
+  return (
+    <div style={{ ...column, gap: 2 }} data-phone-get-app>
+      <strong style={body}>{t('settings.phone.app.title')}</strong>
+      <p style={small}>{t('settings.phone.app.notOut')}</p>
+    </div>
+  );
 }
 
 /** A question in place, before something that can't be taken back. */
@@ -105,7 +117,7 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
   // Turning off and Remove don't wait for it: they take access away.
   const busy = pending > 0;
   const on = state.on;
-  const approves = state.phones.some((phone) => canAnswerApprovals(phone));
+  const approves = state.remoteApprovals === true && state.phones.some((phone) => canAnswerApprovals(phone));
   const unsealed = state.sealing === 'no-sealing';
   const unreadable = state.sealing === 'unreadable';
   const problem = problemOf(error, state);
@@ -172,11 +184,12 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
 
       {!state.floor && state.pairingFailed && (
         <p role="alert" data-phone-pairing-failed style={{ ...body, color: 'var(--cth-danger-700, #a4262c)' }}>
-          {state.pairingFailed.replaced.length > 0
-            ? t('settings.phone.pairingFailed.replaced', { names: new Intl.ListFormat(i18n.language).format(state.pairingFailed.replaced) })
-            : t('settings.phone.pairingFailed.alone')}
+          {pairingFailedWords(state.pairingFailed).map((key) =>
+            t(key, { names: new Intl.ListFormat(i18n.language).format(state.pairingFailed?.replaced ?? []) })).join(' ')}
         </p>
       )}
+
+      {!state.floor && state.oldApp && <p role="alert" data-phone-old-app style={body}>{t('settings.phone.oldApp')}</p>}
 
       {!state.floor && on && (
         <p style={small} data-phone-relay-status={state.relayStatus}>
@@ -194,6 +207,7 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
 
       {!state.floor && !unsealed && !unreadable && !on && (
         <div style={box} data-phone-connect-box>
+          <GetApp />
           <PixelButton size="sm" disabled={busy} onClick={() => { void handleEnable(); }}>
             {t('settings.phone.connectPhone')}
           </PixelButton>
@@ -202,6 +216,8 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
 
       {showPairArea && (
         <div style={box} data-phone-pair-box>
+          <GetApp />
+          <strong style={body}>{t('settings.phone.pair.title')}</strong>
           {state.pairing ? (
             <>
               <p style={body}>{t('settings.phone.pair.scan')}</p>
@@ -218,9 +234,9 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
             </>
           ) : (
             <>
-              {hadQr && <p style={body} data-phone-qr-expired>{t('settings.phone.pair.expired')}</p>}
+              {hadQr && !state.pairingFailed?.codeUsed && <p style={body} data-phone-qr-expired>{t('settings.phone.pair.expired')}</p>}
               <PixelButton size="sm" disabled={busy} onClick={() => { void act(window.cth.phoneNewCode()); }}>
-                {hadQr ? t('settings.phone.pair.refresh') : t('settings.phone.connectPhone')}
+                {hadQr || state.pairingFailed?.codeUsed ? t('settings.phone.pair.refresh') : t('settings.phone.connectPhone')}
               </PixelButton>
             </>
           )}
@@ -246,7 +262,8 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
       {state.phones.length > 0 && (
         <div style={{ ...column, alignSelf: 'stretch' }}>
           <div style={settingsKit.sectionHeadTight}>{t('settings.phone.phones')}</div>
-          {state.phones.map((phone) => <Phone key={phone.id} phone={phone} on={on} test={state.test} floor={state.floor} remoteApprovals={state.remoteApprovals === true} act={act} busy={busy} lang={i18n.language} />)}
+          {!state.remoteInstructions && <p style={small}>{t('settings.phone.mode.lookOnly')}</p>}
+          {state.phones.map((phone) => <Phone key={phone.id} phone={phone} floor={state.floor} remoteInstructions={state.remoteInstructions === true} remoteApprovals={state.remoteApprovals === true} act={act} busy={busy} lang={i18n.language} />)}
         </div>
       )}
 
@@ -260,7 +277,7 @@ export function PhoneSection({ onShowKeepAwake }: { onShowKeepAwake: () => void 
         </div>
       )}
 
-      {!state.floor && on && state.approvalsAtDesk && (
+      {!state.floor && on && state.remoteApprovals && state.approvalsAtDesk && (
         <p style={small} data-phone-at-desk>
           {t('settings.phone.approvalsAtDesk')}{approves && ` ${t('settings.phone.approvalsAtDeskStill')}`}
         </p>
@@ -360,7 +377,7 @@ function ConfirmStep({ waiting, phones, busy, onPair, onDecline }: {
   );
 }
 
-function Phone({ phone, on, test, floor, remoteApprovals, act, busy, lang }: { phone: PhoneRow; on: boolean; test: PhoneState['test']; floor: boolean; remoteApprovals: boolean; act: Act; busy: boolean; lang: string }) {
+function Phone({ phone, floor, remoteInstructions, remoteApprovals, act, busy, lang }: { phone: PhoneRow; floor: boolean; remoteInstructions: boolean; remoteApprovals: boolean; act: Act; busy: boolean; lang: string }) {
   const { t } = useTranslation();
   const [asking, setAsking] = useState<'remove' | 'command' | 'approve' | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -402,10 +419,12 @@ function Phone({ phone, on, test, floor, remoteApprovals, act, busy, lang }: { p
         </div>
       </div>
       <p style={small} {...(!canCommand ? { 'data-phone-view-only': true } : {})}>
-        {t(`settings.phone.kind.${phone.kind}`)} · {last} · {t(permissionSummaryKey(phone))}
-        {phone.alerts.stopped && <> · {t('settings.phone.row.alertsStopped')}</>}
+        {t(`settings.phone.kind.${phone.kind}`)} · {last}{remoteInstructions && ` · ${t(permissionSummaryKey(phone))}`}
       </p>
-      {!floor && (
+      <p style={small} data-phone-mode={phone.mode}>
+        {modeWords(phone).map((key) => t(key)).join(' ')}
+      </p>
+      {!floor && remoteInstructions && (
         <>
           <div style={{ ...row, justifyContent: 'space-between', alignSelf: 'stretch' }}>
             <span style={body}>{t('settings.phone.permission.command')}</span>
@@ -465,28 +484,11 @@ function Phone({ phone, on, test, floor, remoteApprovals, act, busy, lang }: { p
           {t(asking === 'approve' ? 'settings.phone.permission.approveAsk' : 'settings.phone.permission.commandAsk', { name: phone.name })}
         </Confirm>
       )}
-      {!floor && canTest(phone, on) && <TestAlert id={phone.id} test={test} act={act} />}
       {asking === 'remove' && (
         <Confirm yes={t('settings.phone.row.remove')} onNo={() => setAsking(null)} onYes={() => { setAsking(null); void act(window.cth.phoneRemove(phone.id)); }}>
           {t('settings.phone.row.removeAsk', { name: phone.name })}
         </Confirm>
       )}
-    </div>
-  );
-}
-
-/** An alert on request, to see that they arrive. One at a time, for all the phones. */
-function TestAlert({ id, test, act }: { id: string; test: PhoneState['test']; act: Act }) {
-  const { t } = useTranslation();
-  const mine = test?.phone === id ? test.state : null;
-  return (
-    <div style={{ ...column, gap: 4 }}>
-      <span data-phone-test>
-        <PixelButton variant="secondary" size="sm" disabled={test?.state === 'waiting'} onClick={() => { void act(window.cth.phoneTestAlert(id)); }}>
-          {t('settings.phone.test.send')}
-        </PixelButton>
-      </span>
-      <p role="status" data-phone-test-state={mine ?? 'none'} style={small}>{t(`settings.phone.test.${mine ?? 'hint'}`)}</p>
     </div>
   );
 }
