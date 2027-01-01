@@ -56,8 +56,46 @@ interface PhoneState { /* as now, and */ remoteInstructions?: true; oldApp?: tru
 
 | Check | Run ID | Result |
 |---|---|---|
+| `phone-pairing-replace` (content of the commit "a load that works…") | 3654 | pass |
+| `phone-wiring`, whole file (content of "a new code shows only…") | 3661 | 104 pass |
+| `phone-settings` and `phone-button-main` (content of "phone settings for the native apps") | 3684 | 43 pass |
+| `check:locales` (same content) | 3688 | pass |
+| `build` (content of "the demo phone in English too") | 3692 | pass |
+| `tools/demo-phone.cjs`, Japanese (same content) | 3705 | pass |
+| `tools/demo-phone.cjs --lang en` (same content) | 3709 | pass |
+| `typecheck` | | **not run** |
+| `test:focused` | | **not run** |
+| `cd mobile && npm run typecheck` | | **not run** |
+| Other phone tests that reach the changed code (`phone-app`, `phone-openings`, `phone-pairing-keys`, `phone-parts-connection`, `phone-relay-client`) | | **not run** since the changes |
+| Screenshots | 3710, 3718 | **not done**: none was looked at |
+
+The runs were made just before each commit, with the same files. None is a run on the final head.
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
 
 **Deviations and hand-off:**
+
+Done: the three findings of native-10's last review round, each with a test. Items 1 to 4, 6, 7 and the desktop part of 5. The demo phone takes `--lang en`.
+
+Left, in order:
+
+1. Run `typecheck`, `test:focused` (must pass), `cd mobile && npm run typecheck` and `check:locales` on the head. `PhoneSection.tsx` lost `TestAlert` and two props of `Phone`, and no type check has seen it.
+2. Screenshots in English and Japanese, and look at them: no phone, the pairing code, the six digits, a phone in each mode, a failed pairing, an old app. No script for this is in the repository. What worked for the first three: drive the built app with `office()` from `tools/demo-office.cjs` and `PhoneConnection` in Node, as `demo-phone.cjs` does. For the modes use `softwareKeys()`, `softwareKeys({ level: 'trusted-environment', authorize: null })` and `softwareKeys({ level: 'software' })`. For a failed pairing, let `signIdentity` sign other bytes. For an old app, replace the first five bytes of the binary frame sent with `4f 53 01 01 01`.
+3. Review.
+
+Deviations:
+
+- **Item 5 is only done for the desktop.** No desktop text speaks of the Home Screen or a browser now. `src/phone/steps.ts` and `native.phone.steps` are still there: only the web page uses them, its screens and tests depend on them, and native-18 deletes `src/phone/`. native-18 should delete those texts too.
+- **A test changed with the requirement.** In `phone-settings`, the older test of the switches now sets `remoteInstructions: true`, and its assertions that a test alert is offered now assert that none is (item 6).
+- **`oldApp` needed no polling.** The tick already pushes a changed state to an open Settings. `phone-wiring` asserts it.
+- **Alerts:** the desktop draws no test button and no "alerts stopped". The code that sends alerts is unchanged: a version 2 file loses its phones and subscriptions (X5), and the native app registers none. `canTest` and the `settings.phone.test` texts stay for phase 3.
+- The switch "Also answer Codex…" and the note that the computer can't tell whether you're away are hidden while `remoteApprovals` isn't set.
+- `cancelInvitation(asked = true)` in `relayClient.ts`: the tick passes `false` when a code runs out, so that a used one is reported.
+- The languages other than English and Japanese are drafts and got no new texts.
+
+Texts that still need a look:
+
+- All new Japanese texts (`settings.phone`: `app`, `pair`, `confirm`, `mode`, `oldApp`, `pairingFailed`, `disclosure`, `resetAsk`).
+- The three modes. "Full" sits above "every phone can only look"; check on the screen that it doesn't read as a contradiction.
+- Older texts left as they were that use words of programmers: `settings.phone.relayStatus.*` ("relay", "Relay quota exceeded") and several of `settings.phone.error.*`.
