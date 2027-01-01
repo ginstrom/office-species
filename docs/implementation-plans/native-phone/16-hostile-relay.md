@@ -85,44 +85,40 @@ export function modeOf(k: PhoneKeySet): PhoneMode;
 
 ## Execution record
 
-Items 1 to 6 are done. Item 7: a fresh attacker found three attacks. Their tests are written and **none of the three is fixed yet**, so the step stays `in progress` and the hostile relay file is red.
+Done. All seven items are done, and every finding is fixed or answered below.
 
-| Check | Run ID | Result |
-|---|---|---|
-| `test/phone-hostile-relay.test.cjs`, before the fix of 4001 | 3671 | 6 of 72 fail: 5 for 4001, and one because the test desktop didn't answer a quiet phone (fixed in the helper) |
-| The same, after it | 3713 | 72 pass |
-| The same with attacker 1's tests and no fix | 3727 | 9 of 81 fail: 1 for invented channels, 4 for a false refusal, 4 for an old office. The other 72 pass |
-| `npm run typecheck` | 3707 | pass |
-| `cd mobile && npm run typecheck` | 3711 | pass |
-| `npm run test:focused` | 3706 | pass, 3496 tests |
-| Seven faults put into the code on purpose, one at a time | 3679, 3683, 3685, 3689, 3695, 3698, 3701 | each fails at least one test |
+Checks on `50f2719`, on the Omarchy machine. There is no run log there, so there are no run IDs.
 
-| Round | Found | Fixed | Disputed |
+| Check | Result |
+|---|---|
+| `npm run test:focused`, in four shards | 3524 pass, 7 skipped, 0 fail |
+| `npm run typecheck`, `check:locales`, `build` | pass |
+| `mobile/`: `typecheck`, `npm test`, `check:package`, `check:licenses` | pass |
+| `relay/`: `typecheck`, `npm test` | pass, 102 and 24 tests |
+| New tests before their fixes | each failed: attacker 1's nine, and one or more for each fixed finding below |
+
+| Round | Found | Fixed | Answered |
 |---|---|---|---|
-| Attacker 1 | 3: an old office passes for the current one (blocking), invented channels, one false refusal | 0, tests only | 0 |
+| Attacker 1 | 3 | 3 | 0 |
+| Attacker 2, by reading only | 5 | 1, 3 and 5, each confirmed by a test first | 2 accepted by the maintainer; 4 is with the maintainer |
+| Review of those fixes | 5, none blocking | 2, 3 and 4 | 1 and 5, see below |
+| Attacker 3 ([review](reviews/native-16-attacker-3.md)) | 8, none blocking | 1 to 4, each with a test | 5 to 8 are for later steps, see below |
 
-**Attacker 1: what is open.** The tests are in `test/phone-hostile-relay.test.cjs`, from "What is left of an attack" to "uses less than two thirds of its 3,500 frames". Only tests exist: no line of `src/` has changed for these findings. What follows under "Design" is a proposal that was never built or run.
+**How it works now**
 
-1. **An old office passes for the current one** (`heard`, `watch` and `askStillThere` in `src/shared/phoneClient/connection.ts`). Blocking.
-   - Attack: the relay keeps every update and lets the oldest through every 50 seconds. Each message restarts the phone's quiet minute and sets `lastContact` to now. So the phone never asks, and says "connected" over a view 40 minutes old.
-   - Decided: the phone asks at a fixed interval, whatever it has heard, and only the answer to its own latest question counts as contact. Noise keeps the order, so that answer proves that everything sent before it has arrived. An answer later than a stated bound ends the connection, and the page shows as old. An open phone stays well inside 3,500 frames a day, and a slow 1 MB view isn't cut off.
-   - Design: ask every 90 seconds, counted from the question before, with a new ID each time (`still-there-<n>`; IDs need 8 to 64 characters). `lastContact` is when the answered question was asked, and for `welcome` when `auth` was sent. Wait 10 seconds for the answer, or 40 from the question once anything arrives or while a message in parts is under way, since the answer may be behind it. Don't stop the watch in `joinParts`. Keep the second question for a phone that was frozen. An answer past the bound must not count even if it arrives before the timer runs. The view could then be 130 seconds old at most while it looks current. That holds for a phone that wasn't frozen.
-   - Frames: 960 questions and answers are 1,920 a day, so by calculation 55% of 3,500, plus the updates. Every 60 seconds would be 2,880, which is too near the limit. `measure:day` hides the phone after each opening, so it doesn't model this; the test that stays open all day counts it.
-   - The new tests have the 90 and 130 seconds in them. Another interval or bound means changing them.
-   - Tests that state the old behavior and have to change with the fix: in `test/phone-app.test.cjs` "anything the desktop sends starts the minute again", "any message during a check is answer enough", and the others there that advance by 60,000; `QUIET_MS` in `test/phone-relay-client.test.cjs`; "a slow message that starts late in a quiet minute" in `test/phone-parts-connection.test.cjs` (the phone will ask, and must still hear the message to its end); "a slow signature holds up nothing else" in `test/phone-connecting-keys.test.cjs` (it reads `lastContact` before `welcome`).
-2. **Invented channels flood the relay later** (`handlePhoneOpen` and `revokeChannel` in `src/main/phone/relayClient.ts`, `oweRevoke` in `devices.ts`).
-   - Attack: each `open` for a channel the desktop doesn't know queues a request to revoke it. Only 20 are saved, but the queue in memory has no limit: 2,000 opens made 1,999 requests once the relay was honest. They use the daily allowance that everyone shares, and new pairings wait behind them.
-   - Decided: queue a revocation only for a channel that was really saved, and bound the queue and its rate.
-   - Design: `oweRevoke` returns whether it saved the channel. Only then call `flushPendingRevokes`, which is never queued twice, and for unknown channels at most once a minute, with the rest left to `tick` through `revokeRetryAt`. Removing a phone goes on as it does now. The rate has no test yet.
-3. **One false 401, 403, 404 or 4004 keeps the desktop off for ever** (`connectOutbound` and its `close` listener in `src/main/phone/relayClient.ts`).
-   - Attack: one such answer for the desktop's ticket, or one such close code, sets `error` and plans no retry. A day after the relay is honest again every phone is still out. A fault in our own relay does the same.
-   - Decided: the desktop says "refused" and tries again by itself every 5 minutes. It keeps its registration and phones, and doesn't use up the relay's daily limits when the refusal is real. If the relay has truly deleted the registration, the owner must still be led to turning phone access on again, so the text that says so stays. Turning it off and on works at once.
-   - Design: a timer of 5 minutes in `retryTimer`, which `clearTimers` already ends. The status stays `error` during the quiet retry, so that the text doesn't flicker. A real refusal costs one ticket request each time, 288 a day, and no socket.
-   - No test yet for: a real refusal (one request every 5 minutes, `error` all the time, phones and registration kept), and off and on at once. "the relay ends the desktop's connection with every code" calls `reconnectNow` itself after 4004: take that out with the fix.
+- **The phone asks every 90 seconds,** counted from the question before, with a new ID each time. Only the answer to its latest question sets `lastContact`, to when it was asked; `welcome` sets it to when `auth` was sent. It waits 10 seconds, or 40 once anything has arrived. So a view that looks current is at most 130 seconds old, unless the phone was frozen. A clock that is set back can't make a wait longer. The test of a whole open day counts under two thirds of the 3,500 frames, with 200 updates.
+- **Channels nobody has:** only what the store has room for (20) is revoked, at most once a minute. Removing a phone isn't limited.
+- **A refused desktop** stays on `error` and tries again every 5 minutes: one ticket request each time, no socket. Off and on works at once.
+- **`front` runs out** after 2 minutes without a word from the phone.
+- **Questions** take at most half of a view that is too large. The last ones of whoever takes the most room go first, and all names that aren't on the roster count as one. `office.leftQuestions` counts them: a new optional field of `PhoneSnapshot`, and **the app has to show it** (native-13 does).
+- **Names and IDs** are cut at 200 characters in the phone's view. The command record names a card or job only if the office has it.
+- **The relay** counts a frame for a phone that has left against that phone. This is in `relay/`, so staging needs a deployment in native-17.
 
-Left by the attacker as an untested lead: the relay can swallow a phone's `front: false` and hold its line open. `alerts.ts` then takes the person to be looking, which may hold back alerts, and could matter for the 10-minute end of an instruction unlock.
+**Left as it is, with the reason**
 
-Not covered by the attacker: `view.ts`, `viewQuestions.ts`, `commands.ts`, `alerts.ts`, `approval.ts`, `protocol.ts`, `noise.ts`, `mobile/src/storage.ts`, `hardwareKeys.ts`, most of `relay/src/admission.ts` and `installationDo.ts`, and a hostile paired phone. So the cover is incomplete.
+- A finished or failed job that ends within 2 minutes of a phone vanishing in front isn't alerted to it (review, 5). Alerts are phase 3: decide there whether those rows should wait.
+- Jobs that wait for the person are still sent whole. Very many of them, each with a long text, can make a view too large. The desktop logs it. It takes hundreds of jobs.
+- The app switcher's picture shows the office, and Android doesn't bind the stored keys to an unlocked phone. Both are in `handoff.md`, under later steps.
 
 **Deviations and hand-off:**
 
@@ -132,5 +128,5 @@ Not covered by the attacker: `view.ts`, `viewQuestions.ts`, `commands.ts`, `aler
 - **A stolen record** shows nothing of the office and never gets in, but it keeps the real phone out: 60 seconds for one try, 157 for five tries 14 seconds apart, and in ten minutes 10 tries leave the phone 10 seconds. Removing the phone and pairing again cures it.
   - The failed sign-ins matter little: one connection is enough, because the relay lets the newest one take the place of the one before. Not counting them would leave the 60 seconds.
   - Proposal, not built: the desktop tells the owner when a sign-in on a phone's channel passes the handshake and fails the signature, and advises removing that phone and pairing it again.
-- **4004 from the relay** stops the desktop until its owner asks it to connect again. It costs service only, and no phone is forgotten. To be changed: finding 3 above.
+- **4004 from the relay** is shown as an error, and the desktop tries again every 5 minutes. No phone is forgotten.
 - A last pairing message that is lost leaves a phone in the desktop's list that never connects. Its owner can remove it. Not changed.
