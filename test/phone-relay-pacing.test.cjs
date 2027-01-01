@@ -138,6 +138,57 @@ test('a phone that is removed while an office waits still gets its bye, before i
   assert.deepEqual(kinds(other), ['update', 'update']);
 });
 
+/** What the relay was asked to revoke, and after how many frames. */
+const revokes = (d) => d.asked.filter((a) => a.path.endsWith('/revoke'));
+
+test('the relay hears of a removed phone after that phone\'s own bye and close, also when another phone\'s frames were last and it left', async (t) => {
+  const { d, all: [removed, other] } = await signedIn(t, 2);
+  for (let n = 1; n <= 4; n++) d.sessionOf(removed).send(renamed(n, office()));
+  d.store.remove(removed.id);
+  d.sessionOf(other).send(renamed(1, office()));
+  await d.clock.advance(0);
+  const { channelId } = d.store.get(other.id);
+  d.arrives({ channelId, connection: d.sent.find((f) => f.channelId === channelId).connection, kind: 'close' });
+  await d.clock.advance(0);
+  assert.deepEqual([removed.closed(), revokes(d)], [false, []]);
+  await drain(d);
+  assert.deepEqual(removed.messages().map((m) => m.why ?? m.t), ['update', 'update', 'update', 'update', 'removed']);
+  assert.equal(revokes(d).length, 1);
+});
+
+test('what waits for the other phones after a removed phone\'s close doesn\'t hold up its revocation', async (t) => {
+  const { d, all: [removed, ...others] } = await signedIn(t, 3);
+  for (const c of others) d.sessionOf(c).send(renamed(1, office()));
+  d.store.remove(removed.id);
+  for (const c of others) for (let n = 2; n <= 3; n++) d.sessionOf(c).send(renamed(n, office()));
+  for (let i = 0; i < 2; i++) await d.clock.advance(WINDOW_MS);
+  assert.equal(removed.closed(), true);
+  const sent = d.sent.length;
+  assert.equal(revokes(d).length, 1);
+  await drain(d);
+  assert.ok(sent < d.sent.length, 'some still waited');
+});
+
+test('a removed phone is served no more at once, and revoked when the socket has sent its close, or after 5 s', async (t) => {
+  const { d, all: [first, second] } = await signedIn(t, 2);
+  for (const [c, sends] of [[first, true], [second, false]]) {
+    d.ws.bufferedAmount = MB;
+    d.store.remove(c.id);
+    assert.equal(d.sessionOf(c), undefined);
+    const heard = d.heard.length;
+    c.say({ t: 'front', visible: true });
+    assert.equal(d.heard.length, heard);
+    await d.clock.advance(0);
+    assert.equal(c.closed(), true);
+    const before = revokes(d).length;
+    for (let ms = 0; ms < 4_800; ms += WINDOW_MS) await d.clock.advance(WINDOW_MS);
+    assert.equal(revokes(d).length, before, 'the socket still has its bye');
+    if (sends) d.ws.bufferedAmount = 0;
+    await d.clock.advance(WINDOW_MS);
+    assert.equal(revokes(d).length, before + 1);
+  }
+});
+
 test('what waits when the connection to the relay drops is not sent over the next one', async (t) => {
   const { d, all } = await signedIn(t, 2);
   for (const c of all) for (let n = 1; n <= 2; n++) d.sessionOf(c).send(renamed(n, office()));

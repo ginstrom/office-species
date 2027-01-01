@@ -126,6 +126,8 @@ const PACE_MS = 200;
 const CHANNEL_LIMIT = 2.5 * 1024 * 1024;
 /** The last guard, for the whole socket. Five phones at their own limits stay below it. */
 const BUFFER_LIMIT = 16 * 1024 * 1024;
+/** How long a removed phone's `bye` may take to leave here. The phone, or a slow network, can't hold up its removal for longer. */
+const FAREWELL_MS = 5_000;
 const REVOKE_RETRY_MS = 60_000;
 /** How long the relay has for an HTTP call, its body included, and to take up the desktop's connection. */
 const RELAY_DEADLINE_MS = 15_000;
@@ -135,8 +137,6 @@ interface OuterFrame {
   channelId: string;
   connection: number;
   bytes: Uint8Array;
-  /** Called once when it no longer waits: it was sent or dropped. */
-  gone?: () => void;
 }
 
 const textEncoder = new TextEncoder();
@@ -397,8 +397,6 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     } catch {
       log('[phone] relay frame could not be sent');
       return false;
-    } finally {
-      frame.gone?.();
     }
   }
 
@@ -438,10 +436,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   }
 
   function dropWaiting(which: (frame: OuterFrame) => boolean): void {
-    const dropped = waiting.filter(which);
-    if (dropped.length === 0) return;
     waiting = waiting.filter((frame) => !which(frame));
-    for (const frame of dropped) frame.gone?.();
   }
 
   /** For when the socket ends. The next one starts with nothing. */
@@ -469,19 +464,6 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     return all.length > 0;
   }
 
-  /** Until all that waits now was sent or dropped. */
-  function waitingGone(): Promise<void> {
-    const last = waiting.at(-1);
-    if (!last) return Promise.resolve();
-    return new Promise((resolve) => {
-      const before = last.gone;
-      last.gone = () => {
-        before?.();
-        resolve();
-      };
-    });
-  }
-
   const bytesIn = (frames: OuterFrame[]): number => frames.reduce((sum, frame) => sum + frame.bytes.byteLength, 0);
 
   /** The socket sends in order, so what it still has is the last that it was handed. */
@@ -491,6 +473,18 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     let from = handed.length;
     while (from > 0 && has < buffered) has += handed[--from].bytes.byteLength;
     if (from > 0) handed = handed.slice(from);
+  }
+
+  /** Until the last of `which`, as of now, has left the socket or was dropped, but for no longer than `FAREWELL_MS`. */
+  async function untilSent(which: (frame: OuterFrame) => boolean): Promise<void> {
+    const ws = socket;
+    const last = [...handed, ...waiting].filter(which).at(-1);
+    if (!last) return;
+    for (let waited = 0; waited < FAREWELL_MS; waited += PACE_MS) {
+      trimHanded();
+      if (socket !== ws || (!handed.includes(last) && !waiting.includes(last))) return;
+      await new Promise<void>((resolve) => { scheduleTimer(resolve, PACE_MS); });
+    }
   }
 
   /** What was not sent yet to this connection, here and in the socket. */
@@ -705,9 +699,11 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       flushQueued = false;
       const config = store.state() === 'ready' ? store.keys().relay : undefined;
       if (!config?.pendingRevokes) return;
-      // The relay cuts a phone off at once, and its `bye` may still wait.
-      await waitingGone();
-      const sent = await Promise.all(config.pendingRevokes.map((channelId) => postRevoke(config, channelId)));
+      const sent = await Promise.all(config.pendingRevokes.map(async (channelId) => {
+        // The relay cuts the phone off at once, and its `bye` may still wait.
+        await untilSent((frame) => frame.channelId === channelId);
+        return postRevoke(config, channelId);
+      }));
       revokeRetryAt = sent.includes(false) ? now() + REVOKE_RETRY_MS : null;
     });
   }
