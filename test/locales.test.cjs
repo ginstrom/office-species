@@ -52,6 +52,17 @@ test('the phone app is read as the window is', (t) => {
   assert.deepEqual(checkCode(repo), ['src/phone/X.tsx:1 no English for a.c', 'src/phone/X.tsx:1 is hardcoded: Written here']);
 });
 
+test('the code both phone apps share is read as the phone app is', (t) => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'locales-shared-'));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  require('node:child_process').execFileSync('git', ['init', '-q', repo]);
+  fs.mkdirSync(path.join(repo, 'src/locales/en'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'src/shared/phoneClient'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'src/locales/en/app.json'), '{"a":{"b":"B"}}');
+  fs.writeFileSync(path.join(repo, 'src/shared/phoneClient/x.ts'), "const KEYS = { x: 'a.c' };\nconst said = 'Written in the code';");
+  assert.deepEqual(checkCode(repo), ['src/shared/phoneClient/x.ts:1 no English for a.c', 'src/shared/phoneClient/x.ts:2 is hardcoded: Written in the code']);
+});
+
 test('a new folder is a new language, with no change to the code', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'locales-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
