@@ -1,6 +1,6 @@
 # Work for the Mac
 
-What only a Mac can do: building for the iPhone, and its simulator. The rules for passing work are in [handoff.md](handoff.md). The Mac works on `-ios` branches and writes its results here. New requests go at the end.
+What only a Mac can do: building for the iPhone, and its simulator. The rules for passing work are in [handoff.md](handoff.md). The Mac works on `-ios` branches. A `[Mac]` issue on GitHub says which of these requests to do, and the results go in a comment there and in the step's record. Requests 1 and 2 can also be started without an issue.
 
 **Before you start:** `git fetch origin`, then for each request make a worktree, for example `git worktree add -b native-13-ios ../native-13-ios origin/native-13`. The Mac is often overloaded: one build at a time, and no full desktop test run, which belongs to Omarchy.
 
@@ -19,9 +19,7 @@ The app has never run on an iPhone or simulator with the real connection, so thi
 5. Search the staging and production bundles for the development entry.
 6. Screenshots of each screen in light, dark and the largest text. Check that VoiceOver's tree reads the six digits one at a time.
 
-**Done when** each step has a result in native-13's record on `native-13-ios`. Fix what is plainly wrong on iOS only. Report faults in shared code here and leave them to Omarchy, unless they stop the run.
-
-**Result:**
+**Done when** each step has a result in native-13's record on `native-13-ios`. Fix what is plainly wrong on iOS only. Report faults in shared code in the issue and leave them to Omarchy, unless they stop the run.
 
 ## Request 2: the office pages on the iPhone simulator
 
@@ -31,8 +29,6 @@ Build `mobile/test/device/PagesCheck.tsx` as native-14's record says. Look at ev
 
 **Done when** the record on `native-14-ios` says what each page showed.
 
-**Result:**
-
 ## Later: the iPhone in native-17
 
-Needs steps 11 and 13 to 16 finished, and the maintainer for about an hour with both phones. Omarchy adds the request with the commit to build.
+Needs steps 11 and 13 to 16 finished, and the maintainer for about an hour with both phones. Omarchy opens an issue with the commit to build.
