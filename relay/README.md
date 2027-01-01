@@ -2,10 +2,12 @@
 
 A Cloudflare Worker with two SQLite Durable Object classes. It passes encrypted frames between a desktop and its phones.
 
-| Environment | Worker | Relay host | Phone web app origin |
-| --- | --- | --- | --- |
-| staging | `office-species-relay-staging` | `relay-staging.officespecies.com` | `https://phone-staging.officespecies.com` |
-| production | `office-species-relay` | `relay.officespecies.com` | `https://phone.officespecies.com` |
+| Environment | Worker | Relay host |
+| --- | --- | --- |
+| staging | `office-species-relay-staging` | `relay-staging.officespecies.com` |
+| production | `office-species-relay` | `relay.officespecies.com` |
+
+Only its ticket lets a phone in. The relay doesn't look at a phone's `Origin` or `Cookie`: native apps send both by themselves, and any client can claim them. It sends no CORS headers, so a web page on another origin can't get a ticket.
 
 ## Deploy
 
@@ -67,7 +69,6 @@ The vars are in `wrangler.toml`. Change them under `[env.<name>.vars]`, then dep
 | `DAILY_REQUEST_ALLOWANCE` | 100000 | The day's requests the warnings are measured against. |
 | `DAILY_ROWS_WRITTEN_ALLOWANCE` | 100000 | The day's rows written the warnings are measured against. |
 | `PAIRING_KILL_SWITCH` | `false` | See [Kill switch](#kill-switch). |
-| `ALLOWED_PWA_ORIGIN` | the environment's phone web app | The one web origin phones may connect from. |
 
 For a launch, raise `REGISTRATION_DAILY_LIMIT`.
 
