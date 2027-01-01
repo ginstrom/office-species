@@ -789,8 +789,8 @@ export function createPhone(host: PhoneHost): Phone {
     const savedAll = resetStore(asked);
     unsavedReset = asked && !savedAll;
     await off();
-    if (savedAll) resetFiles();
     if (!savedAll) return phones.state() === 'unreadable' ? 'unreadable' : 'not-saved';
+    resetFiles();
     return undefined;
   }
 
