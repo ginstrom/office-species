@@ -633,3 +633,41 @@ function otherSession() {
   asPhone.readMessage(asDesktop.writeMessage(new Uint8Array(0)));
   return asDesktop.split();
 }
+
+// ── 5. How much a phone may say ──────────────────────────────────────────────
+
+test('a message in two parts counts as one: 30 at once, then 2 a second', async (t) => {
+  const d = await desktop(t);
+  const a = d.phone('Phone A');
+  const c = a.connect();
+  for (let i = 0; i < PHONE_LIMITS.messageBurst; i++) c.say(large(ALERT));
+  assert.equal(d.heard.length, 30);
+  await d.clock.advance(1_000);
+  for (let i = 0; i < PHONE_LIMITS.messagesPerSecond; i++) c.say(large(ALERT));
+  assert.equal(d.heard.length, 32);
+  d.sessions.tick();
+  assert.equal(c.closed(), false);
+  c.say(large(ALERT));
+  assert.equal(d.heard.length, 32, 'one more is too much');
+  d.sessions.tick();
+  assert.equal(c.closed(), true);
+});
+
+test('the desktop hears a phone\'s message of 64 KB, and closes the phone at one byte more', async (t) => {
+  const d = await desktop(t);
+  const c = d.phone('Phone A').connect();
+  c.say(padded(ALERT, PHONE_LIMITS.fromPhoneBytes));
+  assert.equal(d.heard.length, 1);
+  assert.equal(c.closed(), false);
+  c.say(padded(ALERT, PHONE_LIMITS.fromPhoneBytes + 1));
+  assert.equal(d.heard.length, 1);
+  assert.equal(c.closed(), true);
+});
+
+test('the desktop closes a phone that is let in and sends something that isn\'t JSON', async (t) => {
+  const d = await desktop(t);
+  const c = d.phone('Phone A').connect();
+  c.say('{');
+  assert.equal(c.closed(), true);
+  assert.deepEqual(d.heard, []);
+});

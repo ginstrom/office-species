@@ -1647,7 +1647,7 @@ test('a ticket that arrives after stop() has begun connects nobody', async (t) =
   assert.equal((await phone.storage.load()), null, 'the phone has nothing to come back with');
 });
 
-test('decoded payload size limit (64 KB + 1) and invalid inner JSON drop the channel before dispatch', async (t) => {
+test('a message of 64 KB + 1 that is fine but for its size drops the channel before dispatch', async (t) => {
   const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
   await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
@@ -1687,6 +1687,8 @@ test('decoded payload size limit (64 KB + 1) and invalid inner JSON drop the cha
   ], { headers: { Origin: PWA_ORIGIN } });
   t.after(() => ws.terminate());
 
+  const heard = [];
+  env.sessions.onMessage((_, m) => heard.push(m));
   let session = null;
   let open = null;
   let welcomed = false;
@@ -1721,15 +1723,16 @@ test('decoded payload size limit (64 KB + 1) and invalid inner JSON drop the cha
       })) ws.send(frame, { binary: true });
     } else if (msg.t === 'welcome') {
       welcomed = true;
-      // Send 64 KB + 1 byte inner payload, in two parts
-      const huge = 'x'.repeat(PHONE_LIMITS.fromPhoneBytes + 1);
+      // Valid JSON, filled up with spaces, in two parts: only its size is wrong
+      const huge = JSON.stringify({ t: 'opened', alert: 'alert-0001' }).padEnd(PHONE_LIMITS.fromPhoneBytes + 1);
       for (const frame of sealed(session, huge)) ws.send(frame, { binary: true });
     }
   });
 
   await until('raw KK welcomed', () => welcomed);
-  await closedP;
   await until('desktop dropped oversized session', () => env.sessions.list().length === 0);
+  await closedP;
+  assert.deepEqual(heard, []);
   void phoneKeys;
   void device;
 });
