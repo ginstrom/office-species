@@ -89,7 +89,7 @@ export interface ConnectionDeps {
 
 ## Execution record
 
-All seven items are built, and the release builds and device runs are done. CI on Linux is left, so the step is `in progress`.
+All seven items are built, and the release builds and device runs are done. CI on Linux passes.
 
 | Check (head 9cf4502) | Run ID | Result |
 |---|---|---|
@@ -103,7 +103,7 @@ All seven items are built, and the release builds and device runs are done. CI o
 | Root `test:focused` | #3113 | 3237 passed, 3 failed: process timeouts, load average over 60 |
 | The three files with those failures, alone | #3122 | 85 passed |
 | `expo export` for both systems (JavaScript only) | #3125 | both bundle |
-| CI workflow on Linux | none | open: the branch isn't pushed |
+| CI workflow on Linux | run 53101457834 on GitHub | pass, on 894e7a6 |
 | Root `test:focused`, on 951f9df with native-10 merged | #3571 | 3401 passed, 7 skipped. #3548, before that merge, had 13 failures: fake storages in native-10's tests still used `deviceId` |
 
 **Item 3, storage** (head 360c460)
