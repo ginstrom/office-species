@@ -11,18 +11,54 @@ const JOINER = '\u200D';
 const PICTURE_BEFORE = /[\u2190-\u2BFF\uFE0F\u{1F000}-\u{1FAFF}]$/u;
 const PICTURE_AFTER = /^[\u2190-\u2BFF\u{1F000}-\u{1FAFF}]/u;
 
+/** A text has no more marks of their own than this: each is an element, and thousands take seconds to draw. */
+const MOST_MARKS = 20;
+/** And a mark names no more runs of the same character than this. */
+const MOST_RUNS = 4;
+
+const codeOf = (char: string): string => `U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`;
+
+/** Neighbors as one mark: each code, how often it comes in a row, and how many more there are. */
+function markOf(chars: string[]): string {
+  const runs: { char: string; count: number }[] = [];
+  let named = 0;
+  for (const char of chars) {
+    const last = runs.at(-1);
+    if (last?.char === char) last.count++;
+    else if (runs.length < MOST_RUNS) runs.push({ char, count: 1 });
+    else break;
+    named++;
+  }
+  return runs.map(({ char, count }) => codeOf(char) + (count > 1 ? ` ×${count}` : '')).join(' ') + (chars.length > named ? ` +${chars.length - named}` : '');
+}
+
+/** Past the most marks the codes go on in the text itself, in brackets, so that nothing is hidden unsaid. */
 export function inPieces(said: string): Piece[] {
   const text = said.replace(/\r\n/g, '\n');
   const pieces: Piece[] = [];
-  let from = 0;
+  const rest: string[] = [];
+  let [from, marks]: [number, number] = [0, 0];
+  let run: string[] = [];
+  const plain = (to: number): void => {
+    if (to <= from) return;
+    if (marks < MOST_MARKS) pieces.push({ text: text.slice(from, to) });
+    else rest.push(text.slice(from, to));
+  };
+  const endRun = (): void => {
+    if (!run.length) return;
+    if (marks < MOST_MARKS) { pieces.push({ code: markOf(run) }); marks++; } else rest.push(`[${markOf(run)}]`);
+    run = [];
+  };
   for (const { 0: char, index } of text.matchAll(HIDDEN)) {
     // One inside a picture, such as a family, is part of it.
     if (char === JOINER && PICTURE_BEFORE.test(text.slice(Math.max(0, index - 2), index)) && PICTURE_AFTER.test(text.slice(index + 1, index + 3))) continue;
-    if (index > from) pieces.push({ text: text.slice(from, index) });
-    pieces.push({ code: `U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}` });
+    if (index > from) { endRun(); plain(index); }
+    run.push(char);
     from = index + char.length;
   }
-  if (from < text.length) pieces.push({ text: text.slice(from) });
+  endRun();
+  plain(text.length);
+  if (rest.length) pieces.push({ text: rest.join('') });
   return pieces;
 }
 

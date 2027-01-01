@@ -66,7 +66,7 @@ describe('a page under a finger', () => {
 
 test('characters that hide or turn the text around are written as codes', () => {
   expect(plainly('safe\u202Etxt.exe')).toBe('safeU+202Etxt.exe');
-  expect(plainly('a\u200Bb\u2066c\u2069\uFEFF\u{E0041}\u0007')).toBe('aU+200BbU+2066cU+2069U+FEFFU+E0041U+0007');
+  expect(plainly('a\u200Bb\u2066c\u2069\uFEFF\u{E0041}\u0007')).toBe('aU+200BbU+2066cU+2069 U+FEFF U+E0041 U+0007');
   expect(inPieces('a\u202Eb')).toEqual([{ text: 'a' }, { code: 'U+202E' }, { text: 'b' }]);
   // Ordinary writing isn't marked: a full-width space, a tab, lines, a family, a heart, and a name's own form of a character.
   for (const plain of ['東京　本社', 'a\tb\nc', '👨‍👩‍👧', '❤️‍🔥', '葛\u{E0100}城', 'עברית']) expect(plainly(plain)).toBe(plain);
