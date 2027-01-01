@@ -31,7 +31,7 @@ async function setUp() {
         Upgrade: 'websocket',
         ...(role === 'desktop'
           ? { Authorization: `Bearer ${ticket}` }
-          : { Origin: 'https://phone.example.test', 'Sec-WebSocket-Protocol': `${RELAY_SUBPROTOCOL}, ticket.${ticket}` })
+          : { 'Sec-WebSocket-Protocol': `${RELAY_SUBPROTOCOL}, ticket.${ticket}` })
       }
     });
     expect(upgraded.status).toBe(101);

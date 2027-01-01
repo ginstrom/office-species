@@ -32,7 +32,7 @@ const { DesktopSim } = await import('../feasibility/desktop-sim.mjs');
 const { startStandinRelay } = await import('../local/standin.mjs');
 const { startLocalDev, formatEmulatorCommands } = await import('../local/dev-local.mjs');
 
-const ALLOWED_PWA_ORIGIN = 'http://127.0.0.1:8788';
+const PWA_ORIGIN = 'http://127.0.0.1:8788';
 
 class RawWsHarness {
   constructor(ws) {
@@ -152,25 +152,8 @@ async function openRawWs(url, options) {
   return harness;
 }
 
-function createOriginFetch(origin) {
-  return (url, init = {}) => {
-    const headers = new Headers(init.headers ?? {});
-    headers.set('Origin', origin);
-    return fetch(url, { ...init, headers });
-  };
-}
-
-function createOriginWebSocketFactory(origin) {
-  return (url, protocols) =>
-    new WebSocket(url, protocols, {
-      headers: { Origin: origin }
-    });
-}
-
-test('standin.mjs implements X3 registration without an invite code, CORS, Origin/Cookie rejection, and ticket minting', async () => {
-  const relay = await startStandinRelay({
-    allowedPwaOrigin: ALLOWED_PWA_ORIGIN
-  });
+test('standin.mjs implements X3 registration without an invite code, and ticket minting', async () => {
+  const relay = await startStandinRelay();
 
   try {
     const health = await fetch(`${relay.relayOrigin}/v1/health`);
@@ -189,21 +172,6 @@ test('standin.mjs implements X3 registration without an invite code, CORS, Origi
     assert.ok(routeId);
     assert.ok(desktopToken);
     assert.ok(expiresAt > Date.now());
-
-    // CORS preflight on /v1/tickets
-    const badCors = await fetch(`${relay.relayOrigin}/v1/tickets`, {
-      method: 'OPTIONS',
-      headers: { Origin: 'https://evil.example.test' }
-    });
-    assert.equal(badCors.status, 403);
-
-    const goodCors = await fetch(`${relay.relayOrigin}/v1/tickets`, {
-      method: 'OPTIONS',
-      headers: { Origin: ALLOWED_PWA_ORIGIN }
-    });
-    assert.equal(goodCors.status, 204);
-    assert.equal(goodCors.headers.get('Access-Control-Allow-Origin'), ALLOWED_PWA_ORIGIN);
-    assert.equal(goodCors.headers.get('Access-Control-Allow-Credentials'), null);
 
     // Desktop ticket minting + Origin/Cookie rejection on WS upgrade
     const dTicketRes = await fetch(`${relay.relayOrigin}/v1/tickets`, {
@@ -227,7 +195,7 @@ test('standin.mjs implements X3 registration without an invite code, CORS, Origi
     await assert.rejects(
       () =>
         openRawWs(`${relay.relayOrigin.replace('http', 'ws')}/v1/ws/desktop?route=${routeId}`, {
-          headers: { Authorization: `Bearer ${dTicket.ticket}`, Origin: ALLOWED_PWA_ORIGIN }
+          headers: { Authorization: `Bearer ${dTicket.ticket}`, Origin: PWA_ORIGIN }
         }),
       (err) => err.statusCode === 403
     );
@@ -239,36 +207,6 @@ test('standin.mjs implements X3 registration without an invite code, CORS, Origi
       (err) => err.statusCode === 403
     );
 
-    // Phone WS rejects missing/wrong Origin and Cookie
-    await assert.rejects(
-      () =>
-        openRawWs(`${relay.relayOrigin.replace('http', 'ws')}/v1/ws/phone?route=${routeId}`, {
-          protocols: [RELAY_SUBPROTOCOL, `ticket.${pTicket.ticket}`],
-          headers: { Origin: 'https://evil.example.test' }
-        }),
-      (err) => err.statusCode === 403
-    );
-    await assert.rejects(
-      () =>
-        openRawWs(`${relay.relayOrigin.replace('http', 'ws')}/v1/ws/phone?route=${routeId}`, {
-          protocols: [RELAY_SUBPROTOCOL, `ticket.${pTicket.ticket}`],
-          headers: { Origin: ALLOWED_PWA_ORIGIN, Cookie: 'x=y' }
-        }),
-      (err) => err.statusCode === 403
-    );
-
-    // Phone renewal works with Origin === allowedPwaOrigin
-    const renewRes = await fetch(`${relay.relayOrigin}/v1/tickets`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${pTicket.renewalToken}`,
-        Origin: ALLOWED_PWA_ORIGIN,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ routeId, role: 'phone', channelId: 'ch1' })
-    });
-    assert.equal(renewRes.status, 200);
-    assert.equal(renewRes.headers.get('Access-Control-Allow-Origin'), ALLOWED_PWA_ORIGIN);
   } finally {
     await relay.close();
   }
@@ -277,7 +215,6 @@ test('standin.mjs implements X3 registration without an invite code, CORS, Origi
 test('standin.mjs multiplexes pair + 5 phone cap, isolates channels, auto-responds ping, revokes, and resets tickets', async () => {
   const loggedLines = [];
   const relay = await startStandinRelay({
-    allowedPwaOrigin: ALLOWED_PWA_ORIGIN,
     onLog: (line) => loggedLines.push(line)
   });
 
@@ -312,21 +249,18 @@ test('standin.mjs multiplexes pair + 5 phone cap, isolates channels, auto-respon
       headers: { Authorization: `Bearer ${dTicket}` }
     });
     const pairWs = await openRawWs(`${wsBase}/v1/ws/phone?route=${reg.routeId}`, {
-      protocols: [RELAY_SUBPROTOCOL, `ticket.${pairTicket}`],
-      headers: { Origin: ALLOWED_PWA_ORIGIN }
+      protocols: [RELAY_SUBPROTOCOL, `ticket.${pairTicket}`]
     });
     assert.equal(pairWs.ws.protocol, RELAY_SUBPROTOCOL);
     nextIs(await desktopWs.nextMessage(), PAIR_CHANNEL_ID, 'open');
 
     const p1Ws = await openRawWs(`${wsBase}/v1/ws/phone?route=${reg.routeId}`, {
-      protocols: [RELAY_SUBPROTOCOL, `ticket.${phones[0].ticket}`],
-      headers: { Origin: ALLOWED_PWA_ORIGIN }
+      protocols: [RELAY_SUBPROTOCOL, `ticket.${phones[0].ticket}`]
     });
     nextIs(await desktopWs.nextMessage(), 'ph-1', 'open');
 
     const p2Ws = await openRawWs(`${wsBase}/v1/ws/phone?route=${reg.routeId}`, {
-      protocols: [RELAY_SUBPROTOCOL, `ticket.${phones[1].ticket}`],
-      headers: { Origin: ALLOWED_PWA_ORIGIN }
+      protocols: [RELAY_SUBPROTOCOL, `ticket.${phones[1].ticket}`]
     });
     const openP2 = nextIs(await desktopWs.nextMessage(), 'ph-2', 'open');
 
@@ -351,8 +285,7 @@ test('standin.mjs multiplexes pair + 5 phone cap, isolates channels, auto-respon
 
     // A replaced connection's number no longer reaches the phone, and the replaced socket no longer speaks for it
     const p2Next = await openRawWs(`${wsBase}/v1/ws/phone?route=${reg.routeId}`, {
-      protocols: [RELAY_SUBPROTOCOL, `ticket.${phones[1].ticket}`],
-      headers: { Origin: ALLOWED_PWA_ORIGIN }
+      protocols: [RELAY_SUBPROTOCOL, `ticket.${phones[1].ticket}`]
     });
     const reopenP2 = nextIs(await desktopWs.nextMessage(), 'ph-2', 'open');
     assert.ok(reopenP2.connection > openP2.connection);
@@ -365,8 +298,7 @@ test('standin.mjs multiplexes pair + 5 phone cap, isolates channels, auto-respon
 
     // Oversized frame disconnects socket with 1009
     const p3Ws = await openRawWs(`${wsBase}/v1/ws/phone?route=${reg.routeId}`, {
-      protocols: [RELAY_SUBPROTOCOL, `ticket.${phones[2].ticket}`],
-      headers: { Origin: ALLOWED_PWA_ORIGIN }
+      protocols: [RELAY_SUBPROTOCOL, `ticket.${phones[2].ticket}`]
     });
     await desktopWs.nextMessage(); // open ph-3
     const p3Closed = p3Ws.waitForClose();
@@ -383,7 +315,7 @@ test('standin.mjs multiplexes pair + 5 phone cap, isolates channels, auto-respon
     assert.equal(revokeRes.status, 200);
     assert.equal((await p1Closed).code, 4003);
     nextIs(await desktopWs.nextMessage(), 'ph-1', 'close');
-    const renewRevoked = await mint('phone', 'ph-1', phones[0].renewalToken, { Origin: ALLOWED_PWA_ORIGIN });
+    const renewRevoked = await mint('phone', 'ph-1', phones[0].renewalToken);
     assert.equal(renewRevoked.status, 401);
 
     // Without a valid token the answer is the same, whatever exists
@@ -394,7 +326,7 @@ test('standin.mjs multiplexes pair + 5 phone cap, isolates channels, auto-respon
       ]) {
         refused.push(await fetch(`${relay.relayOrigin}/v1/tickets`, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${'x'.repeat(43)}`, 'Content-Type': 'application/json', Origin: ALLOWED_PWA_ORIGIN },
+          headers: { Authorization: `Bearer ${'x'.repeat(43)}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ routeId, role, channelId })
         }));
       }
@@ -426,8 +358,7 @@ test('standin.mjs multiplexes pair + 5 phone cap, isolates channels, auto-respon
     await assert.rejects(
       () =>
         openRawWs(`${wsBase}/v1/ws/phone?route=${reg.routeId}`, {
-          protocols: [RELAY_SUBPROTOCOL, `ticket.${phones[1].ticket}`],
-          headers: { Origin: ALLOWED_PWA_ORIGIN }
+          protocols: [RELAY_SUBPROTOCOL, `ticket.${phones[1].ticket}`]
         }),
       (err) => err.statusCode === 401
     );
@@ -447,13 +378,11 @@ test('standin.mjs multiplexes pair + 5 phone cap, isolates channels, auto-respon
 });
 
 test('Noise IKpsk1 pairing, KK reconnect, encrypted echo, ping/pong, and fault injection over standin.mjs', async () => {
-  const relay = await startStandinRelay({
-    allowedPwaOrigin: ALLOWED_PWA_ORIGIN
-  });
+  const relay = await startStandinRelay();
 
   const desktop = new DesktopSim({
     relayOrigin: relay.relayOrigin,
-    pwaOrigin: ALLOWED_PWA_ORIGIN,
+    pwaOrigin: PWA_ORIGIN,
     allowInsecureLocalhost: true,
     onLog: () => {}
   });
@@ -462,8 +391,8 @@ test('Noise IKpsk1 pairing, KK reconnect, encrypted echo, ping/pong, and fault i
   const phone = new FeasibilityPhoneClient({
     relayOrigin: relay.relayOrigin,
     store,
-    fetchFn: createOriginFetch(ALLOWED_PWA_ORIGIN),
-    createWebSocket: createOriginWebSocketFactory(ALLOWED_PWA_ORIGIN),
+    fetchFn: fetch,
+    createWebSocket: (url, protocols) => new WebSocket(url, protocols),
     randomFn: () => 0,
     onLog: () => {}
   });
@@ -473,7 +402,7 @@ test('Noise IKpsk1 pairing, KK reconnect, encrypted echo, ping/pong, and fault i
     await desktop.connect();
 
     const { qrUrl } = await desktop.createPairingInvitation();
-    assert.ok(qrUrl.startsWith(`${ALLOWED_PWA_ORIGIN}/#`));
+    assert.ok(qrUrl.startsWith(`${PWA_ORIGIN}/#`));
     const stripped = [];
     const parsed = captureAndStripInvitation(qrUrl, (p) => stripped.push(p), { allowInsecureLocalhost: true });
     assert.deepEqual(stripped, ['/']);
@@ -624,8 +553,8 @@ test('dev-local.mjs default mode builds feasibility PWA pinned to standin relay 
   const phone = new FeasibilityPhoneClient({
     relayOrigin: dev.relayOrigin,
     store: new MemoryFeasibilityStore(),
-    fetchFn: createOriginFetch(dev.pwaOrigin),
-    createWebSocket: createOriginWebSocketFactory(dev.pwaOrigin),
+    fetchFn: fetch,
+    createWebSocket: (url, protocols) => new WebSocket(url, protocols),
     randomFn: () => 0,
     onLog: () => {}
   });
@@ -664,7 +593,6 @@ test('dev-local.mjs default mode builds feasibility PWA pinned to standin relay 
 test('standin.mjs registers by the same limits as the Worker', async () => {
   const lines = [];
   const relay = await startStandinRelay({
-    allowedPwaOrigin: ALLOWED_PWA_ORIGIN,
     limits: { registrationsPerDay: 7, requestsPerDay: 100 },
     onLog: (line) => lines.push(JSON.parse(line))
   });
@@ -749,7 +677,7 @@ test('standin.mjs extends the token of a desktop in use and forgets an expired o
 });
 
 test('standin.mjs caps handshakes, sockets and changes like the Worker', async () => {
-  const relay = await startStandinRelay({ allowedPwaOrigin: ALLOWED_PWA_ORIGIN });
+  const relay = await startStandinRelay();
   const reg = await (await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' })).json();
   const auth = { Authorization: `Bearer ${reg.desktopToken}` };
   const answer = async (res) => ({ status: res.status, wait: Number(res.headers.get('retry-after')), ...(await res.json()) });
@@ -766,7 +694,7 @@ test('standin.mjs caps handshakes, sockets and changes like the Worker', async (
     const url = `${relay.relayOrigin.replace('http', 'ws')}/v1/ws/${role}?route=${reg.routeId}`;
     const ws = role === 'desktop'
       ? new WebSocket(url, { headers: { Authorization: `Bearer ${ticket}` } })
-      : new WebSocket(url, ['officespecies-v1', `ticket.${ticket}`], { headers: { Origin: ALLOWED_PWA_ORIGIN } });
+      : new WebSocket(url, ['officespecies-v1', `ticket.${ticket}`]);
     ws.on('open', () => {
       sockets.push(ws);
       ws.pause(); // never answers a close
@@ -824,7 +752,7 @@ test('standin.mjs caps handshakes, sockets and changes like the Worker', async (
 test('standin.mjs caps the frames of a route per day like the Worker', async (t) => {
   let now = Date.UTC(2027, 0, 5, 12);
   t.mock.method(Date, 'now', () => now);
-  const relay = await startStandinRelay({ allowedPwaOrigin: ALLOWED_PWA_ORIGIN, limits: { framesPerRoutePerDay: 20 } });
+  const relay = await startStandinRelay({ limits: { framesPerRoutePerDay: 20 } });
   const sockets = [];
   const register = async () => (await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' })).json();
   const answer = async (res) => ({ status: res.status, wait: Number(res.headers.get('retry-after')), ...(await res.json()) });
@@ -837,7 +765,7 @@ test('standin.mjs caps the frames of a route per day like the Worker', async (t)
     const url = `${relay.relayOrigin.replace('http', 'ws')}/v1/ws/${role}?route=${reg.routeId}`;
     const ws = role === 'desktop'
       ? new WebSocket(url, { headers: { Authorization: `Bearer ${ticket}` } })
-      : new WebSocket(url, ['officespecies-v1', `ticket.${ticket}`], { headers: { Origin: ALLOWED_PWA_ORIGIN } });
+      : new WebSocket(url, ['officespecies-v1', `ticket.${ticket}`]);
     sockets.push(ws);
     const closed = new Promise((done) => ws.on('close', done));
     ws.on('open', () => resolve({ status: 101, ws, closed }));
@@ -866,7 +794,7 @@ test('standin.mjs caps the frames of a route per day like the Worker', async (t)
     for (const refused of [
       await upgrade(reg, 'desktop', desktopTicket),
       await upgrade(reg, 'phone', first.ticket),
-      await mint(reg, 'phone', first.renewalToken, { Origin: ALLOWED_PWA_ORIGIN })
+      await mint(reg, 'phone', first.renewalToken)
     ]) assert.deepEqual([refused.status, refused.error, refused.wait], [429, 'route_frame_limit', midnight]);
 
     assert.equal((await upgrade(other, 'desktop', (await mint(other, 'desktop')).ticket)).status, 101);
@@ -883,7 +811,7 @@ test('standin.mjs caps the frames of a route per day like the Worker', async (t)
 });
 
 test('standin.mjs caps the frames of a channel per day, both ways, and leaves the others alone, like the Worker', async () => {
-  const relay = await startStandinRelay({ allowedPwaOrigin: ALLOWED_PWA_ORIGIN, limits: { framesPerPhonePerDay: 20, framesPerPairingPerDay: 10 } });
+  const relay = await startStandinRelay({ limits: { framesPerPhonePerDay: 20, framesPerPairingPerDay: 10 } });
   const sockets = [];
   const reg = await (await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' })).json();
   const mint = (role, channelId, token = reg.desktopToken) => fetch(`${relay.relayOrigin}/v1/tickets`, {
@@ -895,7 +823,7 @@ test('standin.mjs caps the frames of a channel per day, both ways, and leaves th
     const url = `${relay.relayOrigin.replace('http', 'ws')}/v1/ws/${role === 'desktop' ? 'desktop' : 'phone'}?route=${reg.routeId}`;
     const client = await openRawWs(url, role === 'desktop'
       ? { headers: { Authorization: `Bearer ${ticket}` } }
-      : { protocols: [RELAY_SUBPROTOCOL, `ticket.${ticket}`], headers: { Origin: ALLOWED_PWA_ORIGIN } });
+      : { protocols: [RELAY_SUBPROTOCOL, `ticket.${ticket}`] });
     sockets.push(client);
     return client;
   };
@@ -931,7 +859,7 @@ test('standin.mjs caps the frames of a channel per day, both ways, and leaves th
 });
 
 test('standin.mjs closes the phones of a desktop that went away, but not of one that reconnected, like the Worker', async () => {
-  const relay = await startStandinRelay({ allowedPwaOrigin: ALLOWED_PWA_ORIGIN });
+  const relay = await startStandinRelay();
   const sockets = [];
   const reg = await (await fetch(`${relay.relayOrigin}/v1/register`, { method: 'POST' })).json();
   const auth = { Authorization: `Bearer ${reg.desktopToken}` };
@@ -945,7 +873,7 @@ test('standin.mjs closes the phones of a desktop that went away, but not of one 
     const url = `${relay.relayOrigin.replace('http', 'ws')}/v1/ws/${role === 'desktop' ? 'desktop' : 'phone'}?route=${reg.routeId}`;
     const client = await openRawWs(url, role === 'desktop'
       ? { headers: { Authorization: `Bearer ${ticket}` } }
-      : { protocols: [RELAY_SUBPROTOCOL, `ticket.${ticket}`], headers: { Origin: ALLOWED_PWA_ORIGIN } });
+      : { protocols: [RELAY_SUBPROTOCOL, `ticket.${ticket}`] });
     sockets.push(client);
     return client;
   };

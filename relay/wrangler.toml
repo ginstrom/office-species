@@ -17,7 +17,6 @@ invocation_logs = false
 
 # What each number does is in README.md.
 [vars]
-ALLOWED_PWA_ORIGIN = "https://phone-staging.officespecies.com"
 PAIRING_KILL_SWITCH = "false"
 REGISTRATION_DAILY_LIMIT = "200"
 REGISTRATION_HOURLY_LIMIT_PER_ADDRESS = "5"
@@ -53,7 +52,6 @@ routes = [
 ]
 
 [env.staging.vars]
-ALLOWED_PWA_ORIGIN = "https://phone-staging.officespecies.com"
 PAIRING_KILL_SWITCH = "false"
 REGISTRATION_DAILY_LIMIT = "200"
 REGISTRATION_HOURLY_LIMIT_PER_ADDRESS = "5"
@@ -81,7 +79,6 @@ routes = [
 ]
 
 [env.production.vars]
-ALLOWED_PWA_ORIGIN = "https://phone.officespecies.com"
 PAIRING_KILL_SWITCH = "false"
 REGISTRATION_DAILY_LIMIT = "200"
 REGISTRATION_HOURLY_LIMIT_PER_ADDRESS = "5"

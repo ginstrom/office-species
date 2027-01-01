@@ -331,7 +331,6 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       channelId?: string;
       token?: string;
       renewalTokenHash?: string;
-      fromOrigin?: boolean;
       killSwitch?: boolean;
     };
     const { routeId, role, token } = body;
@@ -349,10 +348,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     }
 
     const now = Date.now();
-    const isDesktop =
-      !body.fromOrigin &&
-      inst.expires_at > now &&
-      constantTimeEqual(tokenHash, inst.desktop_token_hash);
+    const isDesktop = inst.expires_at > now && constantTimeEqual(tokenHash, inst.desktop_token_hash);
 
     if (isDesktop) {
       if (role === 'desktop') {
@@ -497,7 +493,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       return jsonResponse({ error: 'unauthorized' }, 401);
     }
 
-    // A browser can't read why a handshake was refused, but it can read this.
+    // A phone can't read why a handshake was refused, but it can read this.
     const counts = this.readCounts();
     const limits = readLimits(this.env);
     const refusal = frameRefusal(counts, limits, now) ?? channelFrameRefusal(counts, limits, 'phone', channelId, now);

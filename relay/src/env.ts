@@ -4,7 +4,6 @@ import type { InstallationDO } from './installationDo';
 export interface RelayEnv {
   INSTALLATION: DurableObjectNamespace<InstallationDO>;
   ADMISSION: DurableObjectNamespace<AdmissionDO>;
-  ALLOWED_PWA_ORIGIN: string;
   PAIRING_KILL_SWITCH?: string;
   TICKET_SIGNING_KEY: string;
   REGISTRATION_DAILY_LIMIT?: string;

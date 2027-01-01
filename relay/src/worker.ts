@@ -41,14 +41,6 @@ function isKillSwitchEnabled(env: RelayEnv): boolean {
   return env.PAIRING_KILL_SWITCH === 'true';
 }
 
-function corsHeadersForOrigin(origin: string | null, env: RelayEnv): Record<string, string> | undefined {
-  if (!origin || origin !== env.ALLOWED_PWA_ORIGIN) return undefined;
-  return {
-    'Access-Control-Allow-Origin': env.ALLOWED_PWA_ORIGIN,
-    Vary: 'Origin'
-  };
-}
-
 export default {
   async fetch(request: Request, env: RelayEnv, ctx?: ExecutionContext): Promise<Response> {
     if (sampled(ADMISSION.sampleEvery)) reportSample(env, ctx, 'worker');
@@ -60,10 +52,6 @@ export default {
 
     if (request.method === 'POST' && url.pathname === '/v1/register') {
       return handleRegister(request, env);
-    }
-
-    if (request.method === 'OPTIONS' && url.pathname === '/v1/tickets') {
-      return handleTicketsOptions(request, env);
     }
 
     if (request.method === 'POST' && url.pathname === '/v1/tickets') {
@@ -139,70 +127,43 @@ async function handleRegister(request: Request, env: RelayEnv): Promise<Response
   return jsonResponse({ routeId, desktopToken, expiresAt }, 201);
 }
 
-function handleTicketsOptions(request: Request, env: RelayEnv): Response {
-  const origin = request.headers.get('Origin');
-  if (!origin || origin !== env.ALLOWED_PWA_ORIGIN) {
-    return new Response(null, { status: 403 });
-  }
-  return new Response(null, {
-    status: 204,
-    headers: {
-      'Access-Control-Allow-Origin': env.ALLOWED_PWA_ORIGIN,
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-      Vary: 'Origin'
-    }
-  });
-}
-
+/** For the desktop and for phones. The token decides: an Origin or a Cookie proves nothing, so neither is looked at. */
 async function handleMintTicket(request: Request, env: RelayEnv): Promise<Response> {
-  const origin = request.headers.get('Origin');
-  if (origin !== null && origin !== env.ALLOWED_PWA_ORIGIN) {
-    emitMetric('ticket_mint', { outcome: 'rejected', reason: 'invalid_origin', status: 403 });
-    return jsonResponse({ error: 'invalid_origin' }, 403);
-  }
-  const cors = corsHeadersForOrigin(origin, env);
-
-  if (request.headers.has('Cookie')) {
-    emitMetric('ticket_mint', { outcome: 'rejected', reason: 'cookies_forbidden', status: 403 });
-    return jsonResponse({ error: 'cookies_forbidden' }, 403, cors);
-  }
-
   const token = parseBearerToken(request.headers.get('Authorization'));
   if (!token) {
     emitMetric('ticket_mint', { outcome: 'rejected', reason: 'missing_auth', status: 401 });
-    return jsonResponse({ error: 'unauthorized' }, 401, cors);
+    return jsonResponse({ error: 'unauthorized' }, 401);
   }
 
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
-    return jsonResponse({ error: 'invalid_json' }, 400, cors);
+    return jsonResponse({ error: 'invalid_json' }, 400);
   }
   if (!body || typeof body !== 'object') {
-    return jsonResponse({ error: 'invalid_json' }, 400, cors);
+    return jsonResponse({ error: 'invalid_json' }, 400);
   }
 
   const url = new URL(request.url);
   const queryRoute = url.searchParams.get('route');
   const bodyRoute = typeof body.routeId === 'string' ? body.routeId : null;
   if (queryRoute && bodyRoute && queryRoute !== bodyRoute) {
-    return jsonResponse({ error: 'route_mismatch' }, 400, cors);
+    return jsonResponse({ error: 'route_mismatch' }, 400);
   }
   const routeId = bodyRoute ?? queryRoute;
   if (!routeId || !ROUTE_ID_RE.test(routeId)) {
-    return jsonResponse({ error: 'invalid_route' }, 400, cors);
+    return jsonResponse({ error: 'invalid_route' }, 400);
   }
 
   const role = body.role;
   if (role !== 'desktop' && role !== 'pair' && role !== 'phone') {
-    return jsonResponse({ error: 'invalid_role' }, 400, cors);
+    return jsonResponse({ error: 'invalid_role' }, 400);
   }
 
   if (role === 'pair' && isKillSwitchEnabled(env)) {
     emitMetric('kill_switch_blocked', { role: 'pair', outcome: 'rejected', reason: 'kill_switch', status: 503 });
-    return jsonResponse({ error: 'pairing_disabled' }, 503, cors);
+    return jsonResponse({ error: 'pairing_disabled' }, 503);
   }
 
   const stub = getInstallationStub(env, routeId);
@@ -215,14 +176,13 @@ async function handleMintTicket(request: Request, env: RelayEnv): Promise<Respon
       channelId: typeof body.channelId === 'string' ? body.channelId : undefined,
       renewalTokenHash: typeof body.renewalTokenHash === 'string' ? body.renewalTokenHash : undefined,
       token,
-      fromOrigin: origin !== null,
       killSwitch: isKillSwitchEnabled(env)
     })
   });
 
   const payload = await doRes.json();
   const retryAfter = doRes.headers.get('Retry-After');
-  return jsonResponse(payload, doRes.status, retryAfter ? { ...cors, 'Retry-After': retryAfter } : cors);
+  return jsonResponse(payload, doRes.status, retryAfter ? { 'Retry-After': retryAfter } : undefined);
 }
 
 async function handleRevokeChannel(
@@ -346,6 +306,10 @@ async function handleDesktopWsUpgrade(request: Request, env: RelayEnv, url: URL)
   });
 }
 
+/**
+ * The ticket alone lets a phone in. React Native sends an Origin and keeps cookies by itself, and any client can
+ * claim either, so neither is looked at.
+ */
 async function handlePhoneWsUpgrade(request: Request, env: RelayEnv, url: URL): Promise<Response> {
   emitMetric('ws_connect_attempt', { role: 'phone' });
 
@@ -353,17 +317,6 @@ async function handlePhoneWsUpgrade(request: Request, env: RelayEnv, url: URL): 
     emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: 'upgrade_required', status: 426 });
     return jsonResponse({ error: 'upgrade_required' }, 426);
   }
-  if (request.headers.has('Cookie')) {
-    emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: 'cookies_forbidden', status: 403 });
-    return jsonResponse({ error: 'cookies_forbidden' }, 403);
-  }
-
-  const origin = request.headers.get('Origin');
-  if (!origin || origin !== env.ALLOWED_PWA_ORIGIN) {
-    emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: 'invalid_origin', status: 403 });
-    return jsonResponse({ error: 'invalid_origin' }, 403);
-  }
-
   const routeId = url.searchParams.get('route');
   if (!routeId || !ROUTE_ID_RE.test(routeId)) {
     emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: 'invalid_route', status: 400 });

@@ -399,7 +399,7 @@ describe('per-route caps', () => {
           Upgrade: 'websocket',
           ...(role === 'desktop'
             ? { Authorization: `Bearer ${ticket}` }
-            : { Origin: 'https://phone.example.test', 'Sec-WebSocket-Protocol': `${RELAY_SUBPROTOCOL}, ticket.${ticket}` })
+            : { 'Sec-WebSocket-Protocol': `${RELAY_SUBPROTOCOL}, ticket.${ticket}` })
         }
       });
       // Not closing back leaves the replaced socket closing on the relay's side.
@@ -607,7 +607,7 @@ describe('daily frame cap', () => {
           Upgrade: 'websocket',
           ...(role === 'desktop'
             ? { Authorization: `Bearer ${ticket}` }
-            : { Origin: 'https://phone.example.test', 'Sec-WebSocket-Protocol': `${RELAY_SUBPROTOCOL}, ticket.${ticket}` })
+            : { 'Sec-WebSocket-Protocol': `${RELAY_SUBPROTOCOL}, ticket.${ticket}` })
         }
       });
       held.push(res);
@@ -651,11 +651,10 @@ describe('daily frame cap', () => {
       const wait = await expectRefusal((await connect(role)).res, 429, 'route_frame_limit');
       expect(wait).toBe(Math.ceil((NOON + 12 * HOUR - Date.now()) / 1000));
     }
-    const ticket = await mint('phone', renewalToken, { Origin: 'https://phone.example.test' });
-    expect(ticket.headers.get('Access-Control-Allow-Origin')).toBe('https://phone.example.test');
+    const ticket = await mint('phone', renewalToken);
     await expectRefusal(ticket, 429, 'route_frame_limit');
     // Only somebody with the phone's token learns of it.
-    expect((await mint('phone', 'x'.repeat(43), { Origin: 'https://phone.example.test' })).status).toBe(401);
+    expect((await mint('phone', 'x'.repeat(43))).status).toBe(401);
   });
 
   it('opens again the next day', async () => {
