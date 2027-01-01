@@ -85,10 +85,27 @@ export function modeOf(k: PhoneKeySet): PhoneMode;
 
 ## Execution record
 
+Items 1 to 6 are done. Item 7, the fresh reviewer, is still to come, so the step stays `in progress`.
+
 | Check | Run ID | Result |
 |---|---|---|
+| `test/phone-hostile-relay.test.cjs`, before the fix of 4001 | 3671 | 6 of 72 fail: 5 for 4001, and one because the test desktop didn't answer a quiet phone (fixed in the helper) |
+| The same, after it | 3713 | 72 pass |
+| `npm run typecheck` | 3707 | pass |
+| `cd mobile && npm run typecheck` | 3711 | pass |
+| `npm run test:focused` | 3706 | pass, 3496 tests |
+| Seven faults put into the code on purpose, one at a time | 3679, 3683, 3685, 3689, 3695, 3698, 3701 | each fails at least one test |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
 
 **Deviations and hand-off:**
+
+- The relay is `test/phone-hostile.cjs`, on the ends in `test/phone-parts.cjs`. It doesn't start from `standin.mjs`, which has real sockets and a real clock. `phone()` there now takes `clock`, `fetch` and `onSocket`.
+- **4001** alone shows "Open somewhere else" and tries again after 60 seconds. Coming back to the front still connects at once, as before; the network coming back doesn't.
+- **The desktop never says `bye: replaced` in ordinary use.** The newer connection closes the older one when it opens, before it signs in. So two apps with one pairing take turns, once a minute, without end. The test sends that `bye` by hand.
+- **A stolen record** shows nothing of the office and never gets in, but it keeps the real phone out: 60 seconds for one try, 157 for five tries 14 seconds apart, and in ten minutes 10 tries leave the phone 10 seconds. Removing the phone and pairing again cures it.
+  - The failed sign-ins matter little: one connection is enough, because the relay lets the newest one take the place of the one before. Not counting them would leave the 60 seconds.
+  - Proposal, not built: the desktop tells the owner when a sign-in on a phone's channel passes the handshake and fails the signature, and advises removing that phone and pairing it again.
+- **4004 from the relay** stops the desktop until its owner asks it to connect again. It costs service only, and no phone is forgotten. Not changed.
+- A last pairing message that is lost leaves a phone in the desktop's list that never connects. Its owner can remove it. Not changed.
