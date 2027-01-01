@@ -2,7 +2,7 @@
 // STOPPED: it doesn't run, not even with --dry-run or --start-only. Its phone still pairs with the messages that
 // were deleted with the local phone server. It must be converted to the relay before it can test approvals, and
 // that waits for the native phone apps, which will change pairing and approvals. It also needs a build with
-// REMOTE_APPROVALS on (src/main/phone/remoteApprovals.ts). What follows describes it as it was.
+// REMOTE_INSTRUCTIONS and REMOTE_APPROVALS on (src/main/phone). What follows describes it as it was.
 //
 // The live approval check of phone-15 (PAID): the real app from out/, Claude Code and Codex on this computer's
 // logins with their cheapest models, and a small client as the phone, on loopback only. The office and the two

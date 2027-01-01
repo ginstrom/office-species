@@ -84,19 +84,19 @@ function memoryStorage() {
       };
     },
     async save(next) { pairing = structuredClone(next); view = null; open = null; },
-    async keep(deviceId, nextView) {
-      if (pairing?.deviceId === deviceId) view = structuredClone(nextView);
+    async keep(pairingId, nextView) {
+      if (pairing?.pairingId === pairingId) view = structuredClone(nextView);
     },
-    async spendTicket(deviceId) {
-      if (pairing?.deviceId !== deviceId) return;
+    async spendTicket(pairingId) {
+      if (pairing?.pairingId !== pairingId) return;
       delete pairing.channelTicket;
       delete pairing.channelTicketExpiresAt;
     },
-    async keepOpen(deviceId, nextOpen) {
-      if (pairing?.deviceId === deviceId) open = structuredClone(nextOpen);
+    async keepOpen(pairingId, nextOpen) {
+      if (pairing?.pairingId === pairingId) open = structuredClone(nextOpen);
     },
-    async forget(deviceId) {
-      if (deviceId !== undefined && pairing && pairing.deviceId !== deviceId) return false;
+    async forget(pairingId) {
+      if (pairingId !== undefined && pairing && pairing.pairingId !== pairingId) return false;
       pairing = null; view = null; open = null;
       return true;
     },
@@ -105,7 +105,7 @@ function memoryStorage() {
   };
 }
 
-function createPhoneHarness(t, relayOrigin, { origin = PWA_ORIGIN, defaultLang = 'en' } = {}) {
+function createPhoneHarness(t, relayOrigin, { origin = PWA_ORIGIN, defaultLang = 'en', forge = (bytes) => bytes } = {}) {
   const sockets = [];
   const trackedFetch = async (url, init = {}) => {
     const headers = new Headers(init.headers ?? {});
@@ -119,7 +119,7 @@ function createPhoneHarness(t, relayOrigin, { origin = PWA_ORIGIN, defaultLang =
       get protocol() { return ws.protocol; },
       send(data) {
         if (ws.readyState === WebSocket.OPEN) {
-          ws.send(data, { binary: typeof data !== 'string' });
+          ws.send(typeof data === 'string' ? data : forge(data), { binary: typeof data !== 'string' });
         }
       },
       close(code, reason) {
@@ -214,6 +214,7 @@ function setup(t, over = {}) {
     windows: () => env.windows,
     visible: (w) => w.visible !== false,
     floor: false,
+    remoteInstructions: true,
     pingIntervalMs: 0,
     now: () => env.time,
     log: (line) => env.lines.push(line),
@@ -232,7 +233,7 @@ function setup(t, over = {}) {
     return fn({ sender: window }, arg);
   };
   env.state = (window) => env.call('phone:state', undefined, window);
-  env.store = () => createDeviceStore({ dir, cipher: env.host.cipher, log: () => {} });
+  env.store = () => createDeviceStore({ dir, cipher: env.host.cipher, log: () => {}, remoteInstructions: true });
   return env;
 }
 
@@ -245,6 +246,17 @@ async function enabledEnv(t, over = {}) {
   await until('relay connected', async () => (await env.state()).relayStatus === 'connected');
   return { env, relay };
 }
+
+test('native-10: Settings hears that a phone with an old app tried to connect', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const { state } = await env.call('phone:newCode');
+  assert.equal(state.oldApp, undefined);
+  // "OS", then the version it speaks and the lowest and highest it can.
+  const old = createPhoneHarness(t, relay.relayOrigin, { forge: (bytes) => Uint8Array.from([0x4f, 0x53, 1, 1, 1, ...bytes.slice(5)]) });
+  await old.conn.start({ invitation: scan(state.pairing.url) });
+  old.conn.confirmConnect();
+  await until('the old app is noticed', async () => (await env.state()).oldApp === true);
+});
 
 test('off by default: no folder, nothing asks the keychain, relayStatus is off', async (t) => {
   let asked = 0;

@@ -254,7 +254,7 @@ async function main() {
 
     /** A run of the app: it has a run ID of its own, and reads the phones and the registration again. */
     function newRun() {
-      const phones = createDeviceStore({ dir: phoneDir, cipher: () => createKeyCipher(key), log, remoteApprovals: true });
+      const phones = createDeviceStore({ dir: phoneDir, cipher: () => createKeyCipher(key), log, remoteInstructions: true, remoteApprovals: true });
       const madeRun = crypto.randomBytes(16).toString('base64url');
       const made = createSessions({
         store: phones, office: () => officeId, run: madeRun, lang: () => o.lang, log,
@@ -278,7 +278,7 @@ async function main() {
       // A new run of the gate on the same file, as after the app starts again.
       gate?.close();
       const taken = createCommandGate({
-        file: path.join(phoneDir, 'commands.jsonl'), log, remoteApprovals: true, officeId: () => officeId,
+        file: path.join(phoneDir, 'commands.jsonl'), log, remoteInstructions: true, remoteApprovals: true, officeId: () => officeId,
         office: { ...office.act(), canStop: (engine) => office.view.features()[engine]?.stop.state === 'available' },
         phone: (id) => phones.get(id),
         send: (device, m) => made.list().find((s) => s.device === device)?.send(m),
