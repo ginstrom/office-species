@@ -12,7 +12,7 @@ const { randomBytes } = require('node:crypto');
 const { setTimeout: wait } = require('node:timers/promises');
 const { WebSocket, WebSocketServer } = require('ws');
 const loadTs = require('./load-ts.cjs');
-const { softwareKeys } = require('./phone-keys.cjs');
+const { signIn, softwareKeys } = require('./phone-keys.cjs');
 /** The secure chip of every phone here: keys go by pairing, so they never meet. */
 const HARDWARE = softwareKeys();
 const { scan } = require('./phone-pairing.cjs');
@@ -1711,12 +1711,9 @@ test('a message of 64 KB + 1 that is fine but for its size drops the channel bef
     const msg = open(bytes);
     if (!msg) return;
     if (msg.t === 'hello') {
-      const signed = loadTs('src/shared/phone/protocol.ts').signedText({
-        office: msg.office, run: msg.run, nonce: msg.nonce, device: saved.deviceId
-      });
-      const proof = noise.computeHandshakeProof(session.handshakeHash, signed);
+      const sig = signIn(HARDWARE.made.get(saved.pairingId).identity, session.handshakeHash, { ...msg, device: saved.deviceId });
       for (const frame of sealed(session, {
-        t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: saved.deviceId, sig: relayProto.encodeBase64Url(proof)
+        t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: saved.deviceId, sig
       })) ws.send(frame, { binary: true });
     } else if (msg.t === 'welcome') {
       welcomed = true;
@@ -1793,12 +1790,9 @@ test('inner deviceId spoofing across valid KK channels is rejected by sessions.t
     if (!msg) return;
     if (msg.t === 'hello') {
       // Spoof Phone B's deviceId on Phone A's Noise KK channel
-      const signed = loadTs('src/shared/phone/protocol.ts').signedText({
-        office: msg.office, run: msg.run, nonce: msg.nonce, device: savedB.deviceId
-      });
-      const proof = noise.computeHandshakeProof(session.handshakeHash, signed);
+      const sig = signIn(HARDWARE.made.get(savedB.pairingId).identity, session.handshakeHash, { ...msg, device: savedB.deviceId });
       for (const frame of sealed(session, {
-        t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: savedB.deviceId, sig: relayProto.encodeBase64Url(proof)
+        t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: savedB.deviceId, sig
       })) ws.send(frame, { binary: true });
     } else if (msg.t === 'no' && msg.why === 'auth') {
       refusedAuth = true;
@@ -1871,11 +1865,8 @@ test('relay mode rejects inner auth missing or downgraded protocol version with 
       const msg = open(bytes);
       if (!msg) return;
       if (msg.t === 'hello') {
-        const signed = loadTs('src/shared/phone/protocol.ts').signedText({
-          office: msg.office, run: msg.run, nonce: msg.nonce, device: saved.deviceId
-        });
-        const proof = noise.computeHandshakeProof(session.handshakeHash, signed);
-        for (const frame of sealed(session, badAuth(saved.deviceId, relayProto.encodeBase64Url(proof)))) ws.send(frame, { binary: true });
+        const sig = signIn(HARDWARE.made.get(saved.pairingId).identity, session.handshakeHash, { ...msg, device: saved.deviceId });
+        for (const frame of sealed(session, badAuth(saved.deviceId, sig))) ws.send(frame, { binary: true });
       } else if (msg.t === 'bye' && msg.why === 'version') {
         gotByeVersion = true;
       }

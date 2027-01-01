@@ -401,9 +401,11 @@ test('a need finds its own agent\'s question', () => {
 // ── Storage ──────────────────────────────────────────────────────────────────
 
 const fakeIndexedDB = require('./fake-indexeddb.cjs');
+const { pairingKeys, softwareKeys } = require('./phone-keys.cjs');
 
 const samplePairing = (deviceId = 'd1') => ({
   schemaVersion: 2,
+  ...pairingKeys(softwareKeys()).saved,
   routeId: 'route_12345678',
   desktopPublicKey: 'A'.repeat(43),
   deviceId,

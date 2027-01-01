@@ -12,7 +12,6 @@ import {
 import { PHONE_LIMITS } from '../phone/limits';
 import {
   createPairingHandshake,
-  computeHandshakeProof,
   createSessionHandshake,
   generateStaticKeyPair,
   readyNoise,
@@ -1098,6 +1097,26 @@ export class PhoneConnection {
 
   // ── Inner Office Protocol (`X5`) ───────────────────────────────────────────
 
+  /**
+   * Shows the desktop that this is the phone it paired with, and no copy of what that phone saved.
+   * Not awaited by the inbox: signing can take seconds, and the connection can end meanwhile.
+   */
+  private async signIn(hello: Extract<FromOffice, { t: 'hello' }>, version: number): Promise<void> {
+    const mine = this.generation;
+    const { pairingId, deviceId } = this.saved!.pairing;
+    const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: deviceId });
+    let sig: Uint8Array;
+    try {
+      sig = await this.deps.keys.signIdentity(pairingId, statement('identity', this.session!.handshakeHash, text));
+    } catch {
+      // The chip may be willing later, so the pairing stays.
+      if (mine === this.generation) this.refused();
+      return;
+    }
+    if (mine !== this.generation) return;
+    this.say({ t: 'auth', v: version, minV: MIN_PHONE_PROTOCOL, device: deviceId, sig: encodeBase64Url(sig) });
+  }
+
   private async receive(m: FromOffice): Promise<boolean> {
     switch (m.t) {
       case 'hello': {
@@ -1108,16 +1127,7 @@ export class PhoneConnection {
         }
         this.negotiatedVersion = negotiated;
         this.set({ lang: m.lang });
-        const pairing = this.saved!.pairing;
-        const text = signedText({ office: m.office, run: m.run, nonce: m.nonce, device: pairing.deviceId });
-        const proof = computeHandshakeProof(this.session!.handshakeHash, text);
-        this.say({
-          t: 'auth',
-          v: negotiated,
-          minV: MIN_PHONE_PROTOCOL,
-          device: pairing.deviceId,
-          sig: encodeBase64Url(proof)
-        });
+        void this.signIn(m, negotiated);
         return false;
       }
       case 'welcome': {

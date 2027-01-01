@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
-const { softwareKeys } = require('./phone-keys.cjs');
+const { pairingKeys, softwareKeys } = require('./phone-keys.cjs');
 /** The secure chip of every phone here: keys go by pairing, so they never meet. */
 const HARDWARE = softwareKeys();
 const { ORIGIN, RELAY, START, answer, b64u, desktop, memoryStorage, settled } = require('./phone-parts.cjs');
@@ -27,7 +27,8 @@ async function bothEnds(t) {
   const outbox = { check() {}, opened: () => ({}) };
   d.sessions.onMessage((s, m) => takeAlertMessage({ store: d.store, outbox, log() {} }, s, m));
   const keys = noise.generateStaticKeyPair();
-  const { id, channelId } = pairPhone(d.store, 'Phone', { publicKey: b64u(keys.publicKey) });
+  const { saved, keys: pinned } = pairingKeys(HARDWARE);
+  const { id, channelId } = pairPhone(d.store, 'Phone', { publicKey: b64u(keys.publicKey), keys: pinned });
   const { routeId, desktopPublicKey } = d.store.keys().relay;
 
   let began = d.clock.now();
@@ -54,7 +55,7 @@ async function bothEnds(t) {
     fetch: async () => answer({ ticket: 'ticket_test_02', expiresAt: START + 3_600_000 }),
     clock: d.clock,
     storage: memoryStorage({
-      schemaVersion: 2, routeId, desktopPublicKey, deviceId: id, channelId, devicePublicKey: b64u(keys.publicKey),
+      schemaVersion: 2, ...saved, routeId, desktopPublicKey, deviceId: id, channelId, devicePublicKey: b64u(keys.publicKey),
       deviceSecretKey: b64u(keys.secretKey), renewalToken: 'renewal_token_01', pairedAt: START, relayOrigin: RELAY, name: 'Office'
     }),
     relayOrigin: RELAY, kind: 'android', defaultLang: 'en', random: () => 0.5, isOnline: () => true

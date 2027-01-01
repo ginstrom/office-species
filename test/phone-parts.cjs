@@ -10,7 +10,7 @@ const { EventEmitter } = require('node:events');
 const { randomBytes } = require('node:crypto');
 const { setImmediate: turn, setTimeout: wait } = require('node:timers/promises');
 const loadTs = require('./load-ts.cjs');
-const { softwareKeys } = require('./phone-keys.cjs');
+const { pairingKeys, signIn: signedIn, softwareKeys } = require('./phone-keys.cjs');
 /** The secure chip of every phone here: keys go by pairing, so they never meet. */
 const { statement, keysText } = loadTs('src/shared/phone/phoneKeys.ts');
 const HARDWARE = softwareKeys();
@@ -25,7 +25,7 @@ const {
   OPENING_BYTES, createJoiner, ownVersions, readOpening, repeatVersions, splitMessage, versionsRepeated, writeOpening
 } = loadTs('src/shared/phone/channel.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
-const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL, signedText } = loadTs('src/shared/phone/protocol.ts');
+const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL } = loadTs('src/shared/phone/protocol.ts');
 const noise = loadTs('src/shared/phone/noise.ts');
 const relayProto = loadTs('src/shared/phone/relayProtocol.ts');
 
@@ -240,9 +240,12 @@ async function desktop(t) {
   /** A phone that was let in. `connect` gives it a new connection, signed in as far as `auth`. */
   d.phone = (name) => {
     const keys = noise.generateStaticKeyPair();
-    const { id, channelId } = pairPhone(d.store, name, { publicKey: b64u(keys.publicKey) });
+    const { keys: pinned, identity } = pairingKeys(HARDWARE);
+    const { id, channelId } = pairPhone(d.store, name, { publicKey: b64u(keys.publicKey), keys: pinned });
     return {
       id,
+      /** The private half of its identity key. */
+      identity,
       /**
        * With `forge`, which is what the relay makes of the handshake message, it goes no further than that.
        * `first` is what it says in that message, encrypted.
@@ -276,9 +279,8 @@ async function desktop(t) {
           kinds: () => frames().map((f) => f.kind),
           closed: () => frames().some((f) => f.kind === 'close')
         };
-        const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: id });
         c.auth = {
-          t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: id, sig: b64u(noise.computeHandshakeProof(session.handshakeHash, text))
+          t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: id, sig: signedIn(identity, session.handshakeHash, { ...hello, device: id })
         };
         if (signIn) {
           c.say(c.auth);
@@ -305,7 +307,7 @@ async function phone(t, { paired = true, protocolVersion } = {}) {
   const phoneKeys = noise.generateStaticKeyPair();
   const routeId = 'route_test_01';
   const storage = memoryStorage(paired ? {
-    schemaVersion: 2, ...(protocolVersion ? { protocolVersion } : {}), routeId, desktopPublicKey: b64u(desktopKeys.publicKey), deviceId: 'device-1', channelId: 'channel_test_01',
+    schemaVersion: 2, ...pairingKeys(HARDWARE).saved, ...(protocolVersion ? { protocolVersion } : {}), routeId, desktopPublicKey: b64u(desktopKeys.publicKey), deviceId: 'device-1', channelId: 'channel_test_01',
     devicePublicKey: b64u(phoneKeys.publicKey), deviceSecretKey: b64u(phoneKeys.secretKey),
     renewalToken: 'renewal_token_01', pairedAt: START, relayOrigin: RELAY, name: 'Office'
   } : null);

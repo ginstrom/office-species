@@ -10,7 +10,7 @@ const { setTimeout: wait } = require('node:timers/promises');
 const WebSocket = require('ws');
 const QRCode = require('qrcode');
 const loadTs = require('./load-ts.cjs');
-const { softwareKeys } = require('./phone-keys.cjs');
+const { pairingKeys, softwareKeys } = require('./phone-keys.cjs');
 /** The secure chip of every phone here: keys go by pairing, so they never meet. */
 const HARDWARE = softwareKeys();
 const { scan } = require('./phone-pairing.cjs');
@@ -1233,7 +1233,7 @@ test('the admission ticket from pairing is used once, across restarts and when s
   const b64u = (n) => Buffer.alloc(32, n).toString('base64url');
   const clock = { now: () => 1_000_000, setTimeout: () => 0, clearTimeout() {} };
   const pairing = {
-    schemaVersion: 2, routeId: 'route_test_1234', desktopPublicKey: b64u(9), deviceId: 'd1', channelId: 'ch-d1',
+    schemaVersion: 2, ...pairingKeys(HARDWARE).saved, routeId: 'route_test_1234', desktopPublicKey: b64u(9), deviceId: 'd1', channelId: 'ch-d1',
     devicePublicKey: b64u(8), deviceSecretKey: b64u(7), renewalToken: 'renewal-token-1', pairedAt: 1,
     channelTicket: 'cached-ticket', channelTicketExpiresAt: 1_060_000
   };

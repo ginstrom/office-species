@@ -13,7 +13,6 @@ import { x25519 } from '@noble/curves/ed25519.js';
 import { blake2b } from '@noble/hashes/blake2.js';
 import { randomBytes } from '@noble/hashes/utils.js';
 import { Handshake, type AEAD, type Algorithms, type CipherState, type DHKeyPair, type Hash, type Nonce, type TransportState } from 'salty-crypto';
-import { decodeBase64UrlExact } from './relayProtocol';
 
 export type NoisePattern = 'IKpsk1' | 'IKpsk2' | 'IK' | 'KK';
 export type NoiseRole = 'phone' | 'desktop';
@@ -179,23 +178,6 @@ export function encodePrologue(params: {
   out[off++] = channelBytes.byteLength;
   out.set(channelBytes, off);
   return out;
-}
-
-/** Compute the 64-byte keyed BLAKE2b-512 auth proof bound to the Noise handshake hash. */
-export function computeHandshakeProof(handshakeHash: Uint8Array, text: string): Uint8Array {
-  assertLen(handshakeHash, HASHLEN, 'handshakeHash');
-  return blake2b(encoder.encode(text), { key: handshakeHash, dkLen: HASHLEN });
-}
-
-/** Verify a base64url-encoded 64-byte BLAKE2b-512 auth proof bound to the Noise handshake hash. */
-export function verifyHandshakeProof(handshakeHash: Uint8Array, text: string, sigB64u: string): boolean {
-  if (!(handshakeHash instanceof Uint8Array) || handshakeHash.byteLength !== HASHLEN) return false;
-  const sig = decodeBase64UrlExact(sigB64u, HASHLEN);
-  if (!sig) return false;
-  const expected = computeHandshakeProof(handshakeHash, text);
-  let diff = 0;
-  for (let i = 0; i < HASHLEN; i++) diff |= expected[i] ^ sig[i];
-  return diff === 0;
 }
 
 /** Derive a uniform numeric verification code from the authenticated 64-byte handshake hash. */

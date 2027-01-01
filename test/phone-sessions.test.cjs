@@ -9,15 +9,13 @@ const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 const loadTs = require('./load-ts.cjs');
 const { pairPhone } = require('./phone-pairing.cjs');
+const { newKey, pairingKeys, signIn, softwareKeys } = require('./phone-keys.cjs');
 
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
-const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL, signedText, readFromOffice } = loadTs('src/shared/phone/protocol.ts');
-const { computeHandshakeProof, readyNoise } = loadTs('src/shared/phone/noise.ts');
+const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL, readFromOffice } = loadTs('src/shared/phone/protocol.ts');
 const { createSessions } = loadTs('src/main/phone/sessions.ts');
-
-test.before(() => readyNoise());
 
 const ORIGIN = 'https://phone.example';
 const snapshot = () => ({
@@ -36,16 +34,15 @@ function makeStore(t, env) {
 
 /** A phone already let in. */
 const pairDirect = (store, phone) => {
-  const { id, publicKey } = pairPhone(store, 'Phone', phone);
-  return { id, publicKey };
+  const { keys, identity } = pairingKeys(softwareKeys());
+  const { id, publicKey } = pairPhone(store, 'Phone', { ...phone, keys });
+  return { id, publicKey, identity };
 };
 
-/** What a phone answers on its connection: a proof bound to that connection's handshake. */
+/** What a phone answers on its connection: its identity key's signature, bound to that connection's handshake. */
 const authFor = (who, { hello, handshakeHash }, over = {}) => ({
   t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: who.id,
-  sig: Buffer.from(computeHandshakeProof(handshakeHash, signedText({
-    office: hello.office, run: hello.run, nonce: hello.nonce, device: who.id, ...over
-  }))).toString('base64url')
+  sig: signIn(who.identity ?? newKey(), handshakeHash, { ...hello, device: who.id, ...over })
 });
 
 // ── The session's rules ──────────────────────────────────────────────────────
