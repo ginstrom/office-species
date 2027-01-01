@@ -140,9 +140,14 @@ interface PhoneState { /* as now, and */ remoteInstructions?: true; oldApp?: tru
 | Each part of item 5 removed in turn (`phone-devices`, `phone-commands`, `phone-wiring`) | 3512-3514, 3516-3519, 3521 | a test fails each time |
 | `signedBy` always true, then always false, in the built app | 3537, 3544 | the demo phone fails each time |
 | All desktop tests, on 72d0924 | 3565 | 3384 pass, none fails, 7 skipped |
+| Review round 1, on 5215f72: all desktop tests | 3645 | 3407 pass, none fails, 7 skipped |
+| The same on 6f81fdc, on a machine with a load of up to 270 | 3630, 3635 | 1 and 2 failures and a time-out: a race in a new test (fixed, 3640), and `phone-app-screens` and `phone-app-approval`, which pass alone (3643, 3644) |
+| Types, build, web page build, phone app types, the demo phone, on 6f81fdc | 3620, 3622, 3628, 3629, 3631 | pass |
+| Each fix of round 1 removed in turn | 3595-3603, 3605-3609, 3612, 3613, 3615, 3616, 3641, 3642 | a test fails each time. 3604 found none for an opening that can't be read, so one was added (3616) |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
+| 1 | A used-up code stays on the screen; a code scanned before the first read is done; useless credentials are saved; a save wipes the question about the next code; `tag` in X4 | All five | None |
 
 **Deviations and hand-off:**
 
@@ -185,5 +190,12 @@ Part 5 is done: item 5, and a demo phone without the web page. Nothing of the st
 - Gone because this build takes no instructions: each command from the phone, answering the bear's question, and "go on" after a crash. Phase 4 should bring them back here. The crash itself stays, and the phone connects again after it.
 - A phone whose signature is refused shows `desktop-unavailable`, the same as when the computer is away, and tries again.
 - The storages in `phone-wiring`, `phone-relay-client`, `phone-commands` and `phone-fixture` tests still went by the device ID, so 13 tests of the first two failed (3501; the two tried on 9c2d000 failed there as well). They go by `pairingId` now.
+
+Review round 1:
+
+- `pairingFailed.codeUsed` says that the code was used up and no phone was shown for it. It goes off the screen then. That is also so for a handshake that fails on a wrong secret or can't be read, because those use the code up too. A connection that ends before it used the code changes nothing, and neither does the person asking for a new code, closing it or turning phone access off.
+- If the old code is lost while the relay is still being asked for a new one, the new code is shown with `codeUsed` still set.
+- A code scanned before the storage has been read fails with `storage`, as when it can't be read. It has to be scanned again.
+- `readPaired` in `protocol.ts` checks the credentials. `deviceId` and `deviceName` have to be there now: the phone no longer makes do with the channel's ID or `name`. Bad ones end the attempt with `lost`.
 
 Deviations: the store and pairing are one commit, because `beginCandidate` needs the keys. The phone shows the digits once its keys are signed and sent, since no message says that the desktop has checked them; the desktop shows them only after the check. A chip that can't make keys gives the failure `storage`, and one that won't sign gives `lost`: native-13 may want its own text. The desktop also refuses an authorization key that is no point on P-256. A phone on file without valid keys is dropped, and the relay is owed its channel.
