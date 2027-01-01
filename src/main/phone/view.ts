@@ -288,6 +288,16 @@ function toFit(whole: PhoneSnapshot): Shown {
   return { snapshot: { ...whole, office, needs, questions, jobs }, next, text, tooLarge: size > VIEW_BYTES };
 }
 
+/** The longest name or ID that goes to a phone. Agents write some of them, and one without end would leave no room for the office. */
+const NAME_MAX = 200;
+const nameOf = (text: string): string => {
+  const safe = clean(text);
+  return safe.length > NAME_MAX ? `${safe.slice(0, NAME_MAX - 1).replace(/[\uD800-\uDBFF]$/, '')}…` : safe;
+};
+/** Whichever of these names are there. */
+const named = <K extends string>(from: Partial<Record<K, string>>, ...keys: K[]): Partial<Record<K, string>> =>
+  Object.fromEntries(keys.flatMap((k) => (from[k] ? [[k, nameOf(from[k])]] : []))) as Partial<Record<K, string>>;
+
 /** Whichever of these fields are there, the text ones without secrets. */
 const said = <K extends string>(from: Partial<Record<K, string>>, ...keys: K[]): Partial<Record<K, string>> =>
   Object.fromEntries(keys.flatMap((k) => (from[k] ? [[k, clean(from[k])]] : []))) as Partial<Record<K, string>>;
@@ -300,7 +310,7 @@ function phoneLink(link: unknown): string | undefined {
 
 const phoneEvent = (e: JobEvent): JobEvent => ({
   seq: e.seq, at: e.at, job: e.job, kind: e.kind,
-  ...said(e, 'piece', 'agent', 'from'),
+  ...named(e, 'piece', 'agent', 'from'),
   ...(e.attempt !== undefined ? { attempt: e.attempt } : {})
 });
 
@@ -308,7 +318,7 @@ function phoneJob(job: Job): PhoneJob {
   const link = phoneLink(job.link);
   return {
     id: job.id,
-    title: clean(job.title),
+    title: nameOf(job.title),
     state: job.state,
     stage: stageOf(job),
     openedAt: job.openedAt,
@@ -316,14 +326,14 @@ function phoneJob(job: Job): PhoneJob {
     ...said(job, 'result'),
     ...(link ? { link } : {}),
     ...(job.joined ? { joined: job.joined } : {}),
-    ...said(job, 'by'),
-    ...(job.names ? { names: Object.fromEntries(Object.entries(job.names).map(([id, name]) => [clean(id), clean(name)])) } : {}),
+    ...named(job, 'by'),
+    ...(job.names ? { names: Object.fromEntries(Object.entries(job.names).map(([id, name]) => [nameOf(id), nameOf(name)])) } : {}),
     ...(job.stopped?.length
-      ? { stopped: { agents: job.stopped.map((a) => clean(a)), seq: job.events.filter((e) => e.kind === 'stopped').at(-1)?.seq ?? 0 } } : {}),
+      ? { stopped: { agents: job.stopped.map(nameOf), seq: job.events.filter((e) => e.kind === 'stopped').at(-1)?.seq ?? 0 } } : {}),
     // Kept short and cleared of secrets when it was saved, and its lines matter.
     ...(job.asks ? { asks: { at: job.asks.at, ...(job.asks.text ? { text: job.asks.text } : {}) } } : {}),
     pieces: job.pieces.map((p) => ({
-      id: p.id, title: clean(p.title), ...said(p, 'owner'), state: p.state, attempt: p.attempt,
+      id: p.id, title: nameOf(p.title), ...named(p, 'owner'), state: p.state, attempt: p.attempt,
       ...(p.question ? { question: true } : {})
     })),
     events: job.events.map(phoneEvent)
@@ -332,7 +342,7 @@ function phoneJob(job: Job): PhoneJob {
 
 /** Field by field, like everything else: a need gains nothing on its way to a phone. */
 const phoneNeed = (n: Need, refFor: ReturnType<typeof phoneQuestions>['refFor']): Need => ({
-  id: n.id, kind: n.kind, ...said(n, 'agent', 'job'), since: n.since,
+  id: n.id, kind: n.kind, ...named(n, 'agent', 'job'), since: n.since,
   ...(n.approval ? { approval: n.approval } : {}),
   ...(n.question ? { question: refFor(n.question.taskId, n.question.ref) } : {}),
   ...(n.why ? { why: n.why } : {}),
@@ -351,7 +361,7 @@ function phoneApprovals(held: readonly HeldRequest[]): PhoneApproval[] {
   const count = new Map<string, number>();
   for (const h of held) count.set(alike(h), (count.get(alike(h)) ?? 0) + 1);
   return held.map((h) => ({
-    id: h.id, agent: h.agent, ...(h.helper ? { helper: clean(h.helper) } : {}), engine: h.engine, tool: h.tool, at: h.at, until: h.until,
+    id: h.id, agent: h.agent, ...(h.helper ? { helper: nameOf(h.helper) } : {}), engine: h.engine, tool: h.tool, at: h.at, until: h.until,
     ...(count.get(alike(h))! > 1 ? { same: count.get(alike(h)) } : {}),
     // Shown whole or not at all, so nothing is taken out of it, nor out of the tool's name (core/approvals.ts barred).
     action: { digest: h.digest, cwd: h.cwd, input: h.input ?? null, ...(h.reason ? { reason: h.reason } : {}) }
@@ -388,7 +398,7 @@ export function createOfficeView(deps: OfficeViewDeps): OfficeView {
       state,
       bear: id === godId || !!a.isGod,
       start: run ? startOf(run.id, run.startedAt) : null,
-      ...(work ? { work: clean(work) } : {})
+      ...(work ? { work: nameOf(work) } : {})
     };
   }
 
