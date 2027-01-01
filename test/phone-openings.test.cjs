@@ -315,5 +315,45 @@ test('a first message whose versions make no sense still ends the connection', a
     assert.throws(() => a.connect({ first }));
     assert.deepEqual(d.sent.slice(c).map((f) => f.kind), ['close']);
   }
+  assert.equal(d.client.oldPhoneTried(), false);
   a.connect({ first: speaking(PHONE) });
+});
+
+// ── 6. The desktop remembers that an old phone tried ─────────────────────────
+
+const TRIED = {
+  'an opening with a lower highest version': [{ forge: stating(1, 1, 1) }, true],
+  'an opening with a higher lowest version': [{ forge: stating(3, 3, 3) }, false],
+  'an opening with another use, but the same versions': [{ forge: stating(3, 2, 2) }, false],
+  'an opening with its lowest version above its highest': [{ forge: stating(1, 2, 1) }, false]
+};
+
+for (const [what, [how, old]] of Object.entries(TRIED)) {
+  for (const where of ['session', 'pairing']) {
+    test(`${where}, ${what}: the desktop remembers ${old ? 'an old phone' : 'nothing'}`, async (t) => {
+      const d = await desktop(t);
+      const a = d.phone('Phone A');
+      assert.equal(d.client.oldPhoneTried(), false);
+      const told = [];
+      d.client.onStatus((status) => told.push(status));
+      d.client.onPairing(() => told.push('pairing'));
+      const before = structuredClone([d.store.list(), d.store.keys()]);
+      if (where === 'session') a.connect(how);
+      else await d.pairs(how);
+      assert.equal(d.client.oldPhoneTried(), old);
+      if (where === 'session') assert.deepEqual([told, [d.store.list(), d.store.keys()]], [[], before], 'nothing else comes of it');
+      a.connect();
+      assert.equal(d.client.status(), 'connected');
+    });
+  }
+}
+
+test('the desktop remembers an older phone that got as far as the handshake, and not a newer one', async (t) => {
+  const d = await desktop(t);
+  const a = d.phone('Phone A');
+  a.connect({ first: speaking(PHONE) });
+  a.connect({ signIn: false, first: speaking(OTHER_PHONES.newer) });
+  assert.equal(d.client.oldPhoneTried(), false);
+  a.connect({ signIn: false, first: speaking(OTHER_PHONES.older) });
+  assert.equal(d.client.oldPhoneTried(), true);
 });

@@ -10,7 +10,7 @@
  */
 import WebSocket from 'ws';
 import {
-  canSpeak, createJoiner, ownVersions, readOpening, repeatVersions, splitMessage, writeOpening, type Joiner
+  canSpeak, createJoiner, ownVersions, readOpening, repeatVersions, splitMessage, writeOpening, type Joiner, type VersionStatement
 } from '../../shared/phone/channel';
 import { PHONE_LIMITS } from '../../shared/phone/limits';
 import {
@@ -22,6 +22,7 @@ import {
   type NoiseKeyPair,
   type NoiseSession
 } from '../../shared/phone/noise';
+import { olderEnd, SUPPORTED_PHONE_PROTOCOL, type ProtocolRange } from '../../shared/phone/protocol';
 import {
   decodeBase64UrlExact,
   decodeRelayFrame,
@@ -102,6 +103,8 @@ export interface RelayClient {
   cancelInvitation(): void;
   revokeChannel(channelId: string): Promise<boolean>;
   status(): RelayStatus;
+  /** A phone with an old version tried to connect since the app started. Anyone with a ticket can make it so: only a text may depend on it. */
+  oldPhoneTried(): boolean;
   onStatus(cb: (status: RelayStatus) => void): () => void;
   onPairing(cb: () => void): () => void;
   /** A phone the person let in never got its credentials, and is gone again. `replaced`: the names of the phones that went for it. */
@@ -250,6 +253,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   const handshakeTimeoutMs = deps.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
 
   let currentStatus: RelayStatus = 'off';
+  /** In memory only. */
+  let oldPhone = false;
   let running = false;
   let generation = 0;
   let attempts = 0;
@@ -589,9 +594,16 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     closeConnection(PAIR_CHANNEL_ID, connection);
   }
 
-  /** Says what can be spoken here. The relay may have sent the opening itself, so nothing else comes of it: no invitation is used up. */
-  function refuseVersion(channelId: string, connection: number): void {
-    sendOuterFrame({ channelId, connection, kind: 'data', payload: writeOpening(ownVersions(RELAY_PROTOCOL_VERSION)) });
+  /** Of the phone itself nothing is kept. */
+  function noteOldPhone(theirs: ProtocolRange, ours: ProtocolRange): void {
+    if (olderEnd(theirs, ours) === 'theirs') oldPhone = true;
+  }
+
+  /** Says what can be spoken here. The relay may have sent the opening itself, so little else comes of it: no invitation is used up. */
+  function refuseVersion(channelId: string, connection: number, theirs: VersionStatement): void {
+    const ours = ownVersions(RELAY_PROTOCOL_VERSION);
+    noteOldPhone(theirs, ours);
+    sendOuterFrame({ channelId, connection, kind: 'data', payload: writeOpening(ours) });
   }
 
   function abortPhoneHandshake(state: PhoneChannelState, hs: NoiseHandshake): void {
@@ -779,7 +791,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
     const opening = readOpening(frame.payload);
     if (opening && !canSpeak(opening.versions.use)) {
-      refuseVersion(PAIR_CHANNEL_ID, connection);
+      refuseVersion(PAIR_CHANNEL_ID, connection, opening.versions);
       closePairState(true);
       return;
     }
@@ -942,7 +954,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
     const opening = readOpening(payload);
     if (opening && !canSpeak(opening.versions.use)) {
-      refuseVersion(state.channelId, state.connection);
+      refuseVersion(state.channelId, state.connection, opening.versions);
       closePhoneChannel(state, true, false);
       return;
     }
@@ -992,6 +1004,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         // `sessions` refuses it when it signs in, before it gets anything of the office.
         const { innerProtocol: max, minInnerProtocol: min = max } = hello;
         if (!isVersion(max) || !isVersion(min) || min > max) return abortPhoneHandshake(state, hs);
+        noteOldPhone({ min, max }, SUPPORTED_PHONE_PROTOCOL);
       }
     }
 
@@ -1347,6 +1360,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     revokeChannel,
 
     status: () => currentStatus,
+
+    oldPhoneTried: () => oldPhone,
 
     onStatus(cb) {
       statusListeners.add(cb);
