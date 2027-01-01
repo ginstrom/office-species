@@ -133,6 +133,7 @@ All seven items are built, and the release builds and device runs are done. CI o
 | Reviewer a, 1 | 1 blocking, 4 non-blocking | all 5 | none |
 | Reviewer b, 1 (storage) | 3 non-blocking, and one for native-10 | all 4 | none. Probe P3a wants `load` to give null after the list is lost; it gives the pairing, since that still works |
 | Reviewer, 2 | 1 blocking (this file), 2 non-blocking (storage) | all 3 | none |
+| Reviewer d, 1 (hardware keys), and finding 5 of native-10's reviewer | 4 non-blocking and 1 blocking (`save` ended the alerts too early) | all 5, and two findings of the device runs (error texts, local HTTP) | none |
 
 **Storage after review b** (checks on the head before this record):
 
@@ -190,9 +191,22 @@ iPhone 17 simulator, iOS 27.2. Android emulators: 15 (API 35) and 11 (API 30), p
 - On iOS the run also installs the app with the marker put there by hand: the old pairing and key are then found. So the simulator's Keychain does outlive the app, and the clearing is what removes them.
 - **Android 11**, decided: `isInsideSecureHardware` true gives `trusted-environment`, false `software`, never StrongBox. The emulator shows the false case only.
 - **Hermes:** neither system has `Intl.PluralRules`, so `intl-pluralrules` stays, and it works. `Intl.DateTimeFormat` has Japanese on both. With `dateStyle: 'full'` Android writes `1970/1/1木曜日` and iOS `1970年1月1日 木曜日`; named fields (`month: 'long'`, `day`, `weekday: 'short'`) give `1月1日(木)` on both.
-- **To decide: one log line has a pairing ID.** When the Keystore key is lost, `expo-secure-store` itself logs `Failed to decrypt the entry for os-pairing-<id>` to logcat, once, and deletes the entry. Its errors name the entry too, and `storage.ts` passes them on. The ID is random and that pairing is dead. Recommended: let `storage.ts` strip its errors as `hardwareKeys.ts` does, and accept the log line; the other way is entry names without the ID.
-- Found on the way: Expo's template sets `NSAllowsLocalNetworking` in the iOS `Info.plist`, so plain HTTP to local addresses is allowed there. The app makes no such connection.
+- **Accepted: one log line has a pairing ID.** When the Keystore key is lost, `expo-secure-store` itself logs `Failed to decrypt the entry for os-pairing-<id>` to logcat, once, and deletes the entry. The ID is random and that pairing is dead. Errors no longer name an entry: what leaves `storage.ts` says `storage: <code>` and has `code`, nothing else.
+- Found on the way: Expo's template sets `NSAllowsLocalNetworking` in the iOS `Info.plist`. `app.config.ts` now turns it off in both variants. prebuild can't tell debug from release, so a debug build on iOS can't load its JavaScript from Metro over HTTP; build it with the bundle inside.
 - **Only real phones can show (native-17):** keys in the Secure Enclave, the TEE or StrongBox, and so `limited` and `full`; the true case on Android 11; a phone with a passcode and real Face ID, with Cancel; a locked phone; a signed iPhone build; iCloud and Google backups and a move to a new phone.
+
+**After review d** (code head 93d4036, with native-10's 9c2d000 merged)
+
+| Check | Run ID | Result |
+|---|---|---|
+| `mobile`: `npm run typecheck`, `npm test` | #3539, #3541 | pass, 320 passed |
+| `mobile`: `check:package`, `check:licenses` | #3540, #3542 | pass |
+| Root typecheck | #3538 | pass |
+| The merge, before any fix | #3506, #3507 | 301 passed, types pass |
+| The failing tests before each fix | #3508 (`create`), #3511 (`removeHardwareKeys`), #3520 (alerts), #3524 (errors), #3527 (local HTTP) | fail as the findings say |
+| 15 changes that undo or weaken the five fixes, one at a time | #3531, #3536 | each fails a test. Two survived #3531 (ended alerts left in the entry), so the test got two lines; #3536 reruns those |
+| `expo prebuild` for iOS, staging and production, in a scratch copy | exit 0, in the copy's own runlog (#1) | both `Info.plist` files: `NSAllowsArbitraryLoads` and `NSAllowsLocalNetworking` false. Nothing in `node_modules` sets the second one later, apart from the template |
+| Release builds and device runs | none | not repeated: the runs above are of the code before these fixes |
 
 **Native code read** (new packages). "Searched" means for network, storage, Keychain, dynamic loading and device identifiers; it is not a reading of every line.
 
@@ -222,7 +236,7 @@ iPhone 17 simulator, iOS 27.2. Android emulators: 15 (API 35) and 11 (API 30), p
   - iOS can reject after it has made the key (when the public half can't be exported). So a failed `create` deletes too.
   - `sign` turns interaction off on iOS and refuses a key that needs a prompt on Android. It resolves with `success: false` and an `errorCode`, and doesn't reject.
   - Form: on both systems the public key is SPKI DER (iOS puts the header in front of the point itself) and the signature DER (`ecdsaSignatureMessageX962SHA256`), in base64 with padding.
-  - `deleteKeys` resolves when there is no key and looks again after deleting, on both.
+  - `deleteKeys` resolves when there is no key and looks again after deleting, if it saw the key first. Android's `containsAlias` is also false for any error of the key store, so a deletion can resolve with the key still there. `removeHardwareKeys` therefore asks `key-level` on Android. From Android 12 that throws for such an error; on Android 11 `getKey` may give null too (from the sources, not tried), and the check can't tell there.
   - iOS keeps a record of the enrolled biometrics for each authorization key, in `UserDefaults` and the Keychain (this device only, not a secret), under the key's name. `deleteKeys` removes it.
   - Error texts can name the key. Its JavaScript logger and its debug log are off unless turned on; we don't.
 - `mobile/modules/key-level`, all of it. iOS says `secure-enclave` or `software`. Android says `strongbox`, `tee`, `software` or `unknown`; below Android 12, where `KeyInfo.securityLevel` doesn't exist, only `tee` or `software`. Both give null for a key that isn't there; Android can throw.
@@ -231,8 +245,9 @@ iPhone 17 simulator, iOS 27.2. Android emulators: 15 (API 35) and 11 (API 30), p
 
 - **Hardware keys** (`mobile/src/hardwareKeys.ts`): `createHardwareKeys(storage)` is the `PhoneKeysPort`, and `removeHardwareKeys` its `remove`. Give it the app's one `createStorage()`.
   - **No conversion of points or signatures**, other than base64 to base64url. The assignment expected a bare point on iOS; 1.0.1 doesn't give one. Any other form is refused (`BAD_PUBLIC_KEY`, `BAD_SIGNATURE`), and a refused key is deleted. The fixed vectors are RFC 6979's.
-  - `create` makes all or nothing. If the authorization key fails, both go and `create` rejects, rather than pair a phone that can never approve. Try again with a new pairing ID. `KEY_ALREADY_EXISTS` for the identity key deletes nothing, since those keys are an earlier call's.
+  - `create` makes all or nothing. If the authorization key fails, both go and `create` rejects, rather than pair a phone that can never approve. Try again with a new pairing ID. Before it makes anything it reads both names: if either key is there (`KEY_ALREADY_EXISTS`) or can't be read (`KEY_READ_FAILED`), it rejects and deletes nothing, also for a lone authorization key. The ID stays noted, and the next start removes what no pairing has.
   - "Left out when nothing is enrolled" is: whenever strong biometrics can't be used now. That includes weak ones only, Face ID refused for the app, and a lockout after failed attempts. The phone is then `limited` until it is paired again.
+  - **A locked phone (native-10, native-13).** On a locked iPhone `signIdentity` fails with `KEY_REQUIRES_AUTHENTICATION`, since the key is for an unlocked phone only; on a locked Android it works. That is temporary: try again when the phone is unlocked. It never means a lost or wrong key, and is never a reason to unpair. `isLocked` in `src/shared/phoneClient/keys.ts` tells it.
   - Errors say `hardware keys: <code>` and have `code`; they never name the pairing.
 - **Android 11:** see the device runs.
 
@@ -242,7 +257,8 @@ iPhone 17 simulator, iOS 27.2. Android emulators: 15 (API 35) and 11 (API 30), p
 - `forget` ends the pairing first and then deletes, the entry with the session key and renewal token first. Every deletion and every ID is tried, whatever fails. If one failed it rejects, `load` gives null, and the next `forget` or start goes on with what is left.
 - `forget(id)` also erases an ID that isn't listed, and still gives false when another pairing is saved. It leaves the keys of a pairing that is being made (the last `noteKeys` of this run) alone; `forget()` takes those too, as `connection.ts` ends the pairing in progress there. An ID noted in this run and not saved stays listed after it was erased, until the next start: a key of it that comes later is deleted then. `save` of one pairing still erases the keys noted for any other.
 - **Android, failed writes.** After every write, `storage.ts` deletes `os-nothing`, a name that is never there: `setItemAsync` hides a failed `commit()` and `deleteItemAsync` reports it. A call that rejects this way leaves its change in memory: until the app is closed, `load` can give what wasn't saved, and a later successful write saves that too. `save` is the exception.
-- **A rejected `save`** leaves the old pairing the current one, in memory and on the disk. If the list can't be put back at once, every later call tries that first and rejects until it is done. The alerts may be off by then. `connection.ts` goes on with the new pairing after such a `save`: until it is saved again, `keep`, `spendTicket` and `keepOpen` for it do nothing, and a restart gives the old one. native-10 or native-13 should try `save` again, or end the attempt.
+- **Alerts** are saved with the ID of the pairing they were agreed to for (`alertsFor` in `os-prefs`, never given out) and count for no other. So they end at the moment the list changes, also if the app dies there; the rest of the entry is cleaned after that or at the next start. Without a pairing, `savePrefs` doesn't keep `alertsOptIn`.
+- **A rejected `save`** leaves the old pairing the current one, in memory and on the disk. If the list can't be put back at once, every later call tries that first and rejects until it is done. Its alerts stay on. `connection.ts` goes on with the new pairing after such a `save`: until it is saved again, `keep`, `spendTicket` and `keepOpen` for it do nothing, and a restart gives the old one. native-10 or native-13 should try `save` again, or end the attempt.
 - The Jest stand-in now takes a commit with nothing to write as a success, also on a full disk, as the reviewer read in `SharedPreferencesImpl`. So "it rejected" means "it isn't on the disk".
 - **Android, a lost list.** The IDs are also in `files/pairings` (only IDs; no file when there are none), written before `os-pairings` and read only when that is lost. At a start the two are made equal. With both lost, `load` gives null and nothing is deleted until `forget(id)` names it. iOS has no second place: its Keychain gives null only for what isn't there, its documents are in backups, and its cache can be emptied.
 - `package.json` has jest's `transformIgnorePatterns` from `jest-expo`, with `@noble` added: compare it when `jest-expo` changes.
