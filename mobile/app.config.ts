@@ -1,7 +1,8 @@
 import type { ExpoConfig } from 'expo/config';
+import { withAndroidManifest, withGradleProperties } from 'expo/config-plugins';
 import fs from 'node:fs';
 import path from 'node:path';
-/** The two apps. Each has one relay, fixed there: nothing at run time can point it anywhere else. */
+/** The apps. Each has one relay, fixed there: nothing at run time can point it anywhere else. */
 import variants from './variants.json';
 
 /**
@@ -20,13 +21,36 @@ function checkNativeProject(id: string) {
   if (other) throw new Error(`The ${platform} project is ${other[1]}, and this build's settings are for ${id}. Run expo prebuild with the same APP_VARIANT`);
 }
 
-/** `APP_VARIANT=production` builds the real app. Without it, the staging one. */
+/**
+ * What expo-camera brings on Android beyond reading a code (C-LIBRARIES). Google's reader, ML Kit, sends usage data to
+ * Google through the service removed here. And the document scanner, which is a separate Google library, stays out: only
+ * expo-camera's own build file reads that setting, so package.json has Expo build it instead of taking it ready-made.
+ */
+function onlyReadCodes(config: ExpoConfig): ExpoConfig {
+  const quiet = withAndroidManifest(config, (c) => {
+    const { manifest } = c.modResults;
+    manifest.$['xmlns:tools'] = 'http://schemas.android.com/tools';
+    const app = manifest.application![0];
+    const name = 'com.google.android.datatransport.runtime.backends.TransportBackendDiscovery';
+    app.service = [...(app.service ?? []).filter((s) => s.$['android:name'] !== name), { $: { 'android:name': name, 'tools:node': 'remove' } as never }];
+    return c;
+  });
+  return withGradleProperties(quiet, (c) => {
+    const key = 'expo.camera.document-scanner-enabled';
+    c.modResults = [...c.modResults.filter((p) => p.type !== 'property' || p.key !== key), { type: 'property', key, value: 'false' }];
+    return c;
+  });
+}
+
+/** `APP_VARIANT=production` builds the real app, and `development` one for a relay on this computer. Without it, the staging one. */
 export default function config(): ExpoConfig {
   const asked: string = process.env.APP_VARIANT ?? 'staging';
-  if (asked !== 'staging' && asked !== 'production') throw new Error(`APP_VARIANT is "staging" or "production", not "${asked}"`);
+  if (asked !== 'staging' && asked !== 'production' && asked !== 'development') throw new Error(`APP_VARIANT is "staging", "production" or "development", not "${asked}"`);
   const { name, id, tag, relayOrigin } = variants[asked];
   checkNativeProject(id);
-  return {
+  // The stand-in relay has no certificate. The two apps that people get use plain HTTP nowhere.
+  const plain = asked === 'development';
+  return onlyReadCodes({
     name,
     slug: 'office-species',
     version: '0.0.1',
@@ -38,7 +62,7 @@ export default function config(): ExpoConfig {
       deploymentTarget: '16.4',
       // Expo's template allows plain HTTP on the local network, for Metro. prebuild can't tell a debug build from a
       // release one, so it is off in both: a debug build on iOS has to carry its JavaScript.
-      infoPlist: { NSAppTransportSecurity: { NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: false } }
+      infoPlist: { NSAppTransportSecurity: { NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: plain } }
     },
     android: {
       package: id,
@@ -54,8 +78,10 @@ export default function config(): ExpoConfig {
     plugins: [
       ['@sbaiahmed1/react-native-biometrics', { faceIDPermission: "Confirm that it's you before the office acts on your answer." }],
       'expo-secure-store',
-      ['expo-build-properties', { android: { minSdkVersion: 30 } }]
+      ['expo-build-properties', { android: { minSdkVersion: 30, ...(plain ? { usesCleartextTraffic: true } : {}) } }],
+      // No microphone: the app takes no video.
+      ['expo-camera', { cameraPermission: 'The camera reads the code that Office Species shows on your computer.', microphonePermission: false, recordAudioAndroid: false }]
     ],
     extra: { variant: { tag, relayOrigin } }
-  };
+  });
 }

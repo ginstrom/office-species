@@ -149,7 +149,8 @@ export type Pairing =
   | { step: 'confirm-replace'; currentName: string }
   | { step: 'connecting' }
   | { step: 'check'; check: string }
-  | { step: 'failed'; why: PairingFailure };
+  /** `update`: which end is too old, if that is why. Of this try only: `PhoneView.update` goes on to speak of the computer it's paired with. */
+  | { step: 'failed'; why: PairingFailure; update?: 'app' | 'computer' };
 
 export interface PhoneView {
   /** The storage has been read. */
@@ -540,7 +541,7 @@ export class PhoneConnection {
     let wsOpened = false;
     let step: 'await-msg2' | 'sign' | 'await-paired' | 'done' = 'await-msg2';
 
-    const fail = (why: PairingFailure): void => {
+    const fail = (why: PairingFailure, update?: Update): void => {
       if (mine !== this.generation || step === 'done') return;
       step = 'done';
       this.pairingActive = false;
@@ -549,7 +550,7 @@ export class PhoneConnection {
       pairSession?.destroy();
       pairSession = null;
       this.drop();
-      this.set({ pairing: { step: 'failed', why } });
+      this.set({ pairing: { step: 'failed', why, ...(update ? { update } : {}) } });
     };
 
     try {
@@ -636,7 +637,7 @@ export class PhoneConnection {
           try {
             const alone = readAnswer(hs!, versions, bytes);
             if (alone) {
-              fail('code');
+              fail('code', alone.update ?? undefined);
               this.set(alone);
               return;
             }
@@ -1340,6 +1341,8 @@ export class PhoneConnection {
       // Only once the record is gone: without them the phone couldn't sign in, and hear again that it was removed.
       this.removeKeys(pairingId);
       if (this.stored === pairingId) this.stored = null;
+      // An earlier try may have failed, or a write. This deleted all of it.
+      if (mine && (this.state.storage === 'kept' || this.state.storage === 'refused')) this.set({ storage: 'ok' });
     } catch {
       this.notDeleted();
     }

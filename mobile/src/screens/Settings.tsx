@@ -7,6 +7,7 @@ import { useOffice } from '../office';
 import { Notice, Page, Row, ShowPart, type Item } from '../parts/Page';
 import { BAR_GROWS, sizes } from '../parts/theme';
 import { useWords, Words } from '../parts/words';
+import { PairAgain } from './PairAgain';
 import type { Navigation } from './routes';
 
 /** Null where there is nothing to forget, as in a made-up office. */
@@ -45,6 +46,7 @@ const About = memo(function About() {
       ]} />
       <Row lines={[{ text: t('phone.app.settings.language'), kind: 'quiet' }, { text: t('phone.app.settings.languageFollows') }]} />
       <Row lines={[{ text: t('phone.app.settings.version'), kind: 'quiet' }, { text: `${version ?? '?'}${build ? ` (${build})` : ''}` }]} />
+      <PairAgain />
       <Row lines={[{ text: t('phone.app.settings.licenses') }]} open={() => navigation.navigate('Licenses')} />
     </>
   );

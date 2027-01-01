@@ -1,14 +1,15 @@
 /**
- * Which of the two apps this is: the one whose identifier is installed. The configuration built into it must
+ * Which of our apps this is: the one whose identifier is installed. The configuration built into it must
  * agree. The identifier is fixed by prebuild, and the configuration is read again at every native build.
  */
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
+import type { RelayTag } from '../../src/shared/phone/relayProtocol';
 import variants from '../variants.json';
 
 export interface Variant {
-  /** The invitations this app takes: `p` production, `s` staging. */
-  tag: 'p' | 's';
+  /** The invitations this app takes: `p` production, `s` staging, `d` a stand-in relay on the computer that runs the simulator. */
+  tag: RelayTag;
   relayOrigin: string;
 }
 

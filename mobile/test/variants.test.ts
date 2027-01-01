@@ -129,3 +129,16 @@ test('Android backs nothing up, and the app asks for no permission it does not n
     'com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE'
   ]);
 });
+
+test('only a development build may use plain HTTP, for the relay on this computer, and it is an app of its own', () => {
+  const config = build('development');
+  expect(config.android?.package).toBe('com.officespecies.phone.dev');
+  expect(config.extra?.variant).toEqual({ tag: 'd', relayOrigin: 'http://127.0.0.1:8787' });
+  expect(config.ios?.infoPlist?.NSAppTransportSecurity).toEqual({ NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: true });
+  expect(config.plugins).toContainEqual(['expo-build-properties', { android: { minSdkVersion: 30, usesCleartextTraffic: true } }]);
+  for (const variant of ['staging', 'production']) expect(JSON.stringify(build(variant))).not.toMatch(/cleartext|127\.0\.0\.1/i);
+});
+
+test('the camera comes without the microphone', () => {
+  expect(build('production').plugins).toContainEqual(['expo-camera', expect.objectContaining({ microphonePermission: false, recordAudioAndroid: false })]);
+});
