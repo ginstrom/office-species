@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { problems } = require('../tools/check-mobile-package.cjs');
-const { collect, summary } = require('../tools/mobile-licenses.cjs');
+const { collect, own, summary } = require('../tools/mobile-licenses.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const fine = { dependencies: { expo: '58.1.5', 'salty-crypto': '1.0.0-rc.4' }, devDependencies: { jest: '30.5.2' } };
@@ -189,4 +189,30 @@ test('a notice kept in a folder of the package is found there', (t) => {
     'package-lock.json': listed(name), ...mit(name), [`node_modules/${name}/dist/third-party/LICENSE`]: 'the DevTools notice\n'
   }));
   assert.strictEqual(noticeOf(list, name), 'the DevTools notice');
+});
+
+test('the app also shows its own license, the one of the code it came from, and each entry for its art', (t) => {
+  const root = folder(t, {
+    LICENSE: 'ours\n', 'LICENSE-UPSTREAM': 'theirs\n', 'LICENSE-ART': 'the art\n',
+    'assets/LICENSES.json': { entries: [
+      { files: ['mobile/assets/faces/*'], what: 'Faces', author: 'A. Painter', license: 'CC-BY-4.0', text: 'LICENSE-ART' },
+      { files: ['assets/music/a.mp3'], what: 'A song the app has not', author: 'B', license: 'X', text: 'LICENSE' }
+    ] }
+  });
+  const list = own({ notices: ['the art', 'a package'], packages: [] }, root);
+  assert.deepStrictEqual(list.own.map(({ notices, ...rest }) => ({ ...rest, texts: notices.map((i) => list.notices[i]) })), [
+    { name: 'Office Species', license: 'MIT', texts: ['ours', 'theirs'] },
+    { name: 'Faces', author: 'A. Painter', license: 'CC-BY-4.0', texts: ['the art'] }
+  ]);
+  assert.deepStrictEqual(list.notices, ['the art', 'a package', 'ours', 'theirs']);
+});
+
+test('art in the app without the text of its license is refused', (t) => {
+  const root = folder(t, { LICENSE: 'ours', 'LICENSE-UPSTREAM': 'theirs', 'assets/LICENSES.json': { entries: [{ files: ['mobile/assets/a.png'], what: 'A', author: 'B', license: 'MIT' }] } });
+  assert.throws(() => own({ notices: [], packages: [] }, root), /mobile\/assets\/a\.png/);
+});
+
+test('every picture in the app is in its license list', () => {
+  const list = own({ notices: [], packages: [] });
+  assert.ok(list.own.some((o) => /faces/i.test(o.name) && o.author === 'Ryan Ginstrom' && /^MIT License/.test(list.notices[o.notices[0]])));
 });

@@ -9,6 +9,14 @@
       "text": "LICENSE"
     },
     {
+      "files": ["mobile/assets/faces/*"],
+      "what": "The characters' faces in the phone app",
+      "author": "Ryan Ginstrom",
+      "license": "MIT",
+      "source": "assets/sprites, made larger by tools/phone-faces.cjs",
+      "text": "LICENSE"
+    },
+    {
       "files": ["docs/media/phone-iphone/*"],
       "what": "Screenshots from an iOS simulator for the phone guide. They show iOS's and Safari's own screens with the made-up office, so they aren't all Office Species art.",
       "author": "Ryan Ginstrom (the screenshots). iOS and Safari, as shown in them, are Apple's",
