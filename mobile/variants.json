@@ -10,5 +10,11 @@
     "id": "com.officespecies.phone",
     "tag": "p",
     "relayOrigin": "https://relay.officespecies.com"
+  },
+  "development": {
+    "name": "Office Species Dev",
+    "id": "com.officespecies.phone.dev",
+    "tag": "d",
+    "relayOrigin": "http://127.0.0.1:8787"
   }
 }
