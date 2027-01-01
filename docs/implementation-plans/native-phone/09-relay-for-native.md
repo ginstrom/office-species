@@ -61,10 +61,16 @@ Remove the relay's rules that protected a web page and would block a native app,
 | Full reset: relay told before the goodbyes; quit and sleep don't end them; turning off cuts them short | 3396, 3397, 3398 | 4, 2 and 4 fail |
 | Full reset: no look at whether the relay is gone; closes whatever socket is there | 3399, 3401 | 1 fails each |
 | After review round 1: root types; phone relay and wiring tests; all desktop tests | 3403, 3426, 3402 | pass |
+| Quit and sleep during a full reset or a removal, before the fix | 3443 | 4 fail: the socket is terminated |
+| Only the queue counted at stop; sent frames not trimmed first | 3447, 3446 | 5 fail; 1 fails |
+| After review round 2: root types; phone relay and wiring tests | 3451, 3449 | pass |
+| After review round 2: all desktop tests, with app builds running | 3448 | 1 of 3290 fails: in `phone-fixture.test.cjs`, a push didn't come within 10 s. Nothing stops the relay client before that |
+| `phone-fixture.test.cjs` alone | 3457 | pass |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
 | 1 | 2, neither blocking: a revocation could overtake the removed phone's `bye`; a full reset could pass 240 frames a second, so that no phone heard `removed` | both | none |
+| 2 | 1, not blocking: quitting or sleeping during a full reset or a removal lost the goodbyes that only the socket still had | yes. A socket whose close is never answered is ended by `ws` after 30 s, and `stop()` doesn't wait for it | none |
 
 **Deviations and hand-off:**
 
