@@ -555,9 +555,11 @@ test('a new or forgotten pairing ends the alerts and keeps the language', async 
   expect(await s.loadPrefs()).toEqual({ lang: 'en', alertsOptIn: true });
   await s.save(B);
   expect(await s.loadPrefs()).toEqual({ lang: 'en' });
+  expect(phone.entries.get('os-prefs')).toBe('{"lang":"en"}');
   await s.savePrefs({ alertsOptIn: true });
   await s.forget();
   expect(await s.loadPrefs()).toEqual({ lang: 'en' });
+  expect(phone.entries.get('os-prefs')).toBe('{"lang":"en"}');
 });
 
 test('alerts that could not be ended are not the new pairing\'s, and no change of language makes them so', async () => {
