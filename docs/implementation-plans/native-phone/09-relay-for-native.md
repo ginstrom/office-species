@@ -29,7 +29,7 @@ Remove the relay's rules that protected a web page and would block a native app,
 
 - `cd relay && npm run typecheck && npm test`: a phone connects with no Origin, with a strange one and with a cookie. A bad, expired, reused-role or other-route ticket is still refused, also with the old page's Origin.
 - `npm run load:reconnect`: passes against the stand-in.
-- **With permission,** `npx wrangler deploy --env staging`, then `npm run load:reconnect -- --origin https://relay-staging.officespecies.com`: passes. It can run about once an hour.
+- **On staging** (the maintainer has agreed), `npx wrangler deploy --env staging`, then `npm run load:reconnect -- --origin https://relay-staging.officespecies.com`: passes. It can run about once an hour.
 
 ## Done when
 

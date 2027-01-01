@@ -7,7 +7,7 @@
 | Phase | Status |
 |---|---|
 | 1. Feasibility | done, accepted on 1 January 2027: [results](phase-1.md) |
-| **2. Pairing and read-only view** | **planned below, not started** |
+| **2. Pairing and read-only view** | **agreed, planned below, not started** |
 | 3 to 7 | planned one at a time, after the gate before them |
 
 ## Phase 2: pairing and the read-only view
@@ -41,15 +41,17 @@
 
 native-09 and native-10 both touch `limits.ts` and the stand-in relay's tests, so merge native-09 first.
 
-## What this plan needs from the maintainer
+## What the maintainer decided
 
-Nothing here blocks native-07 to native-16, apart from the staging deploy in native-09.
+Agreed on 1 January 2027, for phase 2 only:
 
-1. **Staging:** permission to deploy the changed relay in native-09, and again in native-17 if it changes. Apps and desktops from before the change may not connect afterwards. Only test registrations are there.
-2. **The phones:** permission to install the staging app on the iPhone and the Pixel, and about an hour for native-17. Face ID and the camera need a person.
-3. **The name and ID of the app:** "Office Species", `com.officespecies.phone`. The ID can't change after the first upload to a store, which is in phase 3.
-4. **Five new users** for native-19. They can use the maintainer's phones and computer, so no store is needed yet.
-5. **Pushing the branch** and a draft pull request onto the relay's branch. CI on Linux only runs after that.
+1. **Start phase 2.**
+2. **Staging:** deploy the changed relay to staging in native-09, and again in native-17 if it changes. Apps and desktops from before the change may not connect afterwards. Only test registrations are there. Production isn't included.
+3. **The phones:** install the staging app on the iPhone and the Pixel in native-17. The maintainer has to be there for about an hour, because Face ID and the camera need a person.
+4. **The ID of the app:** `com.officespecies.phone`, on both systems. It can't change after the first upload to a store, which is in phase 3.
+5. **GitHub:** push the branch, with a draft pull request onto `phone-relay`. Merging isn't included.
+
+**Still needed from the maintainer:** five new users for native-19. They can use the maintainer's phones and computer, so no store is needed yet.
 
 ## Decisions made in this plan
 

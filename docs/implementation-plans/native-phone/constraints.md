@@ -54,4 +54,4 @@ All text is in `src/locales`, English and Japanese first, in plain words for peo
 
 ## C-NO-MERGE
 
-Nothing goes to `main`. Nothing is deployed, except staging in native-09 and native-17 with the maintainer's permission. Production is never touched.
+Nothing goes to `main`. Nothing is deployed, except the relay on staging in native-09 and native-17, which the maintainer has agreed to. Production is never touched.
