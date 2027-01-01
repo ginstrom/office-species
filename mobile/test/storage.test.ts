@@ -508,3 +508,35 @@ test('keys being made for a pairing survive until the next start', async () => {
   expect(await createStorage().load()).toEqual({ pairing: A });
   expect(phone.hardwareKeys.size).toBe(0);
 });
+
+test('forgetting one while another is being paired keeps the keys of the other, until the next start', async () => {
+  const s = createStorage();
+  await s.save(A);
+  phone.hardwareKeys.add(A.pairingId);
+  await s.noteKeys(B.pairingId);
+  phone.hardwareKeys.add(B.pairingId);
+  expect(await s.forget(A.pairingId)).toBe(true);
+  expect(entry(A.pairingId)).toEqual([]);
+  expect([...phone.hardwareKeys]).toEqual([B.pairingId]);
+  await s.save(B);
+  expect(await createStorage().load()).toEqual({ pairing: B });
+  expect([...phone.hardwareKeys]).toEqual([B.pairingId]);
+
+  // Never saved: gone at the next start.
+  const C = pairing(3);
+  await s.noteKeys(C.pairingId);
+  phone.hardwareKeys.add(C.pairingId);
+  await s.forget(B.pairingId);
+  expect([...phone.hardwareKeys]).toEqual([C.pairingId]);
+  expect(await createStorage().load()).toBeNull();
+  expect(phone.hardwareKeys.size).toBe(0);
+});
+
+test.each([['everything', undefined], ['the one being paired', B.pairingId]])('forgetting %s takes the keys being made too', async (_, id) => {
+  const s = createStorage();
+  await s.noteKeys(B.pairingId);
+  phone.hardwareKeys.add(B.pairingId);
+  expect(await s.forget(id)).toBe(true);
+  expect(phone.hardwareKeys.size).toBe(0);
+  expect(phone.entries.get('os-pairings')).not.toContain(B.pairingId);
+});

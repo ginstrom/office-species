@@ -219,9 +219,9 @@ const erase = (id: string): Promise<void> => tryAll([
   () => removeHardwareKeys(id)
 ]);
 
-/** Everything that isn't the current pairing's. What can't be deleted stays listed, for the next start. */
-async function eraseOthers({ current, ids }: Pairings): Promise<void> {
-  const others = ids.filter((id) => id !== current);
+/** Everything that isn't the current pairing's, or `spared`. What can't be deleted stays listed, for the next start. */
+async function eraseOthers({ current, ids }: Pairings, spared: string | null = null): Promise<void> {
+  const others = ids.filter((id) => id !== current && id !== spared);
   if (!others.length) return;
   const left = new Set(ids);
   await tryAll([
@@ -263,6 +263,8 @@ async function endAlerts(): Promise<void> {
 
 export function createStorage(): AppStorage {
   let ready = false;
+  /** The pairing whose keys were noted last in this run, until one is saved. */
+  let making: string | null = null;
   let last: Promise<unknown> = Promise.resolve();
 
   /** One call at a time, each after the clearing that this start owes. */
@@ -313,6 +315,7 @@ export function createStorage(): AppStorage {
       await endAlerts();
       const now = { current: id, ids };
       await writePairings(now);
+      making = null;
       // The new one is saved, whatever becomes of the old one: that is tried again at the next start.
       await eraseOthers(now).catch(() => undefined);
     }),
@@ -342,13 +345,17 @@ export function createStorage(): AppStorage {
       await endAlerts();
       const none = { current: null, ids: unlisted ? [...ids, id] : ids };
       if (current !== null || unlisted) await writeBeforeErasing(none);
-      await eraseOthers(none);
+      // Naming one leaves another that is being paired alone. Naming none ends that too.
+      await eraseOthers(none, id === undefined || id === making ? null : making);
       return true;
     }),
 
     loadPrefs: () => turn(readPrefs),
     savePrefs: (prefs) => turn(async () => write(PREFS, { ...(await readPrefs()), ...prefs })),
 
-    noteKeys: (id) => turn(async () => { await note(id); })
+    noteKeys: (id) => turn(async () => {
+      await note(id);
+      making = id;
+    })
   };
 }

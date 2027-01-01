@@ -45,7 +45,7 @@ export interface PhoneStorage {
   spendTicket(pairingId: string): Promise<void>;
   /** Only if this pairing is still the one saved. */
   keepOpen(pairingId: string, open: SentCommand[]): Promise<void>;
-  /** Deletes what is saved, unless a pairing is named and another is saved by now: then false. */
+  /** Deletes what is saved, unless a pairing is named and another is saved by now: then false. A named one that isn't listed is erased all the same. */
   forget(pairingId?: string): Promise<boolean>;
   loadPrefs(): Promise<PhonePrefs>;
   savePrefs(prefs: Partial<PhonePrefs>): Promise<void>;
