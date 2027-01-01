@@ -50,6 +50,10 @@ test.each(['full', 'limited', 'view-only'] as const)('what a phone in mode %s ca
   }
 });
 
+test.each([['en', /fingerprint.* or .*hardware/], ['ja', /指紋.*か、.*部品/]] as const)('in %s, why a phone can\'t answer approvals names both reasons: nothing set up, or a key only in software', (lang, both) => {
+  expect(texts(lang).app.mode.limited).toMatch(both);
+});
+
 test('the settings are not old without a connection, and stay when no office is known', async () => {
   await settings({ snapshot: null, link: 'offline' });
   expect(shown('Not known yet')).toBeOnTheScreen();
@@ -88,7 +92,7 @@ test('a double press forgets once', async () => {
   await act(async () => done());
 });
 
-const failed = /Something about the office is still on this phone/;
+const failed = /It's still paired with it/;
 test('it says when something is still on the phone, and can be tried again', async () => {
   let office!: FakeOffice;
   // As PhoneConnection does: it doesn't reject.
@@ -101,6 +105,12 @@ test('it says when something is still on the phone, and can be tried again', asy
     expect(forget).toHaveBeenCalledTimes(times);
     expect(shown(failed)).toBeOnTheScreen();
   }
+});
+
+test.each(['en', 'ja'])('in %s, a failed forget says that the phone is still paired, and promises nothing about the next start', (lang) => {
+  const said = texts(lang).app.settings.forgetFailed;
+  expect(said).toMatch(lang === 'en' ? /still paired.*[Tt]ry again/ : /ペアリングされたまま.*もう一度/);
+  expect(said).not.toMatch(/next time|starts|次に/);
 });
 
 test('a rejected forget says the same', async () => {
