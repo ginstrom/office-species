@@ -6,7 +6,7 @@ import { OfficeContext, useOffice, type StillOffice } from '../office';
 import { Face } from './Face';
 import { plainly } from './marks';
 import { DIM, sizes, useColors } from './theme';
-import { Tag, useTime, useWords, Words, type WordsKind } from './words';
+import { Said, Tag, useTime, useWords, Words, type WordsKind } from './words';
 
 /** One part of a page. The key stays with its job, agent or event, so that a change doesn't move what is being read. */
 export interface Item { key: string }
@@ -80,13 +80,13 @@ export function Notice({ children }: { children: React.ReactNode }) {
   return <View style={{ borderWidth: sizes.edge, borderColor: c.ink, borderRadius: sizes.corner, backgroundColor: c.card, padding: sizes.gap * 1.5, gap: sizes.gap / 2 }}>{children}</View>;
 }
 
-/** A line of a row. `who` is somebody's name: their face goes beside it. */
-export interface Line { text: string; kind?: WordsKind | 'tag' | 'who'; character?: string }
+/** A line of a row. `who` is somebody's name: their face goes beside it. `said`: an agent wrote it. */
+export interface Line { text: string; kind?: WordsKind | 'tag' | 'who'; character?: string; said?: boolean }
 
 export function Lines({ lines, copy }: { lines: Line[]; copy?: boolean }) {
-  return lines.map(({ text, kind = 'body', character }, i) => (kind === 'tag' ? <Tag key={i}>{text}</Tag>
+  return lines.map(({ text, kind = 'body', character, said }, i) => (kind === 'tag' ? <Tag key={i}>{text}</Tag>
     : kind === 'who' ? <Who key={i} character={character} copy={copy}>{text}</Who>
-      : <Words key={i} copy={copy} kind={kind}>{text}</Words>));
+      : said ? <Said key={i} copy={copy} kind={kind}>{text}</Said> : <Words key={i} copy={copy} kind={kind}>{text}</Words>));
 }
 
 /** Somebody's words or name, with their face. */
@@ -102,10 +102,11 @@ export function Who({ children, character, kind, copy }: { children: string; cha
 /** With `open` it can be pressed, and is read out as one thing. */
 export function Row({ lines, open }: { lines: Line[]; open?: () => void }) {
   const c = useColors();
+  const t = useWords();
   const box = { minHeight: sizes.touch, justifyContent: 'center', gap: 2, padding: sizes.gap * 1.5, borderWidth: 1, borderColor: c.line, borderRadius: sizes.corner, backgroundColor: c.card } as const;
   if (!open) return <View style={box}><Lines lines={lines} copy /></View>;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={lines.map((l) => plainly(l.text)).join(', ')} onPress={open}
+    <Pressable accessibilityRole="button" accessibilityLabel={lines.map(({ text, said }) => (said ? t('phone.app.said', { text: plainly(text) }) : plainly(text))).join(', ')} onPress={open}
       style={({ pressed }) => [box, pressed && { borderColor: c.ink }]}>
       <Lines lines={lines} />
     </Pressable>

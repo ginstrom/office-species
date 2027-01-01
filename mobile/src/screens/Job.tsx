@@ -5,7 +5,7 @@ import { nameOf } from '../../../src/shared/phoneClient/model';
 import { useOffice } from '../office';
 import { stateOf } from '../parts/held';
 import { Notice, Page, Row } from '../parts/Page';
-import { Tag, useTime, useWords, Words } from '../parts/words';
+import { Said, Tag, useTime, useWords, Words } from '../parts/words';
 import { Gone } from './Gone';
 import type { Navigation, Pages } from './routes';
 
@@ -56,12 +56,12 @@ const Top = memo(function Top({ id }: { id: string }) {
       {asks && (
         <Notice>
           <Words>{t('phone.reply.line', { who: facts.bear })}</Words>
-          {!!asks.text && <Words copy>{asks.text}</Words>}
+          {!!asks.text && <Said copy>{asks.text}</Said>}
           <Words kind="strong">{t('phone.app.answer')}</Words>
         </Notice>
       )}
-      {!!facts.result && <Words copy>{facts.result}</Words>}
-      {!!link && <Words kind="path" copy>{link}</Words>}
+      {!!facts.result && <Said copy>{facts.result}</Said>}
+      {!!link && <Said kind="path" copy>{link}</Said>}
       {!!link && !/^https:\/\//i.test(link) && <Words kind="quiet">{t('phone.onComputer')}</Words>}
       {!!facts.joined && <Words>{t('jobs.joinedTo', { job: facts.joined })}</Words>}
     </>
@@ -84,7 +84,7 @@ const Piece = memo(function Piece({ id, piece }: { id: string; piece: string }) 
   if (!facts) return null;
   return (
     <Row lines={[
-      { text: facts.title }, { text: t(facts.tag), kind: 'tag' },
+      { text: facts.title, said: true }, { text: t(facts.tag), kind: 'tag' },
       facts.owner ? { text: facts.owner, kind: 'who', character: facts.character } : { text: t('jobs.nobody') },
       ...(facts.attempt > 1 ? [{ text: t('jobs.attempt', { count: facts.attempt }), kind: 'quiet' } as const] : [])
     ]} />

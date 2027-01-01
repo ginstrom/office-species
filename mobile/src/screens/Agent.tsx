@@ -29,7 +29,7 @@ const Agent = memo(function Agent({ id }: { id: string }) {
     <>
       <Who kind="title" character={agent.character} copy>{agent.name}</Who>
       <Words>{agent.title}</Words>
-      {about.map(([name, text]) => <Row key={name} lines={[{ text: t(`phone.agent.${name}`), kind: 'quiet' }, { text }]} />)}
+      {about.map(([name, text]) => <Row key={name} lines={[{ text: t(`phone.agent.${name}`), kind: 'quiet' }, { text, said: name === 'work' }]} />)}
       {control?.paused && <Words>{t('phone.agent.paused')}</Words>}
       {control?.stopping && <Words>{t('phone.agent.stopping')}</Words>}
       {!!control?.steers && <Words>{t('phone.agent.steers', { count: control.steers })}</Words>}

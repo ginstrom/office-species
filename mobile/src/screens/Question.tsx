@@ -6,7 +6,7 @@ import { questionOf } from '../../../src/shared/phoneClient/model';
 import { engineName } from '../../../src/shared/phoneClient/text';
 import { useOffice } from '../office';
 import { Notice, Page, Row, Who, type Line } from '../parts/Page';
-import { useTime, useWords, Words } from '../parts/words';
+import { Said, useTime, useWords, Words } from '../parts/words';
 import { Gone } from './Gone';
 import type { Pages } from './routes';
 
@@ -40,17 +40,17 @@ const Question = memo(function Question({ id }: { id: string }) {
     <>
       <Words kind="title" copy>{card}</Words>
       {!!agent && <Who character={character}>{agent}</Who>}
-      <Words kind="strong" copy>{q}</Words>
+      <Said kind="strong" copy>{q}</Said>
       {options && multi && <Words kind="quiet">{t('askMe.pickAny')}</Words>}
       {options?.map(({ label, detail }, i) => (
         <Row key={`${i} ${label}`} lines={[
-          { text: label, kind: 'strong' }, ...(recommended === i ? [{ text: t('askMe.recommended'), kind: 'tag' } as const] : []), ...(detail ? [{ text: detail }] : [])
+          { text: label, kind: 'strong', said: true }, ...(recommended === i ? [{ text: t('askMe.recommended'), kind: 'tag' } as const] : []), ...(detail ? [{ text: detail, said: true }] : [])
         ]} />
       ))}
       <OnComputer />
       {earlier.length > 0 && <Words kind="heading">{t('phone.earlier')}</Words>}
       {earlier.map((past, i) => (
-        <Row key={i} lines={[{ text: past.q }, { text: past.a, kind: 'strong' }, ...(past.answeredAt ? [{ text: time(past.answeredAt), kind: 'quiet' } as const] : [])]} />
+        <Row key={i} lines={[{ text: past.q, said: true }, { text: past.a, kind: 'strong' }, ...(past.answeredAt ? [{ text: time(past.answeredAt), kind: 'quiet' } as const] : [])]} />
       ))}
     </>
   );
