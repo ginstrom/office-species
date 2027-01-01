@@ -8,9 +8,12 @@
  * - `os-prefs`.
  *
  * In files: the last view, encrypted, in the cache folder, which no backup includes; and an empty marker.
+ * On Android also `pairings`, the same IDs again: a read there gives null for an entry it can't decrypt, as if it
+ * had never been. Our Android app has no backup. An iPhone's documents are in it, its cache folder can be emptied,
+ * and the Keychain gives null only for what isn't there, so there is no such file.
  *
  * Writing `os-pairings` is what makes a pairing the current one, or ends it. Whatever a crash leaves
- * beside it is deleted at the next start. A read that fails rejects the call: it never means "no pairing".
+ * beside it is deleted at the next start. A list that is lost ends nothing. A read that fails rejects the call: it never means "no pairing".
  */
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { bytesToHex, bytesToUtf8, hexToBytes, managedNonce, randomBytes, utf8ToBytes } from '@noble/ciphers/utils.js';
@@ -24,6 +27,20 @@ import { removeHardwareKeys } from './hardwareKeys';
 export interface AppStorage extends PhoneStorage {
   /** Before the first hardware key of a pairing is made: without this, nobody finds it again. */
   noteKeys(pairingId: string): Promise<void>;
+}
+
+/** What is written before it becomes `file`. */
+const next = (file: File) => new File(`${file.uri}.new`);
+/** A move over a file deletes that file first. Died in between, the new one is whole and the only one. */
+async function finishMove(file: File): Promise<void> {
+  const left = next(file);
+  if (!file.exists && left.exists) await left.move(file);
+}
+async function replace(file: File, bytes: Uint8Array): Promise<void> {
+  await finishMove(file);
+  const made = next(file);
+  await made.write(bytes);
+  await made.move(file, { overwrite: true });
 }
 
 interface Pairings { current: string | null; ids: string[] }
@@ -40,6 +57,7 @@ const OPTIONS: SecureStore.SecureStoreOptions = {
   keychainService: 'office-species'
 };
 const remove = (name: string) => SecureStore.deleteItemAsync(name, OPTIONS);
+const ANDROID = () => Platform.OS === 'android';
 /** Never written. */
 const NOTHING = 'os-nothing';
 /**
@@ -47,7 +65,7 @@ const NOTHING = 'os-nothing';
  * memory. `deleteItemAsync` does say so, also for a name that isn't there: it first writes what an earlier write left.
  */
 async function written(): Promise<void> {
-  if (Platform.OS === 'android') await remove(NOTHING);
+  if (ANDROID()) await remove(NOTHING);
 }
 async function write(name: string, value: unknown): Promise<void> {
   await SecureStore.setItemAsync(name, JSON.stringify(value), OPTIONS);
@@ -66,13 +84,68 @@ async function read(name: string): Promise<unknown> {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-async function readPairings(): Promise<Pairings> {
-  const v = await read(PAIRINGS);
-  if (!isRecord(v)) return { current: null, ids: [] };
+function toPairings(v: unknown): Pairings | null {
+  if (!isRecord(v)) return null;
   return {
     current: typeof v.current === 'string' ? v.current : null,
     ids: Array.isArray(v.ids) ? v.ids.filter((id) => typeof id === 'string') : []
   };
+}
+
+// The second place, on Android. There is no file when there are no IDs.
+const copyFile = () => new File(Paths.document, 'pairings');
+
+async function readCopy(): Promise<Pairings | null> {
+  if (!ANDROID()) return null;
+  await finishMove(copyFile());
+  if (!copyFile().exists) return null;
+  const bytes = await copyFile().bytes();
+  try {
+    return toPairings(JSON.parse(bytesToUtf8(bytes)));
+  } catch {
+    return null;
+  }
+}
+
+/** The new one first: alone, it would count. */
+function deleteCopy(): void {
+  for (const file of [next(copyFile()), copyFile()]) if (file.exists) file.delete();
+}
+
+async function writeCopy(pairings: Pairings): Promise<void> {
+  if (!ANDROID()) return;
+  if (pairings.ids.length) await replace(copyFile(), utf8ToBytes(JSON.stringify(pairings)));
+  else deleteCopy();
+}
+
+/** The copy first: it is read only when the list is lost, and must not be older than it. */
+async function writePairings(pairings: Pairings): Promise<void> {
+  await writeCopy(pairings);
+  await write(PAIRINGS, pairings);
+}
+
+/** Before deleting: a copy that can't be written must not keep the secrets. What it says then is put right later. */
+async function writeBeforeErasing(pairings: Pairings): Promise<void> {
+  await writeCopy(pairings).catch(() => undefined);
+  await write(PAIRINGS, pairings);
+}
+
+async function readPairings(): Promise<Pairings> {
+  return toPairings(await read(PAIRINGS)) ?? (await readCopy()) ?? { current: null, ids: [] };
+}
+
+/** Makes a lost list again from the copy, or the copy from the list, if a crash came between the two. */
+async function matchCopy(): Promise<void> {
+  if (!ANDROID()) return;
+  const list = toPairings(await read(PAIRINGS));
+  const copy = await readCopy();
+  if (!list) {
+    if (copy) await write(PAIRINGS, copy);
+  } else if (JSON.stringify(list) !== JSON.stringify(copy)) {
+    // Deleted first: on a full disk there is then none, which ends nothing, instead of a wrong one.
+    deleteCopy();
+    await writeCopy(list);
+  }
 }
 
 const TEXTS = ['routeId', 'relayOrigin', 'desktopPublicKey', 'deviceId', 'channelId', 'devicePublicKey', 'deviceSecretKey', 'renewalToken'] as const;
@@ -90,7 +163,6 @@ async function readPairing(id: string): Promise<SavedPairing | null> {
 // ── The last view ────────────────────────────────────────────────────────────
 
 const viewFile = (id: string) => new File(Paths.cache, `last-view-${id}`);
-const newViewFile = (id: string) => new File(Paths.cache, `last-view-${id}.new`);
 /** Bound to its pairing: another's file doesn't open. */
 const cipher = (key: Uint8Array, id: string) => managedNonce(xchacha20poly1305)(key, utf8ToBytes(`office-species-view-v1\n${id}`));
 
@@ -99,18 +171,12 @@ async function readViewKey(id: string): Promise<Uint8Array | null> {
   return typeof v === 'string' && /^[0-9a-f]{64}$/.test(v) ? hexToBytes(v) : null;
 }
 
-/** iOS deletes the old file before it moves the new one. Died in between, the new one is whole and the only one. */
-async function finishMove(id: string): Promise<void> {
-  const left = newViewFile(id);
-  if (!viewFile(id).exists && left.exists) await left.move(viewFile(id));
-}
-
 /** A view is never worth losing the pairing over: whatever is wrong with it, there is none. */
 async function readView(id: string): Promise<SavedView | undefined> {
   try {
     const key = await readViewKey(id);
     if (!key) return undefined;
-    await finishMove(id);
+    await finishMove(viewFile(id));
     if (!viewFile(id).exists) return undefined;
     return JSON.parse(bytesToUtf8(cipher(key, id).decrypt(await viewFile(id).bytes()))) as SavedView;
   } catch {
@@ -126,10 +192,7 @@ async function writeView(id: string, view: SavedView): Promise<void> {
   } else await written();
   const kept: SavedView = { snapshot: withoutActions(view.snapshot), can: view.can, lang: view.lang, at: view.at };
   const bytes = cipher(key, id).encrypt(utf8ToBytes(JSON.stringify(kept)));
-  await finishMove(id);
-  const next = newViewFile(id);
-  await next.write(bytes);
-  await next.move(viewFile(id), { overwrite: true });
+  await replace(viewFile(id), bytes);
 }
 
 // ── Deleting ─────────────────────────────────────────────────────────────────
@@ -151,7 +214,7 @@ async function tryAll(steps: (() => unknown)[]): Promise<void> {
 const erase = (id: string): Promise<void> => tryAll([
   () => remove(pairingEntry(id)),
   () => remove(viewKeyEntry(id)),
-  ...[viewFile(id), newViewFile(id)].map((file) => () => { if (file.exists) file.delete(); }),
+  ...[viewFile(id), next(viewFile(id))].map((file) => () => { if (file.exists) file.delete(); }),
   () => remove(openEntry(id)),
   () => removeHardwareKeys(id)
 ]);
@@ -166,7 +229,7 @@ async function eraseOthers({ current, ids }: Pairings): Promise<void> {
       await erase(id);
       left.delete(id);
     }),
-    () => write(PAIRINGS, { current, ids: [...left] })
+    () => writePairings({ current, ids: [...left] })
   ]);
 }
 
@@ -178,6 +241,7 @@ async function clearDeletedApp(): Promise<void> {
   const { ids } = await readPairings();
   await tryAll(ids.map((id) => () => erase(id)));
   await remove(PREFS);
+  if (ANDROID()) deleteCopy();
   await remove(PAIRINGS);
   marker.create();
   // On iOS `create` doesn't say when it failed. What is saved now would be cleared at the next start.
@@ -206,6 +270,8 @@ export function createStorage(): AppStorage {
     const mine = last.then(async () => {
       if (!ready) {
         await clearDeletedApp();
+        // If it can't now, what is there is still right.
+        await matchCopy().catch(() => undefined);
         const pairings = await readPairings();
         // Left by a crash. If it can't be deleted now, it is still listed for the next start.
         await eraseOthers(pairings).catch(() => undefined);
@@ -226,7 +292,7 @@ export function createStorage(): AppStorage {
     const { current, ids } = await readPairings();
     const noted = { current, ids: [...new Set([...ids, id])] };
     // Also when it is listed: that may be in memory only, after a write that failed.
-    await write(PAIRINGS, noted);
+    await writePairings(noted);
     return noted;
   };
 
@@ -246,7 +312,7 @@ export function createStorage(): AppStorage {
       await write(pairingEntry(id), pairing);
       await endAlerts();
       const now = { current: id, ids };
-      await write(PAIRINGS, now);
+      await writePairings(now);
       // The new one is saved, whatever becomes of the old one: that is tried again at the next start.
       await eraseOthers(now).catch(() => undefined);
     }),
@@ -264,10 +330,18 @@ export function createStorage(): AppStorage {
 
     forget: (id) => turn(async () => {
       const { current, ids } = await readPairings();
-      if (id !== undefined && current !== null && current !== id) return false;
+      // Named and not listed: the list was lost. Listed first, so that the next start goes on with it.
+      const unlisted = id !== undefined && !ids.includes(id);
+      if (id !== undefined && current !== null && current !== id) {
+        if (!unlisted) return false;
+        await writeBeforeErasing({ current, ids: [...ids, id] });
+        await erase(id);
+        await writePairings({ current, ids });
+        return false;
+      }
       await endAlerts();
-      const none = { current: null, ids };
-      if (current !== null) await write(PAIRINGS, none);
+      const none = { current: null, ids: unlisted ? [...ids, id] : ids };
+      if (current !== null || unlisted) await writeBeforeErasing(none);
       await eraseOthers(none);
       return true;
     }),

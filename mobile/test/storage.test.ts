@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import type { SavedView } from '../../src/shared/phoneClient/storage';
 import type { SavedPairing } from '../src/contract';
 import { createStorage } from '../src/storage';
@@ -38,11 +39,11 @@ const B = pairing(2);
 export const open = [{ id: 'c1', a: 'pause', slot: 's', at: 1, stage: 'sent' }] as unknown as Parameters<ReturnType<typeof createStorage>['keepOpen']>[1];
 
 /** Everything the phone holds, to compare. */
-const held = () => ({ entries: [...phone.entries], files: [...phone.files].map(([name, bytes]) => [name, [...bytes]]), keys: [...phone.hardwareKeys] });
-const entry = (part: string) => [...phone.entries.keys()].filter((k) => k.includes(part));
+const held = () => ({ entries: [...phone.entries], files: [...phone.files].map(([name, bytes]) => [name, [...bytes]] as const).sort(([a], [b]) => (a < b ? -1 : 1)), keys: [...phone.hardwareKeys] });
+export const entry = (part: string) => [...phone.entries.keys()].filter((k) => k.includes(part));
 
 /** Runs `act` once for each change it makes, dying there; then starts the app again and looks. */
-async function dyingAnywhere(
+export async function dyingAnywhere(
   before: () => Promise<void>, act: (s: ReturnType<typeof createStorage>) => Promise<unknown>,
   after: (s: ReturnType<typeof createStorage>) => Promise<void>
 ): Promise<number> {
@@ -88,7 +89,9 @@ test('the last view is where no backup looks, and only the marker is elsewhere',
   const s = createStorage();
   await s.save(A);
   await s.keep(A.pairingId, view(5));
-  expect([...phone.files.keys()].filter((f) => !f.startsWith('file:caches/'))).toEqual(['file:documents/installed']);
+  // Android's documents are in no backup either (`allowBackup` and secure store's rules): there the IDs are in a second place.
+  expect([...phone.files.keys()].filter((f) => !f.startsWith('file:caches/'))).toEqual(
+    ['file:documents/installed', ...(Platform.OS === 'android' ? ['file:documents/pairings'] : [])]);
   expect(phone.files.get('file:documents/installed')).toHaveLength(0);
 });
 
@@ -403,8 +406,8 @@ test.each(['remove keys', 'delete file:', 'delete os-open-', 'delete os-view-key
   phone.refuses = what;
   phone.did = [];
   await expect(s.forget()).rejects.toThrow('refused');
-  // `os-nothing` is never there: deleting it is how Android says that a write failed.
-  expect(phone.did.find((d) => /^(delete|remove)/.test(d) && d !== 'delete os-nothing')).toBe(`delete os-pairing-${A.pairingId}`);
+  // Not what Android deletes to write: `os-nothing`, which is never there, and the second list before its new one.
+  expect(phone.did.find((d) => /^(delete|remove)/.test(d) && !/ os-nothing$| file:documents/.test(d))).toBe(`delete os-pairing-${A.pairingId}`);
   expect(JSON.stringify([...phone.entries])).not.toContain(A.deviceSecretKey);
   const left = entry('os-open-').length + entry('os-view-key-').length + phone.hardwareKeys.size + [...phone.files.keys()].filter((f) => f.includes('last-view')).length;
   expect(left).toBe(1);
@@ -446,6 +449,33 @@ test('after a reinstall too, one that cannot be deleted does not keep the others
   phone.refuses = null;
   expect(await createStorage().load()).toBeNull();
   expect(phone.hardwareKeys.size).toBe(0);
+});
+
+test.each([['no', false], ['another', true]])('forgetting one that is not listed erases it, with %s pairing saved', async (_, other) => {
+  const s = createStorage();
+  await s.save(A);
+  await s.keep(A.pairingId, view(5));
+  await s.keepOpen(A.pairingId, open);
+  const lost = [...phone.entries].filter(([k]) => k.includes(A.pairingId));
+  const file = [...phone.files].find(([k]) => k.includes(A.pairingId))!;
+  await s.forget();
+  if (other) await s.save(B);
+  const before = held();
+  const lose = () => {
+    lost.forEach(([k, v]) => phone.entries.set(k, v));
+    phone.files.set(...file);
+    phone.hardwareKeys.add(A.pairingId);
+  };
+  lose();
+  expect(await s.forget(A.pairingId)).toBe(!other);
+  expect(held()).toEqual(before);
+  // Stuck, it is listed, and the next start goes on with it.
+  lose();
+  phone.refuses = 'remove keys';
+  await expect(s.forget(A.pairingId)).rejects.toThrow('refused');
+  phone.refuses = null;
+  expect(await createStorage().load()).toEqual(other ? { pairing: B } : null);
+  expect(held()).toEqual(before);
 });
 
 test('a new or forgotten pairing ends the alerts and keeps the language', async () => {

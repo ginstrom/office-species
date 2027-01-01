@@ -6,6 +6,7 @@
  * Which of the two phones it is, `Platform.OS` says. Android's entries are `SharedPreferences`: a change is made in
  * memory and then the whole file is written. When that write fails, the change stays in memory, `setItemAsync` says
  * nothing and `deleteItemAsync` rejects. The next one writes everything again, also if it changes nothing itself.
+ * A read there of an entry it can't decrypt deletes that entry and gives null, as if it had never been.
  */
 import { Platform } from 'react-native';
 
@@ -25,6 +26,8 @@ export const phone = {
   locked: false,
   /** Reads of entries and files that fail, by part of the name. */
   unreadable: null as string | null,
+  /** Android: the names of entries whose Keystore key doesn't fit any more, until they are written again. */
+  undecryptable: new Set<string>(),
   /** Changes that fail, by part of what would be in `did`. */
   refuses: null as string | null,
   /** Changes left before the process dies. */
@@ -40,6 +43,7 @@ export const phone = {
 export function newPhone(): void {
   phone.entries.clear();
   phone.disk.clear();
+  phone.undecryptable.clear();
   phone.files.clear();
   phone.hardwareKeys.clear();
   phone.options = [];
@@ -93,7 +97,13 @@ export const secureStore = {
   async getItemAsync(key: string, options: unknown) {
     phone.options.push(options);
     unlocked();
-    return read(key, () => phone.entries.get(key) ?? null);
+    return read(key, () => {
+      if (android() && phone.undecryptable.delete(key)) {
+        phone.entries.delete(key);
+        if (!commit()) throw new Error('Could not delete the item from SecureStore');
+      }
+      return phone.entries.get(key) ?? null;
+    });
   },
   async setItemAsync(key: string, value: string, options: unknown) {
     if (!/^[\w.-]+$/.test(key)) throw new Error('Invalid key');
@@ -102,6 +112,7 @@ export const secureStore = {
     change(`set ${key}`, () => {
       if (!android() && phone.room < 0) throw new Error('errSecIO');
       phone.entries.set(key, value);
+      phone.undecryptable.delete(key);
       commit();
     });
   },
