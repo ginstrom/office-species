@@ -1,5 +1,5 @@
 'use strict';
-// Pairs a phone with the real built app, in Japanese, over the stand-in relay. The phone is the phone apps' own client
+// Pairs a phone with the real built app, in Japanese or English, over the stand-in relay. The phone is the phone apps' own client
 // (src/shared/phoneClient) in Node, with keys in software that say they are hardware (test/phone-keys.cjs).
 //
 // It reads the QR code on the app's screen, compares the digits at both ends, confirms, and sees the office's job. It
@@ -8,9 +8,10 @@
 // permission request stays in the terminal. Last it is removed, and phone access turned off. No agent, model or money.
 //
 //   npm run build && node tools/demo-phone.cjs
+//   node tools/demo-phone.cjs --lang en           in English; Japanese without it
 //   node tools/demo-phone.cjs --stand-in-seal     with a stand-in for the system's keyring, as always on Linux
 //
-// The pictures go in out/phone-demo. Every wait has a limit, and so has the whole run.
+// The pictures go in out/phone-demo, and in out/phone-demo-en for English. Every wait has a limit, and so has the whole run.
 
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
@@ -27,7 +28,20 @@ const { memoryStorage } = require('../test/phone-parts.cjs');
 const { PhoneConnection } = loadTs('src/shared/phoneClient/connection.ts');
 const { readInvitation } = loadTs('src/shared/phone/relayProtocol.ts');
 
-const OUT = path.join(__dirname, '..', 'out', 'phone-demo');
+const LANG = process.argv.includes('--lang') ? process.argv[process.argv.indexOf('--lang') + 1] : 'ja';
+/** What the person and the office write. */
+const SAID = {
+  ja: {
+    phone: 'わたしのスマホ', instruction: '請求書をまとめて', approval: '月次の資料を送る',
+    job: 'ログインページの不具合を直して', later: 'リリースノートを書いて'
+  },
+  en: {
+    phone: 'My phone', instruction: 'Put the invoices together', approval: 'Send the monthly report',
+    job: 'Fix the bug on the sign-in page', later: 'Write the release notes'
+  }
+}[LANG];
+assert.ok(SAID, '--lang is ja or en');
+const OUT = path.join(__dirname, '..', 'out', LANG === 'ja' ? 'phone-demo' : `phone-demo-${LANG}`);
 /** CI's limit for the job leaves room for this one (ci.yml). */
 const LIMIT = 5 * 60_000;
 const ORIGIN = 'http://127.0.0.1:8788';
@@ -38,7 +52,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** A phone app that was just opened, with what it has saved and the keys in its chip. */
 function openPhone(relayOrigin, storage, keys) {
   const connection = new PhoneConnection({
-    keys, storage, relayOrigin, kind: 'ios', defaultLang: 'ja',
+    keys, storage, relayOrigin, kind: 'ios', defaultLang: LANG,
     socket: (url, protocols) => Object.assign(new WebSocket(url, protocols, { origin: ORIGIN }), { binaryType: 'arraybuffer' }),
     fetch: (url, init = {}) => fetch(url, { ...init, headers: { ...init.headers, Origin: ORIGIN } }),
     clock: { now: Date.now, setTimeout, clearTimeout }
@@ -86,9 +100,9 @@ async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const { startStandinRelay } = await import('../relay/local/standin.mjs');
   const relay = await startStandinRelay({ allowedPwaOrigin: ORIGIN });
-  const text = words('ja');
+  const text = words(LANG);
   const setup = {
-    code: 'ja', out: OUT, seconds: 270, workers: ['pig'], watch,
+    code: LANG, out: OUT, seconds: 270, workers: ['pig'], watch,
     env: { OFFICE_SPECIES_RELAY_ORIGIN: relay.relayOrigin }, config: { keepWorkingOnClose: true, autoUpdate: false }
   };
   let ui = await office(setup);
@@ -137,7 +151,7 @@ async function main() {
   /** The pig asks, through the script, as Claude Code would run it. `printed` is all it said when it ended. With
    *  `helper`, one of its sub agents asks. */
   function ask(command, helper = null) {
-    const input = { command, description: '月次の資料を送る' };
+    const input = { command, description: SAID.approval };
     const child = spawn('/bin/sh', ['-c', hookLine('pig')], { env: { PATH: process.env.PATH, HOME: ui.at(), AGENT_ID: 'pig', HIVE_SOCK: ui.sock }, stdio: ['pipe', 'pipe', 'inherit'] });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
@@ -185,7 +199,7 @@ async function main() {
     const onPhone = () => phone.until('the digits', (v) => v.pairing?.step === 'check' && digits(v.pairing.check), 1000);
     assert.equal(await onPhone(), check, 'the two ends show different digits');
     await ui.shot('phone-confirm');
-    await ui.run(`(() => { const box = document.querySelector('[data-phone-name]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, 'わたしのスマホ'); box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await ui.run(`(() => { const box = document.querySelector('[data-phone-name]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, ${JSON.stringify(SAID.phone)}); box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     // Whatever else changes meanwhile, the name typed stays. Each of these sends the window a new state.
     const pushed = await ui.run(`(async () => {
       let states = 0;
@@ -197,7 +211,7 @@ async function main() {
       return states;
     })()`);
     assert.ok(pushed >= 2, `the window was sent ${pushed} new states`);
-    assert.equal(await ui.run(`document.querySelector('[data-phone-name]').value`), 'わたしのスマホ', 'a new state erased the name typed');
+    assert.equal(await ui.run(`document.querySelector('[data-phone-name]').value`), SAID.phone, 'a new state erased the name typed');
     // Comparing the digits may take longer than the 15 s a handshake has.
     limit.at('20 s of comparing the digits');
     await sleep(20_000);
@@ -212,19 +226,19 @@ async function main() {
     limit.at('looking, and nothing else');
     await here('[data-phone-view-only]');
     const state = await ui.run('window.cth.phoneState()');
-    assert.deepEqual([state.phones.map((p) => [p.name, p.mode, p.can]), state.remoteInstructions, state.remoteApprovals], [[['わたしのスマホ', 'full', []]], undefined, undefined]);
+    assert.deepEqual([state.phones.map((p) => [p.name, p.mode, p.can]), state.remoteInstructions, state.remoteApprovals], [[[SAID.phone, 'full', []]], undefined, undefined]);
     assert.deepEqual(phone.connection.view().can, []);
     const refused = new Promise((resolve) => phone.connection.onOutcome(resolve));
-    assert.ok(phone.connection.send({ t: 'command', id: randomUUID(), expires: Date.now() + 20_000, do: { a: 'tell-bear', text: '請求書をまとめて' } }));
+    assert.ok(phone.connection.send({ t: 'command', id: randomUUID(), expires: Date.now() + 20_000, do: { a: 'tell-bear', text: SAID.instruction } }));
     const { stage, reason } = await within('the answer to an instruction', refused);
     assert.deepEqual([stage, reason], ['refused', 'not-permitted']);
-    const offers = '[data-phone-approve-switch], [data-phone-always], [data-approval-card]';
-    assert.equal(await ui.run(`document.querySelectorAll(${JSON.stringify(offers)}).length`), 0, 'the desktop offers approvals from phones');
+    const offers = '[data-phone-command-switch], [data-phone-approve-switch], [data-phone-test], [data-phone-always], [data-approval-card]';
+    assert.equal(await ui.run(`document.querySelectorAll(${JSON.stringify(offers)}).length`), 0, 'the desktop offers what phones can\'t do yet');
     await pressNamed(text.settings.close);
 
     // The same job on both screens (A2).
     limit.at('the same job at both ends');
-    const title = 'ログインページの不具合を直して';
+    const title = SAID.job;
     await job('job-1', title);
     await phone.sees(title);
     await pressNamed(text.commandCenter.tabs.jobs);
@@ -271,7 +285,7 @@ async function main() {
     limit.at('the window closed');
     fs.writeFileSync(ui.at('close'), '');
     await ui.until('the window to close', async () => fs.readFileSync(ui.at('visible'), 'utf8') === 'false');
-    const later = 'リリースノートを書いて';
+    const later = SAID.later;
     await hook('god', 'Stop');
     await job('job-2', later);
     await phone.sees(later);
