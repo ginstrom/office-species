@@ -540,3 +540,17 @@ test('a slow message that starts late in a quiet minute is heard to its end', as
   assert.equal(p.view().snapshot.office.name, 'After a slow message');
   assert.equal(p.sockets.length, 1);
 });
+
+test('a pairing slot that is opened and stays silent is closed after 15 seconds, and is free again', async (t) => {
+  const d = await desktop(t);
+  const { url } = await d.client.createInvitation('en');
+  const before = d.sent.length;
+  d.arrives({ channelId: 'pair', connection: 1_000, kind: 'open' });
+  await d.clock.advance(HANDSHAKE_MS - 1);
+  assert.deepEqual(d.sent.slice(before), []);
+  await d.clock.advance(1);
+  assert.deepEqual(d.sent.slice(before).map(({ channelId, connection, kind }) => [channelId, connection, kind]), [['pair', 1_000, 'close']]);
+
+  const phone = await d.pairs({ url });
+  assert.equal(phone.frames()[0].kind, 'data', 'the QR code still works');
+});
