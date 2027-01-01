@@ -7,14 +7,7 @@ Turn `mobile/` from a test app into the real one: storage, hardware keys, langua
 **Goal of the phase.** Someone pairs the iPhone or Android app with their computer and sees their office in it, read-only, through a relay that can read and change nothing.
 
 - **Design:** [phone-relay.md](../../designs/phone-relay.md)
-- **Constraints:** `C-SETUP`, `C-| Check | Run ID | Result |
-|---|---|---|
-| `mobile`: `npm test`, `npm run typecheck` | #3289, #3295 | 199 passed, pass. `storage.test.ts` runs twice, as iOS and as Android (`storage.android.test.ts`) |
-| `mobile`: `check:package`, `check:licenses` | #3290, #3291 | pass: 476 packages, 205 notices, 1 without (reviewed) |
-| Root typecheck | #3288 | pass |
-| Root `test:focused` | none | not run for this round, as assigned |
-| 24 protections removed from `storage.ts`, one at a time | #3277, #3278, #3286 | 20 fail a test in the first two runs; tests were added for three of the other four, which fail in #3286. The last, the order in which the two files of the second list are deleted, changes nothing that matters, and no longer claims to |
-| The failing tests before each fix | #3225, #3233, #3242, #3257 | fail as the findings say |`, `C-TESTS`, `C-SECRETS`, `C-LIBRARIES`, `C-TEXT`, `C-NO-MERGE` in [constraints.md](constraints.md)
+- **Constraints:** `C-SETUP`, `C-CHECKS`, `C-TESTS`, `C-SECRETS`, `C-LIBRARIES`, `C-TEXT`, `C-NO-MERGE` in [constraints.md](constraints.md)
 - **Needs first:** native-07. It can run beside native-08 to native-11 up to item 4, which needs native-10
 
 ## Contracts
