@@ -147,6 +147,23 @@ test('a first pairing that can\'t be saved isn\'t used either', async (t) => {
   assert.equal(p.sockets.length, 1);
 });
 
+for (const [field, bad] of [
+  ['renewalToken', ['', 'two words here', 'x', 7]],
+  ['channelId', ['', 'a/b', 'x'.repeat(65), undefined]],
+  ['deviceId', ['', 'short', 'device 2 x', undefined]],
+  ['deviceName', ['', '  ', 'x'.repeat(201), undefined]]
+]) {
+  test(`credentials with an empty or malformed ${field} end the attempt, and the old pairing stays`, async (t) => {
+    for (const value of bad) {
+      const p = await paired(t);
+      const before = structuredClone(p.storage.pairing());
+      await replace(p, { [field]: value });
+      assert.deepEqual(p.view().pairing, { step: 'failed', why: 'lost' }, String(value));
+      assert.deepEqual([p.storage.pairing(), pairings(p)], [before, [before.pairingId]], String(value));
+    }
+  });
+}
+
 test('cancelling while the new pairing is being saved ends with whichever was saved, and its keys', async (t) => {
   for (const ends of ['saved', 'refused']) {
     const p = await paired(t);
@@ -168,6 +185,33 @@ test('cancelling while the new pairing is being saved ends with whichever was sa
     await p.connected();
   }
 });
+
+for (const [what, had] of [['another pairing', true], ['nothing', false]]) {
+  test(`a code scanned while a pairing that replaces ${what} is being saved still asks when the save ends, by the name that is saved now`, async (t) => {
+    const p = await paired(t, { paired: had });
+    const { save } = p.storage;
+    let end;
+    p.storage.save = (next) => new Promise((resolve) => { end = () => save(next).then(resolve); });
+    await replace(p);
+    p.storage.save = save;
+    // Scanned only: nobody has confirmed it.
+    const { confirmConnect } = p.connection;
+    p.connection.confirmConnect = () => {};
+    await assert.rejects(p.pair());
+    await end();
+    await settled();
+    assert.deepEqual(p.view().pairing, { step: 'confirm-replace', currentName: 'Phone' });
+    const { pairingId } = p.storage.pairing();
+    await p.connected();
+    assert.equal(p.view().pairing.step, 'confirm-replace');
+    delete p.connection.confirmConnect;
+    assert.equal(p.connection.confirmConnect, confirmConnect);
+    p.connection.confirmConnect();
+    await settled();
+    assert.equal(p.view().pairing.step, 'connecting', 'the code still works');
+    assert.equal(p.storage.pairing().pairingId, pairingId);
+  });
+}
 
 test('the keys of a removed phone go only after its record', async (t) => {
   const p = await paired(t);
@@ -206,6 +250,42 @@ test('storage that can\'t be read is not "not paired": nothing is offered, delet
   assert.deepEqual(said(), ['unreadable', false, null, null]);
   assert.deepEqual([p.sockets.length, p.storage.pairing(), pairings(p)], [sockets, before, [before.pairingId]]);
 });
+
+/** An app whose first read of its storage doesn't end by itself. */
+async function loading(t) {
+  const p = await paired(t);
+  const { load } = p.storage;
+  const before = structuredClone(p.storage.pairing());
+  let end;
+  p.storage.load = () => new Promise((resolve, reject) => {
+    end = async (can) => { p.storage.load = load; await (can ? load().then(resolve) : reject(new Error('refused'))); await settled(); };
+  });
+  void p.launch();
+  await settled();
+  return { p, before, end: (can) => end(can) };
+}
+
+for (const [what, can] of [['can', true], ['can\'t', false]]) {
+  test(`a code scanned before the storage has been read is refused, and the pairing stays, if it ${what} be read then`, async (t) => {
+    const { p, before, end } = await loading(t);
+    const sockets = p.sockets.length;
+    const steps = [];
+    p.connection.subscribe(() => steps.push(p.view().pairing?.step));
+    await assert.rejects(p.pair());
+    assert.deepEqual(p.view().pairing, { step: 'failed', why: 'storage' });
+    await end(can);
+    p.connection.confirmConnect();
+    await settled();
+    assert.ok(steps.every((step) => step === 'failed'), steps.join());
+    assert.equal(p.sockets.length, sockets + (can ? 1 : 0), 'only the old pairing connects');
+    if (!can) await p.clock.advance(10_000);
+    await p.connected();
+    assert.deepEqual([p.storage.pairing(), pairings(p)], [before, [before.pairingId]]);
+    // Now it is known, so it asks.
+    await replace(p);
+    assert.notEqual(p.storage.pairing().pairingId, before.pairingId);
+  });
+}
 
 for (const [what, again] of [
   ['the app comes to the front', async (p) => { p.connection.front(false); p.connection.front(true); await settled(); }],

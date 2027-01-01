@@ -19,7 +19,7 @@ interface PhoneDevice { /* as now, and */ keys: PhoneKeySet }
 interface PhoneRelayConfig { version: 3; /* as now, without pwaOrigin */ }
 beginCandidate(phone: { publicKey: string; kind: PhoneKind; verificationCode: string; keys: PhoneKeySet }): { request: string; check: string } | null;
 interface PhoneRow { /* as now, and */ mode: PhoneMode }
-interface PhoneState { /* as now, and */ remoteInstructions?: true; oldApp?: true }
+interface PhoneState { /* as now, and */ remoteInstructions?: true; oldApp?: true; pairingFailed?: { replaced: string[]; codeUsed?: true } }
 ```
 
 - A file with a version 2 registration is treated like one from 0.1.x: its phones and keys are dropped, and a reset is owed to the relay.
@@ -31,6 +31,7 @@ interface PhoneState { /* as now, and */ remoteInstructions?: true; oldApp?: tru
 2. Show what each phone can do in words: full, limited ("no fingerprint or face set up"), or view only ("this phone can't protect keys in hardware"). Say for iPhones that this is what the phone reports.
 3. Hide the switches for instructions and approvals while `remoteInstructions` and `remoteApprovals` aren't set.
 4. Show "Update the app on your phone" when a phone with an old version tried (`oldApp`).
+   Also when `pairingFailed.codeUsed` is set, say that the pairing didn't work and that someone else may have used the code, and offer a new one. The code is off the screen by then. Without a text of its own it reads "The new phone could not be paired. Try again." If `replaced` has names too, both have to be said.
 5. Remove the steps for Add to Home Screen and the browser from `steps.ts` and the texts.
 6. Keep alerts hidden: they come in phase 3. An existing subscription isn't shown or used.
 7. English and Japanese texts. The other languages follow the repository's usual rule.

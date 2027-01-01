@@ -17,6 +17,7 @@ import {
   BAD, anything, bool, exactly, isRecord, list, map, matching, nullable, num, object, oneOf, optional, own, str, whole, words,
   type Fields, type Reader
 } from './read';
+import { CHANNEL_ID_RE, TICKET_RE } from './relayProtocol';
 
 export type { DeskReason } from '../attention';
 
@@ -400,6 +401,20 @@ export function readFromPhone(v: unknown): FromPhone | null {
 
 export function readFromOffice(v: unknown): FromOffice | null {
   const read = fromOffice(v);
+  return read === BAD ? null : read;
+}
+
+/** What a phone that was let in needs to come back. */
+export interface Paired {
+  type: 'paired'; channelId: string; phoneTicket: string; expiresAt: number; renewalToken: string; deviceId: string; deviceName: string;
+}
+/** The ticket has any form: the relay made it, and the phone asks for another if it is no good. Without the rest the pairing would be useless. */
+const paired = object<Paired>({
+  type: exactly('paired'), channelId: matching(CHANNEL_ID_RE), phoneTicket: str, expiresAt: num, renewalToken: matching(TICKET_RE),
+  deviceId: id, deviceName: name
+});
+export function readPaired(v: unknown): Paired | null {
+  const read = paired(v);
   return read === BAD ? null : read;
 }
 

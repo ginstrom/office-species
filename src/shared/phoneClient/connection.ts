@@ -25,6 +25,7 @@ import {
   olderEnd,
   PHONE_PROTOCOL,
   readFromOffice,
+  readPaired,
   signedText,
   SUPPORTED_PHONE_PROTOCOL,
   verifyNegotiatedWelcome,
@@ -365,8 +366,8 @@ export class PhoneConnection {
       return;
     }
     if (!invitation) return;
-    if (this.state.storage === 'unreadable') {
-      // There may be a pairing, which this one would replace without a word.
+    if (!this.state.ready) {
+      // Not read yet, or it can't be. There may be a pairing, which this one would replace without a word.
       this.set({ pairing: { step: 'failed', why: 'storage' } });
       return;
     }
@@ -656,24 +657,13 @@ export class PhoneConnection {
             return fail('declined');
           }
 
-          if (
-            step !== 'await-paired' ||
-            msg.type !== 'paired' ||
-            typeof msg.channelId !== 'string' ||
-            typeof msg.phoneTicket !== 'string' ||
-            typeof msg.expiresAt !== 'number' ||
-            typeof msg.renewalToken !== 'string'
-          ) {
-            return fail('lost');
-          }
+          const paired = step === 'await-paired' ? readPaired(msg) : null;
+          if (!paired) return fail('lost');
 
           step = 'done';
           this.endHandshakeLimit();
           pairSession.destroy();
           pairSession = null;
-
-          const deviceId = typeof msg.deviceId === 'string' && msg.deviceId.length > 0 ? msg.deviceId : msg.channelId;
-          const deviceName = typeof msg.deviceName === 'string' ? msg.deviceName : (typeof msg.name === 'string' ? msg.name : '');
 
           const pairing: SavedPairing = {
             schemaVersion: 3,
@@ -682,16 +672,16 @@ export class PhoneConnection {
             protocolVersion: invitation.version,
             routeId: invitation.routeId,
             desktopPublicKey: invitation.desktopPublicKeyB64u,
-            deviceId,
-            channelId: msg.channelId,
+            deviceId: paired.deviceId,
+            channelId: paired.channelId,
             devicePublicKey: encodeBase64Url(deviceKeys.publicKey),
             deviceSecretKey: encodeBase64Url(deviceKeys.secretKey),
             // The relay made it. Without a good one the phone asks for another.
-            ...(TICKET_RE.test(msg.phoneTicket) ? { channelTicket: msg.phoneTicket, channelTicketExpiresAt: msg.expiresAt } : {}),
-            renewalToken: msg.renewalToken,
+            ...(TICKET_RE.test(paired.phoneTicket) ? { channelTicket: paired.phoneTicket, channelTicketExpiresAt: paired.expiresAt } : {}),
+            renewalToken: paired.renewalToken,
             pairedAt: this.deps.clock.now(),
             relayOrigin,
-            name: deviceName
+            name: paired.deviceName
           };
 
           // Not in the queue: a write can stall.
@@ -749,12 +739,14 @@ export class PhoneConnection {
       this.pairingActive = false;
       this.drop();
     }
+    // A code scanned meanwhile still asks, and would now replace this pairing.
+    const scanned = this.stagedInvitation ? { step: 'confirm-replace' as const, currentName: pairing.name } : null;
     this.set({
       device: pairing.deviceId,
       name: pairing.name,
       mode: pairing.mode,
       storage: 'ok',
-      ...(another ? {} : { pairing: null }),
+      ...(another ? {} : { pairing: scanned }),
       link: 'connecting',
       snapshot: null,
       can: [],
