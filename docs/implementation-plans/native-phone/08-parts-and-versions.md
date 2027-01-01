@@ -90,6 +90,12 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 | Limits, failed sends and the phone's timing: types | 3012 | pass |
 | Mutations of the limits, the failed sends and the phone's timing (11) | 3000 to 3010 | each one makes a test fail |
 | All desktop tests (3,138; 7 skipped) | 3013 | pass |
+| Openings: `phone-openings` (65), the other touched tests and the Noise vectors (352 in all) | 3034 | pass |
+| Openings: types | 3035 | pass |
+| Openings: phone app types | 3036 | pass |
+| Openings: relay types and tests (99) | 3037 | pass |
+| Openings: all desktop tests (3,203; 7 skipped) | 3038 | pass |
+| Mutations of the openings (5) | 3029 to 3033 | each one makes a test fail |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
@@ -120,6 +126,16 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
   - `if (!told) sendCloseFrame = true` in `closePairState` seems to change nothing: the callers that pass `false` close the connection themselves, or have no use for a close. Expect no test to fail without it.
 - The 64 KB + 1 test in `phone-relay-client` now sends valid JSON padded with spaces, and fails without the limit (3001). That JSON that can't be read closes the phone has its own test.
 - **Added to the phone:** a part that can't be sent ends the connection there too. Bytes that were still being read when their connection ended are ignored; before, they could cut off the next one.
-- **Not done:** the openings, the versions, `update` and the ticket limit.
+- **Openings are done** (`test/phone-openings.test.cjs`), in pairing and in sessions. The code was written before its tests; the mutations show what the tests hold:
+  - 3029: the phone's opening left out of the prologue. 3030: the phone not comparing `min` and `max`. 3031 and 3032: the desktop accepting any `use`, in a session and in pairing. 3033: the phone not comparing the `use` of the desktop's opening.
+  - The desktop's encrypted payload is `{"min":2,"max":2}`, written by `repeatVersions` and checked by `versionsRepeated`. `ownVersions(use)` is what an end states, and `canSpeak(use)` is the desktop's check. None of these four is in X1's list.
+  - The desktop's opening alone has its own highest version as `use`. The phone also ends the connection when the `use` of a whole answer isn't the one it asked for.
+  - An opening alone: a session ends as `desktop-unavailable` and tries again after the usual wait, and a pairing fails with `code`, as with any bad answer. `readAnswer` in `connection.ts` returns false for it, which is where `update` goes.
+  - A `use` the desktop can't speak doesn't use up the QR code: nothing was tried against its secret. A missing opening or a failed handshake does, as before.
+  - The old inner version check (`innerProtocol` in the session's first message) is still there and wasn't in the way. Its tests moved up by one version.
+- **For whoever adds version 3:** the phone doesn't learn a newer version yet. It may take one only from the payload that `versionsRepeated` has checked, or a later encrypted message, never from the opening. Then it has to save `protocolVersion` in the pairing record: nothing but a pairing writes that now, and `PhoneStorage` has no call for it. A record without one stays version 2 (`UNSTATED_VERSION`), whatever the highest version is. Raising the lowest version needs an answer for records that are older than it: today the phone would state a `use` below its own `min`. The desktop speaks one format for every `use` it accepts.
+- **For tests:** `desktop` and `phone` are in `test/phone-parts.cjs` now, with `sessionHandshake` and `pairingHandshake`, which put the openings on. `forge` in `connect`, `d.pairs`, `p.answer` and `p.pair` changes a handshake message on its way.
+- The phase 1 stand-in (`mobile/App.tsx`, `mobile/phase1/desk.cjs`) has the opening in its prologue only, and sends none. Only its types were checked. Its timing encrypts 200,000 bytes at once (`BIG`), which Noise's length check should refuse since this step; not run.
+- **Not done:** `update`, `bye: version`, the 60-second retry for versions, the memory of old phones, removing `reload`, and the ticket limit.
 - `readOpening` takes any versions from 1 to 255, `min` above `max` included, as X1 is written.
 - `phone-view` has larger offices, because more fits. The office keeps 100 finished jobs, and all of them now arrive.
