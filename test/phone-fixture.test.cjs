@@ -111,7 +111,7 @@ async function until(what, check, ms = 30_000) {
 /** What the phone keeps, in memory. */
 function memoryStorage() {
   let saved = null;
-  const mine = (id) => saved?.pairing.deviceId === id;
+  const mine = (id) => saved?.pairing.pairingId === id;
   return {
     load: async () => structuredClone(saved),
     save: async (pairing) => { saved = structuredClone({ pairing }); },

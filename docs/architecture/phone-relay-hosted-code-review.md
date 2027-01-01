@@ -89,7 +89,7 @@ Each phone starts without approvals. The desktop user turns on `Can give instruc
 
 ### Turning approvals on (only after the sign-off above is filled in)
 
-1. Set `REMOTE_APPROVALS` to `true` in `src/main/phone/remoteApprovals.ts`, and change the assertion that it is `false` in `test/phone-devices.test.cjs`, in one reviewed pull request that links this sign-off.
+1. Set `REMOTE_APPROVALS` to `true` in `src/main/phone/remoteApprovals.ts`, and change the assertion that it is `false` in `test/phone-devices.test.cjs`, in one reviewed pull request that links this sign-off. It also needs `REMOTE_INSTRUCTIONS` (`src/main/phone/remoteInstructions.ts`), because approving needs instructions.
 2. Build and release the desktop app from that commit. The value is compiled in, so apps already installed stay off until they are updated.
 3. On the desktop, turn on `Can answer approvals` for a phone. A grant saved by an earlier build with approvals on counts again without asking.
 

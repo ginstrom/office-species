@@ -29,7 +29,7 @@ function makeStore(t, env) {
   const inner = createKeyCipher(randomBytes(32));
   env.sealing = true;
   const cipher = { available: () => env.sealing, encrypt: (x) => inner.encrypt(x), decrypt: (b) => inner.decrypt(b) };
-  return createDeviceStore({ dir, cipher: () => cipher, now: () => env.time, log: (line) => env.lines.push(line) });
+  return createDeviceStore({ dir, cipher: () => cipher, now: () => env.time, log: (line) => env.lines.push(line), remoteInstructions: true });
 }
 
 /** A phone already let in. */

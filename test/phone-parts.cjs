@@ -158,7 +158,7 @@ function desktopEnd(t, { clock, fetch: fetchFn, connectSocket, snapshotFor }) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const cipher = { available: () => true, ...createKeyCipher(randomBytes(32)) };
   const log = () => {};
-  const store = createDeviceStore({ dir, cipher: () => cipher, now: clock.now, log });
+  const store = createDeviceStore({ dir, cipher: () => cipher, now: clock.now, log, remoteInstructions: true });
   const sessions = createSessions({
     store, office: () => 'office-1', run: 'run-1', lang: () => 'en', snapshotFor, now: clock.now, log
   });
