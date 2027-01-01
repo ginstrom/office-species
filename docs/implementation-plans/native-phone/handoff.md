@@ -39,8 +39,8 @@ The run numbers in the records are from a local log on the Mac. They don't exist
 
 ```
 git clone https://github.com/ginstrom/office-species.git && cd office-species
-git fetch origin
-for n in phone 11 13 14 16; do git worktree add ../office-species-wt/native-$n native-$n; done
+git checkout native-phone   # the clone itself is the worktree for native-phone
+for n in 11 13 14 16; do git worktree add ../office-species-wt/native-$n native-$n; done
 ```
 
 In each worktree, with the Node version in `.nvmrc`:
