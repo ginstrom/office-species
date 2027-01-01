@@ -137,3 +137,20 @@ test('a license we may not ship, or none at all, is refused', (t) => {
     assert.throws(() => collect(dir), /a@1\.0\.0/, String(license));
   }
 });
+
+const one = (t, license, name = 'a') => folder(t, {
+  'package-lock.json': lock({ [`node_modules/${name}`]: { version: '1.0.0', license } }),
+  [`node_modules/${name}/LICENSE`]: 'a notice\n'
+});
+
+test('a license expression is read as SPDX means it', (t) => {
+  for (const license of [
+    '(MIT OR Apache-2.0) AND GPL-3.0-only', '(MIT OR Apache-2.0) AND GPL-3.0', 'MIT AND (GPL-2.0-only OR AGPL-3.0-only)',
+    'MIT OR GPL-3.0-only AND', 'SEE LICENSE IN LICENSE', 'MPL-2.0'
+  ]) assert.throws(() => collect(one(t, license)), /a@1\.0\.0/, license);
+  for (const license of [
+    '(MIT OR GPL-3.0-only) AND Apache-2.0', 'GPL-3.0-only OR MIT AND ISC', '(MIT AND (GPL-3.0-only OR BSD-3-Clause))',
+    'Apache-2.0 WITH LLVM-exception'
+  ]) assert.strictEqual(collect(one(t, license)).packages.length, 1, license);
+  assert.strictEqual(collect(one(t, 'MPL-2.0', 'lightningcss')).packages.length, 1);
+});

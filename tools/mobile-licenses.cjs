@@ -7,15 +7,27 @@
 // Native libraries that CocoaPods and Gradle fetch are not in the lockfile, and not here.
 const fs = require('node:fs');
 const path = require('node:path');
+const parse = require('spdx-expression-parse');
 
 const MOBILE = path.join(__dirname, '..', 'mobile');
 const ALLOWED = new Set(['MIT', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0', '0BSD', 'BlueOak-1.0.0', 'Unlicense', 'Python-2.0', 'CC0-1.0', 'CC-BY-4.0']);
 /** Weak copyleft, for these only: a tool of the build, unchanged, and not in the app. */
 const EXCEPTIONS = { 'MPL-2.0': /^lightningcss(-|$)/ };
 
-/** One of the choices (OR) whose every part (AND) is allowed. */
-const allowed = (license, name) => String(license).replace(/[()]/g, '').split(' OR ')
-  .some((choice) => choice.split(' AND ').every((id) => ALLOWED.has(id) || EXCEPTIONS[id]?.test(name)));
+/** Both sides of an AND, one of an OR. What can't be read as SPDX is refused. */
+function allowed(license, name) {
+  const holds = (node) => {
+    if (node.conjunction === 'and') return holds(node.left) && holds(node.right);
+    if (node.conjunction === 'or') return holds(node.left) || holds(node.right);
+    // An exception after WITH only adds permissions, and "+" lets us stay with the version named.
+    return ALLOWED.has(node.license) || Boolean(EXCEPTIONS[node.license]?.test(name));
+  };
+  try {
+    return holds(parse(license));
+  } catch {
+    return false;
+  }
+}
 
 function collect(dir = MOBILE) {
   const lock = JSON.parse(fs.readFileSync(path.join(dir, 'package-lock.json'), 'utf8'));
