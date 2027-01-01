@@ -97,7 +97,7 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 | Openings: all desktop tests (3,203; 7 skipped) | 3038 | pass |
 | Mutations of the openings (5) | 3029 to 3033 | each one makes a test fail |
 | `update`: related tests before any change (482) | 3039 | pass |
-| `update`: its tests before the code | 3041 | 45 fail, all for the missing `update` or for `reload` |
+| `update`: its tests before the code | 3041 | 45 fail; only the last was read, and it fails for the missing `update` |
 | `update`: types, text | 3049, 3050 | pass |
 | `update`: web app build, phone app types | 3051, 3052 | pass |
 | `update`: all desktop tests (3,217; 7 skipped) | 3053 | pass |
