@@ -48,11 +48,11 @@ const authFor = (who, { hello, handshakeHash }, over = {}) => ({
 // ── The session's rules ──────────────────────────────────────────────────────
 
 function room(t) {
-  const env = { time: 1_000_000, lines: [], messages: [], changes: 0 };
+  const env = { time: 1_000_000, office: 'office-1', lines: [], messages: [], changes: 0 };
   env.store = makeStore(t, env);
   let n = 0;
   env.sessions = createSessions({
-    store: env.store, office: () => 'office-1', run: 'run-1', lang: () => 'ja',
+    store: env.store, office: () => env.office, run: 'run-1', lang: () => 'ja',
     snapshotFor: () => ({ n: ++n, snapshot: snapshot() }), now: () => env.time, log: (line) => env.lines.push(line)
   });
   t.after(env.sessions.attach());
@@ -135,6 +135,16 @@ test('a nonce answers once, and not after 30 seconds', (t) => {
   env.time += PHONE_LIMITS.nonceMs + 1;
   late.say(authFor(who, late));
   assert.deepEqual(late.last(), { t: 'no', why: 'auth' });
+});
+
+test('a signature is no longer good once the desktop opens another office', (t) => {
+  const env = room(t);
+  const who = pairDirect(env.store);
+  const phone = env.connect(who);
+  env.office = 'office-2';
+  phone.say(authFor(who, phone));
+  assert.deepEqual(phone.types(), ['hello', 'no']);
+  assert.ok(phone.link.ended);
 });
 
 test('a phone that never answers is closed after 30 seconds', (t) => {
