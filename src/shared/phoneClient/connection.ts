@@ -43,6 +43,7 @@ import {
   parseRelayInvitation,
   RELAY_HEARTBEAT_PONG,
   RELAY_SUBPROTOCOL,
+  TICKET_RE,
   type RelayInvitation
 } from '../phone/relayProtocol';
 import type { SentCommand } from './commands';
@@ -678,8 +679,8 @@ export class PhoneConnection {
             channelId: msg.channelId,
             devicePublicKey: encodeBase64Url(deviceKeys.publicKey),
             deviceSecretKey: encodeBase64Url(deviceKeys.secretKey),
-            channelTicket: msg.phoneTicket,
-            channelTicketExpiresAt: msg.expiresAt,
+            // The relay made it. Without a good one the phone asks for another.
+            ...(TICKET_RE.test(msg.phoneTicket) ? { channelTicket: msg.phoneTicket, channelTicketExpiresAt: msg.expiresAt } : {}),
             renewalToken: msg.renewalToken,
             pairedAt: this.deps.clock.now(),
             pwaOrigin: this.deps.origin,
@@ -739,6 +740,7 @@ export class PhoneConnection {
   private async obtainPhoneTicket(pairing: SavedPairing, relayOrigin: string): Promise<TicketAnswer> {
     if (
       pairing.channelTicket &&
+      TICKET_RE.test(pairing.channelTicket) &&
       !this.spentTickets.has(pairing.channelTicket) &&
       pairing.channelTicketExpiresAt &&
       pairing.channelTicketExpiresAt - this.deps.clock.now() >= 10_000
@@ -813,7 +815,7 @@ export class PhoneConnection {
 
     try {
       const json = (await res.json()) as { ticket?: string; expiresAt?: number };
-      if (typeof json.ticket !== 'string' || typeof json.expiresAt !== 'number') {
+      if (typeof json.ticket !== 'string' || !TICKET_RE.test(json.ticket) || typeof json.expiresAt !== 'number') {
         return { ok: false, outcome: 'relay-unavailable' };
       }
       return { ok: true, ticket: json.ticket };
@@ -877,8 +879,16 @@ export class PhoneConnection {
       remoteStaticPublicKey: desktopPub
     });
 
-    const wsUrl = `${toWsOrigin(relayOrigin)}/v1/ws/phone?route=${encodeURIComponent(pairing.routeId)}`;
-    const socket = this.deps.socket(wsUrl, [RELAY_SUBPROTOCOL, `ticket.${ticketRes.ticket}`]);
+    let socket: ReturnType<ConnectionDeps['socket']>;
+    try {
+      const wsUrl = `${toWsOrigin(relayOrigin)}/v1/ws/phone?route=${encodeURIComponent(pairing.routeId)}`;
+      socket = this.deps.socket(wsUrl, [RELAY_SUBPROTOCOL, `ticket.${ticketRes.ticket}`]);
+    } catch {
+      hs.destroy();
+      hs = null;
+      this.lost('relay-unavailable');
+      return;
+    }
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
 

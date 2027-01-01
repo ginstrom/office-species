@@ -286,10 +286,13 @@ async function phone(t, { paired = true, protocolVersion } = {}) {
     renewalToken: 'renewal_token_01', pairedAt: START, pwaOrigin: ORIGIN, relayOrigin: RELAY, name: 'Office'
   } : null);
   const sockets = [];
-  const p = { clock, storage, sockets, fetch: async () => answer({ ticket: 'ticket_test_02', expiresAt: START + 3_600_000 }) };
+  const p = { clock, storage, sockets, noSocket: false, fetch: async () => answer({ ticket: 'ticket_test_02', expiresAt: START + 3_600_000 }) };
   const connection = new PhoneConnection({
-    socket: () => {
+    socket: (_url, protocols) => {
+      // As a browser does: a subprotocol has to be a token.
+      if (p.noSocket || protocols.some((x) => !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(x))) throw new SyntaxError('invalid subprotocol');
       const socket = {
+        protocols,
         protocol: relayProto.RELAY_SUBPROTOCOL,
         sent: [],
         failAt: 0,

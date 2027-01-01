@@ -25,7 +25,8 @@ const B64U_32_LEN = 43;
 
 const ROUTE_ID_RE = /^[A-Za-z0-9_-]{8,128}$/;
 const CHANNEL_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const TICKET_RE = /^[A-Za-z0-9_.-]{8,512}$/;
+/** Every ticket the relay gives. One of another form can't even be a WebSocket subprotocol. */
+export const TICKET_RE = /^[A-Za-z0-9_.-]{8,512}$/;
 const LANG_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/;
 const B64U_RE = /^[A-Za-z0-9_-]+$/;
 
