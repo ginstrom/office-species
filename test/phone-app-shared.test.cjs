@@ -22,12 +22,15 @@ function refused(filename, text) {
   const imported = (node) => {
     if (!node || !ts.isStringLiteralLike(node)) return;
     const name = node.text;
-    const target = name.startsWith('.') ? path.resolve(path.dirname(filename), name) : null;
+    // `src/...` resolves too: tsconfig.web.json has the project as its base.
+    const target = name.startsWith('.') ? path.resolve(path.dirname(filename), name) : name.startsWith('src/') ? path.resolve(ROOT, name) : null;
     if (name.startsWith('node:') || builtinModules.includes(name)
       || (target && APPS.some((app) => target === app || target.startsWith(app + path.sep)))) found.push(`import ${name}`);
   };
   const visit = (node) => {
     if (ts.isIdentifier(node) && PAGE_ONLY.has(node.text)) found.push(node.text);
+    if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression) && PAGE_ONLY.has(node.argumentExpression.text)) found.push(node.argumentExpression.text);
+    if (ts.isExternalModuleReference(node)) imported(node.expression);
     if (ts.isMetaProperty(node) && node.keywordToken === ts.SyntaxKind.ImportKeyword) found.push('import.meta');
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) imported(node.moduleSpecifier);
     if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) imported(node.argument.literal);
@@ -50,7 +53,10 @@ test('the refusals are seen, however they are written', () => {
     ["export type { x } from '../../main/phone/text';", 'import ../../main/phone/text'],
     ["export type X = import('../../phone/model').X;", 'import ../../phone/model'],
     ["export const later = () => import('node:fs');", 'import node:fs'],
-    ["const fs = require('fs');", 'import fs']
+    ["const fs = require('fs');", 'import fs'],
+    ["globalThis['window'];", 'window'],
+    ["import x = require('../../phone/platform');", 'import ../../phone/platform'],
+    ["import type { A } from 'src/phone/platform';", 'import src/phone/platform']
   ]) assert.deepEqual(refused(file, text), [what], text);
   assert.deepEqual(refused(file, "// window, document\nimport { a } from '../phone/limits';\nexport const said = 'Blob';"), []);
 });
