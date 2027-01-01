@@ -1519,16 +1519,20 @@ test('after a dropped connection the phone asks, over its new one, how a stop we
   assert.equal((await again.outcome('never-sent-1', 'refused')).reason, 'never-arrived');
 });
 
-test('30 questions about 100 commands each from a phone that may only look stay within the relay\'s limit', async (t) => {
+test('20 questions about 100 commands each from a phone that may only look stay within the relay\'s limit', async (t) => {
   const o = await app(t, []);
   const phone = await o.connect();
   const before = phone.socket.messages;
   const ids = Array.from({ length: 100 }, (_, i) => `made-up-${i}`);
-  for (let i = 0; i < 29; i++) phone.ask(ids);
+  let closed;
+  phone.socket.on('close', (code) => { closed = code; });
+  // Not 30: the relay lets a phone send 30 frames a second, and signing in took some of them.
+  for (let i = 0; i < 19; i++) phone.ask(ids);
   phone.ask([...ids.slice(1), 'the-last-one']);
-  await phone.outcome('the-last-one', 'refused');
+  await until('the last answer, or the end', () => closed || phone.heard.some((m) => m.id === 'the-last-one'));
+  assert.equal(closed, undefined, 'the relay closed nothing');
   // And the office's own changes, if it has any.
-  assert.ok(phone.socket.messages - before <= 40, `${phone.socket.messages - before} frames`);
+  assert.ok(phone.socket.messages - before <= 30, `${phone.socket.messages - before} frames`);
 });
 
 test('removing a phone stops its waiting command, and removing everything removes the record', async (t) => {
