@@ -17,7 +17,7 @@ async function phones(t, count = PHONE_LIMITS.phones) {
   const d = await desktop(t);
   const all = Array.from({ length: count }, (_, i) => {
     const phone = d.phone(`Phone ${i}`);
-    return Object.assign(phone.connect({ signIn: false }), { id: phone.id });
+    return Object.assign(phone.connect({ signIn: false }), { id: phone.id, again: () => phone.connect() });
   });
   await d.clock.advance(WINDOW_MS);
   d.sessionOf = (c) => d.sessions.list().find((s) => s.device === c.id);
@@ -88,6 +88,8 @@ test('a phone with more than two whole offices waiting is closed alone, and the 
 test('five phones may each have two whole offices waiting, of the largest size', async (t) => {
   const { d, all } = await signedIn(t);
   const largest = office(PHONE_LIMITS.officeMessageBytes - 100);
+  // The socket hasn't sent the first 32 frames yet.
+  d.ws.bufferedAmount = 2 * MB;
   for (const c of all) for (let n = 1; n <= 2; n++) d.sessionOf(c).send(renamed(n, largest));
   await drain(d);
   for (const c of all) assert.deepEqual([kinds(c), c.closed()], [['update', 'update'], false]);
@@ -139,6 +141,8 @@ test('a phone that is removed while an office waits still gets its bye, before i
 test('what waits when the connection to the relay drops is not sent over the next one', async (t) => {
   const { d, all } = await signedIn(t, 2);
   for (const c of all) for (let n = 1; n <= 2; n++) d.sessionOf(c).send(renamed(n, office()));
+  // Its bye waits too, though it has no session any more.
+  d.store.remove(all[0].id);
   const sent = d.sent.length;
   d.ws.emit('close', 1006);
   await d.clock.advance(60_000);
@@ -146,6 +150,9 @@ test('what waits when the connection to the relay drops is not sent over the nex
   assert.equal(d.client.status(), 'connected');
   await drain(d);
   assert.equal(d.sent.length, sent);
+  // Nor does it hold up the next one: the phone that stayed gets its office at once.
+  all[1].again();
+  assert.ok(d.sent.slice(sent).every((f) => f.channelId === d.sent.at(-1).channelId));
 });
 
 for (const why of ['sleep', 'quit']) {
