@@ -1,0 +1,80 @@
+'use strict';
+// The app's package rules (tools/check-mobile-package.cjs) and its license list (tools/mobile-licenses.cjs).
+const assert = require('node:assert');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { test } = require('node:test');
+const { problems } = require('../tools/check-mobile-package.cjs');
+const { collect } = require('../tools/mobile-licenses.cjs');
+
+const ROOT = path.join(__dirname, '..');
+const fine = { dependencies: { expo: '58.1.5', 'salty-crypto': '1.0.0-rc.4' }, devDependencies: { jest: '30.5.2' } };
+const lock = (packages = {}) => ({ packages: { '': {}, ...packages } });
+
+function folder(t, files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mobile-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [name, value] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), typeof value === 'string' ? value : JSON.stringify(value));
+  }
+  return dir;
+}
+const run = (dir) => spawnSync(process.execPath, [path.join(ROOT, 'tools/check-mobile-package.cjs'), dir], { encoding: 'utf8' });
+
+test('exact versions pass', () => assert.deepStrictEqual(problems(fine, lock()), []));
+
+test('the check fails on expo-updates, asked for or brought in by another package', (t) => {
+  const asked = run(folder(t, { 'package.json': { dependencies: { 'expo-updates': '58.0.0' } }, 'package-lock.json': lock() }));
+  assert.strictEqual(asked.status, 1);
+  assert.match(asked.stderr, /expo-updates/);
+  assert.strictEqual(problems(fine, lock({ 'node_modules/a/node_modules/expo-updates': { version: '1.0.0' } })).length, 1);
+  assert.deepStrictEqual(problems(fine, lock({ 'node_modules/expo-updates-interface': { version: '1.0.0' } })), []);
+});
+
+test('the check fails on anything but one exact version', (t) => {
+  for (const spec of ['^58.1.5', '~58.1.5', '58.x', '58', '>=1.0.0', '*', 'latest', '1.0.0 || 2.0.0', 'github:a/b', 'file:../x']) {
+    for (const where of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'overrides']) {
+      assert.strictEqual(problems({ [where]: { expo: spec } }, lock()).length, 1, `${where} ${spec}`);
+    }
+  }
+  assert.strictEqual(problems({ overrides: { a: { b: '^1.0.0' } } }, lock()).length, 1);
+  const ranged = run(folder(t, { 'package.json': { dependencies: { expo: '~58.1.5' } }, 'package-lock.json': lock() }));
+  assert.strictEqual(ranged.status, 1);
+  assert.match(ranged.stderr, /~58\.1\.5/);
+});
+
+test('the app as it is passes', () => {
+  const checked = run(path.join(ROOT, 'mobile'));
+  assert.strictEqual(checked.status, 0, checked.stderr);
+});
+
+test('the license list is what the lockfile ships, with each notice once', (t) => {
+  const dir = folder(t, {
+    'package-lock.json': lock({
+      'node_modules/a': { version: '1.0.0', license: 'MIT' },
+      'node_modules/b': { version: '2.0.0', license: '(BSD-3-Clause OR GPL-2.0)' },
+      'node_modules/dev': { version: '1.0.0', license: 'GPL-3.0', dev: true },
+      'node_modules/linux-only': { version: '1.0.0', license: 'MIT', optional: true }
+    }),
+    'node_modules/a/LICENSE': 'the same notice\n',
+    'node_modules/b/LICENCE.md': 'the same notice\n',
+    'node_modules/dev/LICENSE': 'no'
+  });
+  assert.deepStrictEqual(collect(dir), {
+    notices: ['the same notice'],
+    packages: [
+      { name: 'a', version: '1.0.0', license: 'MIT', notices: [0] },
+      { name: 'b', version: '2.0.0', license: '(BSD-3-Clause OR GPL-2.0)', notices: [0] }
+    ]
+  });
+});
+
+test('a license we may not ship, or none at all, is refused', (t) => {
+  for (const license of ['GPL-3.0', '(GPL-2.0 OR AGPL-3.0)', 'MIT AND GPL-2.0', undefined]) {
+    const dir = folder(t, { 'package-lock.json': lock({ 'node_modules/a': { version: '1.0.0', license } }), 'node_modules/a/index.js': '' });
+    assert.throws(() => collect(dir), /a@1\.0\.0/, String(license));
+  }
+});

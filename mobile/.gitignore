@@ -6,3 +6,4 @@ dist/
 build/
 google-services.json
 src/locales/
+src/generated/

@@ -11,7 +11,9 @@
     "pretest": "node ../tools/phone-texts.cjs",
     "test": "jest",
     "prebuild": "expo prebuild --no-install",
-    "desk": "node phase1/desk.cjs"
+    "desk": "node phase1/desk.cjs",
+    "check:package": "node ../tools/check-mobile-package.cjs",
+    "check:licenses": "node ../tools/mobile-licenses.cjs"
   },
   "devDependencies": {
     "@react-native/jest-preset": "0.88.2",
