@@ -1,5 +1,5 @@
 'use strict';
-// The licenses the app must show: every package the lockfile ships, with its notice.
+// The licenses the app must show: its own, its art's, and every package the lockfile ships, with its notice.
 // Fails on one we may not ship, and on one without a notice. Writes mobile/src/generated/licenses.json.
 //
 //   node tools/mobile-licenses.cjs
@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const parse = require('spdx-expression-parse');
 
+const ROOT = path.join(__dirname, '..');
 const MOBILE = path.join(__dirname, '..', 'mobile');
 const ALLOWED = new Set(['MIT', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0', '0BSD', 'BlueOak-1.0.0', 'Unlicense', 'Python-2.0', 'CC0-1.0', 'CC-BY-4.0']);
 /** Weak copyleft, for these only: a tool of the build, unchanged, and not in the app. */
@@ -120,8 +121,25 @@ function collect(dir = MOBILE) {
   return { notices, packages: [...packages.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) };
 }
 
+/** Adds what isn't a package: the app itself with the code it came from, and the art in it, by assets/LICENSES.json. */
+function own(list, root = ROOT) {
+  const notices = [...list.notices];
+  const noticeIn = (file) => {
+    const text = normal(fs.readFileSync(path.join(root, file), 'utf8'));
+    if (!notices.includes(text)) notices.push(text);
+    return notices.indexOf(text);
+  };
+  const { entries } = JSON.parse(fs.readFileSync(path.join(root, 'assets/LICENSES.json'), 'utf8'));
+  const art = entries.filter(({ files }) => files.some((f) => f.startsWith('mobile/assets/')));
+  for (const { files, text } of art) if (!text) throw new Error(`${files}: no "text" with its license in assets/LICENSES.json`);
+  return { own: [
+    { name: 'Office Species', license: 'MIT', notices: ['LICENSE', 'LICENSE-UPSTREAM'].map(noticeIn) },
+    ...art.map(({ what, author, license, text }) => ({ name: what, author, license, notices: [noticeIn(text)] }))
+  ], ...list, notices };
+}
+
 function write(dir = MOBILE) {
-  const list = collect(dir);
+  const list = own(collect(dir));
   const file = path.join(dir, 'src/generated/licenses.json');
   const text = `${JSON.stringify(list)}\n`;
   if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text) {
@@ -137,7 +155,7 @@ function summary({ packages, notices }) {
   return `The app's licenses: ${packages.length} packages, ${notices.length} notices.${missing.length ? `\nWithout a notice, reviewed:${missing.join('')}` : ''}`;
 }
 
-module.exports = { collect, write, summary };
+module.exports = { collect, own, write, summary };
 
 if (require.main === module) {
   try {

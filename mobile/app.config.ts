@@ -31,6 +31,7 @@ export default function config(): ExpoConfig {
     slug: 'office-species',
     version: '0.0.1',
     orientation: 'portrait',
+    userInterfaceStyle: 'automatic',
     platforms: ['ios', 'android'],
     ios: {
       bundleIdentifier: id,

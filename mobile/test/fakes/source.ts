@@ -1,0 +1,40 @@
+/** An office whose view a test changes. Anything the pages might send throws. */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { PhoneView } from '../../../src/shared/phoneClient/connection';
+import type { PhoneSnapshot } from '../../../src/shared/phone/protocol';
+import type { OfficeSource } from '../../src/office';
+
+export const viewOf = (snapshot: PhoneSnapshot | null, more: Partial<PhoneView> = {}): PhoneView => ({
+  ready: true, device: 'd1', name: 'Phone', mode: null, storage: 'ok', link: 'connected', update: null, closed: null, lastContact: 0,
+  snapshot, can: [], lang: snapshot?.office.lang ?? null, offset: 0, pairing: null, alerts: null, opened: null, ...more
+});
+
+export interface FakeOffice extends OfficeSource { change(more: Partial<PhoneView>): void; send(): never }
+
+export function officeOf(start: PhoneView): FakeOffice {
+  let view = start;
+  const listeners = new Set<() => void>();
+  return {
+    view: () => view,
+    subscribe(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
+    change(more) { view = { ...view, ...more }; for (const cb of [...listeners]) cb(); },
+    send() { throw new Error('a page sent something'); }
+  };
+}
+
+export interface Fixture { snapshot: PhoneSnapshot; web: { home: string[] } & Record<'job' | 'agent' | 'question', Record<string, string[]>> }
+
+/** The fixture office in both languages, and the texts of the old web page for it. */
+export function fixtures(): Record<'en' | 'ja', Fixture> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-14-'));
+  try {
+    const file = path.join(dir, 'office.json');
+    execFileSync(process.execPath, [path.join(__dirname, 'office.cjs'), file], { stdio: 'inherit', timeout: 60_000 });
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}

@@ -8,7 +8,7 @@
   "scripts": {
     "pretypecheck": "node ../tools/phone-texts.cjs",
     "typecheck": "tsc --noEmit",
-    "pretest": "node ../tools/phone-texts.cjs",
+    "pretest": "node ../tools/phone-texts.cjs && node ../tools/mobile-licenses.cjs",
     "test": "jest",
     "prebuild": "expo prebuild --no-install",
     "desk": "node phase1/desk.cjs",

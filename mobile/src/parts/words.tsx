@@ -1,0 +1,57 @@
+/** Text on the pages. All of it goes through `Words`, which never makes a link and marks what is hidden. */
+import { useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Platform, Text, View, type TextStyle } from 'react-native';
+import { timeText } from '../../../src/shared/phoneClient/text';
+import { useOffice } from '../office';
+import { inPieces } from './marks';
+import { sizes, useColors, type Palette } from './theme';
+
+/** The office's language, with the bear's name from the office: many sentences name whoever runs it. */
+export function useWords(): (key: string, more?: Record<string, unknown>) => string {
+  const { t } = useTranslation();
+  const bear = useOffice((v) => v.snapshot?.agents.find((a) => a.bear)?.name);
+  return useCallback((key, more) => t(key, { ...(bear ? { godName: bear } : {}), ...more }), [t, bear]);
+}
+
+export function useTime(): (at: number | string) => string {
+  const { i18n } = useTranslation();
+  return (at) => timeText(at, i18n.language);
+}
+
+export type WordsKind = 'title' | 'heading' | 'strong' | 'body' | 'quiet' | 'good' | 'path';
+
+const text = (size: number, color: string, more: TextStyle = {}): TextStyle => ({ fontSize: size, lineHeight: Math.round(size * 1.5), color, ...more });
+const styleOf = (kind: WordsKind, c: Palette): TextStyle => ({
+  title: text(sizes.title, c.ink, { fontWeight: '700' }),
+  heading: text(sizes.heading, c.ink, { fontWeight: '700' }),
+  strong: text(sizes.body, c.ink, { fontWeight: '600' }),
+  body: text(sizes.body, c.ink),
+  quiet: text(sizes.small, c.quiet),
+  good: text(sizes.small, c.good),
+  path: text(sizes.small, c.ink, { fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }) })
+}[kind]);
+
+export function Words({ children, kind = 'body', copy = false, most }: {
+  children: string; kind?: WordsKind; /** Can be selected, to copy. */ copy?: boolean;
+  /** How far it grows with the phone's text size. Only for where the system sets the height. */ most?: number;
+}) {
+  const c = useColors();
+  const heading = kind === 'title' || kind === 'heading';
+  return (
+    <Text style={styleOf(kind, c)} selectable={copy} accessibilityRole={heading ? 'header' : undefined} dataDetectorType="none" maxFontSizeMultiplier={most}>
+      {inPieces(children).map((p, i) => ('code' in p
+        ? <Text key={i} style={{ backgroundColor: c.ink, color: c.paper }}>{p.code}</Text>
+        : p.text))}
+    </Text>
+  );
+}
+
+export function Tag({ children }: { children: string }) {
+  const c = useColors();
+  return (
+    <View style={{ alignSelf: 'flex-start', maxWidth: '100%', backgroundColor: c.mark, borderRadius: 3, paddingHorizontal: 6 }}>
+      <Text style={text(sizes.small, c.onMark)}>{children}</Text>
+    </View>
+  );
+}

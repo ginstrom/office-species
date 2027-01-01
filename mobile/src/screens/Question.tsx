@@ -1,0 +1,82 @@
+/** A question and a held request: what each is about. Both are answered on the computer. */
+import type { RouteProp } from '@react-navigation/native';
+import { memo, useCallback } from 'react';
+import { questionOf } from '../../../src/shared/phoneClient/model';
+import { engineName } from '../../../src/shared/phoneClient/text';
+import { useOffice } from '../office';
+import { Notice, Page, Row, Who, type Line } from '../parts/Page';
+import { useTime, useWords, Words } from '../parts/words';
+import { Gone } from './Gone';
+import type { Pages } from './routes';
+
+const ITEMS = [{ key: 'question' }];
+
+export function QuestionPage({ route: { params: { id } } }: { route: RouteProp<Pages, 'Question'> }) {
+  const shown = useOffice((v) => !!v.snapshot);
+  return <Page items={shown ? ITEMS : []} render={useCallback(() => <Question id={id} />, [id])} />;
+}
+
+export function ApprovalPage({ route: { params: { id } } }: { route: RouteProp<Pages, 'Approval'> }) {
+  const shown = useOffice((v) => !!v.snapshot);
+  return <Page items={shown ? ITEMS : []} render={useCallback(() => <Approval id={id} />, [id])} />;
+}
+
+const OnComputer = () => <Notice><Words kind="strong">{useWords()('phone.app.answer')}</Words></Notice>;
+
+const Question = memo(function Question({ id }: { id: string }) {
+  const t = useWords();
+  const time = useTime();
+  const facts = useOffice(({ snapshot }) => {
+    const need = snapshot?.needs.find((n) => n.id === id);
+    const question = snapshot && need && questionOf(snapshot.questions, need);
+    const agent = question && snapshot.agents.find((a) => a.id === question.agent);
+    return question ? { question, agent: agent?.name, character: agent?.character } : null;
+  });
+  if (!facts) return <Gone />;
+  const { question: { card, q, options, multi, recommended, earlier }, agent, character } = facts;
+  return (
+    <>
+      <Words kind="title" copy>{card}</Words>
+      {!!agent && <Who character={character}>{agent}</Who>}
+      <Words kind="strong" copy>{q}</Words>
+      {options && multi && <Words kind="quiet">{t('askMe.pickAny')}</Words>}
+      {options?.map(({ label, detail }, i) => (
+        <Row key={`${i} ${label}`} lines={[
+          { text: label, kind: 'strong' }, ...(recommended === i ? [{ text: t('askMe.recommended'), kind: 'tag' } as const] : []), ...(detail ? [{ text: detail }] : [])
+        ]} />
+      ))}
+      <OnComputer />
+      {earlier.length > 0 && <Words kind="heading">{t('phone.earlier')}</Words>}
+      {earlier.map((past, i) => (
+        <Row key={i} lines={[{ text: past.q }, { text: past.a, kind: 'strong' }, ...(past.answeredAt ? [{ text: time(past.answeredAt), kind: 'quiet' } as const] : [])]} />
+      ))}
+    </>
+  );
+});
+
+/** Who asks and when. What it would do is sent only to a phone that may answer. */
+const Approval = memo(function Approval({ id }: { id: string }) {
+  const t = useWords();
+  const time = useTime();
+  const facts = useOffice(({ snapshot }) => {
+    const approval = snapshot?.approvals.find((a) => a.id === id);
+    if (!snapshot || !approval) return null;
+    const { agent, helper, engine, tool, at, same } = approval;
+    const who = snapshot.agents.find((a) => a.id === agent);
+    return { name: who?.name ?? agent, character: who?.character, helper: !!helper, engine, tool, at, same };
+  });
+  if (!facts) return <Gone />;
+  const { name, character, helper, engine, tool, at, same = 1 } = facts;
+  const lines: Line[] = [
+    { text: helper ? t('phone.approval.helperOf', { agent: name }) : name, kind: 'who', character }, { text: engineName(engine) },
+    ...(tool ? [{ text: tool, kind: 'path' } as const] : []), { text: t('phone.app.asked', { time: time(at) }), kind: 'quiet' }
+  ];
+  return (
+    <>
+      <Words kind="title">{t('phone.held.tag.approval')}</Words>
+      <Row lines={lines} />
+      {same > 1 && <Words>{t('phone.approval.same', { count: same })}</Words>}
+      <OnComputer />
+    </>
+  );
+});
