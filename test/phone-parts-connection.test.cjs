@@ -523,3 +523,20 @@ test('after a message in parts the handshake has only the time it had left', asy
   assert.equal(p.view().link, 'desktop-unavailable');
   assert.equal(desk.socket.closed, true);
 });
+
+test('a slow message that starts late in a quiet minute is heard to its end', async (t) => {
+  const p = await phone(t);
+  const desk = await p.connected();
+  const parts = sealed(desk.session, padded(renamed(1, 'After a slow message'), THREE_PARTS));
+  await p.clock.advance(60_000 - 1_000);
+  await desk.arrives(parts[0]);
+  // In steps, so that a question to the desktop and the wait for its answer would both run out.
+  await p.clock.advance(1_000);
+  assert.deepEqual(desk.messages(), [], 'the phone doesn\'t ask if the desktop is still there');
+  await p.clock.advance(WHOLE_MS - 1_001);
+  assert.equal(p.view().link, 'connected');
+  await desk.arrives(parts[1]);
+  await desk.arrives(parts[2]);
+  assert.equal(p.view().snapshot.office.name, 'After a slow message');
+  assert.equal(p.sockets.length, 1);
+});
