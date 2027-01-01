@@ -53,6 +53,7 @@ Move the phone's logic out of the web app, so that both the old page and the new
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
+| 1 | Nothing independent pinned the auth proof; the boundary test missed three forms; the text check skipped the shared client (coordinator's decision to fix) | All three: libsodium comparison (mutation run 2938 fails, 2939 passes), boundary cases (2940 fails, 2941 passes), `check-locales.cjs` (2942 fails, 2943 passes) | None |
 
 **Deviations and hand-off:**
 
@@ -64,8 +65,7 @@ Move the phone's logic out of the web app, so that both the old page and the new
   independent implementation. `@types/libsodium-wrappers` is gone.
 - Tests outside `phone-app*` (`phone-commands`, `phone-fixture`, `phone-relay-client`, `phone-sessions`,
   `phone-wiring`) changed too: paths only. The boundary test is the new `test/phone-app-shared.test.cjs`.
-- Open: `tools/check-locales.cjs` checks hardcoded text and keys in tables only under `src/renderer` and
-  `src/phone`, so the moved files are no longer checked for those. It was outside this step's files.
+- After review, `tools/check-locales.cjs` reads `src/shared/phoneClient/` as it does `src/phone/`. Nothing there was flagged.
 - For native-12: import from `src/shared/phoneClient/`. The app supplies `PhoneStorage` (`storage.ts`),
   `ConnectionDeps` (`socket`, `fetch`, `clock`, `reload` and so on) and `newId` for `PhoneCommands`. The shared
   code uses `TextEncoder`, `TextDecoder` with `fatal`, `URL`, `Intl.DateTimeFormat` and
