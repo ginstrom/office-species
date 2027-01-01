@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
-const { HELLO, PAIRED, desktop, phone, renamed } = require('./phone-parts.cjs');
+const { HELLO, PAIRED, START, desktop, phone, renamed } = require('./phone-parts.cjs');
 
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
 const { versionsRepeated } = loadTs('src/shared/phone/channel.ts');
@@ -266,4 +266,54 @@ test('a phone that was told a version is too old still follows its screen and ne
   await p.clock.advance(0);
   assert.equal(p.sockets.length, tries + 1, 'cancelPairing');
   await p.connected();
+});
+
+// ── 5. A phone with the desktop's relay version, but another PHONE_PROTOCOL ──
+
+const speaking = (v, minV = v) => ({ type: 'hello', innerProtocol: v, minInnerProtocol: minV });
+const COMMAND = { t: 'command', id: 'command-1', expires: START + 25_000, do: { a: 'tell-bear', text: 'hi' } };
+const OTHER_PHONES = { older: PHONE - 1, newer: PHONE + 1 };
+
+for (const [what, v] of Object.entries(OTHER_PHONES)) {
+  test(`${what} phone: it hears the desktop's versions, and is refused when it signs in`, async (t) => {
+    const d = await desktop(t);
+    const a = d.phone('Phone A');
+    const before = structuredClone(d.store.list());
+    const c = a.connect({ signIn: false, first: speaking(v) });
+    assert.deepEqual([c.hello.t, c.hello.v, c.hello.minV], ['hello', HELLO.v, HELLO.minV]);
+    assert.deepEqual(c.messages(), [], 'nothing but that before it signs in');
+
+    c.say({ ...c.auth, v, minV: v });
+    assert.deepEqual(c.messages(), [{ t: 'bye', why: 'version' }]);
+    assert.equal(c.closed(), true);
+    c.say({ t: 'front', visible: true });
+    c.say(COMMAND);
+    assert.deepEqual(c.messages(), []);
+    assert.deepEqual([d.heard, d.sessions.list()], [[], []]);
+    assert.deepEqual(d.store.list(), before);
+    a.connect({ first: speaking(PHONE) });
+  });
+
+  test(`${what} phone: without signing in it can do nothing`, async (t) => {
+    const d = await desktop(t);
+    const a = d.phone('Phone A');
+    for (const message of [{ t: 'front', visible: true }, COMMAND, { t: 'opened', alert: 'alert-12345678' }]) {
+      const c = a.connect({ signIn: false, first: speaking(v) });
+      c.say(message);
+      assert.equal(c.closed(), true);
+      assert.ok(c.messages().every((m) => m.t === 'bye'));
+      assert.deepEqual(d.heard, []);
+    }
+  });
+}
+
+test('a first message whose versions make no sense still ends the connection', async (t) => {
+  const d = await desktop(t);
+  const a = d.phone('Phone A');
+  for (const first of [speaking(PHONE, PHONE + 1), speaking('6'), speaking(PHONE, '6'), speaking(0), speaking(5.5)]) {
+    const c = d.sent.length;
+    assert.throws(() => a.connect({ first }));
+    assert.deepEqual(d.sent.slice(c).map((f) => f.kind), ['close']);
+  }
+  a.connect({ first: speaking(PHONE) });
 });

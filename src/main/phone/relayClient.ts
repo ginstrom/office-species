@@ -23,12 +23,6 @@ import {
   type NoiseSession
 } from '../../shared/phone/noise';
 import {
-  MIN_PHONE_PROTOCOL,
-  negotiatePhoneVersion,
-  PHONE_PROTOCOL,
-  SUPPORTED_PHONE_PROTOCOL
-} from '../../shared/phone/protocol';
-import {
   decodeBase64UrlExact,
   decodeRelayFrame,
   encodeBase64Url,
@@ -178,6 +172,10 @@ function toUint8Array(data: unknown): Uint8Array | null {
   if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
   if (typeof data === 'string') return null;
   return null;
+}
+
+function isVersion(v: unknown): v is number {
+  return Number.isSafeInteger(v) && (v as number) > 0;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -990,19 +988,10 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         return abortPhoneHandshake(state, hs);
       }
       if (hello.innerProtocol !== undefined) {
-        if (
-          typeof hello.innerProtocol !== 'number' ||
-          (hello.minInnerProtocol !== undefined && typeof hello.minInnerProtocol !== 'number')
-        ) {
-          return abortPhoneHandshake(state, hs);
-        }
-        const negotiated = negotiatePhoneVersion(
-          { v: hello.innerProtocol, minV: hello.minInnerProtocol as number | undefined },
-          SUPPORTED_PHONE_PROTOCOL
-        );
-        if (negotiated === null) {
-          return abortPhoneHandshake(state, hs);
-        }
+        // Versions that don't fit go on: the phone learns which end is too old from the encrypted `hello`.
+        // `sessions` refuses it when it signs in, before it gets anything of the office.
+        const { innerProtocol: max, minInnerProtocol: min = max } = hello;
+        if (!isVersion(max) || !isVersion(min) || min > max) return abortPhoneHandshake(state, hs);
       }
     }
 

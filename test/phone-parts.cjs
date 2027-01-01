@@ -219,8 +219,11 @@ async function desktop(t) {
     const { id, channelId } = pairPhone(d.store, name, { publicKey: b64u(keys.publicKey) });
     return {
       id,
-      /** With `forge`, which is what the relay makes of the handshake message, it goes no further than that. */
-      connect({ signIn = true, forge = null } = {}) {
+      /**
+       * With `forge`, which is what the relay makes of the handshake message, it goes no further than that.
+       * `first` is what it says in that message, encrypted.
+       */
+      connect({ signIn = true, forge = null, first = null } = {}) {
         const connection = ++connections;
         const from = d.sent.length;
         const frames = () => d.sent.slice(from).filter((f) => f.channelId === channelId && f.connection === connection);
@@ -229,7 +232,7 @@ async function desktop(t) {
         const hs = sessionHandshake({
           role: 'phone', routeId, channelId, localStatic: keys, remoteStaticPublicKey: remote
         });
-        data((forge ?? ((bytes) => bytes))(hs.writeMessage()));
+        data((forge ?? ((bytes) => bytes))(first ? hs.writeMessage(textEncoder.encode(JSON.stringify(first))) : hs.writeMessage()));
         if (forge) return { data, frames };
         hs.readMessage(frames()[0].payload);
         const session = hs.split();
@@ -238,6 +241,7 @@ async function desktop(t) {
         let read = 2;
         const c = {
           data,
+          hello,
           session,
           say: (message) => { for (const part of sealed(session, message)) data(part); },
           /** The office's messages since the last look. */
