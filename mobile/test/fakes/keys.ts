@@ -20,6 +20,11 @@ const fresh = () => ({
   read: {} as Record<string, () => Level>,
   /** The next calls that fail, as "create os-identity", with the code of the rejection. */
   fail: new Map<string, string>(),
+  /**
+   * The key store answers every question with an error. Android's library then takes a key for one that isn't there:
+   * a deletion resolves and deletes nothing, and a creation gets past `failIfExists` and fails.
+   */
+  storeFails: false,
   /** The next "create" that makes its key and then rejects, as iOS does when it can't export the public half. */
   failAfter: new Map<string, string>(),
   /** Instead of the real public key or signature: base64. */
@@ -59,6 +64,7 @@ export const library = {
     allowDeviceCredentials?: boolean; failIfExists?: boolean; useStrongBox?: boolean;
   }) => {
     step('create', o.keyAlias);
+    if (native.storeFails) throw rejection('CREATE_KEYS_ERROR', o.keyAlias);
     if (o.failIfExists && native.keys.has(o.keyAlias)) throw rejection('KEY_ALREADY_EXISTS', o.keyAlias);
     const prompt = o.requireAuthentication ?? true;
     native.keys.delete(o.keyAlias);
@@ -77,6 +83,7 @@ export const library = {
 
   deleteKeys: async (alias: string) => {
     step('delete', alias);
+    if (native.storeFails) return { success: true };
     native.keys.delete(alias);
     return { success: true };
   },
@@ -106,6 +113,8 @@ export const keyLevel = {
   read: (alias: string): Level => {
     const instead = native.read[kind(alias)];
     if (instead) return instead();
+    // Android 12 and later. Before that, `getKey` too gives null for an error.
+    if (native.storeFails) throw new Error(`no answer about '${alias}'`);
     const key = native.keys.get(alias);
     return key ? { level: key.level } : null;
   }

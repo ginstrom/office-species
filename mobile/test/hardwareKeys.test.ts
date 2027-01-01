@@ -81,13 +81,30 @@ describe.each(['ios', 'android'] as const)('on %s', (os) => {
     expect(signedBy(set.identity, HASH, encodeBase64Url(await keys.signIdentity(ID, HASH)))).toBe(true);
   });
 
-  test('an authorization key left without its identity key is not taken over, and goes', async () => {
+  test.each([IDENTITY, AUTHORIZE])('with only %s there, it is neither taken over nor removed, and none is made', async (left) => {
     await keys.create(ID);
-    native.keys.delete(IDENTITY);
+    native.keys.delete(left === IDENTITY ? AUTHORIZE : IDENTITY);
+    const before = new Map(native.keys);
+    native.log = [];
     await expect(keys.create(ID)).rejects.toThrow('KEY_ALREADY_EXISTS');
-    expect(names()).toEqual([]);
+    expect(native.keys).toEqual(before);
+    // Noted all the same, so that storage removes what no pairing has.
+    expect(native.log).toEqual([`note ${ID}`]);
+  });
+
+  test('keys that are there survive a second call whose creation would fail for another reason', async () => {
     await keys.create(ID);
-    expect(names()).toHaveLength(2);
+    const before = new Map(native.keys);
+    native.fail.set('create os-identity', 'CREATE_KEYS_ERROR');
+    await expect(keys.create(ID)).rejects.toThrow('KEY_ALREADY_EXISTS');
+    expect(native.keys).toEqual(before);
+  });
+
+  test.each(['os-identity', 'os-authorize'])('when nobody can say whether %s is there, nothing is made or removed', async (which) => {
+    native.read[which] = () => { throw new Error(`no answer about '${which}-${ID}'`); };
+    const error = await keys.create(ID).catch((e) => e);
+    expect(error.message).toBe('hardware keys: KEY_READ_FAILED');
+    expect(native.log).toEqual([`note ${ID}`]);
   });
 
   test('two calls at once for one pairing leave the first one whole', async () => {
@@ -142,10 +159,12 @@ describe('the level', () => {
     ['gives nothing', () => null],
     ['throws', () => { throw new Error('the key store is gone'); }]
   ])('is software when reading it %s, for that key alone', async (_, read) => {
-    native.read['os-identity'] = read;
+    // Before the key is made, it isn't there.
+    const once = (name: string) => () => (native.keys.has(name) ? read() : null);
+    native.read['os-identity'] = once(IDENTITY);
     expect(await keys.create(ID)).toMatchObject({ level: 'software', authorize: { level: 'strongbox' } });
     await keys.remove(ID);
-    native.read = { 'os-authorize': read };
+    native.read = { 'os-authorize': once(AUTHORIZE) };
     expect(await keys.create(ID)).toMatchObject({ level: 'strongbox', authorize: { level: 'software' } });
   });
 });

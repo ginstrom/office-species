@@ -32,6 +32,15 @@ const toBase64 = (bytes: Uint8Array): string => {
 };
 const fromBase64 = (text: string): string => text.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
+/** Rejects what can't be told. iOS gives null for that too. */
+function isThere(name: string): boolean {
+  try {
+    return KeyLevelModule.read(name) !== null;
+  } catch {
+    throw failed('KEY_READ_FAILED');
+  }
+}
+
 /** Where the system says the key is. What it doesn't say, or says in words we don't know, is never better than software. */
 function levelOf(name: string): KeyLevel {
   let level: string | undefined;
@@ -80,6 +89,9 @@ export function createHardwareKeys(storage: Pick<AppStorage, 'noteKeys'>): Phone
     async create(pairingId): Promise<PhoneKeySet> {
       await storage.noteKeys(pairingId);
       const strong = await hasStrongBiometrics();
+      // They belong to an earlier call, or nobody knows: then nothing is deleted. Storage has the ID, and removes at
+      // the next start what no pairing has.
+      if ([identityName(pairingId), authorizeName(pairingId)].map(isThere).includes(true)) throw failed('KEY_ALREADY_EXISTS');
       let ours = false;
       try {
         const identity = await make(identityName(pairingId), { requireAuthentication: false });
@@ -92,7 +104,7 @@ export function createHardwareKeys(storage: Pick<AppStorage, 'noteKeys'>): Phone
           ...(key && { authorize: { key, level: levelOf(authorizeName(pairingId)) } })
         };
       } catch (e) {
-        // An identity key that was there before belongs to an earlier call, with all its pair. Otherwise nothing of
+        // An identity key that came since is another call's, with all its pair. Otherwise nothing of
         // this pair may stay. What can't be removed now is still noted, and storage removes it at the next start.
         if (ours || codeOf(e) !== 'KEY_ALREADY_EXISTS') await removeHardwareKeys(pairingId).catch(() => {});
         throw e;
