@@ -167,10 +167,13 @@ function createPhoneHarness(t, relayOrigin, { origin = PWA_ORIGIN, defaultLang =
   return {
     conn,
     view: () => conn.view(),
-    async pairFromUrl(url) {
-      const invitation = scan(url);
-      await conn.start({ invitation });
+    /** Goes no further than asking: a refusal can come before anybody sees the digits. */
+    async ask(url) {
+      await conn.start({ invitation: scan(url) });
       conn.confirmConnect();
+    },
+    async pairFromUrl(url) {
+      await this.ask(url);
       const checkView = await until('phone check code', () => {
         const v = conn.view();
         return v.pairing?.step === 'check' ? v : null;
@@ -789,7 +792,7 @@ test('a code that a phone used up without pairing goes off the screen, and the w
   const phone = createPhoneHarness(t, relay.relayOrigin, {
     keys: { ...HARDWARE, signIdentity: (id) => HARDWARE.signIdentity(id, new Uint8Array([1])) }
   });
-  await phone.pairFromUrl(qr.state.pairing.url);
+  await phone.ask(qr.state.pairing.url);
   const told = await until('the windows are told', () => env.window.sent.map(([, s]) => s ?? {}).find((s) => s.pairingFailed));
   assert.deepEqual([told.pairing, told.waiting, told.pairingFailed], [null, null, { replaced: [], codeUsed: true }]);
   const again = await env.call('phone:newCode');
