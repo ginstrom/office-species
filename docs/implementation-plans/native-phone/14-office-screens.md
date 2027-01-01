@@ -102,7 +102,7 @@ Done: items 1 to 7 in code, and a first look on both systems. Left: the fixes fr
 | N3 `limited` | Fixed: names both causes | a874ad9 |
 | N4 an agent's text | Fixed: `Said` in `parts/words.tsx`, or `said` on a line of a row: an edge, and "Written by an agent: …" to a screen reader. For results, links, replies, questions with their options, work and pieces' titles. Not for job and card titles, or a piece's title inside a sentence of the history | b31708c |
 | N5 "sends nothing" can fail | Fixed: the pages get a source with `send` and `commands.send` that keeps what was sent, and a second test has a page that sends | 60a8bc9 |
-| N6 desktop tests on a native-14 commit | **Open.** `npm run test:focused` has never run on this branch. Planned: run it alone on the head, with a limit of 1800 s | |
+| N6 desktop tests on a native-14 commit | Done on 6e1ffd2 and on e006d5a | |
 | Header title | Fixed, not seen on a device: grows to 1.4 times, as the settings button does | 7870b7e |
 | Times in a job's history | Fixed, not seen on a device | 7870b7e |
 | 案件 in the Japanese job header | Fixed | 7870b7e |
@@ -117,6 +117,30 @@ Done: items 1 to 7 in code, and a first look on both systems. Left: the fixes fr
 | Header and screen tests, mobile typecheck (content of 7870b7e, but for two names in `screens.test.tsx`) | 3722, 3723 | passed |
 | With an unmarked tag and a send put in, the tests for B1 and N5 | 3726 | both failed, as they should |
 
-**Still to run on the head:** all mobile tests together (`npm test` in `mobile`), mobile `check:package`, root typecheck, `check:locales` and `test:focused`. None of them has run since the fixes. In `mobile`, use `npm test -- <file>`: `npx jest` alone reads the texts as they were last generated.
+### Review round 2
 
-**New screenshots:** every page, as the title in the bar changed; above all job (result, pieces, history), question, agent, home, and the settings in mode `limited`.
+Of `6e1ffd2`: one blocking finding. The fixes of round 1 hold.
+
+| Finding | State |
+|---|---|
+| R2-1, blocking: a time of yesterday was shown without its date, as if it were today's | Fixed: whoever shows a time is drawn again at midnight and when the app comes back |
+| 1, a request whose time had run out still looked live | Fixed: it says so, by the computer's clock |
+| 2, "This answers only one of them" on a page that can't answer | Fixed: `phone.app.same` has the count only |
+| 3, a question or card without words made an empty box | Fixed |
+| 4, two quick presses opened a page twice | Fixed: `openPage` in `routes.ts` |
+| 5, a forgotten office's bear was still named | Fixed |
+| 6, an agent called `constructor`, and a stop without a name | Fixed |
+
+Each has a test in `mobile/test/review-2.test.tsx`, which failed before, but for the stop without a name. New since: `office.leftQuestions` of native-16 has its words, on home and on the page of a question that wasn't sent.
+
+### Final checks
+
+On `e006d5a`, with native-11 and native-16 merged, on the Omarchy machine. It has no run log: the commit stands for the run.
+
+| Check | Result |
+|---|---|
+| `test:focused`, in four shards | 3543 pass, 7 skipped, 0 fail |
+| Root `typecheck`, `check:locales`, `build` | pass |
+| `mobile/`: `typecheck`, `npm test`, `check:package`, `check:licenses` | pass, 407 tests |
+
+**New screenshots,** on an Android 15 emulator with `PagesCheck`: home, three jobs, agent, question, approval and settings, in English and Japanese; the same in dark mode with the largest text, and without a connection. The bar can be read, the title and the times are as meant, and the question before forgetting is whole in view, also with the largest text. Not seen: mode `limited`, and iOS (issue #94).
