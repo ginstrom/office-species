@@ -1042,7 +1042,7 @@
     "phone": {
       "title": "Phone",
       "intro": "See what the office is doing from a phone you have paired.",
-      "disclosure": "End-to-end encrypted traffic travels through the Cloudflare relay, and this computer must stay awake while you view it.",
+      "disclosure": "What your phone shows travels through Cloudflare, locked so that only your computer and your phone can read it. This computer must stay awake while you look.",
       "asleep": "Nothing reaches a phone while the computer sleeps.",
       "keepAwake": "Open the keep-awake setting",
       "connectPhone": "Connect a phone",
@@ -1057,16 +1057,17 @@
         "error": "Relay connection error"
       },
       "pair": {
-        "scan": "Scan this QR code with your phone, or open it from the Office Species app on your Home Screen.",
+        "scan": "Already have the app? Open it on your phone and scan this code.",
         "qr": "QR code for pairing",
         "expiresIn": "Expires in {{seconds}}s",
-        "expired": "This QR code expired. Refresh to generate a new one.",
-        "refresh": "Refresh"
+        "expired": "This code ran out. Make a new one.",
+        "refresh": "Make a new code",
+        "title": "2. Connect your phone"
       },
       "confirm": {
-        "asks": "A phone ({{kind}}) is asking to pair.",
-        "match": "Does this code match the one on your phone?",
-        "name": "Device label",
+        "asks": "A phone ({{kind}}) wants to connect.",
+        "match": "Are these the same six digits that your phone shows?",
+        "name": "Name for this phone",
         "replace": "Replace existing phone",
         "replaceNone": "Add as a new phone",
         "replaceChoose": "Choose a phone",
@@ -1076,7 +1077,9 @@
       },
       "pairingFailed": {
         "alone": "The new phone could not be paired. Try again.",
-        "replaced": "The new phone could not be paired. Try again. Already removed to make way for it: {{names}}."
+        "replaced": "The new phone could not be paired. Try again. Already removed to make way for it: {{names}}.",
+        "codeUsed": "The pairing didn't work, and that code can't be used again. Someone else may have used it. Make a new code. Only this computer asks who may connect, so say yes only to your own phone.",
+        "replacedToo": "Already removed to make way for the new phone: {{names}}."
       },
       "phones": "Paired phones",
       "kind": {
@@ -1104,7 +1107,7 @@
         "approveAsk": "{{name}} will be able to allow or deny when an agent asks to run a command or the like. Approved commands run on this computer as your desktop user."
       },
       "reset": "Full reset",
-      "resetAsk": "This revokes every paired phone on the relay, rotates your desktop keys, clears local data, and turns phone access off.",
+      "resetAsk": "This disconnects every paired phone, makes new keys, deletes the saved phone data and turns phone access off.",
       "resetResult": {
         "done": "The reset is done. Phones paired before can no longer connect.",
         "untold": "The reset is done, and phones paired before can no longer connect. The relay has not been told yet. The app will tell it when it can be reached."
@@ -1168,7 +1171,19 @@
       "always": "Also answer Codex and helpers from the phone while I'm at the computer",
       "alwaysNote": "Their terminals show no question while the phone can answer. To answer at the computer, press “{{button}}” on the card first. Claude Code's own questions show in both places, so they don't need this.",
       "approvalsAtDesk": "This computer cannot tell whether you are away, so alerts may not be sent.",
-      "approvalsAtDeskStill": "Claude Code's own questions can still be answered from a phone at any time. For Codex and helpers, turn on the setting above."
+      "approvalsAtDeskStill": "Claude Code's own questions can still be answered from a phone at any time. For Codex and helpers, turn on the setting above.",
+      "app": {
+        "title": "1. Get the app",
+        "notOut": "The Office Species app for iPhone and Android isn't out yet."
+      },
+      "mode": {
+        "full": "Full: fingerprint or face is set up, and the phone keeps its keys in secure hardware.",
+        "limited": "Limited: when it was paired, this phone had no fingerprint or face that is secure enough. If you set one up since, pair it again.",
+        "viewOnly": "View only: this phone can't protect keys in hardware.",
+        "reported": "This is what the iPhone reports.",
+        "lookOnly": "For now, every phone can only look. Nothing in the office can be changed from a phone."
+      },
+      "oldApp": "Update the app on your phone. A phone with an old version tried to connect."
     }
   },
   "commandCenter": {
@@ -2318,7 +2333,11 @@
     }
   },
   "jobs": {
-    "held": {"badge": "Waiting for an unfinished job", "line": "“{{title}}” was cut off. {{who}} won’t start this one until you go on with it or close it.", "see": "Show that job"},
+    "held": {
+      "badge": "Waiting for an unfinished job",
+      "line": "“{{title}}” was cut off. {{who}} won’t start this one until you go on with it or close it.",
+      "see": "Show that job"
+    },
     "open_one": "{{count}} open job",
     "open_other": "{{count}} open jobs",
     "none": "Nothing is open. Ask {{godName}} for something, and you can follow it here.",

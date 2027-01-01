@@ -259,6 +259,9 @@ test('native-10: Settings hears that a phone with an old app tried to connect', 
   await old.conn.start({ invitation: scan(state.pairing.url) });
   old.conn.confirmConnect();
   await until('the old app is noticed', async () => (await env.state()).oldApp === true);
+  // An open Settings hears of it with the next tick, and asks for nothing.
+  await env.phone.tick();
+  assert.equal(env.window.sent.at(-1)[1].oldApp, true);
 });
 
 test('off by default: no folder, nothing asks the keychain, relayStatus is off', async (t) => {
@@ -798,6 +801,65 @@ test('a code that a phone used up without pairing goes off the screen, and the w
   const again = await env.call('phone:newCode');
   assert.ok(again.state.pairing.url);
   assert.equal(again.state.pairingFailed, undefined);
+});
+
+/** A phone that takes the code and then never sends its keys. */
+function silentPhone(t, relayOrigin) {
+  const phone = { signing: false };
+  phone.harness = createPhoneHarness(t, relayOrigin, {
+    keys: { ...HARDWARE, signIdentity: () => { phone.signing = true; return new Promise(() => {}); } }
+  });
+  return phone;
+}
+
+test('a code used just before its time was up, and whose keys never came, is said to have been used', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const { state } = await env.call('phone:newCode');
+  const phone = silentPhone(t, relay.relayOrigin);
+  await phone.harness.ask(state.pairing.url);
+  await until('the phone has the answer', () => phone.signing);
+  env.time += PHONE_LIMITS.codeMs + 1;
+  await env.phone.tick();
+  const after = await env.state();
+  assert.deepEqual([after.pairing, after.waiting, after.pairingFailed], [null, null, { replaced: [], codeUsed: true }]);
+});
+
+/** Uses the code up: the chip signs something else than it was given. Ends once the windows have been told. */
+async function useUp(t, env, relayOrigin, url) {
+  const phone = createPhoneHarness(t, relayOrigin, {
+    keys: { ...HARDWARE, signIdentity: (id) => HARDWARE.signIdentity(id, new Uint8Array([1])) }
+  });
+  env.window.sent.length = 0;
+  await phone.ask(url);
+  await until('the windows are told', () => env.window.sent.some(([, s]) => s?.pairingFailed?.codeUsed));
+}
+
+test('a new code that is used up while its picture is being drawn isn\'t shown', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const QRCode = require('qrcode');
+  const draw = QRCode.toString.bind(QRCode);
+  t.mock.method(QRCode, 'toString', async (text, options) => {
+    await useUp(t, env, relay.relayOrigin, text);
+    return draw(text, options);
+  });
+  const { state } = await env.call('phone:newCode');
+  assert.deepEqual([state.pairing, state.pairingFailed], [null, { replaced: [], codeUsed: true }]);
+});
+
+test('a new code doesn\'t start with what was said of the one before it', async (t) => {
+  let during = null;
+  const { env, relay } = await enabledEnv(t, {
+    fetch: async (url, init) => {
+      if (during && String(url).endsWith('/v1/tickets') && JSON.parse(init.body).role === 'pair') await during();
+      return fetch(url, init);
+    }
+  });
+  const first = await env.call('phone:newCode');
+  during = async () => { during = null; await useUp(t, env, relay.relayOrigin, first.state.pairing.url); };
+  const { state } = await env.call('phone:newCode');
+  assert.ok(state.pairing.url);
+  assert.notEqual(state.pairing.url, first.state.pairing.url);
+  assert.equal(state.pairingFailed, undefined);
 });
 
 test('quitting while a phone is being let in leaves no phone behind that has no credentials', async (t) => {
@@ -2001,4 +2063,29 @@ test('an off that could not be saved while phone access connects is still saved 
   fs.rmSync(tmp, { recursive: true });
   await env.phone.tick();
   await assertOff(env, 'after the next try');
+});
+
+test('the text about an old app goes once a phone is paired', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const { state } = await env.call('phone:newCode');
+  const old = createPhoneHarness(t, relay.relayOrigin, { forge: (bytes) => Uint8Array.from([0x4f, 0x53, 1, 1, 1, ...bytes.slice(5)]) });
+  await old.conn.start({ invitation: scan(state.pairing.url) });
+  old.conn.confirmConnect();
+  await until('old', async () => (await env.state()).oldApp === true);
+  old.conn.stop();
+  const qr = await env.call('phone:newCode');
+  const phone = createPhoneHarness(t, relay.relayOrigin);
+  await phone.pairFromUrl(qr.state.pairing.url);
+  const waiting = await until('waits', async () => (await env.state()).waiting);
+  await env.call('phone:confirm', { request: waiting.request, name: 'New' });
+  await phone.waitConnected();
+  assert.equal((await env.state()).oldApp, undefined);
+});
+
+test('a used code is not spoken of after phone access is turned off', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const first = await env.call('phone:newCode');
+  await useUp(t, env, relay.relayOrigin, first.state.pairing.url);
+  await env.call('phone:disable');
+  assert.equal((await env.state()).pairingFailed, undefined);
 });

@@ -66,6 +66,18 @@ export const permissionSummaryKey = (
       ? 'settings.phone.permission.command'
       : 'settings.phone.row.viewOnly');
 
+/** What a phone's keys let it do, in words. An iPhone can't prove what it says of them. */
+export const modeWords = (phone: Pick<PhoneRow, 'kind' | 'mode'>): string[] => [
+  `settings.phone.mode.${phone.mode === 'view-only' ? 'viewOnly' : phone.mode}`,
+  ...(phone.kind === 'ios' ? ['settings.phone.mode.reported'] : [])
+];
+
+/** Why a pairing failed, and what it took with it. `{{names}}` are the phones that were removed to make way. */
+export const pairingFailedWords = ({ replaced, codeUsed }: NonNullable<PhoneState['pairingFailed']>): string[] => {
+  if (!codeUsed) return [`settings.phone.pairingFailed.${replaced.length > 0 ? 'replaced' : 'alone'}`];
+  return ['settings.phone.pairingFailed.codeUsed', ...(replaced.length > 0 ? ['settings.phone.pairingFailed.replacedToo'] : [])];
+};
+
 /** How things are, as the title bar's button is told them. */
 export const glanceOf = (s: PhoneState): PhoneGlance => ({
   floor: s.floor, on: s.on, problem: hasProblem(s), phones: s.phones.length, connected: s.phones.filter((p) => p.connected).length

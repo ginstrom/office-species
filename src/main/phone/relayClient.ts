@@ -102,11 +102,14 @@ export interface RelayClient {
   tick(): void;
   reconnectNow(): void;
   createInvitation(lang: string): Promise<{ ok: true; url: string; until: number } | { ok: false; error: RelayClientError }>;
-  cancelInvitation(): void;
+  /** `asked`: false when its time is up, so that a code a phone had used is said to have been. */
+  cancelInvitation(asked?: boolean): void;
   revokeChannel(channelId: string): Promise<boolean>;
   status(): RelayStatus;
-  /** A phone with an old version tried to connect since this client was made. Anyone with a ticket can make it so: only a text may depend on it. */
+  /** A phone with an old version tried to connect since this client was made, and hasn't come back with a new one. Anyone with a ticket can make it so: only a text may depend on it. */
   oldPhoneTried(): boolean;
+  /** That phone is in: it has signed in, or been paired (`PAIR_CHANNEL_ID`). */
+  phoneIsNew(channelId: string): void;
   onStatus(cb: (status: RelayStatus) => void): () => void;
   onPairing(cb: () => void): () => void;
   /**
@@ -127,6 +130,8 @@ const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
  */
 const PACE_FRAMES = 32;
 const PACE_MS = 200;
+/** Enough for every phone there can be. */
+const OLD_PHONES_MAX = 20;
 /** What may wait for one phone: two whole offices and some room. Over it, only that phone is closed. */
 const CHANNEL_LIMIT = 2.5 * 1024 * 1024;
 /** The last guard, for the whole socket. Five phones at their own limits stay below it. */
@@ -289,8 +294,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   const handshakeTimeoutMs = deps.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
 
   let currentStatus: RelayStatus = 'off';
-  /** In memory only. */
-  let oldPhone = false;
+  /** The channels old phones came on. In memory only. */
+  const oldPhones = new Set<string>();
   let running = false;
   let generation = 0;
   let attempts = 0;
@@ -797,14 +802,14 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   }
 
   /** Of the phone itself nothing is kept. */
-  function noteOldPhone(theirs: ProtocolRange, ours: ProtocolRange): void {
-    if (olderEnd(theirs, ours) === 'theirs') oldPhone = true;
+  function noteOldPhone(channelId: string, theirs: ProtocolRange, ours: ProtocolRange): void {
+    if (olderEnd(theirs, ours) === 'theirs' && oldPhones.size < OLD_PHONES_MAX) oldPhones.add(channelId);
   }
 
   /** Says what can be spoken here. The relay may have sent the opening itself, so little else comes of it: no invitation is used up. */
   function refuseVersion(channelId: string, connection: number, theirs: VersionStatement): void {
     const ours = ownVersions(RELAY_PROTOCOL_VERSION);
-    noteOldPhone(theirs, ours);
+    noteOldPhone(channelId, theirs, ours);
     sendOuterFrame({ channelId, connection, kind: 'data', payload: writeOpening(ours) });
   }
 
@@ -1234,7 +1239,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         // `sessions` refuses it when it signs in, before it gets anything of the office.
         const { innerProtocol: max, minInnerProtocol: min = max } = hello;
         if (!isVersion(max) || !isVersion(min) || min > max) return abortPhoneHandshake(state, hs);
-        noteOldPhone({ min, max }, SUPPORTED_PHONE_PROTOCOL);
+        noteOldPhone(state.channelId, { min, max }, SUPPORTED_PHONE_PROTOCOL);
       }
     }
 
@@ -1592,10 +1597,10 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       return { ok: true, url: inv.url, until: inv.until };
     },
 
-    cancelInvitation() {
+    cancelInvitation(asked = true) {
       clearActiveInvitation();
       store.endCode();
-      closePairState(true, true);
+      closePairState(true, asked);
       emitPairing();
     },
 
@@ -1603,7 +1608,9 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
     status: () => currentStatus,
 
-    oldPhoneTried: () => oldPhone,
+    oldPhoneTried: () => oldPhones.size > 0,
+
+    phoneIsNew(channelId) { oldPhones.delete(channelId); },
 
     onStatus(cb) {
       statusListeners.add(cb);
