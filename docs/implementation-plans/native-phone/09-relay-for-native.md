@@ -56,7 +56,7 @@ Remove the relay's rules that protected a web page and would block a native app,
 | All desktop tests | 3284 | pass |
 | Deploy to staging, relay of 40b3746 | 3310 | version `9d9dc4b0-b536-474e-be16-603a15dc6712`; the one before, for a rollback, is `60ede9fd-1e6c-4160-92b6-4f7a9baf19c6` |
 | `measure:sockets -- --wait 300`, staging | 3313 | pass, 301 s |
-| `load:reconnect`, staging | open | the coordinator runs it |
+| `load:reconnect`, staging | 3532 | pass: 15 of 15 clients back in 5.1 s, no refusals, all caps held |
 | Full reset sent at once, as before the fix | 3395 | fails: 330 frames in a second |
 | Full reset: relay told before the goodbyes; quit and sleep don't end them; turning off cuts them short | 3396, 3397, 3398 | 4, 2 and 4 fail |
 | Full reset: no look at whether the relay is gone; closes whatever socket is there | 3399, 3401 | 1 fails each |
