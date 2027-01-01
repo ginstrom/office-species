@@ -118,8 +118,24 @@ interface PhoneState { /* as now, and */ remoteInstructions?: true; oldApp?: tru
 
 | Check | Run ID | Result |
 |---|---|---|
+| Part 1 (items 1, 6, 7; X2, X3, the keys port), on b8b1e3b: all desktop tests | 3331 | 3281 pass |
+| Types, text, phone app types | 3321, 3323, 3324 | pass |
+| Build, web page build | 3320, 3326 | pass |
+| Relay types and tests | 3328 | pass |
+| Each check removed in turn | 3296-3301, 3315-3319 | a test fails each time |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
 
 **Deviations and hand-off:**
+
+Part 1 is done: the QR code, the shared key code, the desktop's signature check (`signedBy` in `src/main/phone/signatures.ts`, which nothing uses yet), the software `PhoneKeysPort`, and the web page that can't pair. Items 2 to 5 are open.
+
+- `signedText` has already lost `origin` and starts with `office-species-phone-2`, because the desktop no longer has an origin to sign. It is still proved with BLAKE2b.
+- `PhoneRelayConfig` and `SavedPairing` have no `pwaOrigin`, but are still version 2. An old file's extra field is ignored. Version 3 belongs with the device records' keys.
+- `relayTag(relayOrigin)` in `origins.ts` gives the tag of the relay the desktop is registered with, so it stays right when a development run changes relay. `ConnectionDeps` has no `tag` yet: only the scanner needs it.
+- `pairing.url` and `newInvitation().url` keep their name and hold the QR code's text.
+- Web Push opens the fixed address `https://phone.officespecies.com`, until phase 3 replaces the sending.
+- The feasibility page keeps its own link form in `relay/feasibility/invitation.ts`. native-18 deletes it.
+- `tools/demo-phone.cjs` pairs the web page, so it can't run, and `.github/workflows/ci.yml` still calls it. native-11 lists it as a check.
+
