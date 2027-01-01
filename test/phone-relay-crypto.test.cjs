@@ -25,11 +25,13 @@ test.before(async () => {
 test('PHONE_LIMITS includes relay bounds while keeping existing limits intact', () => {
   assert.equal(PHONE_LIMITS.fromPhoneBytes, 65536);
   assert.equal(PHONE_LIMITS.phones, 5);
-  assert.equal(typeof PHONE_LIMITS.relayFrameBytes, 'number');
-  assert.ok(PHONE_LIMITS.relayFrameBytes >= PHONE_LIMITS.fromPhoneBytes);
+  // A whole Noise message behind the longest header a frame can have.
+  assert.equal(PHONE_LIMITS.relayFrameBytes, 65_535 + relay.RELAY_FRAME_HEADER_BYTES + 64);
+  assert.equal(PHONE_LIMITS.officeMessageBytes, 1_048_576);
   assert.equal(PHONE_LIMITS.relayBackoffMinMs, 1_000);
   assert.equal(PHONE_LIMITS.relayBackoffMaxMs, 60_000);
-  assert.ok(PHONE_LIMITS.relayPendingBytes >= PHONE_LIMITS.relayFrameBytes);
+  // The parts of the longest message, all waiting at once.
+  assert.ok(PHONE_LIMITS.relayPendingBytes >= 17 * PHONE_LIMITS.relayFrameBytes);
 });
 
 test('inner protocol version negotiation rejects downgrades and unsupported versions', () => {

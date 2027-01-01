@@ -19,7 +19,7 @@
 | Step | Outcome | Needs | Status |
 |---|---|---|---|
 | [native-07](07-shared-client.md) | One copy of the phone's logic, used by both apps | none | done |
-| [native-08](08-parts-and-versions.md) | Offices up to 1 MB arrive whole, and old versions say so | 07 | planned |
+| [native-08](08-parts-and-versions.md) | Offices up to 1 MB arrive whole, and old versions say so | 07 | in progress |
 | [native-09](09-relay-for-native.md) | The relay accepts native apps | 08 | planned |
 | [native-10](10-pairing-with-keys.md) | Hardware keys are pinned at pairing and checked on every connection | 08 | planned |
 | [native-11](11-desktop-settings.md) | The desktop shows native phones and hides what isn't ready | 10 | planned |

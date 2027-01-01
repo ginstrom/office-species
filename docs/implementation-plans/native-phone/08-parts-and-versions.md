@@ -70,8 +70,18 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 
 | Check | Run ID | Result |
 |---|---|---|
+| Related tests before any change (374) | 2949 | pass |
+| Related tests with `channel.ts`, the limits and the view (389) | 2957 | pass |
+| Types | 2958 | pass |
+| Mutations of `channel.ts` and of Noise's length checks (10) | 2956 | each one makes a test fail |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
 
 **Deviations and hand-off:**
+
+- **Done:** `channel.ts` with its tests, the X1 limits, `VIEW_BYTES`. `relayPendingBytes` is 2,097,152, moved forward from native-09. `PHONE_LIMITS.wholeMessageMs` (30,000) is new and isn't in X1's list.
+- **Not done:** neither end uses the parts yet. Until they do, a view over one frame doesn't arrive, so this commit must not be released on its own.
+- **Noise's length refusal waits for that wiring.** With it, the 64 KB + 1 test in `phone-relay-client` can't send its message in one piece, as it does now.
+- `readOpening` takes any versions from 1 to 255, `min` above `max` included, as X1 is written.
+- `phone-view` has larger offices, because more fits. The office keeps 100 finished jobs, and all of them now arrive.

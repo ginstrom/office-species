@@ -14,7 +14,6 @@ import { jobLink, jobTitle, type Job, type JobEvent } from '../../shared/jobs';
 import { stageOf } from '../../shared/jobShow';
 import type { Change, Permission, PhoneAgent, PhoneApproval, PhoneControl, PhoneJob, PhoneQuestion, PhoneSnapshot } from '../../shared/phone/protocol';
 import { PHONE_LIMITS } from '../../shared/phone/limits';
-import { RELAY_FRAME_HEADER_BYTES } from '../../shared/phone/relayProtocol';
 import { redactSecrets as clean } from '../../shared/redactSecrets';
 import type { Registry, RegistryAgent } from '../hive';
 import type { ControlRegistry } from '../control';
@@ -77,12 +76,10 @@ const BURST_MS = 100;
 /** The least time between two looks at what the engines can do. */
 const PROBE_EVERY_MS = 10 * 60_000;
 
-/** What a frame has besides the message: its header, the longest channel ID and the tag Noise adds. */
-const FRAME_BYTES = RELAY_FRAME_HEADER_BYTES + 64 + 16;
 /** Room for a `welcome` or an `update` around the view: the longest, with a push key in it, is under 400. */
 const MESSAGE_BYTES = 512;
-/** The largest snapshot a phone is sent, as JSON. The relay client drops a frame over the relay's limit. */
-export const VIEW_BYTES = PHONE_LIMITS.relayFrameBytes - FRAME_BYTES - MESSAGE_BYTES;
+/** The largest snapshot a phone is sent, as JSON. The relay client ends the connection rather than send a message over the limit. */
+export const VIEW_BYTES = PHONE_LIMITS.officeMessageBytes - MESSAGE_BYTES;
 /** How much of a long text is kept in a view that's too large. */
 const CUT_CHARS = 40;
 /** How much of a job's history is kept in one: how it began, and how it went lately. */
@@ -159,7 +156,7 @@ function waitsFor({ needs }: PhoneSnapshot): (job: PhoneJob) => boolean {
 interface Shown { snapshot: PhoneSnapshot; next: Map<string, Change>; text: Map<string, string>; tooLarge: boolean }
 
 /**
- * The view as it's sent. One that's too large for the relay loses, until it fits, the middle of its finished
+ * The view as it's sent. One that's too large for a message loses, until it fits, the middle of its finished
  * jobs' histories, then its oldest finished jobs, then the middle of the open jobs' histories and last of those
  * that wait for the person, then the ends of long texts, then the oldest open jobs that nobody waits for. A job
  * left out is only absent: the phone hears `dropJob`, never an ending, and `office.left` counts them. Each job is

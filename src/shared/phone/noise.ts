@@ -48,6 +48,9 @@ const DHLEN = 32;
 const KEYLEN = 32;
 const HASHLEN = 64;
 const TAGLEN = 16;
+/** The longest message, encrypted and with its tag (section 3). salty-crypto doesn't check. */
+export const NOISE_MESSAGE_BYTES = 65_535;
+export const NOISE_TAG_BYTES = TAGLEN;
 /**
  * The most messages one key may carry. salty-crypto counts in two 32-bit halves and
  * leaves the standard's sequence at 2^31, so a session has to end before that.
