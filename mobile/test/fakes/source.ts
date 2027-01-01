@@ -1,4 +1,4 @@
-/** An office whose view a test changes. Anything the pages might send throws. */
+/** An office whose view a test changes. It can be sent to, as the connection can, and keeps what was sent. */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,16 +19,18 @@ export const madeUp = (more: Partial<PhoneSnapshot> = {}): PhoneSnapshot => ({
     { id: 'pig', name: 'Made-up Pig', character: 'pig', title: 'Tester', engine: 'codex', state: 'working', bear: false, start: null }], ...more
 });
 
-export interface FakeOffice extends OfficeSource { change(more: Partial<PhoneView>): void; send(): never }
+export interface FakeOffice extends OfficeSource { change(more: Partial<PhoneView>): void; send(...what: unknown[]): string; commands: { send(...what: unknown[]): string }; sent: unknown[][] }
 
 export function officeOf(start: PhoneView): FakeOffice {
   let view = start;
   const listeners = new Set<() => void>();
+  const sent: unknown[][] = [];
+  const send = (...what: unknown[]): string => { sent.push(what); return 'made-up'; };
   return {
     view: () => view,
     subscribe(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
     change(more) { view = { ...view, ...more }; for (const cb of [...listeners]) cb(); },
-    send() { throw new Error('a page sent something'); }
+    send, commands: { send }, sent
   };
 }
 
