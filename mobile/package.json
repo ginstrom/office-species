@@ -6,7 +6,9 @@
   "description": "The Office Species phone app for iPhone and Android. The phase 1 feasibility test is in phase1/",
   "main": "index.ts",
   "scripts": {
+    "pretypecheck": "node ../tools/phone-texts.cjs",
     "typecheck": "tsc --noEmit",
+    "pretest": "node ../tools/phone-texts.cjs",
     "test": "jest",
     "prebuild": "expo prebuild --no-install",
     "desk": "node phase1/desk.cjs"
