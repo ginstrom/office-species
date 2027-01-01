@@ -12,6 +12,13 @@ export const viewOf = (snapshot: PhoneSnapshot | null, more: Partial<PhoneView> 
   snapshot, can: [], lang: snapshot?.office.lang ?? null, offset: 0, pairing: null, alerts: null, opened: null, ...more
 });
 
+/** A small office, for what doesn't need the fixture. */
+export const madeUp = (more: Partial<PhoneSnapshot> = {}): PhoneSnapshot => ({
+  office: { name: 'Dog Tech', lang: 'en' }, people: 0, needs: [], questions: [], approvals: [], jobs: [], controls: [], features: { claude: null, codex: null },
+  agents: [{ id: 'bear', name: 'Made-up Bear', character: 'bear', title: 'Boss', engine: 'claude', state: 'idle', bear: true, start: null },
+    { id: 'pig', name: 'Made-up Pig', character: 'pig', title: 'Tester', engine: 'codex', state: 'working', bear: false, start: null }], ...more
+});
+
 export interface FakeOffice extends OfficeSource { change(more: Partial<PhoneView>): void; send(): never }
 
 export function officeOf(start: PhoneView): FakeOffice {
