@@ -147,6 +147,23 @@ test('a first pairing that can\'t be saved isn\'t used either', async (t) => {
   assert.equal(p.sockets.length, 1);
 });
 
+for (const [field, bad] of [
+  ['renewalToken', ['', 'two words here', 'x', 7]],
+  ['channelId', ['', 'a/b', 'x'.repeat(65), undefined]],
+  ['deviceId', ['', 'short', 'device 2 x', undefined]],
+  ['deviceName', ['', '  ', 'x'.repeat(201), undefined]]
+]) {
+  test(`credentials with an empty or malformed ${field} end the attempt, and the old pairing stays`, async (t) => {
+    for (const value of bad) {
+      const p = await paired(t);
+      const before = structuredClone(p.storage.pairing());
+      await replace(p, { [field]: value });
+      assert.deepEqual(p.view().pairing, { step: 'failed', why: 'lost' }, String(value));
+      assert.deepEqual([p.storage.pairing(), pairings(p)], [before, [before.pairingId]], String(value));
+    }
+  });
+}
+
 test('cancelling while the new pairing is being saved ends with whichever was saved, and its keys', async (t) => {
   for (const ends of ['saved', 'refused']) {
     const p = await paired(t);
