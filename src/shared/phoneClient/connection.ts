@@ -286,6 +286,8 @@ export class PhoneConnection {
   private visible = true;
   private tapped: string | null = null;
   private inbox: Promise<unknown> = Promise.resolve();
+  /** Ends the wait for bytes that are still being read. */
+  private stopReading: (() => void) | null = null;
   /** The latest view, waiting for the write before it. */
   private unkept: { deviceId: string; view: SavedView } | null = null;
   private keeping = false;
@@ -418,6 +420,8 @@ export class PhoneConnection {
 
   private drop(): void {
     this.generation++;
+    this.stopReading?.();
+    this.stopReading = null;
     this.deps.clock.clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.endHandshakeLimit();
@@ -442,6 +446,14 @@ export class PhoneConnection {
         ...(this.state.snapshot ? { snapshot: withoutActions(this.state.snapshot) } : {})
       });
     }
+  }
+
+  /** Null too when the connection ends first: what the next one hears waits in the same inbox. */
+  private read(data: unknown): Promise<Uint8Array | null> {
+    return new Promise((resolve, reject) => {
+      this.stopReading = () => resolve(null);
+      toUint8Array(data).then(resolve, reject);
+    });
   }
 
   private limitHandshake(ms: number, over: () => void): void {
@@ -561,7 +573,7 @@ export class PhoneConnection {
 
       socket.onmessage = (event) => queue(async () => {
         if (step === 'done') return;
-        const bytes = await toUint8Array(event.data);
+        const bytes = await this.read(event.data);
         if (!bytes || mine !== this.generation) return;
 
         if (step === 'await-msg2') {
@@ -846,7 +858,7 @@ export class PhoneConnection {
         return;
       }
 
-      const bytes = await toUint8Array(event.data);
+      const bytes = await this.read(event.data);
       // Another connection may have begun meanwhile.
       if (!bytes || mine !== this.generation) return;
 

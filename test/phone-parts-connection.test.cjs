@@ -249,6 +249,7 @@ async function phone(t, { paired = true } = {}) {
     assert.deepEqual([socket.closed, socket.sent.length], [false, 0], 'the phone has asked for a new connection');
     socket.onopen();
     await settled();
+    assert.equal(socket.sent.length, 1, 'the phone begins the handshake');
     hs.readMessage(socket.sent[0]);
     const arrives = async (data) => { socket.onmessage({ data }); await settled(); };
     await arrives(hs.writeMessage(new Uint8Array(0)));
@@ -722,4 +723,89 @@ test('the phone gives up on the connection when a part can\'t be sent, and sends
   const ask = { t: 'ask', ids: ['question-1'] };
   assert.equal(p.connection.send(ask), true);
   assert.deepEqual(next.messages(), [ask]);
+});
+
+// ── 7. The phone's timing ────────────────────────────────────────────────────
+
+/** Bytes that a browser takes a while to read. */
+function slowBytes(bytes) {
+  let done;
+  const read = new Promise((resolve) => { done = resolve; });
+  return {
+    data: { arrayBuffer: () => read },
+    async ready() { done(Uint8Array.from(bytes).buffer); await settled(); }
+  };
+}
+
+for (const { when, begin, again, message, up, unheard, heard } of PHONE_TIMES) {
+  test(`bytes the phone was still reading when their connection ended don't touch the next one: ${when}`, async (t) => {
+    const { p, desk } = await begin(t);
+    const slow = slowBytes(sealed(desk.session, message)[0]);
+    await desk.arrives(slow.data);
+    // Quiet for too long, or the person cancels.
+    if (when === 'in a session') {
+      await p.clock.advance(60_000);
+      await p.clock.advance(10_000);
+      assert.equal(p.view().link, 'desktop-unavailable');
+    } else {
+      p.connection.cancelPairing();
+    }
+    const next = await again(p);
+    assert.ok(up(p), 'it doesn\'t wait for them');
+    await slow.ready();
+    assert.ok(up(p));
+    assert.equal(next.socket.closed, false);
+    assert.ok(unheard(p));
+    await next.say(message);
+    assert.ok(heard(p));
+  });
+}
+
+test('a pairing that was cancelled while its answer was being read saves nothing', async (t) => {
+  const p = await phone(t, { paired: false });
+  const desk = await p.pair();
+  const slow = slowBytes(sealed(desk.session, PAIRED)[0]);
+  await desk.arrives(slow.data);
+  p.connection.cancelPairing();
+  await slow.ready();
+  assert.equal(p.storage.pairing(), null);
+  assert.equal(p.view().pairing, null);
+  assert.equal(p.sockets.length, 1, 'and connects to nothing');
+});
+
+test('a pairing that is cancelled just as its answer has been read saves nothing either', async (t) => {
+  const saved = [];
+  // However far the bytes have come, from just read to used.
+  for (let steps = 0; steps < 12; steps++) {
+    const p = await phone(t, { paired: false });
+    const desk = await p.pair();
+    const slow = slowBytes(sealed(desk.session, PAIRED)[0]);
+    await desk.arrives(slow.data);
+    void slow.ready();
+    for (let i = 0; i < steps; i++) await null;
+    const before = p.storage.pairing();
+    p.connection.cancelPairing();
+    await settled();
+    if (!before) assert.equal(p.storage.pairing(), null, `cancelled after ${steps} steps`);
+    saved.push(before !== null);
+  }
+  assert.deepEqual([saved[0], saved.at(-1)], [false, true], 'the steps go from before it is used to after');
+});
+
+test('after a message in parts the handshake has only the time it had left', async (t) => {
+  const p = await phone(t);
+  const desk = await p.answer();
+  const parts = sealed(desk.session, padded(HELLO, THREE_PARTS));
+  await p.clock.advance(HANDSHAKE_MS - 5_000);
+  await desk.arrives(parts[0]);
+  await p.clock.advance(WHOLE_MS - 1);
+  assert.equal(p.view().link, 'connecting', 'the handshake doesn\'t run out while a message arrives');
+  await desk.arrives(parts[1]);
+  await desk.arrives(parts[2]);
+  assert.deepEqual(desk.messages().map((m) => m.t), ['auth']);
+  await p.clock.advance(4_999);
+  assert.equal(p.view().link, 'connecting');
+  await p.clock.advance(1);
+  assert.equal(p.view().link, 'desktop-unavailable');
+  assert.equal(desk.socket.closed, true);
 });
