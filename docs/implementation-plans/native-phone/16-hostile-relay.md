@@ -64,7 +64,8 @@ export function modeOf(k: PhoneKeySet): PhoneMode;
 3. **It pretends to be** the desktop toward a phone, and a phone toward the desktop, with everything it has ever seen.
 4. **A stolen copy** of the phone's record, without its hardware keys, tries to connect.
 5. **Nothing readable:** record every byte the relay sees while a fixture office with marked words goes through pairing, a full view and updates. None of the marked words, keys or device names appear, in plain, base64 or JSON form.
-6. Give a fresh reviewer the code, the design and section 5's threat model, but not these conclusions, and ask for attacks that the tests miss. Every finding needs a failing test or a concrete path.
+6. **Close code 4001** ("replaced") is the relay's word too. Alone it means: try again every 60 seconds. Only the desktop's encrypted `bye: replaced` stops the retries. Today 4001 stops them (`onclose` in `src/shared/phoneClient/connection.ts`).
+7. Give a fresh reviewer the code, the design and section 5's threat model, but not these conclusions, and ask for attacks that the tests miss. Every finding needs a failing test or a concrete path.
 
 ## Files
 
@@ -75,11 +76,12 @@ export function modeOf(k: PhoneKeySet): PhoneMode;
 
 - `node --test --test-timeout=180000 test/phone-hostile-relay.test.cjs`
 - For each attack the test says what each end shows afterwards. The next honest connection works.
+- 4001 without `bye: replaced`, before and after the handshake: the phone tries again after 60 seconds, and connects. After the encrypted `bye: replaced` it doesn't try again by itself.
 - All of `C-CHECKS`.
 
 ## Done when
 
-- Every attack in items 2 to 5 has a test, and every finding from item 6 is fixed or answered with a reason.
+- Every attack in items 2 to 6 has a test, and every finding from item 7 is fixed or answered with a reason.
 
 ## Execution record
 
