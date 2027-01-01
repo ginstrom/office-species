@@ -1,6 +1,6 @@
 'use strict';
 // The licenses the app must show: every package the lockfile ships, with its notice.
-// Fails on one we may not ship. Writes mobile/src/generated/licenses.json.
+// Fails on one we may not ship, and on one without a notice. Writes mobile/src/generated/licenses.json.
 //
 //   node tools/mobile-licenses.cjs
 //
@@ -29,10 +29,56 @@ function allowed(license, name) {
   }
 }
 
+/** Notices kept here, copied from a repository whose packages don't carry them. */
+const KEPT = {
+  'github.com/react/metro': 'meta-mit.txt',
+  'github.com/facebook/hermes': 'meta-mit.txt',
+  'github.com/facebook/flow': 'meta-mit.txt',
+  'github.com/meta/flow': 'meta-mit.txt',
+  'github.com/facebook/dotslash': 'meta-mit.txt',
+  'github.com/evert/structured-header': 'structured-header.txt'
+};
+/** Reviewed: no notice in the package or its repository. By name, with the reason it may go without one. */
+const WITHOUT_NOTICE = {
+  'jimp-compact': 'a tool of prebuild that draws icons (@expo/image-utils), not in the app. Neither it nor its repository has a license file'
+};
+
+/** Where a package keeps its notice, when not at its top. */
+const INSIDE = { '@react-native/debugger-frontend': 'dist/third-party/LICENSE' };
+
+const NOTICE_FILE = /^(licen[sc]e|unlicen[sc]e|copying|notice)/i;
+const normal = (text) => text.replace(/\r\n/g, '\n').trim();
+const manifestOf = (folder) => {
+  const file = path.join(folder, 'package.json');
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+};
+const filesIn = (folder) => fs.readdirSync(folder, { withFileTypes: true }).filter((f) => f.isFile()).map((f) => f.name).sort();
+const noticeFiles = (folder) => filesIn(folder).filter((f) => NOTICE_FILE.test(f)).map((f) => normal(fs.readFileSync(path.join(folder, f), 'utf8')));
+
+/** "git+ssh://git@github.com/a/b.git", "a/b" and "github:a/b" are all github.com/a/b. */
+function repository(manifest) {
+  const url = typeof manifest.repository === 'string' ? manifest.repository : manifest.repository?.url;
+  if (!url) return null;
+  const bare = url.replace(/^git\+/, '').replace(/^[a-z]+:\/\/(git@)?/, '').replace(/^git@([^:]+):/, '$1/')
+    .replace(/^github:/, 'github.com/').replace(/\.git$|\/$/g, '');
+  return /^[^/]+\/[^/]+$/.test(bare) ? `github.com/${bare}` : bare;
+}
+
+/** A license section of the README that has the whole permission text. */
+function inReadme(folder) {
+  const readme = filesIn(folder).find((f) => /^readme/i.test(f));
+  if (!readme) return [];
+  const section = normal(fs.readFileSync(path.join(folder, readme), 'utf8')).split(/^(?=#{1,6} )/m)
+    .find((s) => /^#{1,6} .*licen[sc]e/i.test(s) && /Permission is hereby granted/i.test(s));
+  return section ? [section.trim()] : [];
+}
+
 function collect(dir = MOBILE) {
   const lock = JSON.parse(fs.readFileSync(path.join(dir, 'package-lock.json'), 'utf8'));
   const notices = [];
   const packages = new Map();
+  const found = new Map();
+  const siblings = new Map();
   const problems = [];
   for (const [key, entry] of Object.entries(lock.packages).sort(([a], [b]) => (a < b ? -1 : 1))) {
     if (!key || entry.dev || entry.link || !key.includes('node_modules/')) continue;
@@ -45,20 +91,27 @@ function collect(dir = MOBILE) {
       continue;
     }
     if (!allowed(entry.license, name)) problems.push(`${id}: license ${entry.license ?? 'unknown'} isn't one we ship`);
-    if (packages.has(id)) continue;
-    const own = fs.readdirSync(folder, { withFileTypes: true })
-      .filter((f) => f.isFile() && /^(licen[sc]e|copying|notice)/i.test(f.name))
-      .map((f) => f.name).sort()
-      .map((file) => {
-        const text = fs.readFileSync(path.join(folder, file), 'utf8').replace(/\r\n/g, '\n').trim();
-        if (!notices.includes(text)) notices.push(text);
-        return notices.indexOf(text);
-      });
-    const listed = { name, version: entry.version, license: entry.license, notices: own };
-    // Without a notice of its own, say whose it is.
-    if (!own.length) {
-      const manifest = path.join(folder, 'package.json');
-      const { author } = fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest, 'utf8')) : {};
+    const manifest = manifestOf(folder);
+    const repo = repository(manifest);
+    const texts = noticeFiles(folder);
+    // Another package of the same repository, under the same license, has one.
+    if (repo && texts.length) siblings.set(`${repo} ${entry.license}`, siblings.get(`${repo} ${entry.license}`) ?? texts);
+    if (!found.has(id)) found.set(id, { name, version: entry.version, license: entry.license, folder, manifest, repo, texts });
+  }
+  for (const [id, { folder, manifest, repo, texts: own, ...listed }] of found) {
+    let texts = own.length ? own : inReadme(folder);
+    const inside = INSIDE[listed.name] && path.join(folder, INSIDE[listed.name]);
+    if (!texts.length && inside && fs.existsSync(inside)) texts = [normal(fs.readFileSync(inside, 'utf8'))];
+    if (!texts.length && KEPT[repo]) texts = [normal(fs.readFileSync(path.join(__dirname, 'mobile-notices', KEPT[repo]), 'utf8'))];
+    if (!texts.length) texts = siblings.get(`${repo} ${listed.license}`) ?? [];
+    listed.notices = texts.map((text) => {
+      if (!notices.includes(text)) notices.push(text);
+      return notices.indexOf(text);
+    });
+    if (!texts.length) {
+      if (!WITHOUT_NOTICE[listed.name]) problems.push(`${id}: no notice in the package or its repository. Keep one in tools/mobile-notices`);
+      // Without a notice, say whose it is.
+      const { author } = manifest;
       if (author) listed.author = typeof author === 'string' ? author : author.name;
     }
     packages.set(id, listed);
@@ -78,12 +131,17 @@ function write(dir = MOBILE) {
   return list;
 }
 
-module.exports = { collect, write };
+/** What to print: the counts, and by name what still has no notice. */
+function summary({ packages, notices }) {
+  const missing = packages.filter((p) => !p.notices.length).map((p) => `\n  ${p.name}@${p.version}: ${WITHOUT_NOTICE[p.name]}`);
+  return `The app's licenses: ${packages.length} packages, ${notices.length} notices.${missing.length ? `\nWithout a notice, reviewed:${missing.join('')}` : ''}`;
+}
+
+module.exports = { collect, write, summary };
 
 if (require.main === module) {
   try {
-    const { packages, notices } = write();
-    console.log(`The app's licenses: ${packages.length} packages, ${notices.length} notices.`);
+    console.log(summary(write()));
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

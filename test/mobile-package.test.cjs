@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { problems } = require('../tools/check-mobile-package.cjs');
-const { collect } = require('../tools/mobile-licenses.cjs');
+const { collect, summary } = require('../tools/mobile-licenses.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const fine = { dependencies: { expo: '58.1.5', 'salty-crypto': '1.0.0-rc.4' }, devDependencies: { jest: '30.5.2' } };
@@ -153,4 +153,40 @@ test('a license expression is read as SPDX means it', (t) => {
     'Apache-2.0 WITH LLVM-exception'
   ]) assert.strictEqual(collect(one(t, license)).packages.length, 1, license);
   assert.strictEqual(collect(one(t, 'MPL-2.0', 'lightningcss')).packages.length, 1);
+});
+
+const mit = (name, extra = {}) => ({ [`node_modules/${name}/package.json`]: { name, ...extra } });
+const listed = (...names) => lock(Object.fromEntries(names.map((name) => [`node_modules/${name}`, { version: '1.0.0', license: 'MIT' }])));
+const noticeOf = (list, name) => list.packages.find((p) => p.name === name).notices.map((i) => list.notices[i]).join('\n');
+
+test('a package without a notice file takes it from its README or its repository', (t) => {
+  const list = collect(folder(t, {
+    'package-lock.json': listed('native', 'part', 'reads', 'metro'),
+    ...mit('native', { repository: { type: 'git', url: 'git+https://github.com/x/mono.git' } }),
+    'node_modules/native/LICENSE': 'the monorepo notice\n',
+    ...mit('part', { repository: { type: 'git', url: 'git+ssh://git@github.com/x/mono.git', directory: 'packages/part' } }),
+    ...mit('reads'),
+    'node_modules/reads/README.md': '# reads\n\n## License\n\nCopyright (c) Someone\n\nPermission is hereby granted, free of charge.\n\n## Other\n\nno\n',
+    // A repository whose notice is kept in tools/mobile-notices, since the package has none.
+    ...mit('metro', { repository: 'https://github.com/react/metro' })
+  }));
+  assert.strictEqual(noticeOf(list, 'part'), 'the monorepo notice');
+  assert.strictEqual(noticeOf(list, 'reads'), '## License\n\nCopyright (c) Someone\n\nPermission is hereby granted, free of charge.');
+  assert.match(noticeOf(list, 'metro'), /Copyright \(c\) Meta Platforms[\s\S]*Permission is hereby granted/);
+});
+
+test('a package with no notice anywhere is refused by name, unless it was reviewed', (t) => {
+  const bare = folder(t, { 'package-lock.json': listed('a', 'b'), ...mit('a', { author: 'Someone' }), ...mit('b') });
+  assert.throws(() => collect(bare), /a@1\.0\.0: no notice[\s\S]*b@1\.0\.0: no notice/);
+  const reviewed = collect(folder(t, { 'package-lock.json': listed('jimp-compact'), ...mit('jimp-compact') }));
+  assert.deepStrictEqual(reviewed.packages[0].notices, []);
+  assert.match(summary(reviewed), /Without a notice[\s\S]*jimp-compact@1\.0\.0: .*prebuild/);
+});
+
+test('a notice kept in a folder of the package is found there', (t) => {
+  const name = '@react-native/debugger-frontend';
+  const list = collect(folder(t, {
+    'package-lock.json': listed(name), ...mit(name), [`node_modules/${name}/dist/third-party/LICENSE`]: 'the DevTools notice\n'
+  }));
+  assert.strictEqual(noticeOf(list, name), 'the DevTools notice');
 });
