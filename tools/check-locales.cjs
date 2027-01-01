@@ -90,12 +90,15 @@ const CODE = /^(var\(|url\(|M[\d.]+ |[a-z-]+:|calc|https?:|\/|\.[a-z])|cth-|px\b
 const FILLED = '\u0001';
 const placeholderless = (node) => node.getText().slice(1, -1).replace(/\$\{(?:[^{}]|\{[^{}]*\})*\}/g, FILLED);
 
+/** The window's code and the phone's, including what the two phone apps share. */
+const ON_SCREEN = /^src\/(renderer|phone|shared\/phoneClient)\//;
+
 /** The user-facing text written in one source file, as [line, text]. */
 function hardcodedText(file, text) {
   if (NOT_SHOWN[file]) return [];
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.ES2022, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const found = new Map();
-  const main = !/^src\/(renderer|phone)\//.test(file);
+  const main = !ON_SCREEN.test(file);
   const add = (node, value) => {
     if (isKnown(value)) return;
     const said = value.replaceAll(FILLED, ' ').replace(/\\n|\s+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -195,8 +198,8 @@ function checkCode(repo = REPO) {
     .filter((file) => /\.tsx?$/.test(file) && fs.existsSync(path.join(repo, file)))
     .flatMap((file) => {
       const text = fs.readFileSync(path.join(repo, file), 'utf8');
-      const literal = /^src\/(renderer|main|core|phone)\//.test(file) ? hardcodedText(file, text) : [];
-      return [...(/^src\/(renderer|phone)\//.test(file) ? keyProblems(file, text, has, under) : keyProblems(file, text, has)), ...literal.map(([line, said]) => `${file}:${line} is hardcoded: ${said.slice(0, 120)}`)];
+      const literal = ON_SCREEN.test(file) || /^src\/(main|core)\//.test(file) ? hardcodedText(file, text) : [];
+      return [...(ON_SCREEN.test(file) ? keyProblems(file, text, has, under) : keyProblems(file, text, has)), ...literal.map(([line, said]) => `${file}:${line} is hardcoded: ${said.slice(0, 120)}`)];
     });
 }
 

@@ -44,7 +44,7 @@ import {
 import { reportSample, sampleRows, sampled } from './usage';
 
 export const PHONE_MAX_FRAMES_PER_SEC = 30;
-export const DESKTOP_MAX_FRAMES_PER_SEC = 120;
+export const DESKTOP_MAX_FRAMES_PER_SEC = 240;
 /**
  * Closes phones and pairing when the desktop's socket goes. Phones take a code they don't know for a desktop
  * they can't reach, and try again after a wait: 4001, 4003 and 4004 mean something else to them.
@@ -331,7 +331,6 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       channelId?: string;
       token?: string;
       renewalTokenHash?: string;
-      fromOrigin?: boolean;
       killSwitch?: boolean;
     };
     const { routeId, role, token } = body;
@@ -349,10 +348,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     }
 
     const now = Date.now();
-    const isDesktop =
-      !body.fromOrigin &&
-      inst.expires_at > now &&
-      constantTimeEqual(tokenHash, inst.desktop_token_hash);
+    const isDesktop = inst.expires_at > now && constantTimeEqual(tokenHash, inst.desktop_token_hash);
 
     if (isDesktop) {
       if (role === 'desktop') {
@@ -497,7 +493,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       return jsonResponse({ error: 'unauthorized' }, 401);
     }
 
-    // A browser can't read why a handshake was refused, but it can read this.
+    // A phone can't read why a handshake was refused, but it can read this.
     const counts = this.readCounts();
     const limits = readLimits(this.env);
     const refusal = frameRefusal(counts, limits, now) ?? channelFrameRefusal(counts, limits, 'phone', channelId, now);
@@ -740,8 +736,8 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     return false;
   }
 
-  /** Counts a frame from or to a phone or pairing. False when it used up that channel's day, and closed it alone. */
-  private countChannelFrame(ws: WebSocket, role: 'pair' | 'phone', channelId: string): boolean {
+  /** Counts a frame from or to a phone or pairing. False when it used up that channel's day, and closed it alone, if it's open. */
+  private countChannelFrame(ws: WebSocket | undefined, role: 'pair' | 'phone', channelId: string): boolean {
     const step = ADMISSION.channelFramesPerCount;
     const left = (this.channelFramesToCount.get(channelId) ?? 1 + Math.floor(Math.random() * step)) - 1;
     this.channelFramesToCount.set(channelId, left > 0 ? left : step);
@@ -751,8 +747,14 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     this.writeCounts(counts);
     if (!channelFrameRefusal(counts, readLimits(this.env), role, channelId, now)) return true;
     emitMetric('channel_frame_limit', { role, outcome: 'rejected' });
-    this.dropSocket(ws, channelId, role, 4029, 'daily frame limit');
+    if (ws) this.dropSocket(ws, channelId, role, 4029, 'daily frame limit');
     return false;
+  }
+
+  /** A frame for a connection that is gone has counted for the route, so it counts for its channel too, if that was here today. */
+  private countUndelivered(ws: WebSocket | undefined, channelId: string): void {
+    if (!this.channelFramesToCount.has(channelId) && !this.readCounts().channels.some((c) => c.channelId === channelId)) return;
+    this.countChannelFrame(ws, channelId === PAIR_CHANNEL_ID ? 'pair' : 'phone', channelId);
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
@@ -821,6 +823,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     const targetAtt = targetWs ? readAttachment(targetWs) : null;
     if (!targetWs || !targetAtt || targetAtt.connection !== frame.connection) {
       this.logDrop(ws, 'desktop', targetAtt ? 'connection_replaced' : 'channel_absent');
+      this.countUndelivered(targetWs, frame.channelId);
       return;
     }
 

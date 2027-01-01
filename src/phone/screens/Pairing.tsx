@@ -1,10 +1,9 @@
-/** Getting a phone paired: QR scan or opened link, explicit Connect tap, and Noise verification digits. */
+/** Getting a phone paired: QR scan, explicit Connect tap, and Noise verification digits. */
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { RelayInvitation } from '../../shared/phone/relayProtocol';
-import type { Pairing } from '../connection';
+import type { Pairing } from '../../shared/phoneClient/connection';
 import type { PhonePlatform } from '../platform/types';
-import { readPairInvitation } from '../scan';
+import { readCode } from '../scan';
 import { Steps } from './Settings';
 
 const WIDEST = 640;
@@ -14,12 +13,10 @@ interface Props {
   paired: boolean;
   platform: PhonePlatform;
   connect: () => void;
-  scanned: (invitation: RelayInvitation) => void;
-  scanError: () => void;
   cancel: () => void;
 }
 
-export function PairingScreen({ pairing, paired, platform, connect, scanned, cancel }: Props) {
+export function PairingScreen({ pairing, paired, platform, connect, cancel }: Props) {
   const { t } = useTranslation();
   const install = platform.install();
   if (install.state === 'unsupported') {
@@ -73,14 +70,14 @@ export function PairingScreen({ pairing, paired, platform, connect, scanned, can
       {platform.kind === 'ios' && install.state === 'ready' && !paired && (
         <p className="quiet">{t('phone.pair.iosInstalledHint')}</p>
       )}
-      <Scanner found={scanned} />
+      <Scanner />
       {paired && <button type="button" onClick={cancel}>{t('common.cancel')}</button>}
     </article>
   );
 }
 
-/** The camera is asked for only after a tap, and let go as soon as the page is left. */
-function Scanner({ found }: { found: (invitation: RelayInvitation) => void }) {
+/** The camera is asked for only after a tap, and let go as soon as the page is left. No code is taken: see ../main.tsx. */
+function Scanner() {
   const { t } = useTranslation();
   const [on, setOn] = useState(false);
   const [problem, setProblem] = useState<'camera' | 'other' | null>(null);
@@ -92,8 +89,6 @@ function Scanner({ found }: { found: (invitation: RelayInvitation) => void }) {
     let stream: MediaStream | null = null;
     let timer = 0;
     const canvas = document.createElement('canvas');
-    const allowInsecureLocalhost =
-      location.protocol === 'http:' && (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
     const stop = (): void => {
       over = true;
       clearTimeout(timer);
@@ -108,15 +103,7 @@ function Scanner({ found }: { found: (invitation: RelayInvitation) => void }) {
         canvas.height = Math.round(view.videoHeight * scale);
         const picture = canvas.getContext('2d', { willReadFrequently: true })!;
         picture.drawImage(view, 0, 0, canvas.width, canvas.height);
-        const read = readPairInvitation(picture.getImageData(0, 0, canvas.width, canvas.height), location.origin, {
-          allowInsecureLocalhost
-        });
-        if (read && 'invitation' in read) {
-          stop();
-          setOn(false);
-          return found(read.invitation);
-        }
-        if (read) setProblem('other');
+        if (readCode(picture.getImageData(0, 0, canvas.width, canvas.height)) !== null) setProblem('other');
       }
       timer = window.setTimeout(look, 200);
     };

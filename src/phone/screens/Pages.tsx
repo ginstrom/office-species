@@ -2,8 +2,8 @@
 import { useTranslation } from 'react-i18next';
 import type { PhoneAgent, PhoneJob, PhoneSnapshot } from '../../shared/phone/protocol';
 import { Face } from '../faces';
-import { jobHeld, nameOf, questionOf } from '../model';
-import { hrefOf } from '../routes';
+import { jobHeld, nameOf, questionOf } from '../../shared/phoneClient/model';
+import { hrefOf } from '../../shared/phoneClient/routes';
 import { engineName, Said, useTime } from '../text';
 import { AgentControls, AnswerControls, AnswerLines, GoOnControls, ReplyControls, useMayCommand, useSentFrom } from './Commands';
 import { BehindLine, HeldLine, heldTag } from './Held';

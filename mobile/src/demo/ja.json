@@ -1,0 +1,2442 @@
+{
+ "now": 1767268800000,
+ "start": {
+  "office": {
+   "name": "いぬテック",
+   "lang": "ja"
+  },
+  "people": 2,
+  "needs": [
+   {
+    "id": "need-question",
+    "kind": "question",
+    "agent": "pig",
+    "job": "job-7",
+    "since": 1767268080000,
+    "question": {
+     "taskId": "card-1",
+     "ref": {
+      "q": "どのデータベースを使いますか？",
+      "askedAt": "2026-01-01T11:48:00.000Z",
+      "labels": [
+       "SQLite",
+       "PostgreSQL",
+       "あとで決める"
+      ]
+     }
+    }
+   },
+   {
+    "id": "need-approval",
+    "kind": "approval",
+    "agent": "pig",
+    "since": 1767268560000,
+    "approval": "approval-1"
+   },
+   {
+    "id": "need-terminal",
+    "kind": "terminal",
+    "agent": "frog",
+    "since": 1767268680000
+   }
+  ],
+  "questions": [
+   {
+    "taskId": "card-1",
+    "ref": {
+     "q": "どのデータベースを使いますか？",
+     "askedAt": "2026-01-01T11:48:00.000Z",
+     "labels": [
+      "SQLite",
+      "PostgreSQL",
+      "あとで決める"
+     ]
+    },
+    "card": "顧客データの保存先を決める",
+    "agent": "pig",
+    "q": "どのデータベースを使いますか？",
+    "options": [
+     {
+      "label": "SQLite",
+      "detail": "このパソコンのファイルに保存します"
+     },
+     {
+      "label": "PostgreSQL",
+      "detail": "サーバーが必要です"
+     },
+     {
+      "label": "あとで決める"
+     }
+    ],
+    "recommended": 0,
+    "earlier": []
+   }
+  ],
+  "approvals": [
+   {
+    "id": "approval-1",
+    "agent": "pig",
+    "engine": "claude",
+    "tool": "",
+    "at": 1767268560000,
+    "until": 1767355200000
+   }
+  ],
+  "jobs": [
+   {
+    "id": "job-1",
+    "title": "夜のうちに請求書の一覧を作る",
+    "state": "open",
+    "stage": "working",
+    "openedAt": "2026-01-01T09:52:00.000Z",
+    "stopped": {
+     "agents": [
+      "pig"
+     ],
+     "seq": 4
+    },
+    "pieces": [
+     {
+      "id": "job-1.1",
+      "title": "夜のうちに請求書の一覧を作る",
+      "owner": "pig",
+      "state": "working",
+      "attempt": 1
+     }
+    ],
+    "events": [
+     {
+      "seq": 1,
+      "at": "2026-01-01T09:52:00.000Z",
+      "job": "job-1",
+      "kind": "requested"
+     },
+     {
+      "seq": 2,
+      "at": "2026-01-01T09:56:00.000Z",
+      "job": "job-1",
+      "kind": "assigned",
+      "piece": "job-1.1",
+      "agent": "pig",
+      "from": "god",
+      "attempt": 1
+     },
+     {
+      "seq": 3,
+      "at": "2026-01-01T10:00:00.000Z",
+      "job": "job-1",
+      "kind": "taken",
+      "piece": "job-1.1",
+      "agent": "pig",
+      "attempt": 1
+     },
+     {
+      "seq": 4,
+      "at": "2026-01-01T10:04:00.000Z",
+      "job": "job-1",
+      "kind": "stopped"
+     }
+    ]
+   },
+   {
+    "id": "job-2",
+    "title": "ちょっとした質問",
+    "state": "lapsed",
+    "stage": "lapsed",
+    "openedAt": "2026-01-01T10:08:00.000Z",
+    "closedAt": "2026-01-01T10:12:00.000Z",
+    "pieces": [],
+    "events": [
+     {
+      "seq": 5,
+      "at": "2026-01-01T10:08:00.000Z",
+      "job": "job-2",
+      "kind": "requested"
+     },
+     {
+      "seq": 6,
+      "at": "2026-01-01T10:12:00.000Z",
+      "job": "job-2",
+      "kind": "lapsed"
+     }
+    ]
+   },
+   {
+    "id": "job-4",
+    "title": "ヘルプのページを英語にする",
+    "state": "open",
+    "stage": "waiting",
+    "openedAt": "2026-01-01T10:20:00.000Z",
+    "pieces": [
+     {
+      "id": "job-4.1",
+      "title": "ヘルプのページを英語にする",
+      "owner": "frog",
+      "state": "assigned",
+      "attempt": 1
+     }
+    ],
+    "events": [
+     {
+      "seq": 8,
+      "at": "2026-01-01T10:20:00.000Z",
+      "job": "job-4",
+      "kind": "requested"
+     },
+     {
+      "seq": 9,
+      "at": "2026-01-01T10:24:00.000Z",
+      "job": "job-4",
+      "kind": "assigned",
+      "piece": "job-4.1",
+      "agent": "frog",
+      "from": "god",
+      "attempt": 1
+     }
+    ]
+   },
+   {
+    "id": "job-5",
+    "title": "スマホから状況を見られるようにする",
+    "state": "open",
+    "stage": "working",
+    "openedAt": "2026-01-01T10:28:00.000Z",
+    "pieces": [
+     {
+      "id": "job-5.1",
+      "title": "スマホから状況を見られるようにする",
+      "owner": "pig",
+      "state": "working",
+      "attempt": 1
+     }
+    ],
+    "events": [
+     {
+      "seq": 10,
+      "at": "2026-01-01T10:28:00.000Z",
+      "job": "job-5",
+      "kind": "requested"
+     },
+     {
+      "seq": 11,
+      "at": "2026-01-01T10:32:00.000Z",
+      "job": "job-5",
+      "kind": "assigned",
+      "piece": "job-5.1",
+      "agent": "pig",
+      "from": "god",
+      "attempt": 1
+     },
+     {
+      "seq": 12,
+      "at": "2026-01-01T10:36:00.000Z",
+      "job": "job-5",
+      "kind": "taken",
+      "piece": "job-5.1",
+      "agent": "pig",
+      "attempt": 1
+     }
+    ]
+   },
+   {
+    "id": "job-6",
+    "title": "古いサーバーを止める",
+    "state": "open",
+    "stage": "blocked",
+    "openedAt": "2026-01-01T10:40:00.000Z",
+    "pieces": [
+     {
+      "id": "job-6.1",
+      "title": "古いサーバーを止める",
+      "owner": "frog",
+      "state": "returned",
+      "attempt": 1
+     }
+    ],
+    "events": [
+     {
+      "seq": 13,
+      "at": "2026-01-01T10:40:00.000Z",
+      "job": "job-6",
+      "kind": "requested"
+     },
+     {
+      "seq": 14,
+      "at": "2026-01-01T10:44:00.000Z",
+      "job": "job-6",
+      "kind": "assigned",
+      "piece": "job-6.1",
+      "agent": "frog",
+      "from": "god",
+      "attempt": 1
+     },
+     {
+      "seq": 15,
+      "at": "2026-01-01T10:48:00.000Z",
+      "job": "job-6",
+      "kind": "returned",
+      "piece": "job-6.1",
+      "agent": "frog",
+      "attempt": 1
+     }
+    ]
+   },
+   {
+    "id": "job-7",
+    "title": "顧客データの保存先を決める",
+    "state": "open",
+    "stage": "question",
+    "openedAt": "2026-01-01T10:52:00.000Z",
+    "pieces": [
+     {
+      "id": "job-7.1",
+      "title": "顧客データの保存先を決める",
+      "owner": "pig",
+      "state": "blocked",
+      "attempt": 1,
+      "question": true
+     }
+    ],
+    "events": [
+     {
+      "seq": 16,
+      "at": "2026-01-01T10:52:00.000Z",
+      "job": "job-7",
+      "kind": "requested"
+     },
+     {
+      "seq": 29,
+      "at": "2026-01-01T11:44:00.000Z",
+      "job": "job-7",
+      "kind": "assigned",
+      "piece": "job-7.1",
+      "agent": "pig",
+      "attempt": 1
+     },
+     {
+      "seq": 30,
+      "at": "2026-01-01T11:48:00.000Z",
+      "job": "job-7",
+      "kind": "question",
+      "piece": "job-7.1",
+      "agent": "pig",
+      "attempt": 1
+     }
+    ]
+   },
+   {
+    "id": "job-8",
+    "title": "アイコンを描き直す",
+    "state": "open",
+    "stage": "finishing",
+    "openedAt": "2026-01-01T10:56:00.000Z",
+    "pieces": [
+     {
+      "id": "job-8.1",
+      "title": "アイコンを描き直す",
+      "owner": "shark",
+      "state": "finished",
+      "attempt": 1
+     }
+    ],
+    "events": [
+     {
+      "seq": 17,
+      "at": "2026-01-01T10:56:00.000Z",
+      "job": "job-8",
+      "kind": "requested"
+     },
+     {
+      "seq": 18,
+      "at": "2026-01-01T11:00:00.000Z",
+      "job": "job-8",
+      "kind": "assigned",
+      "piece": "job-8.1",
+      "agent": "shark",
+      "from": "god",
+      "attempt": 1
+     },
+     {
+      "seq": 19,
+      "at": "2026-01-01T11:04:00.000Z",
+      "job": "job-8",
+      "kind": "finished",
+      "piece": "job-8.1",
+      "agent": "shark",
+      "attempt": 1
+     }
+    ]
+   },
+   {
+    "id": "job-9",
+    "title": "月次の報告書を作る",
+    "state": "delivered",
+    "stage": "delivered",
+    "openedAt": "2026-01-01T11:08:00.000Z",
+    "closedAt": "2026-01-01T11:12:00.000Z",
+    "result": "報告書ができました",
+    "link": "/Users/example/dog-tech/reports/monthly.md",
+    "pieces": [],
+    "events": [
+     {
+      "seq": 20,
+      "at": "2026-01-01T11:08:00.000Z",
+      "job": "job-9",
+      "kind": "requested"
+     },
+     {
+      "seq": 21,
+      "at": "2026-01-01T11:12:00.000Z",
+      "job": "job-9",
+      "kind": "delivered",
+      "agent": "god"
+     }
+    ]
+   },
+   {
+    "id": "job-10",
+    "title": "閉じたサービスからデータを取り出す",
+    "state": "failed",
+    "stage": "failed",
+    "openedAt": "2026-01-01T11:16:00.000Z",
+    "closedAt": "2026-01-01T11:20:00.000Z",
+    "result": "サービスが閉じていて、できません",
+    "pieces": [],
+    "events": [
+     {
+      "seq": 22,
+      "at": "2026-01-01T11:16:00.000Z",
+      "job": "job-10",
+      "kind": "requested"
+     },
+     {
+      "seq": 23,
+      "at": "2026-01-01T11:20:00.000Z",
+      "job": "job-10",
+      "kind": "failed",
+      "agent": "god"
+     }
+    ]
+   },
+   {
+    "id": "job-11",
+    "title": "ロゴの色を変える",
+    "state": "dismissed",
+    "stage": "dismissed",
+    "openedAt": "2026-01-01T11:24:00.000Z",
+    "closedAt": "2026-01-01T11:28:00.000Z",
+    "pieces": [],
+    "events": [
+     {
+      "seq": 24,
+      "at": "2026-01-01T11:24:00.000Z",
+      "job": "job-11",
+      "kind": "requested"
+     },
+     {
+      "seq": 25,
+      "at": "2026-01-01T11:28:00.000Z",
+      "job": "job-11",
+      "kind": "dismissed"
+     }
+    ]
+   },
+   {
+    "id": "job-12",
+    "title": "来週の予定をまとめる",
+    "state": "open",
+    "stage": "asked",
+    "openedAt": "2026-01-01T11:32:00.000Z",
+    "pieces": [],
+    "events": [
+     {
+      "seq": 26,
+      "at": "2026-01-01T11:32:00.000Z",
+      "job": "job-12",
+      "kind": "requested"
+     }
+    ]
+   },
+   {
+    "id": "job-13",
+    "title": "報告書に表を足す",
+    "state": "joined",
+    "stage": "joined",
+    "openedAt": "2026-01-01T11:36:00.000Z",
+    "closedAt": "2026-01-01T11:40:00.000Z",
+    "joined": "job-12",
+    "pieces": [],
+    "events": [
+     {
+      "seq": 27,
+      "at": "2026-01-01T11:36:00.000Z",
+      "job": "job-13",
+      "kind": "requested"
+     },
+     {
+      "seq": 28,
+      "at": "2026-01-01T11:40:00.000Z",
+      "job": "job-13",
+      "kind": "joined"
+     }
+    ]
+   }
+  ],
+  "agents": [
+   {
+    "id": "god",
+    "name": "くま",
+    "character": "bear",
+    "title": "まとめ役",
+    "engine": "claude",
+    "state": "working",
+    "bear": true,
+    "start": "start-god"
+   },
+   {
+    "id": "pig",
+    "name": "ぶた",
+    "character": "pig",
+    "title": "画面を作る",
+    "engine": "claude",
+    "state": "waiting",
+    "bear": false,
+    "start": "start-pig",
+    "work": "スマホから状況を見られるようにする"
+   },
+   {
+    "id": "frog",
+    "name": "かえる",
+    "character": "frog",
+    "title": "サーバーを見る",
+    "engine": "codex",
+    "state": "waiting",
+    "bear": false,
+    "start": "start-frog"
+   },
+   {
+    "id": "shark",
+    "name": "さめ",
+    "character": "shark",
+    "title": "調べもの",
+    "engine": "kimi",
+    "state": "unknown",
+    "bear": false,
+    "start": "start-shark"
+   },
+   {
+    "id": "cat",
+    "name": "ねこ",
+    "character": "cat",
+    "title": "文章を直す",
+    "engine": "claude",
+    "state": "asleep",
+    "bear": false,
+    "start": null
+   }
+  ],
+  "controls": [
+   {
+    "agent": "pig",
+    "paused": false,
+    "stopping": false,
+    "steers": 1
+   },
+   {
+    "agent": "frog",
+    "paused": true,
+    "stopping": false,
+    "steers": 0
+   }
+  ],
+  "features": {
+   "claude": {
+    "resume": {
+     "state": "available"
+    },
+    "background": {
+     "state": "available"
+    },
+    "computer": {
+     "state": "available"
+    },
+    "approvals": {
+     "state": "available"
+    },
+    "stop": {
+     "state": "available"
+    }
+   },
+   "codex": {
+    "resume": {
+     "state": "available"
+    },
+    "background": {
+     "state": "available"
+    },
+    "computer": {
+     "state": "available"
+    },
+    "approvals": {
+     "state": "available"
+    },
+    "stop": {
+     "state": "available"
+    }
+   }
+  }
+ },
+ "then": [
+  {
+   "after": 15,
+   "snapshot": {
+    "office": {
+     "name": "いぬテック",
+     "lang": "ja"
+    },
+    "people": 2,
+    "needs": [
+     {
+      "id": "need-question",
+      "kind": "question",
+      "agent": "pig",
+      "job": "job-7",
+      "since": 1767268080000,
+      "question": {
+       "taskId": "card-1",
+       "ref": {
+        "q": "どのデータベースを使いますか？",
+        "askedAt": "2026-01-01T11:48:00.000Z",
+        "labels": [
+         "SQLite",
+         "PostgreSQL",
+         "あとで決める"
+        ]
+       }
+      }
+     },
+     {
+      "id": "need-approval",
+      "kind": "approval",
+      "agent": "pig",
+      "since": 1767268560000,
+      "approval": "approval-1"
+     },
+     {
+      "id": "need-terminal",
+      "kind": "terminal",
+      "agent": "frog",
+      "since": 1767268680000
+     }
+    ],
+    "questions": [
+     {
+      "taskId": "card-1",
+      "ref": {
+       "q": "どのデータベースを使いますか？",
+       "askedAt": "2026-01-01T11:48:00.000Z",
+       "labels": [
+        "SQLite",
+        "PostgreSQL",
+        "あとで決める"
+       ]
+      },
+      "card": "顧客データの保存先を決める",
+      "agent": "pig",
+      "q": "どのデータベースを使いますか？",
+      "options": [
+       {
+        "label": "SQLite",
+        "detail": "このパソコンのファイルに保存します"
+       },
+       {
+        "label": "PostgreSQL",
+        "detail": "サーバーが必要です"
+       },
+       {
+        "label": "あとで決める"
+       }
+      ],
+      "recommended": 0,
+      "earlier": []
+     }
+    ],
+    "approvals": [
+     {
+      "id": "approval-1",
+      "agent": "pig",
+      "engine": "claude",
+      "tool": "",
+      "at": 1767268560000,
+      "until": 1767355200000
+     }
+    ],
+    "jobs": [
+     {
+      "id": "job-1",
+      "title": "夜のうちに請求書の一覧を作る",
+      "state": "open",
+      "stage": "working",
+      "openedAt": "2026-01-01T09:52:00.000Z",
+      "stopped": {
+       "agents": [
+        "pig"
+       ],
+       "seq": 4
+      },
+      "pieces": [
+       {
+        "id": "job-1.1",
+        "title": "夜のうちに請求書の一覧を作る",
+        "owner": "pig",
+        "state": "working",
+        "attempt": 1
+       }
+      ],
+      "events": [
+       {
+        "seq": 1,
+        "at": "2026-01-01T09:52:00.000Z",
+        "job": "job-1",
+        "kind": "requested"
+       },
+       {
+        "seq": 2,
+        "at": "2026-01-01T09:56:00.000Z",
+        "job": "job-1",
+        "kind": "assigned",
+        "piece": "job-1.1",
+        "agent": "pig",
+        "from": "god",
+        "attempt": 1
+       },
+       {
+        "seq": 3,
+        "at": "2026-01-01T10:00:00.000Z",
+        "job": "job-1",
+        "kind": "taken",
+        "piece": "job-1.1",
+        "agent": "pig",
+        "attempt": 1
+       },
+       {
+        "seq": 4,
+        "at": "2026-01-01T10:04:00.000Z",
+        "job": "job-1",
+        "kind": "stopped"
+       }
+      ]
+     },
+     {
+      "id": "job-2",
+      "title": "ちょっとした質問",
+      "state": "lapsed",
+      "stage": "lapsed",
+      "openedAt": "2026-01-01T10:08:00.000Z",
+      "closedAt": "2026-01-01T10:12:00.000Z",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 5,
+        "at": "2026-01-01T10:08:00.000Z",
+        "job": "job-2",
+        "kind": "requested"
+       },
+       {
+        "seq": 6,
+        "at": "2026-01-01T10:12:00.000Z",
+        "job": "job-2",
+        "kind": "lapsed"
+       }
+      ]
+     },
+     {
+      "id": "job-4",
+      "title": "ヘルプのページを英語にする",
+      "state": "open",
+      "stage": "waiting",
+      "openedAt": "2026-01-01T10:20:00.000Z",
+      "pieces": [
+       {
+        "id": "job-4.1",
+        "title": "ヘルプのページを英語にする",
+        "owner": "frog",
+        "state": "assigned",
+        "attempt": 1
+       }
+      ],
+      "events": [
+       {
+        "seq": 8,
+        "at": "2026-01-01T10:20:00.000Z",
+        "job": "job-4",
+        "kind": "requested"
+       },
+       {
+        "seq": 9,
+        "at": "2026-01-01T10:24:00.000Z",
+        "job": "job-4",
+        "kind": "assigned",
+        "piece": "job-4.1",
+        "agent": "frog",
+        "from": "god",
+        "attempt": 1
+       }
+      ]
+     },
+     {
+      "id": "job-5",
+      "title": "スマホから状況を見られるようにする",
+      "state": "open",
+      "stage": "working",
+      "openedAt": "2026-01-01T10:28:00.000Z",
+      "pieces": [
+       {
+        "id": "job-5.1",
+        "title": "スマホから状況を見られるようにする",
+        "owner": "pig",
+        "state": "working",
+        "attempt": 1
+       }
+      ],
+      "events": [
+       {
+        "seq": 10,
+        "at": "2026-01-01T10:28:00.000Z",
+        "job": "job-5",
+        "kind": "requested"
+       },
+       {
+        "seq": 11,
+        "at": "2026-01-01T10:32:00.000Z",
+        "job": "job-5",
+        "kind": "assigned",
+        "piece": "job-5.1",
+        "agent": "pig",
+        "from": "god",
+        "attempt": 1
+       },
+       {
+        "seq": 12,
+        "at": "2026-01-01T10:36:00.000Z",
+        "job": "job-5",
+        "kind": "taken",
+        "piece": "job-5.1",
+        "agent": "pig",
+        "attempt": 1
+       }
+      ]
+     },
+     {
+      "id": "job-6",
+      "title": "古いサーバーを止める",
+      "state": "open",
+      "stage": "blocked",
+      "openedAt": "2026-01-01T10:40:00.000Z",
+      "pieces": [
+       {
+        "id": "job-6.1",
+        "title": "古いサーバーを止める",
+        "owner": "frog",
+        "state": "returned",
+        "attempt": 1
+       }
+      ],
+      "events": [
+       {
+        "seq": 13,
+        "at": "2026-01-01T10:40:00.000Z",
+        "job": "job-6",
+        "kind": "requested"
+       },
+       {
+        "seq": 14,
+        "at": "2026-01-01T10:44:00.000Z",
+        "job": "job-6",
+        "kind": "assigned",
+        "piece": "job-6.1",
+        "agent": "frog",
+        "from": "god",
+        "attempt": 1
+       },
+       {
+        "seq": 15,
+        "at": "2026-01-01T10:48:00.000Z",
+        "job": "job-6",
+        "kind": "returned",
+        "piece": "job-6.1",
+        "agent": "frog",
+        "attempt": 1
+       }
+      ]
+     },
+     {
+      "id": "job-7",
+      "title": "顧客データの保存先を決める",
+      "state": "open",
+      "stage": "question",
+      "openedAt": "2026-01-01T10:52:00.000Z",
+      "pieces": [
+       {
+        "id": "job-7.1",
+        "title": "顧客データの保存先を決める",
+        "owner": "pig",
+        "state": "blocked",
+        "attempt": 1,
+        "question": true
+       }
+      ],
+      "events": [
+       {
+        "seq": 16,
+        "at": "2026-01-01T10:52:00.000Z",
+        "job": "job-7",
+        "kind": "requested"
+       },
+       {
+        "seq": 29,
+        "at": "2026-01-01T11:44:00.000Z",
+        "job": "job-7",
+        "kind": "assigned",
+        "piece": "job-7.1",
+        "agent": "pig",
+        "attempt": 1
+       },
+       {
+        "seq": 30,
+        "at": "2026-01-01T11:48:00.000Z",
+        "job": "job-7",
+        "kind": "question",
+        "piece": "job-7.1",
+        "agent": "pig",
+        "attempt": 1
+       }
+      ]
+     },
+     {
+      "id": "job-8",
+      "title": "アイコンを描き直す",
+      "state": "delivered",
+      "stage": "delivered",
+      "openedAt": "2026-01-01T10:56:00.000Z",
+      "closedAt": "2026-01-01T12:00:15.000Z",
+      "result": "新しいアイコンができました",
+      "link": "/Users/example/dog-tech/icons",
+      "pieces": [
+       {
+        "id": "job-8.1",
+        "title": "アイコンを描き直す",
+        "owner": "shark",
+        "state": "finished",
+        "attempt": 1
+       }
+      ],
+      "events": [
+       {
+        "seq": 17,
+        "at": "2026-01-01T10:56:00.000Z",
+        "job": "job-8",
+        "kind": "requested"
+       },
+       {
+        "seq": 18,
+        "at": "2026-01-01T11:00:00.000Z",
+        "job": "job-8",
+        "kind": "assigned",
+        "piece": "job-8.1",
+        "agent": "shark",
+        "from": "god",
+        "attempt": 1
+       },
+       {
+        "seq": 19,
+        "at": "2026-01-01T11:04:00.000Z",
+        "job": "job-8",
+        "kind": "finished",
+        "piece": "job-8.1",
+        "agent": "shark",
+        "attempt": 1
+       },
+       {
+        "seq": 31,
+        "at": "2026-01-01T12:00:15.000Z",
+        "job": "job-8",
+        "kind": "delivered",
+        "agent": "god"
+       }
+      ]
+     },
+     {
+      "id": "job-9",
+      "title": "月次の報告書を作る",
+      "state": "delivered",
+      "stage": "delivered",
+      "openedAt": "2026-01-01T11:08:00.000Z",
+      "closedAt": "2026-01-01T11:12:00.000Z",
+      "result": "報告書ができました",
+      "link": "/Users/example/dog-tech/reports/monthly.md",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 20,
+        "at": "2026-01-01T11:08:00.000Z",
+        "job": "job-9",
+        "kind": "requested"
+       },
+       {
+        "seq": 21,
+        "at": "2026-01-01T11:12:00.000Z",
+        "job": "job-9",
+        "kind": "delivered",
+        "agent": "god"
+       }
+      ]
+     },
+     {
+      "id": "job-10",
+      "title": "閉じたサービスからデータを取り出す",
+      "state": "failed",
+      "stage": "failed",
+      "openedAt": "2026-01-01T11:16:00.000Z",
+      "closedAt": "2026-01-01T11:20:00.000Z",
+      "result": "サービスが閉じていて、できません",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 22,
+        "at": "2026-01-01T11:16:00.000Z",
+        "job": "job-10",
+        "kind": "requested"
+       },
+       {
+        "seq": 23,
+        "at": "2026-01-01T11:20:00.000Z",
+        "job": "job-10",
+        "kind": "failed",
+        "agent": "god"
+       }
+      ]
+     },
+     {
+      "id": "job-11",
+      "title": "ロゴの色を変える",
+      "state": "dismissed",
+      "stage": "dismissed",
+      "openedAt": "2026-01-01T11:24:00.000Z",
+      "closedAt": "2026-01-01T11:28:00.000Z",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 24,
+        "at": "2026-01-01T11:24:00.000Z",
+        "job": "job-11",
+        "kind": "requested"
+       },
+       {
+        "seq": 25,
+        "at": "2026-01-01T11:28:00.000Z",
+        "job": "job-11",
+        "kind": "dismissed"
+       }
+      ]
+     },
+     {
+      "id": "job-12",
+      "title": "来週の予定をまとめる",
+      "state": "open",
+      "stage": "asked",
+      "openedAt": "2026-01-01T11:32:00.000Z",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 26,
+        "at": "2026-01-01T11:32:00.000Z",
+        "job": "job-12",
+        "kind": "requested"
+       }
+      ]
+     },
+     {
+      "id": "job-13",
+      "title": "報告書に表を足す",
+      "state": "joined",
+      "stage": "joined",
+      "openedAt": "2026-01-01T11:36:00.000Z",
+      "closedAt": "2026-01-01T11:40:00.000Z",
+      "joined": "job-12",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 27,
+        "at": "2026-01-01T11:36:00.000Z",
+        "job": "job-13",
+        "kind": "requested"
+       },
+       {
+        "seq": 28,
+        "at": "2026-01-01T11:40:00.000Z",
+        "job": "job-13",
+        "kind": "joined"
+       }
+      ]
+     }
+    ],
+    "agents": [
+     {
+      "id": "god",
+      "name": "くま",
+      "character": "bear",
+      "title": "まとめ役",
+      "engine": "claude",
+      "state": "working",
+      "bear": true,
+      "start": "start-god"
+     },
+     {
+      "id": "pig",
+      "name": "ぶた",
+      "character": "pig",
+      "title": "画面を作る",
+      "engine": "claude",
+      "state": "waiting",
+      "bear": false,
+      "start": "start-pig",
+      "work": "スマホから状況を見られるようにする"
+     },
+     {
+      "id": "frog",
+      "name": "かえる",
+      "character": "frog",
+      "title": "サーバーを見る",
+      "engine": "codex",
+      "state": "waiting",
+      "bear": false,
+      "start": "start-frog"
+     },
+     {
+      "id": "shark",
+      "name": "さめ",
+      "character": "shark",
+      "title": "調べもの",
+      "engine": "kimi",
+      "state": "unknown",
+      "bear": false,
+      "start": "start-shark"
+     },
+     {
+      "id": "cat",
+      "name": "ねこ",
+      "character": "cat",
+      "title": "文章を直す",
+      "engine": "claude",
+      "state": "asleep",
+      "bear": false,
+      "start": null
+     }
+    ],
+    "controls": [
+     {
+      "agent": "pig",
+      "paused": false,
+      "stopping": false,
+      "steers": 1
+     },
+     {
+      "agent": "frog",
+      "paused": true,
+      "stopping": false,
+      "steers": 0
+     }
+    ],
+    "features": {
+     "claude": {
+      "resume": {
+       "state": "available"
+      },
+      "background": {
+       "state": "available"
+      },
+      "computer": {
+       "state": "available"
+      },
+      "approvals": {
+       "state": "available"
+      },
+      "stop": {
+       "state": "available"
+      }
+     },
+     "codex": {
+      "resume": {
+       "state": "available"
+      },
+      "background": {
+       "state": "available"
+      },
+      "computer": {
+       "state": "available"
+      },
+      "approvals": {
+       "state": "available"
+      },
+      "stop": {
+       "state": "available"
+      }
+     }
+    }
+   }
+  },
+  {
+   "after": 50,
+   "snapshot": {
+    "office": {
+     "name": "いぬテック",
+     "lang": "ja"
+    },
+    "people": 2,
+    "needs": [
+     {
+      "id": "need-question",
+      "kind": "question",
+      "agent": "pig",
+      "job": "job-7",
+      "since": 1767268080000,
+      "question": {
+       "taskId": "card-1",
+       "ref": {
+        "q": "どのデータベースを使いますか？",
+        "askedAt": "2026-01-01T11:48:00.000Z",
+        "labels": [
+         "SQLite",
+         "PostgreSQL",
+         "あとで決める"
+        ]
+       }
+      }
+     },
+     {
+      "id": "need-approval",
+      "kind": "approval",
+      "agent": "pig",
+      "since": 1767268560000,
+      "approval": "approval-1"
+     },
+     {
+      "id": "need-terminal",
+      "kind": "terminal",
+      "agent": "frog",
+      "since": 1767268680000
+     }
+    ],
+    "questions": [
+     {
+      "taskId": "card-1",
+      "ref": {
+       "q": "どのデータベースを使いますか？",
+       "askedAt": "2026-01-01T11:48:00.000Z",
+       "labels": [
+        "SQLite",
+        "PostgreSQL",
+        "あとで決める"
+       ]
+      },
+      "card": "顧客データの保存先を決める",
+      "agent": "pig",
+      "q": "どのデータベースを使いますか？",
+      "options": [
+       {
+        "label": "SQLite",
+        "detail": "このパソコンのファイルに保存します"
+       },
+       {
+        "label": "PostgreSQL",
+        "detail": "サーバーが必要です"
+       },
+       {
+        "label": "あとで決める"
+       }
+      ],
+      "recommended": 0,
+      "earlier": []
+     }
+    ],
+    "approvals": [
+     {
+      "id": "approval-1",
+      "agent": "pig",
+      "engine": "claude",
+      "tool": "",
+      "at": 1767268560000,
+      "until": 1767355200000
+     }
+    ],
+    "jobs": [
+     {
+      "id": "job-1",
+      "title": "夜のうちに請求書の一覧を作る",
+      "state": "open",
+      "stage": "working",
+      "openedAt": "2026-01-01T09:52:00.000Z",
+      "stopped": {
+       "agents": [
+        "pig"
+       ],
+       "seq": 4
+      },
+      "pieces": [
+       {
+        "id": "job-1.1",
+        "title": "夜のうちに請求書の一覧を作る",
+        "owner": "pig",
+        "state": "working",
+        "attempt": 1
+       }
+      ],
+      "events": [
+       {
+        "seq": 1,
+        "at": "2026-01-01T09:52:00.000Z",
+        "job": "job-1",
+        "kind": "requested"
+       },
+       {
+        "seq": 2,
+        "at": "2026-01-01T09:56:00.000Z",
+        "job": "job-1",
+        "kind": "assigned",
+        "piece": "job-1.1",
+        "agent": "pig",
+        "from": "god",
+        "attempt": 1
+       },
+       {
+        "seq": 3,
+        "at": "2026-01-01T10:00:00.000Z",
+        "job": "job-1",
+        "kind": "taken",
+        "piece": "job-1.1",
+        "agent": "pig",
+        "attempt": 1
+       },
+       {
+        "seq": 4,
+        "at": "2026-01-01T10:04:00.000Z",
+        "job": "job-1",
+        "kind": "stopped"
+       }
+      ]
+     },
+     {
+      "id": "job-2",
+      "title": "ちょっとした質問",
+      "state": "lapsed",
+      "stage": "lapsed",
+      "openedAt": "2026-01-01T10:08:00.000Z",
+      "closedAt": "2026-01-01T10:12:00.000Z",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 5,
+        "at": "2026-01-01T10:08:00.000Z",
+        "job": "job-2",
+        "kind": "requested"
+       },
+       {
+        "seq": 6,
+        "at": "2026-01-01T10:12:00.000Z",
+        "job": "job-2",
+        "kind": "lapsed"
+       }
+      ]
+     },
+     {
+      "id": "job-4",
+      "title": "ヘルプのページを英語にする",
+      "state": "open",
+      "stage": "waiting",
+      "openedAt": "2026-01-01T10:20:00.000Z",
+      "pieces": [
+       {
+        "id": "job-4.1",
+        "title": "ヘルプのページを英語にする",
+        "owner": "frog",
+        "state": "assigned",
+        "attempt": 1
+       }
+      ],
+      "events": [
+       {
+        "seq": 8,
+        "at": "2026-01-01T10:20:00.000Z",
+        "job": "job-4",
+        "kind": "requested"
+       },
+       {
+        "seq": 9,
+        "at": "2026-01-01T10:24:00.000Z",
+        "job": "job-4",
+        "kind": "assigned",
+        "piece": "job-4.1",
+        "agent": "frog",
+        "from": "god",
+        "attempt": 1
+       }
+      ]
+     },
+     {
+      "id": "job-5",
+      "title": "スマホから状況を見られるようにする",
+      "state": "delivered",
+      "stage": "delivered",
+      "openedAt": "2026-01-01T10:28:00.000Z",
+      "closedAt": "2026-01-01T12:00:50.000Z",
+      "result": "スマホからオフィスを見られるようになりました",
+      "pieces": [
+       {
+        "id": "job-5.1",
+        "title": "スマホから状況を見られるようにする",
+        "owner": "pig",
+        "state": "finished",
+        "attempt": 1
+       }
+      ],
+      "events": [
+       {
+        "seq": 10,
+        "at": "2026-01-01T10:28:00.000Z",
+        "job": "job-5",
+        "kind": "requested"
+       },
+       {
+        "seq": 11,
+        "at": "2026-01-01T10:32:00.000Z",
+        "job": "job-5",
+        "kind": "assigned",
+        "piece": "job-5.1",
+        "agent": "pig",
+        "from": "god",
+        "attempt": 1
+       },
+       {
+        "seq": 12,
+        "at": "2026-01-01T10:36:00.000Z",
+        "job": "job-5",
+        "kind": "taken",
+        "piece": "job-5.1",
+        "agent": "pig",
+        "attempt": 1
+       },
+       {
+        "seq": 32,
+        "at": "2026-01-01T12:00:50.000Z",
+        "job": "job-5",
+        "kind": "finished",
+        "piece": "job-5.1",
+        "agent": "pig",
+        "attempt": 1
+       },
+       {
+        "seq": 33,
+        "at": "2026-01-01T12:00:50.000Z",
+        "job": "job-5",
+        "kind": "delivered",
+        "agent": "god"
+       }
+      ]
+     },
+     {
+      "id": "job-6",
+      "title": "古いサーバーを止める",
+      "state": "open",
+      "stage": "blocked",
+      "openedAt": "2026-01-01T10:40:00.000Z",
+      "pieces": [
+       {
+        "id": "job-6.1",
+        "title": "古いサーバーを止める",
+        "owner": "frog",
+        "state": "returned",
+        "attempt": 1
+       }
+      ],
+      "events": [
+       {
+        "seq": 13,
+        "at": "2026-01-01T10:40:00.000Z",
+        "job": "job-6",
+        "kind": "requested"
+       },
+       {
+        "seq": 14,
+        "at": "2026-01-01T10:44:00.000Z",
+        "job": "job-6",
+        "kind": "assigned",
+        "piece": "job-6.1",
+        "agent": "frog",
+        "from": "god",
+        "attempt": 1
+       },
+       {
+        "seq": 15,
+        "at": "2026-01-01T10:48:00.000Z",
+        "job": "job-6",
+        "kind": "returned",
+        "piece": "job-6.1",
+        "agent": "frog",
+        "attempt": 1
+       }
+      ]
+     },
+     {
+      "id": "job-7",
+      "title": "顧客データの保存先を決める",
+      "state": "open",
+      "stage": "question",
+      "openedAt": "2026-01-01T10:52:00.000Z",
+      "pieces": [
+       {
+        "id": "job-7.1",
+        "title": "顧客データの保存先を決める",
+        "owner": "pig",
+        "state": "blocked",
+        "attempt": 1,
+        "question": true
+       }
+      ],
+      "events": [
+       {
+        "seq": 16,
+        "at": "2026-01-01T10:52:00.000Z",
+        "job": "job-7",
+        "kind": "requested"
+       },
+       {
+        "seq": 29,
+        "at": "2026-01-01T11:44:00.000Z",
+        "job": "job-7",
+        "kind": "assigned",
+        "piece": "job-7.1",
+        "agent": "pig",
+        "attempt": 1
+       },
+       {
+        "seq": 30,
+        "at": "2026-01-01T11:48:00.000Z",
+        "job": "job-7",
+        "kind": "question",
+        "piece": "job-7.1",
+        "agent": "pig",
+        "attempt": 1
+       }
+      ]
+     },
+     {
+      "id": "job-8",
+      "title": "アイコンを描き直す",
+      "state": "delivered",
+      "stage": "delivered",
+      "openedAt": "2026-01-01T10:56:00.000Z",
+      "closedAt": "2026-01-01T12:00:15.000Z",
+      "result": "新しいアイコンができました",
+      "link": "/Users/example/dog-tech/icons",
+      "pieces": [
+       {
+        "id": "job-8.1",
+        "title": "アイコンを描き直す",
+        "owner": "shark",
+        "state": "finished",
+        "attempt": 1
+       }
+      ],
+      "events": [
+       {
+        "seq": 17,
+        "at": "2026-01-01T10:56:00.000Z",
+        "job": "job-8",
+        "kind": "requested"
+       },
+       {
+        "seq": 18,
+        "at": "2026-01-01T11:00:00.000Z",
+        "job": "job-8",
+        "kind": "assigned",
+        "piece": "job-8.1",
+        "agent": "shark",
+        "from": "god",
+        "attempt": 1
+       },
+       {
+        "seq": 19,
+        "at": "2026-01-01T11:04:00.000Z",
+        "job": "job-8",
+        "kind": "finished",
+        "piece": "job-8.1",
+        "agent": "shark",
+        "attempt": 1
+       },
+       {
+        "seq": 31,
+        "at": "2026-01-01T12:00:15.000Z",
+        "job": "job-8",
+        "kind": "delivered",
+        "agent": "god"
+       }
+      ]
+     },
+     {
+      "id": "job-9",
+      "title": "月次の報告書を作る",
+      "state": "delivered",
+      "stage": "delivered",
+      "openedAt": "2026-01-01T11:08:00.000Z",
+      "closedAt": "2026-01-01T11:12:00.000Z",
+      "result": "報告書ができました",
+      "link": "/Users/example/dog-tech/reports/monthly.md",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 20,
+        "at": "2026-01-01T11:08:00.000Z",
+        "job": "job-9",
+        "kind": "requested"
+       },
+       {
+        "seq": 21,
+        "at": "2026-01-01T11:12:00.000Z",
+        "job": "job-9",
+        "kind": "delivered",
+        "agent": "god"
+       }
+      ]
+     },
+     {
+      "id": "job-10",
+      "title": "閉じたサービスからデータを取り出す",
+      "state": "failed",
+      "stage": "failed",
+      "openedAt": "2026-01-01T11:16:00.000Z",
+      "closedAt": "2026-01-01T11:20:00.000Z",
+      "result": "サービスが閉じていて、できません",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 22,
+        "at": "2026-01-01T11:16:00.000Z",
+        "job": "job-10",
+        "kind": "requested"
+       },
+       {
+        "seq": 23,
+        "at": "2026-01-01T11:20:00.000Z",
+        "job": "job-10",
+        "kind": "failed",
+        "agent": "god"
+       }
+      ]
+     },
+     {
+      "id": "job-11",
+      "title": "ロゴの色を変える",
+      "state": "dismissed",
+      "stage": "dismissed",
+      "openedAt": "2026-01-01T11:24:00.000Z",
+      "closedAt": "2026-01-01T11:28:00.000Z",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 24,
+        "at": "2026-01-01T11:24:00.000Z",
+        "job": "job-11",
+        "kind": "requested"
+       },
+       {
+        "seq": 25,
+        "at": "2026-01-01T11:28:00.000Z",
+        "job": "job-11",
+        "kind": "dismissed"
+       }
+      ]
+     },
+     {
+      "id": "job-12",
+      "title": "来週の予定をまとめる",
+      "state": "open",
+      "stage": "asked",
+      "openedAt": "2026-01-01T11:32:00.000Z",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 26,
+        "at": "2026-01-01T11:32:00.000Z",
+        "job": "job-12",
+        "kind": "requested"
+       }
+      ]
+     },
+     {
+      "id": "job-13",
+      "title": "報告書に表を足す",
+      "state": "joined",
+      "stage": "joined",
+      "openedAt": "2026-01-01T11:36:00.000Z",
+      "closedAt": "2026-01-01T11:40:00.000Z",
+      "joined": "job-12",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 27,
+        "at": "2026-01-01T11:36:00.000Z",
+        "job": "job-13",
+        "kind": "requested"
+       },
+       {
+        "seq": 28,
+        "at": "2026-01-01T11:40:00.000Z",
+        "job": "job-13",
+        "kind": "joined"
+       }
+      ]
+     }
+    ],
+    "agents": [
+     {
+      "id": "god",
+      "name": "くま",
+      "character": "bear",
+      "title": "まとめ役",
+      "engine": "claude",
+      "state": "working",
+      "bear": true,
+      "start": "start-god"
+     },
+     {
+      "id": "pig",
+      "name": "ぶた",
+      "character": "pig",
+      "title": "画面を作る",
+      "engine": "claude",
+      "state": "waiting",
+      "bear": false,
+      "start": "start-pig",
+      "work": "夜のうちに請求書の一覧を作る"
+     },
+     {
+      "id": "frog",
+      "name": "かえる",
+      "character": "frog",
+      "title": "サーバーを見る",
+      "engine": "codex",
+      "state": "waiting",
+      "bear": false,
+      "start": "start-frog"
+     },
+     {
+      "id": "shark",
+      "name": "さめ",
+      "character": "shark",
+      "title": "調べもの",
+      "engine": "kimi",
+      "state": "unknown",
+      "bear": false,
+      "start": "start-shark"
+     },
+     {
+      "id": "cat",
+      "name": "ねこ",
+      "character": "cat",
+      "title": "文章を直す",
+      "engine": "claude",
+      "state": "asleep",
+      "bear": false,
+      "start": null
+     }
+    ],
+    "controls": [
+     {
+      "agent": "pig",
+      "paused": false,
+      "stopping": false,
+      "steers": 1
+     },
+     {
+      "agent": "frog",
+      "paused": true,
+      "stopping": false,
+      "steers": 0
+     }
+    ],
+    "features": {
+     "claude": {
+      "resume": {
+       "state": "available"
+      },
+      "background": {
+       "state": "available"
+      },
+      "computer": {
+       "state": "available"
+      },
+      "approvals": {
+       "state": "available"
+      },
+      "stop": {
+       "state": "available"
+      }
+     },
+     "codex": {
+      "resume": {
+       "state": "available"
+      },
+      "background": {
+       "state": "available"
+      },
+      "computer": {
+       "state": "available"
+      },
+      "approvals": {
+       "state": "available"
+      },
+      "stop": {
+       "state": "available"
+      }
+     }
+    }
+   }
+  },
+  {
+   "after": 90,
+   "snapshot": {
+    "office": {
+     "name": "いぬテック",
+     "lang": "ja"
+    },
+    "people": 2,
+    "needs": [
+     {
+      "id": "need-question",
+      "kind": "question",
+      "agent": "pig",
+      "job": "job-7",
+      "since": 1767268080000,
+      "question": {
+       "taskId": "card-1",
+       "ref": {
+        "q": "どのデータベースを使いますか？",
+        "askedAt": "2026-01-01T11:48:00.000Z",
+        "labels": [
+         "SQLite",
+         "PostgreSQL",
+         "あとで決める"
+        ]
+       }
+      }
+     },
+     {
+      "id": "need-approval",
+      "kind": "approval",
+      "agent": "pig",
+      "since": 1767268560000,
+      "approval": "approval-1"
+     },
+     {
+      "id": "need-terminal",
+      "kind": "terminal",
+      "agent": "frog",
+      "since": 1767268680000
+     }
+    ],
+    "questions": [
+     {
+      "taskId": "card-1",
+      "ref": {
+       "q": "どのデータベースを使いますか？",
+       "askedAt": "2026-01-01T11:48:00.000Z",
+       "labels": [
+        "SQLite",
+        "PostgreSQL",
+        "あとで決める"
+       ]
+      },
+      "card": "顧客データの保存先を決める",
+      "agent": "pig",
+      "q": "どのデータベースを使いますか？",
+      "options": [
+       {
+        "label": "SQLite",
+        "detail": "このパソコンのファイルに保存します"
+       },
+       {
+        "label": "PostgreSQL",
+        "detail": "サーバーが必要です"
+       },
+       {
+        "label": "あとで決める"
+       }
+      ],
+      "recommended": 0,
+      "earlier": []
+     }
+    ],
+    "approvals": [
+     {
+      "id": "approval-1",
+      "agent": "pig",
+      "engine": "claude",
+      "tool": "",
+      "at": 1767268560000,
+      "until": 1767355200000
+     }
+    ],
+    "jobs": [
+     {
+      "id": "job-1",
+      "title": "夜のうちに請求書の一覧を作る",
+      "state": "open",
+      "stage": "working",
+      "openedAt": "2026-01-01T09:52:00.000Z",
+      "stopped": {
+       "agents": [
+        "pig"
+       ],
+       "seq": 4
+      },
+      "pieces": [
+       {
+        "id": "job-1.1",
+        "title": "夜のうちに請求書の一覧を作る",
+        "owner": "pig",
+        "state": "working",
+        "attempt": 1
+       }
+      ],
+      "events": [
+       {
+        "seq": 1,
+        "at": "2026-01-01T09:52:00.000Z",
+        "job": "job-1",
+        "kind": "requested"
+       },
+       {
+        "seq": 2,
+        "at": "2026-01-01T09:56:00.000Z",
+        "job": "job-1",
+        "kind": "assigned",
+        "piece": "job-1.1",
+        "agent": "pig",
+        "from": "god",
+        "attempt": 1
+       },
+       {
+        "seq": 3,
+        "at": "2026-01-01T10:00:00.000Z",
+        "job": "job-1",
+        "kind": "taken",
+        "piece": "job-1.1",
+        "agent": "pig",
+        "attempt": 1
+       },
+       {
+        "seq": 4,
+        "at": "2026-01-01T10:04:00.000Z",
+        "job": "job-1",
+        "kind": "stopped"
+       }
+      ]
+     },
+     {
+      "id": "job-2",
+      "title": "ちょっとした質問",
+      "state": "lapsed",
+      "stage": "lapsed",
+      "openedAt": "2026-01-01T10:08:00.000Z",
+      "closedAt": "2026-01-01T10:12:00.000Z",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 5,
+        "at": "2026-01-01T10:08:00.000Z",
+        "job": "job-2",
+        "kind": "requested"
+       },
+       {
+        "seq": 6,
+        "at": "2026-01-01T10:12:00.000Z",
+        "job": "job-2",
+        "kind": "lapsed"
+       }
+      ]
+     },
+     {
+      "id": "job-4",
+      "title": "ヘルプのページを英語にする",
+      "state": "open",
+      "stage": "waiting",
+      "openedAt": "2026-01-01T10:20:00.000Z",
+      "pieces": [
+       {
+        "id": "job-4.1",
+        "title": "ヘルプのページを英語にする",
+        "owner": "frog",
+        "state": "assigned",
+        "attempt": 1
+       }
+      ],
+      "events": [
+       {
+        "seq": 8,
+        "at": "2026-01-01T10:20:00.000Z",
+        "job": "job-4",
+        "kind": "requested"
+       },
+       {
+        "seq": 9,
+        "at": "2026-01-01T10:24:00.000Z",
+        "job": "job-4",
+        "kind": "assigned",
+        "piece": "job-4.1",
+        "agent": "frog",
+        "from": "god",
+        "attempt": 1
+       }
+      ]
+     },
+     {
+      "id": "job-5",
+      "title": "スマホから状況を見られるようにする",
+      "state": "delivered",
+      "stage": "delivered",
+      "openedAt": "2026-01-01T10:28:00.000Z",
+      "closedAt": "2026-01-01T12:00:50.000Z",
+      "result": "スマホからオフィスを見られるようになりました",
+      "pieces": [
+       {
+        "id": "job-5.1",
+        "title": "スマホから状況を見られるようにする",
+        "owner": "pig",
+        "state": "finished",
+        "attempt": 1
+       }
+      ],
+      "events": [
+       {
+        "seq": 10,
+        "at": "2026-01-01T10:28:00.000Z",
+        "job": "job-5",
+        "kind": "requested"
+       },
+       {
+        "seq": 11,
+        "at": "2026-01-01T10:32:00.000Z",
+        "job": "job-5",
+        "kind": "assigned",
+        "piece": "job-5.1",
+        "agent": "pig",
+        "from": "god",
+        "attempt": 1
+       },
+       {
+        "seq": 12,
+        "at": "2026-01-01T10:36:00.000Z",
+        "job": "job-5",
+        "kind": "taken",
+        "piece": "job-5.1",
+        "agent": "pig",
+        "attempt": 1
+       },
+       {
+        "seq": 32,
+        "at": "2026-01-01T12:00:50.000Z",
+        "job": "job-5",
+        "kind": "finished",
+        "piece": "job-5.1",
+        "agent": "pig",
+        "attempt": 1
+       },
+       {
+        "seq": 33,
+        "at": "2026-01-01T12:00:50.000Z",
+        "job": "job-5",
+        "kind": "delivered",
+        "agent": "god"
+       }
+      ]
+     },
+     {
+      "id": "job-6",
+      "title": "古いサーバーを止める",
+      "state": "failed",
+      "stage": "failed",
+      "openedAt": "2026-01-01T10:40:00.000Z",
+      "closedAt": "2026-01-01T12:01:30.000Z",
+      "result": "ほかのチームがまだ使っているため、止められません",
+      "pieces": [
+       {
+        "id": "job-6.1",
+        "title": "古いサーバーを止める",
+        "owner": "frog",
+        "state": "dropped",
+        "attempt": 1
+       }
+      ],
+      "events": [
+       {
+        "seq": 13,
+        "at": "2026-01-01T10:40:00.000Z",
+        "job": "job-6",
+        "kind": "requested"
+       },
+       {
+        "seq": 14,
+        "at": "2026-01-01T10:44:00.000Z",
+        "job": "job-6",
+        "kind": "assigned",
+        "piece": "job-6.1",
+        "agent": "frog",
+        "from": "god",
+        "attempt": 1
+       },
+       {
+        "seq": 15,
+        "at": "2026-01-01T10:48:00.000Z",
+        "job": "job-6",
+        "kind": "returned",
+        "piece": "job-6.1",
+        "agent": "frog",
+        "attempt": 1
+       },
+       {
+        "seq": 34,
+        "at": "2026-01-01T12:01:30.000Z",
+        "job": "job-6",
+        "kind": "dropped",
+        "piece": "job-6.1",
+        "agent": "frog",
+        "attempt": 1
+       },
+       {
+        "seq": 35,
+        "at": "2026-01-01T12:01:30.000Z",
+        "job": "job-6",
+        "kind": "failed",
+        "agent": "god"
+       }
+      ]
+     },
+     {
+      "id": "job-7",
+      "title": "顧客データの保存先を決める",
+      "state": "open",
+      "stage": "question",
+      "openedAt": "2026-01-01T10:52:00.000Z",
+      "pieces": [
+       {
+        "id": "job-7.1",
+        "title": "顧客データの保存先を決める",
+        "owner": "pig",
+        "state": "blocked",
+        "attempt": 1,
+        "question": true
+       }
+      ],
+      "events": [
+       {
+        "seq": 16,
+        "at": "2026-01-01T10:52:00.000Z",
+        "job": "job-7",
+        "kind": "requested"
+       },
+       {
+        "seq": 29,
+        "at": "2026-01-01T11:44:00.000Z",
+        "job": "job-7",
+        "kind": "assigned",
+        "piece": "job-7.1",
+        "agent": "pig",
+        "attempt": 1
+       },
+       {
+        "seq": 30,
+        "at": "2026-01-01T11:48:00.000Z",
+        "job": "job-7",
+        "kind": "question",
+        "piece": "job-7.1",
+        "agent": "pig",
+        "attempt": 1
+       }
+      ]
+     },
+     {
+      "id": "job-8",
+      "title": "アイコンを描き直す",
+      "state": "delivered",
+      "stage": "delivered",
+      "openedAt": "2026-01-01T10:56:00.000Z",
+      "closedAt": "2026-01-01T12:00:15.000Z",
+      "result": "新しいアイコンができました",
+      "link": "/Users/example/dog-tech/icons",
+      "pieces": [
+       {
+        "id": "job-8.1",
+        "title": "アイコンを描き直す",
+        "owner": "shark",
+        "state": "finished",
+        "attempt": 1
+       }
+      ],
+      "events": [
+       {
+        "seq": 17,
+        "at": "2026-01-01T10:56:00.000Z",
+        "job": "job-8",
+        "kind": "requested"
+       },
+       {
+        "seq": 18,
+        "at": "2026-01-01T11:00:00.000Z",
+        "job": "job-8",
+        "kind": "assigned",
+        "piece": "job-8.1",
+        "agent": "shark",
+        "from": "god",
+        "attempt": 1
+       },
+       {
+        "seq": 19,
+        "at": "2026-01-01T11:04:00.000Z",
+        "job": "job-8",
+        "kind": "finished",
+        "piece": "job-8.1",
+        "agent": "shark",
+        "attempt": 1
+       },
+       {
+        "seq": 31,
+        "at": "2026-01-01T12:00:15.000Z",
+        "job": "job-8",
+        "kind": "delivered",
+        "agent": "god"
+       }
+      ]
+     },
+     {
+      "id": "job-9",
+      "title": "月次の報告書を作る",
+      "state": "delivered",
+      "stage": "delivered",
+      "openedAt": "2026-01-01T11:08:00.000Z",
+      "closedAt": "2026-01-01T11:12:00.000Z",
+      "result": "報告書ができました",
+      "link": "/Users/example/dog-tech/reports/monthly.md",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 20,
+        "at": "2026-01-01T11:08:00.000Z",
+        "job": "job-9",
+        "kind": "requested"
+       },
+       {
+        "seq": 21,
+        "at": "2026-01-01T11:12:00.000Z",
+        "job": "job-9",
+        "kind": "delivered",
+        "agent": "god"
+       }
+      ]
+     },
+     {
+      "id": "job-10",
+      "title": "閉じたサービスからデータを取り出す",
+      "state": "failed",
+      "stage": "failed",
+      "openedAt": "2026-01-01T11:16:00.000Z",
+      "closedAt": "2026-01-01T11:20:00.000Z",
+      "result": "サービスが閉じていて、できません",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 22,
+        "at": "2026-01-01T11:16:00.000Z",
+        "job": "job-10",
+        "kind": "requested"
+       },
+       {
+        "seq": 23,
+        "at": "2026-01-01T11:20:00.000Z",
+        "job": "job-10",
+        "kind": "failed",
+        "agent": "god"
+       }
+      ]
+     },
+     {
+      "id": "job-11",
+      "title": "ロゴの色を変える",
+      "state": "dismissed",
+      "stage": "dismissed",
+      "openedAt": "2026-01-01T11:24:00.000Z",
+      "closedAt": "2026-01-01T11:28:00.000Z",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 24,
+        "at": "2026-01-01T11:24:00.000Z",
+        "job": "job-11",
+        "kind": "requested"
+       },
+       {
+        "seq": 25,
+        "at": "2026-01-01T11:28:00.000Z",
+        "job": "job-11",
+        "kind": "dismissed"
+       }
+      ]
+     },
+     {
+      "id": "job-12",
+      "title": "来週の予定をまとめる",
+      "state": "open",
+      "stage": "asked",
+      "openedAt": "2026-01-01T11:32:00.000Z",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 26,
+        "at": "2026-01-01T11:32:00.000Z",
+        "job": "job-12",
+        "kind": "requested"
+       }
+      ]
+     },
+     {
+      "id": "job-13",
+      "title": "報告書に表を足す",
+      "state": "joined",
+      "stage": "joined",
+      "openedAt": "2026-01-01T11:36:00.000Z",
+      "closedAt": "2026-01-01T11:40:00.000Z",
+      "joined": "job-12",
+      "pieces": [],
+      "events": [
+       {
+        "seq": 27,
+        "at": "2026-01-01T11:36:00.000Z",
+        "job": "job-13",
+        "kind": "requested"
+       },
+       {
+        "seq": 28,
+        "at": "2026-01-01T11:40:00.000Z",
+        "job": "job-13",
+        "kind": "joined"
+       }
+      ]
+     }
+    ],
+    "agents": [
+     {
+      "id": "god",
+      "name": "くま",
+      "character": "bear",
+      "title": "まとめ役",
+      "engine": "claude",
+      "state": "working",
+      "bear": true,
+      "start": "start-god"
+     },
+     {
+      "id": "pig",
+      "name": "ぶた",
+      "character": "pig",
+      "title": "画面を作る",
+      "engine": "claude",
+      "state": "waiting",
+      "bear": false,
+      "start": "start-pig",
+      "work": "夜のうちに請求書の一覧を作る"
+     },
+     {
+      "id": "frog",
+      "name": "かえる",
+      "character": "frog",
+      "title": "サーバーを見る",
+      "engine": "codex",
+      "state": "waiting",
+      "bear": false,
+      "start": "start-frog"
+     },
+     {
+      "id": "shark",
+      "name": "さめ",
+      "character": "shark",
+      "title": "調べもの",
+      "engine": "kimi",
+      "state": "unknown",
+      "bear": false,
+      "start": "start-shark"
+     },
+     {
+      "id": "cat",
+      "name": "ねこ",
+      "character": "cat",
+      "title": "文章を直す",
+      "engine": "claude",
+      "state": "asleep",
+      "bear": false,
+      "start": null
+     }
+    ],
+    "controls": [
+     {
+      "agent": "pig",
+      "paused": false,
+      "stopping": false,
+      "steers": 1
+     },
+     {
+      "agent": "frog",
+      "paused": true,
+      "stopping": false,
+      "steers": 0
+     }
+    ],
+    "features": {
+     "claude": {
+      "resume": {
+       "state": "available"
+      },
+      "background": {
+       "state": "available"
+      },
+      "computer": {
+       "state": "available"
+      },
+      "approvals": {
+       "state": "available"
+      },
+      "stop": {
+       "state": "available"
+      }
+     },
+     "codex": {
+      "resume": {
+       "state": "available"
+      },
+      "background": {
+       "state": "available"
+      },
+      "computer": {
+       "state": "available"
+      },
+      "approvals": {
+       "state": "available"
+      },
+      "stop": {
+       "state": "available"
+      }
+     }
+    }
+   }
+  }
+ ]
+}

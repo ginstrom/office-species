@@ -9,8 +9,8 @@
  *
  * No React, no DOM: the connection, the clock and the IDs are handed in.
  */
-import { PHONE_LIMITS } from '../shared/phone/limits';
-import type { Command, FromOffice, FromPhone, OutcomeDetail, RefusedWhy, Stage } from '../shared/phone/protocol';
+import { PHONE_LIMITS } from '../phone/limits';
+import { ASK_IDS, type Command, type CommandOutcome, type FromPhone, type OutcomeDetail, type RefusedWhy, type Stage } from '../phone/protocol';
 import type { PhoneView } from './connection';
 import type { SavedPairing } from './storage';
 
@@ -54,7 +54,7 @@ export interface CommandConnection {
   subscribe(cb: () => void): () => void;
   /** False: not connected, and nothing is kept to be sent later. */
   send(m: Extract<FromPhone, { t: 'command' | 'ask' }>): boolean;
-  onOutcome(cb: (m: Extract<FromOffice, { t: 'outcome' }>) => void): () => void;
+  onOutcome(cb: (m: CommandOutcome) => void): () => void;
   kept(): SentCommand[];
   keepOpen(open: SentCommand[]): Promise<void>;
 }
@@ -69,7 +69,7 @@ const isKeptDraft = (k: unknown): k is KeptDraft => Array.isArray(k) && typeof k
 
 const SHOWN = 30;
 /** As many as one `ask` takes. */
-const OPEN = 100;
+const OPEN = ASK_IDS;
 const EMPTY: Draft = { text: '', chosen: [] };
 /** A little inside the office's limit, as this phone's idea of its clock is only an estimate. */
 const AHEAD_MS = PHONE_LIMITS.commandMs - 5000;
@@ -174,7 +174,7 @@ export class PhoneCommands {
     }
   }
 
-  private heard(m: Extract<FromOffice, { t: 'outcome' }>): void {
+  private heard(m: CommandOutcome): void {
     const was = this.sent.find((c) => c.id === m.id);
     if (!was) return;
     const { reason: _, detail: __, checking: ___, reviewed: ____, ...kept } = was;

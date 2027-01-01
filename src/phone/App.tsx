@@ -1,12 +1,12 @@
 /** The frame around every page: the office's name, how the connection is, and the page the address asks for. */
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { PhoneCommands } from './commands';
-import type { PhoneConnection, PhoneView } from './connection';
+import type { PhoneCommands } from '../shared/phoneClient/commands';
+import type { PhoneConnection, PhoneView } from '../shared/phoneClient/connection';
 import { setBear, speak } from './i18n';
 import { platform } from './platform';
-import { routeOf, type Route } from './routes';
-import { openTarget } from './model';
+import { routeOf, type Route } from '../shared/phoneClient/routes';
+import { openTarget } from '../shared/phoneClient/model';
 import { CommandsContext } from './screens/Commands';
 import { ApprovalPage } from './screens/Approval';
 import { keepClear } from './keepClear';
@@ -29,6 +29,8 @@ function Status({ view }: { view: PhoneView }) {
   const last = view.lastContact === null ? '' : time(view.lastContact);
   const closed = view.link === 'closed' && view.closed;
   const words = closed ? t(`phone.link.${closed.why}`, { time: time(closed.at) })
+    // The notice below says what to do. That the computer may be asleep would only confuse.
+    : view.link === 'desktop-unavailable' && view.update ? t('phone.link.offline')
     : view.link === 'offline' && last ? t('phone.link.lastContact', { time: last })
       : t(`phone.link.${view.link}`);
   return <p role="status" className={`link ${view.link}`}>{view.link === 'connected' ? '● ' : ''}{words}</p>;
@@ -102,23 +104,21 @@ export function App({ connection, commands, alerts }: { connection: PhoneConnect
         </div>
         {home && !pairing && <a className="settings" href="#/settings">{t('phone.settings.title')}</a>}
       </header>
-      {view.storage === 'refused' && <p className="notice" role="alert">{t('phone.storageRefused')}</p>}
+      {(view.storage === 'refused' || view.storage === 'unreadable') && <p className="notice" role="alert">{t('phone.storageRefused')}</p>}
       {view.storage === 'kept' && <p className="notice" role="alert">{t('phone.forgetFailed')}</p>}
       {view.link === 'removed' && <p className="notice" role="alert">{t('phone.link.removed')}</p>}
-      {view.link === 'outdated' && <p className="notice" role="alert">{t('phone.link.outdated')}</p>}
+      {view.update && (!pairing || view.pairing?.step === 'failed') && (
+        <p className="notice" role="alert">{t(view.update === 'app' ? 'phone.link.oldPage' : 'phone.link.outdated')}</p>
+      )}
       <main className={!pairing && view.link !== 'connected' ? 'old' : undefined}>
         {pairing ? (
-          view.link === 'outdated' ? null : (
-            <PairingScreen
-              pairing={view.pairing}
-              paired={view.device !== null}
-              platform={platform}
-              connect={() => connection.confirmConnect()}
-              scanned={(inv) => connection.stageInvitation(inv)}
-              scanError={() => connection.stageInvitation(null, 'invalid-qr')}
-              cancel={() => connection.cancelPairing()}
-            />
-          )
+          <PairingScreen
+            pairing={view.pairing}
+            paired={view.device !== null}
+            platform={platform}
+            connect={() => connection.confirmConnect()}
+            cancel={() => connection.cancelPairing()}
+          />
         ) : (
           <>
             {view.link === 'replaced' && <button type="button" onClick={() => connection.front(true)}>{t('phone.link.openHere')}</button>}

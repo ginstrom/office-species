@@ -10,7 +10,11 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { setImmediate: settled } = require('node:timers/promises');
 const loadTs = require('./load-ts.cjs');
-const { pairPhone } = require('./phone-pairing.cjs');
+const { pairingKeys, signIn, softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const HARDWARE = softwareKeys();
+const { opener, sealed, sessionHandshake } = require('./phone-parts.cjs');
+const { pairPhone, scan } = require('./phone-pairing.cjs');
 const { removeHive } = require('./hive-cleanup.cjs');
 
 const { createCommandGate } = loadTs('src/main/phone/commands.ts');
@@ -23,12 +27,15 @@ const { createApprovalDesk } = loadTs('src/core/approvals.ts');
 const { answerAsPerson, bindHumanAnswers } = loadTs('src/main/humanAnswers.ts');
 const { JobBook } = loadTs('src/shared/jobs.ts');
 const { readFromOffice } = loadTs('src/shared/phone/protocol.ts');
+const { PART_BYTES } = loadTs('src/shared/phone/channel.ts');
 
 const START = Date.parse('2026-12-26T09:00:00.000Z');
 const ASKED = '2026-12-26T08:00:00.000Z';
 const PHONE = 'phone-one-1';
 const OTHER = 'phone-two-2';
 const WORD = 'MARKERWORD';
+/** What a message says of commands, one at a time: several outcomes can come together. */
+const apart = (m) => (m.t === 'outcomes' ? m.outcomes.map((one) => ({ t: 'outcome', ...one })) : [m]);
 const POINTS = ['known', 'check', 'target', 'save', 'ack', 'run', 'outcome'];
 const never = new Promise(() => {});
 
@@ -56,7 +63,7 @@ async function office(t, over = {}) {
 
   o.deps = {
     file: o.file,
-    remoteApprovals: true,
+    remoteInstructions: true, remoteApprovals: true,
     now: () => o.time,
     log: (line) => o.lines.push(line),
     phone: (id) => o.phones.get(id),
@@ -96,13 +103,14 @@ async function office(t, over = {}) {
   };
   /** The last thing said about a command, checked as the phone reads it. */
   o.last = (id) => {
-    const said = o.sent.filter(([, m]) => m.id === id).at(-1)?.[1];
-    if (!said) return undefined;
-    assert.deepEqual(readFromOffice(said), said, 'the phone reads all of it');
+    const message = o.sent.filter(([, m]) => apart(m).some((one) => one.id === id)).at(-1)?.[1];
+    if (!message) return undefined;
+    assert.deepEqual(readFromOffice(message), message, 'the phone reads all of it');
+    const said = apart(message).find((one) => one.id === id);
     const { t: _, id: __, ...rest } = said;
     return rest;
   };
-  o.stages = (id) => o.sent.filter(([, m]) => m.id === id).map(([, m]) => m.stage);
+  o.stages = (id) => o.sent.flatMap(([, m]) => apart(m)).filter((m) => m.id === id).map((m) => m.stage);
   o.inbox = () => hive.inbox('god');
   o.hook = (agent, event) => {
     const conn = new EventEmitter();
@@ -801,6 +809,69 @@ test('an ID asked about that never arrived is refused when it does', async (t) =
   assert.deepEqual(o.gate.record(), [], 'there is nothing to list');
 });
 
+test('one question about 100 commands is answered in one message', async (t) => {
+  const o = await office(t);
+  await o.take(tell());
+  const [known] = o.sent.map(([, m]) => m.id);
+  const ids = [known, ...Array.from({ length: 99 }, (_, i) => `made-up-${i}`)];
+  o.sent.length = 0;
+  for (let i = 0; i < 30; i++) o.gate.ask(o.session(), ids);
+  assert.equal(o.sent.length, 30);
+  assert.equal(o.sent[0][1].outcomes.length, 100);
+  assert.deepEqual(o.last(known), { stage: 'applied' });
+  assert.deepEqual(o.last('made-up-98'), { stage: 'refused', reason: 'never-arrived' });
+});
+
+test('what is said of 100 commands fits in one frame of the relay, however much was wrong, the last ones first', async (t) => {
+  const o = await office(t);
+  const go = cutOff(o);
+  // Two bytes or more for each character, so that counting characters would be too little.
+  const problems = Array.from({ length: 4 }, () => ({ agent: 'pig', kind: 'changed', path: '書'.repeat(1000), was: '"'.repeat(200), now: 'main' }));
+  o.goOn = async () => ({ ok: false, problems });
+  const ids = [];
+  for (let i = 0; i < 100; i++) {
+    const m = o.message(go, { id: `${'x'.repeat(60)}-${String(i).padStart(3, '0')}` });
+    ids.push(m.id);
+    await o.gate.take(o.session(), m);
+  }
+  assert.deepEqual(o.last(ids[99]).detail, { problems }, 'on its own it says all of it');
+  o.sent.length = 0;
+  o.gate.ask(o.session(), ids);
+  assert.equal(o.sent.length, 1);
+  const bytes = Buffer.byteLength(JSON.stringify(o.sent[0][1]));
+  assert.ok(bytes <= PART_BYTES, `${bytes} bytes`);
+  for (const id of ids) assert.equal(o.last(id).reason, 'problems');
+  assert.deepEqual(o.last(ids[99]).detail, { problems });
+  assert.equal(o.last(ids[0]).detail, undefined);
+});
+
+test('what was wrong with one job fits in one frame of the relay too', async (t) => {
+  const o = await office(t);
+  const go = cutOff(o);
+  const problems = Array.from({ length: 200 }, (_, i) => ({ agent: `agent-${i}`, kind: 'gone', path: `/${'x'.repeat(1000)}` }));
+  o.goOn = async () => ({ ok: false, problems });
+  const said = await o.take(go);
+  const bytes = Buffer.byteLength(JSON.stringify(o.sent.at(-1)[1]));
+  assert.ok(bytes <= PART_BYTES && bytes > PART_BYTES - 2000, `${bytes} bytes`);
+  assert.deepEqual(said.detail.problems, problems.slice(0, said.detail.problems.length));
+});
+
+test('stops that waited for minutes and end together are said together', async (t) => {
+  const o = await office(t);
+  const ids = [];
+  for (let i = 0; i < 150; i++) {
+    const m = o.message({ a: 'stop', agent: 'pig', start: o.start('pig') });
+    ids.push(m.id);
+    await o.gate.take(o.session(i % 3 ? PHONE : OTHER), m);
+  }
+  o.sent.length = 0;
+  await o.take({ a: 'resume', agent: 'pig', start: o.start('pig') });
+  assert.deepEqual(o.sent.map(([device, m]) => [device, m.t, m.outcomes?.length]), [
+    [PHONE, 'outcome', undefined], [OTHER, 'outcomes', 50], [PHONE, 'outcomes', 100], [PHONE, 'outcome', undefined]
+  ]);
+  for (const id of ids) assert.deepEqual(o.last(id), { stage: 'refused', reason: 'changed' });
+});
+
 test('asking about a command that is still on its way in says nothing', async (t) => {
   const o = await office(t);
   let release;
@@ -1215,7 +1286,7 @@ const { randomBytes } = require('node:crypto');
 const { setTimeout: wait } = require('node:timers/promises');
 const { createPhone } = loadTs('src/main/phone/index.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
-const { signedText, PHONE_PROTOCOL, MIN_PHONE_PROTOCOL } = loadTs('src/shared/phone/protocol.ts');
+const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL } = loadTs('src/shared/phone/protocol.ts');
 const noise = loadTs('src/shared/phone/noise.ts');
 const relayProto = loadTs('src/shared/phone/relayProtocol.ts');
 
@@ -1262,9 +1333,8 @@ async function app(t, can = ['command'], over = {}) {
   const host = {
     accessChanged: () => o.desk.tick(Date.now()),
     tellsAway: () => o.tells !== false,
-    dir, lang: () => 'en', text: (k) => k, floor: false, remoteApprovals: true,
+    dir, lang: () => 'en', text: (k) => k, floor: false, remoteInstructions: true, remoteApprovals: true,
     relayOrigin: relay.relayOrigin,
-    pwaOrigin: PWA_ORIGIN,
     pingIntervalMs: 0,
     cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }),
     send: async () => {},
@@ -1317,10 +1387,13 @@ async function app(t, can = ['command'], over = {}) {
   const phoneKeys = noise.generateStaticKeyPair();
   const store = o.phone.store();
   await o.call('phone:newCode');
+  const { keys, identity } = pairingKeys(softwareKeys());
+  o.identity = identity;
   const got = store.beginCandidate({
     publicKey: relayProto.encodeBase64Url(phoneKeys.publicKey),
     kind: 'ios',
-    verificationCode: '123456'
+    verificationCode: '123456',
+    keys
   });
   const paired = store.confirm(got.request, 'My phone');
   o.device = paired.id;
@@ -1341,23 +1414,20 @@ async function app(t, can = ['command'], over = {}) {
     socket.binaryType = 'arraybuffer';
     t.after(() => socket.terminate());
 
-    const hs = noise.createSessionHandshake({
+    const hs = sessionHandshake({
       role: 'phone',
-      protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
       routeId: cfg.routeId,
       channelId: o.channelId,
       localStatic: phoneKeys,
       remoteStaticPublicKey: relayProto.decodeBase64UrlExact(cfg.desktopPublicKey, 32)
     });
     let session = null;
+    let open = null;
     const heard = [];
     const textEncoder = new TextEncoder();
-    const textDecoder = new TextDecoder('utf-8', { fatal: true });
 
     socket.on('open', () => {
       const msg1 = hs.writeMessage(textEncoder.encode(JSON.stringify({
-        protocolVersion: relayProto.RELAY_PROTOCOL_VERSION,
-        minProtocolVersion: relayProto.RELAY_MIN_PROTOCOL_VERSION,
         innerProtocol: PHONE_PROTOCOL,
         minInnerProtocol: MIN_PHONE_PROTOCOL
       })));
@@ -1369,18 +1439,19 @@ async function app(t, can = ['command'], over = {}) {
       if (!session) {
         hs.readMessage(bytes);
         session = hs.split();
+        open = opener(session);
         return;
       }
-      heard.push(JSON.parse(textDecoder.decode(session.decrypt(bytes))));
+      const m = open(bytes);
+      if (m) { heard.push(...apart(m)); socket.messages = (socket.messages ?? 0) + 1; }
     });
     socket.on('error', () => {});
 
     const sendEncrypted = (obj) => {
-      socket.send(session.encrypt(textEncoder.encode(JSON.stringify(obj))), { binary: true });
+      for (const frame of sealed(session, obj)) socket.send(frame, { binary: true });
     };
     const hello = await until('hello', () => heard.find((m) => m.t === 'hello'));
-    const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: o.device, origin: PWA_ORIGIN });
-    const sig = relayProto.encodeBase64Url(noise.computeHandshakeProof(session.handshakeHash, text));
+    const sig = signIn(o.identity, session.handshakeHash, { ...hello, device: o.device });
     sendEncrypted({ t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: o.device, sig });
     const welcome = await until('welcome', () => heard.find((m) => m.t === 'welcome'));
     let made = 0;
@@ -1450,6 +1521,22 @@ test('after a dropped connection the phone asks, over its new one, how a stop we
   again.ask([stopped, 'never-sent-1']);
   await again.outcome(stopped, 'applied');
   assert.equal((await again.outcome('never-sent-1', 'refused')).reason, 'never-arrived');
+});
+
+test('20 questions about 100 commands each from a phone that may only look stay within the relay\'s limit', async (t) => {
+  const o = await app(t, []);
+  const phone = await o.connect();
+  const before = phone.socket.messages;
+  const ids = Array.from({ length: 100 }, (_, i) => `made-up-${i}`);
+  let closed;
+  phone.socket.on('close', (code) => { closed = code; });
+  // Not 30: the relay lets a phone send 30 frames a second, and signing in took some of them.
+  for (let i = 0; i < 19; i++) phone.ask(ids);
+  phone.ask([...ids.slice(1), 'the-last-one']);
+  await until('the last answer, or the end', () => closed || phone.heard.some((m) => m.id === 'the-last-one'));
+  assert.equal(closed, undefined, 'the relay closed nothing');
+  // And the office's own changes, if it has any.
+  assert.ok(phone.socket.messages - before <= 30, `${phone.socket.messages - before} frames`);
 });
 
 test('removing a phone stops its waiting command, and removing everything removes the record', async (t) => {
@@ -1700,8 +1787,8 @@ test('R8: grant downgrade immediately invalidates waiting instructions in app wi
 });
 
 test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero duplicate jobs, and desktop restart transitions acknowledged to unknown', async (t) => {
-  const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
-  const { PhoneCommands } = loadTs('src/phone/commands.ts');
+  const { PhoneConnection } = loadTs('src/shared/phoneClient/connection.ts');
+  const { PhoneCommands } = loadTs('src/shared/phoneClient/commands.ts');
 
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-stage4-'));
   const hive = new HiveManager(() => home);
@@ -1729,8 +1816,8 @@ test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero dupli
     await phoneInstance?.stop('quit');
     handlers.clear();
     phoneInstance = createPhone({
-      dir, lang: () => 'en', text: (k) => k, floor: false, remoteApprovals: true,
-      relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN, pingIntervalMs: 0,
+      dir, lang: () => 'en', text: (k) => k, floor: false, remoteInstructions: true, remoteApprovals: true,
+      relayOrigin: relay.relayOrigin, pingIntervalMs: 0,
       cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }),
       send: async () => {}, log: () => {},
       ipc: { handle: (ch, cb) => handlers.set(ch, cb) },
@@ -1780,9 +1867,9 @@ test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero dupli
   const storage = {
     async load() { return pairing ? { pairing: structuredClone(pairing), ...(savedView ? { view: structuredClone(savedView) } : {}), ...(savedOpen ? { open: structuredClone(savedOpen) } : {}) } : null; },
     async save(next) { pairing = structuredClone(next); savedView = null; savedOpen = null; },
-    async keep(id, v) { if (pairing?.deviceId === id) savedView = structuredClone(v); },
-    async spendTicket(id) { if (pairing?.deviceId === id) { delete pairing.channelTicket; delete pairing.channelTicketExpiresAt; } },
-    async keepOpen(id, o) { if (pairing?.deviceId === id) savedOpen = structuredClone(o); },
+    async keep(id, v) { if (pairing?.pairingId === id) savedView = structuredClone(v); },
+    async spendTicket(id) { if (pairing?.pairingId === id) { delete pairing.channelTicket; delete pairing.channelTicketExpiresAt; } },
+    async keepOpen(id, o) { if (pairing?.pairingId === id) savedOpen = structuredClone(o); },
     async forget() { pairing = null; savedView = null; savedOpen = null; return true; },
     async loadPrefs() { return structuredClone(prefs); },
     async savePrefs(p) { prefs = { ...prefs, ...p }; }
@@ -1791,6 +1878,7 @@ test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero dupli
   const sockets = [];
   let dropOnNextSend = false;
   const conn = new PhoneConnection({
+    keys: HARDWARE,
     socket: (url, protocols) => {
       const ws = new WebSocket(url, protocols, { headers: { Origin: PWA_ORIGIN } });
       const link = {
@@ -1821,8 +1909,7 @@ test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero dupli
       return fetch(url, { ...init, headers });
     },
     clock: { now: Date.now, setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; }, clearTimeout },
-    storage, origin: PWA_ORIGIN, relayOrigin: relay.relayOrigin, kind: 'ios',
-    reload: { once: () => false, done() {} }, allowInsecureLocalhost: true, isOnline: () => true
+    storage, relayOrigin: relay.relayOrigin, kind: 'ios', isOnline: () => true
   });
   t.after(() => { conn.stop(); for (const ws of sockets) ws.terminate(); });
 
@@ -1832,8 +1919,8 @@ test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero dupli
   });
 
   const qr = await desktop.call('phone:newCode');
-  const cap = captureAndStripInvitation(qr.state.pairing.url, () => {}, { allowInsecureLocalhost: true });
-  await conn.start({ invitation: cap.invitation });
+  const invitation = scan(qr.state.pairing.url);
+  await conn.start({ invitation });
   conn.confirmConnect();
   const waiting = await untilAsync('waiting candidate', async () => (await desktop.call('phone:state')).waiting);
   await desktop.call('phone:confirm', { request: waiting.request, name: 'Stage 4 Phone' });
@@ -1900,14 +1987,15 @@ test('relay-09 review: initial welcome snapshot includes approval.action when pe
   const sDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sessions-ready-'));
   t.after(() => removeHive(sDir));
   const key = createKeyCipher(randomBytes(32));
-  const store = createDeviceStore({ dir: sDir, cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }), log: () => {}, remoteApprovals: true });
-  const dev = pairPhone(store, 'Approver');
+  const store = createDeviceStore({ dir: sDir, cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }), log: () => {}, remoteInstructions: true, remoteApprovals: true });
+  const { keys, identity } = pairingKeys(softwareKeys());
+  const dev = pairPhone(store, 'Approver', { keys });
   store.permit(dev.id, ['command', 'approve']);
 
   let readyDuringSnapshot = null;
   let canDuringSnapshot = null;
   const sessions = createSessions({
-    store, office: () => 'office-1', run: 'run-1', origin: () => 'https://phone.example', lang: () => 'en',
+    store, office: () => 'office-1', run: 'run-1', lang: () => 'en',
     snapshotFor: (sess, can) => {
       readyDuringSnapshot = sess.ready();
       canDuringSnapshot = can ?? sess.can();
@@ -1918,13 +2006,11 @@ test('relay-09 review: initial welcome snapshot includes approval.action when pe
     },
     log: () => {}
   });
-  const { computeHandshakeProof, readyNoise } = loadTs('src/shared/phone/noise.ts');
-  await readyNoise();
   const handshakeHash = new Uint8Array(randomBytes(64));
   const out = [];
   const conn = sessions.connect('127.0.0.1', { send: (txt) => out.push(JSON.parse(txt)), end() {}, drop() {}, buffered: () => 0 }, { handshakeHash, expectedDeviceId: dev.id });
   const hello = out[0];
-  const sig = Buffer.from(computeHandshakeProof(handshakeHash, signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: dev.id, origin: 'https://phone.example' }))).toString('base64url');
+  const sig = signIn(identity, handshakeHash, { ...hello, device: dev.id });
   conn.receive(JSON.stringify({ t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: dev.id, sig }));
   assert.equal(readyDuringSnapshot, false, 'session must not be ready before welcome finishes');
   assert.deepEqual(canDuringSnapshot, ['command', 'approve'], 'welcome snapshot receives stored device grants');
@@ -1984,6 +2070,36 @@ test('relay-10: the gate refuses an approval in a build without remote approvals
   assert.deepEqual(await o.take(tell()), { stage: 'applied' }, 'instructions go on working');
 });
 
+test('native-10: the gate refuses every command in a build without remote instructions, whatever the phone may do', async (t) => {
+  const o = await approving(t);
+  const a = o.ask();
+  for (const remoteApprovals of [undefined, true]) {
+    o.open({ remoteInstructions: undefined, remoteApprovals });
+    for (const m of [tell(), a.command('allow'), a.command('deny')]) assert.deepEqual(await o.take(m), { stage: 'refused', reason: 'not-permitted' });
+  }
+  assert.deepEqual(a.replies, []);
+});
+
+test('native-10: the app takes no instructions by default: no grant, none on file honoured, and a command refused', async (t) => {
+  const o = await app(t, ['command', 'approve']);
+  for (const remoteInstructions of [undefined, true]) {
+    await o.restart({ remoteInstructions });
+    const on = remoteInstructions === true;
+    const can = on ? ['command', 'approve'] : [];
+    const state = await o.call('phone:state');
+    assert.deepEqual([state.phones[0].can, state.phones[0].mode, state.remoteInstructions], [can, 'full', remoteInstructions]);
+    const phone = await o.connect();
+    assert.deepEqual(phone.heard.find((m) => m.t === 'welcome').can, can);
+    assert.equal(o.phone.approvals.paired(), on);
+    const id = phone.send({ a: 'tell-bear', text: 'hello' });
+    const end = await phone.outcome(id, on ? 'applied' : 'refused');
+    if (on) continue;
+    assert.equal(end.reason, 'not-permitted');
+    const got = await o.call('phone:permit', { id: o.device, can: ['command'] });
+    assert.deepEqual([got.error, got.state.phones[0].can], ['failed', []]);
+  }
+});
+
 test('relay-10: the app has no phone approvals by default: no grant, no switch, nothing held or answered', async (t) => {
   const o = await app(t, ['command'], { remoteApprovals: undefined });
   const got = await o.call('phone:permit', { id: o.device, can: ['command', 'approve'] });
@@ -1994,7 +2110,7 @@ test('relay-10: the app has no phone approvals by default: no grant, no switch, 
   const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
   await o.phone.stop('quit');
   const dir = path.join(o.home, 'userData', 'phone');
-  assert.equal(createDeviceStore({ dir, cipher: o.cipher, log: () => {}, remoteApprovals: true }).permit(o.device, ['command', 'approve']), true);
+  assert.equal(createDeviceStore({ dir, cipher: o.cipher, log: () => {}, remoteInstructions: true, remoteApprovals: true }).permit(o.device, ['command', 'approve']), true);
   for (const [remoteApprovals, can] of [[undefined, ['command']], [true, ['command', 'approve']]]) {
     await o.restart({ remoteApprovals });
     const state = await o.call('phone:state');
@@ -2012,9 +2128,9 @@ test('relay-10: the app has no phone approvals by default: no grant, no switch, 
 });
 
 test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, changed digest, expiry, desktop race, revocation cascade, malicious relay, zero cached contents)', async (t) => {
-  const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
-  const { PhoneCommands } = loadTs('src/phone/commands.ts');
-  const { decide } = loadTs('src/phone/approval.ts');
+  const { PhoneConnection } = loadTs('src/shared/phoneClient/connection.ts');
+  const { PhoneCommands } = loadTs('src/shared/phoneClient/commands.ts');
+  const { decide } = loadTs('src/shared/phoneClient/approval.ts');
   const { createStorage } = loadTs('src/phone/storage.ts');
   const fakeIndexedDB = require('./fake-indexeddb.cjs');
   t.after(() => { delete globalThis.indexedDB; });
@@ -2057,8 +2173,8 @@ test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, cha
   });
 
   phoneInstance = createPhone({
-    dir, lang: () => 'en', text: (k) => k, floor: false, remoteApprovals: true,
-    relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN, pingIntervalMs: 0,
+    dir, lang: () => 'en', text: (k) => k, floor: false, remoteInstructions: true, remoteApprovals: true,
+    relayOrigin: relay.relayOrigin, pingIntervalMs: 0,
     now: () => nowTime,
     cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }),
     send: async () => {},
@@ -2114,6 +2230,7 @@ test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, cha
     const frames = [];
     const sockets = [];
     const conn = new PhoneConnection({
+      keys: HARDWARE,
       socket: (url, protocols) => {
         const ws = new WebSocket(url, protocols, { headers: { Origin: PWA_ORIGIN } });
         const link = {
@@ -2137,8 +2254,7 @@ test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, cha
         return fetch(url, { ...init, headers });
       },
       clock: { now: () => nowTime, setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; }, clearTimeout },
-      storage, origin: PWA_ORIGIN, relayOrigin: relay.relayOrigin, kind: 'ios',
-      reload: { once: () => false, done() {} }, allowInsecureLocalhost: true, isOnline: () => true
+      storage, relayOrigin: relay.relayOrigin, kind: 'ios', isOnline: () => true
     });
     t.after(() => { conn.stop(); for (const ws of sockets) ws.terminate(); });
     let seq = 0;
@@ -2149,7 +2265,7 @@ test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, cha
   // Pair Approver phone and Observer phone (read/command only)
   const approver = await makePhoneClient('approver');
   const qr1 = await call('phone:newCode');
-  await approver.conn.start({ invitation: captureAndStripInvitation(qr1.state.pairing.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  await approver.conn.start({ invitation: scan(qr1.state.pairing.url) });
   approver.conn.confirmConnect();
   const w1 = await untilAsync('waiting 1', async () => (await call('phone:state')).waiting);
   await call('phone:confirm', { request: w1.request, name: 'Approver Phone' });
@@ -2160,7 +2276,7 @@ test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, cha
 
   const observer = await makePhoneClient('observer');
   const qr2 = await call('phone:newCode');
-  await observer.conn.start({ invitation: captureAndStripInvitation(qr2.state.pairing.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  await observer.conn.start({ invitation: scan(qr2.state.pairing.url) });
   observer.conn.confirmConnect();
   const w2 = await untilAsync('waiting 2', async () => (await call('phone:state')).waiting);
   await call('phone:confirm', { request: w2.request, name: 'Observer Phone' });

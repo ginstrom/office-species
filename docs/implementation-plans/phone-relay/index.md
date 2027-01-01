@@ -1,5 +1,11 @@
 # Phone Relay: Implementation Plan
 
+> **Changed on 31 December 2026:** native apps replace the hosted web app. See the [design](../../designs/phone-relay.md) and the [native phone plan](../native-phone/index.md).
+>
+> - **Still in use:** relay-01, 02, 04, 05, 07, 09 and 10b, and from relay-10 and relay-11 the command checks, the admission limits and the removal of the old phone access.
+> - **Replaced:** relay-06 (web app), relay-08 (Web Push), the hosted-code sign-off in relay-10, and the web app's deployment in relay-11.
+> - **Still open:** the relay's checks with real phones in relay-03. They move to phase 1 of the native plan.
+
 Replaces NetBird and the desktop-hosted phone website with a hosted HTTPS PWA (`phone.officespecies.com`) and an encrypted Cloudflare Worker + SQLite Durable Object WebSocket relay (`relay.officespecies.com`). Desktop and phone both connect outbound; the desktop remains the authority for every action.
 
 - **Confirmed domains (`officespecies.com`):**

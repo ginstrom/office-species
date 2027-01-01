@@ -1,0 +1,73 @@
+name: Mobile CI
+
+on:
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - 'src/shared/**'
+      - 'src/phone/**'
+      - 'tools/phone-fixture/**'
+      - 'src/locales/**'
+      - 'tools/phone-demo-office.cjs'
+      - 'tools/phone-texts.cjs'
+      - 'tools/check-mobile-package.cjs'
+      - 'tools/mobile-licenses.cjs'
+      - 'tools/mobile-notices/**'
+      - 'assets/LICENSES.json'
+      - 'LICENSE*'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/mobile-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - 'src/shared/**'
+      - 'src/phone/**'
+      - 'tools/phone-fixture/**'
+      - 'src/locales/**'
+      - 'tools/phone-demo-office.cjs'
+      - 'tools/phone-texts.cjs'
+      - 'tools/check-mobile-package.cjs'
+      - 'tools/mobile-licenses.cjs'
+      - 'tools/mobile-notices/**'
+      - 'assets/LICENSES.json'
+      - 'LICENSE*'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/mobile-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mobile:
+    name: App types, tests, packages and licenses
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      # src/shared takes its packages from the root.
+      - name: Install root shared dependencies
+        working-directory: .
+        run: npm ci --ignore-scripts
+      - run: npm ci
+      - run: npm run check:package
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run check:licenses

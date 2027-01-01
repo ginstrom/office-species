@@ -10,7 +10,9 @@ import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import QRCode from 'qrcode';
 import type { SecretCipher } from '../../core/secrets';
+import { modeOf } from '../../shared/phone/phoneKeys';
 import type { Permission, PhoneKind } from '../../shared/phone/protocol';
+import { PAIR_CHANNEL_ID } from '../../shared/phone/relayProtocol';
 import type { ConfirmChoice, PhoneAnswer, PhoneError, PhoneGlance, PhoneState, RecordRow, RelayStatus } from '../../shared/phoneDesk';
 import { hasProblem } from '../../shared/phoneDesk';
 import { createAlertOutbox, makePushKeys, newAlertId, takeAlertMessage, type AlertOutbox, type SendPush } from './alerts';
@@ -19,6 +21,7 @@ import { createDeviceStore, type DeviceStore, type OwedReset } from './devices';
 import { readOfficeFile, removeOfficeFile, writeOfficeFile, type OfficeFile } from './officeFile';
 import { createRelayClient, postReset, type RelayClient, type RelayClientDeps, type RelayClientError } from './relayClient';
 import { REMOTE_APPROVALS } from './remoteApprovals';
+import { REMOTE_INSTRUCTIONS } from './remoteInstructions';
 import { createSessions, type Sessions } from './sessions';
 import { createOfficeView, type OfficeView, type OfficeViewDeps } from './view';
 
@@ -64,11 +67,12 @@ export interface PhoneHost {
   floor: boolean;
   /** May phones answer permission requests? Only tests say; the app goes by its build (./remoteApprovals). */
   remoteApprovals?: boolean;
+  /** May phones give instructions? As above (./remoteInstructions). */
+  remoteInstructions?: boolean;
   /** Active office ID for execution-time rechecks (`R8`). Defaults to `office.json`'s `officeId`. */
   officeId?: () => string;
   /** ./origins.ts. There is no fallback here, and the environment isn't read. */
   relayOrigin: string;
-  pwaOrigin: string;
   builtIn?: true;
   fetch?: typeof fetch;
   connectSocket?: RelayClientDeps['connectSocket'];
@@ -111,6 +115,8 @@ const TICK_MS = 1000;
 const REFRESH_TICKS = 2;
 /** How long after a failure the relay is told of a full reset again. */
 const RESET_RETRY_MS = 60_000;
+/** How long the person waits at a full reset for the phones to hear of it. It goes on without them after that. */
+const GOODBYES_SHOWN_MS = 1_000;
 /** How long after a failure a removed phone, a permission taken away or a full reset is saved again. */
 const SAVE_RETRY_MS = 60_000;
 /** An empty file: the sealed store holds a reset to send, so the next start opens it though phone access is off. */
@@ -152,10 +158,13 @@ export function createPhone(host: PhoneHost): Phone {
   const now = host.now ?? Date.now;
   const log = host.log ?? ((line: string) => console.log(line));
   const remoteApprovals = host.remoteApprovals ?? REMOTE_APPROVALS;
+  const remoteInstructions = host.remoteInstructions ?? REMOTE_INSTRUCTIONS;
   const runId = randomBytes(16).toString('base64url');
   let store: DeviceStore | null = null;
   let sessions: Sessions | null = null;
   let relay: RelayClient | null = null;
+  /** Stopped for a full reset, while they still tell the phones, and when each is done. */
+  const leaving = new Map<RelayClient, Promise<void>>();
   let detachSessions: (() => void) | null = null;
   let view: OfficeView | null = null;
   let outbox: AlertOutbox | null = null;
@@ -178,6 +187,8 @@ export function createPhone(host: PhoneHost): Phone {
   let telling = false;
   /** Until the next code, or a phone that is let in. */
   let pairingFailed: PhoneState['pairingFailed'];
+  /** Codes lost so far, so that one lost while its picture was being drawn isn't shown. */
+  let codesLost = 0;
   /** Stops listening to the window that has pairing open. */
   let unwatch: (() => void) | null = null;
 
@@ -272,14 +283,15 @@ export function createPhone(host: PhoneHost): Phone {
   function devices(): DeviceStore {
     if (store) return store;
     store = createDeviceStore({
-      dir: host.dir, cipher, backend: host.backend, remoteApprovals, now, log,
-      ...(host.builtIn ? { only: { relayOrigin: host.relayOrigin, pwaOrigin: host.pwaOrigin } } : {})
+      dir: host.dir, cipher, backend: host.backend, remoteInstructions, remoteApprovals, now, log,
+      ...(host.builtIn ? { only: { relayOrigin: host.relayOrigin } } : {})
     });
     store.onChange((e) => {
       // Paired: clear QR panel for the owning window.
       if (e.what === 'added') {
         endPanels();
         pairingFailed = undefined;
+        relay?.phoneIsNew(PAIR_CHANNEL_ID);
       }
       if (e.what === 'removed') {
         outbox?.dropDevice(e.id);
@@ -364,11 +376,13 @@ export function createPhone(host: PhoneHost): Phone {
       relayStatus,
       ...(problem ? { error: problem } : {}),
       ...(host.tellsAway?.() === false ? { approvalsAtDesk: true as const } : {}),
+      ...(remoteInstructions ? { remoteInstructions: true as const } : {}),
       ...(remoteApprovals ? { remoteApprovals: true as const } : {}),
+      ...(relay?.oldPhoneTried() ? { oldApp: true as const } : {}),
       ...(untold ? { reset: 'untold' as const } : lastReset === 'done' ? { reset: 'done' as const } : {}),
       always: file.always === true,
       phones: list.map((d) => ({
-        id: d.id, name: d.name, kind: d.kind, can: d.can, pairedAt: d.pairedAt,
+        id: d.id, name: d.name, kind: d.kind, mode: modeOf(d.keys), can: d.can, pairedAt: d.pairedAt,
         ...(d.lastSeen !== undefined ? { lastSeen: d.lastSeen } : {}),
         connected: connected.has(d.id),
         alerts: { kinds: d.alerts.kinds, stopped: d.alerts.stopped }
@@ -439,7 +453,8 @@ export function createPhone(host: PhoneHost): Phone {
       jobs: host.view.jobs,
       approvals: () => host.view.approvals?.list() ?? [],
       front: (device) => sessions?.list().some((s) => s.device === device && s.front()) ?? false,
-      origin: () => devices().keys().relay?.pwaOrigin ?? host.pwaOrigin
+      // Only for Web Push. No phone can pair from there any more, and phase 3 replaces the sending.
+      origin: () => 'https://phone.officespecies.com'
     });
     return outbox;
   }
@@ -448,7 +463,7 @@ export function createPhone(host: PhoneHost): Phone {
 
   function commands(): CommandGate {
     gate ??= createCommandGate({
-      file: join(host.dir, 'commands.jsonl'), now, log, at: host.at, remoteApprovals,
+      file: join(host.dir, 'commands.jsonl'), now, log, at: host.at, remoteInstructions, remoteApprovals,
       officeId: activeOfficeId,
       phone: (id) => devices().get(id),
       send: (device, m) => sessions?.list().find((s) => s.device === device)?.send(m),
@@ -473,7 +488,6 @@ export function createPhone(host: PhoneHost): Phone {
       store: phones,
       office: activeOfficeId,
       run: runId,
-      origin: () => phones.keys().relay?.pwaOrigin ?? host.pwaOrigin,
       lang: host.lang,
       snapshotFor: (s, can) => view!.snapshotFor(s.device, can),
       now,
@@ -490,7 +504,13 @@ export function createPhone(host: PhoneHost): Phone {
       now,
       log
     });
-    madeSessions.onSessions(push);
+    madeSessions.onSessions(() => {
+      for (const s of madeSessions.list()) {
+        const phone = devices().get(s.device);
+        if (phone) madeRelay.phoneIsNew(phone.channelId);
+      }
+      push();
+    });
     madeSessions.onMessage((s, m) => {
       if (m.t === 'opened' && test?.id === m.alert && test.phone === s.device) {
         test = { ...test, state: 'opened' };
@@ -505,9 +525,16 @@ export function createPhone(host: PhoneHost): Phone {
       if (devices().waiting()) pairing = null;
       push();
     });
-    madeRelay.onPairingFailed((replaced) => {
+    madeRelay.onPairingFailed((replaced, codeUsed) => {
+      if (codeUsed) {
+        pairing = null;
+        codesLost++;
+      }
       // Two can fail at once, and each may have replaced a phone.
-      pairingFailed = { replaced: [...(pairingFailed?.replaced ?? []), ...replaced] };
+      pairingFailed = {
+        replaced: [...(pairingFailed?.replaced ?? []), ...replaced],
+        ...(codeUsed || pairingFailed?.codeUsed ? { codeUsed: true as const } : {})
+      };
       push();
     });
     sessions = madeSessions;
@@ -554,6 +581,8 @@ export function createPhone(host: PhoneHost): Phone {
 
   /** Changes nothing here once it has waited: phone access may be on again by then. */
   async function halt(why: 'quit' | 'sleep' | 'off'): Promise<void> {
+    // There is no time left for them.
+    if (why !== 'off') for (const old of leaving.keys()) void old.stop(why);
     if (why !== 'sleep') {
       if (timer) clearInterval(timer);
       timer = null;
@@ -584,6 +613,8 @@ export function createPhone(host: PhoneHost): Phone {
     }
     error = undefined;
     test = null;
+    // The code it speaks of is gone with the connection. Which phones were replaced still has to be said.
+    pairingFailed = pairingFailed?.replaced.length ? { replaced: pairingFailed.replaced } : undefined;
     saveOff();
     accessChanged();
     const halted = halt('off');
@@ -619,7 +650,7 @@ export function createPhone(host: PhoneHost): Phone {
       sessions?.tick();
       if (pairing && now() >= pairing.until) {
         pairing = null;
-        relay.cancelInvitation();
+        relay.cancelInvitation(false);
       }
       if (++ticks % REFRESH_TICKS === 0 && (sessions?.list().length ?? 0) > 0) view?.refresh();
       push();
@@ -632,7 +663,7 @@ export function createPhone(host: PhoneHost): Phone {
     }
   }
 
-  const register = (): ReturnType<RelayClient['register']> => ensureRelay().relay.register({ relayOrigin: host.relayOrigin, pwaOrigin: host.pwaOrigin });
+  const register = (): ReturnType<RelayClient['register']> => ensureRelay().relay.register({ relayOrigin: host.relayOrigin });
 
   /** `pressed`: `turnedOff` when the person asked for it. */
   async function enable(pressed: number): Promise<PhoneError | undefined> {
@@ -682,6 +713,11 @@ export function createPhone(host: PhoneHost): Phone {
     }
   }
 
+  /** Until no phone is still being told of a full reset, also of one that came meanwhile. */
+  async function goodbyes(): Promise<void> {
+    while (leaving.size > 0) await Promise.all(leaving.values());
+  }
+
   /** Sends the relay the resets it is owed, and tries those that fail again later. */
   async function tellResets(): Promise<void> {
     if (telling || closed) return;
@@ -693,6 +729,9 @@ export function createPhone(host: PhoneHost): Phone {
     try {
       // The app can quit before the relay answers.
       noteOwed(phones);
+      // The relay cuts the phones off at once, and they have to hear first that they are removed.
+      await goodbyes();
+      if (store !== phones || closed) return;
       await Promise.all(phones.pendingResets().map(async (owed) => {
         const told = await postReset(host.fetch ?? fetch, owed);
         if (told.done) phones.resetSent(owed.routeId);
@@ -762,7 +801,15 @@ export function createPhone(host: PhoneHost): Phone {
     lastReset = 'not-saved';
     closePairing();
     // Said before the phones are gone: a session of a phone nobody knows can't be told anything.
-    await relay?.stop('removed');
+    // That can take seconds, and nothing here waits for it. Phone access can be on again before it is over, with another relay client.
+    if (relay) {
+      const parting = relay;
+      leaving.set(parting, parting.stop('removed')
+        .catch(() => log('[phone] the phones could not be told of a reset'))
+        .finally(() => { leaving.delete(parting); }));
+      // Turning off below would cut it short.
+      relay = null;
+    }
     pairingFailed = undefined;
     const savedAll = resetStore(asked);
     unsavedReset = asked && !savedAll;
@@ -787,6 +834,8 @@ export function createPhone(host: PhoneHost): Phone {
     } catch {
       log('[phone] phone access could not be turned off');
     }
+    // While the folder still says what the relay is owed: the app can quit meanwhile.
+    await goodbyes();
     if (timer) clearInterval(timer);
     timer = null;
     if (resetTimer) clearTimeout(resetTimer);
@@ -855,7 +904,8 @@ export function createPhone(host: PhoneHost): Phone {
         return;
       }
       await open();
-      if (!error && devices().pendingResets().length > 0) void tellAgain();
+      // `not-registered` is also what an older version's registration, dropped just now, leaves.
+      if ((!error || error === 'not-registered') && devices().pendingResets().length > 0) void tellAgain();
     } catch {
       log('[phone] phone access could not be started');
       error = 'failed';
@@ -991,7 +1041,13 @@ export function createPhone(host: PhoneHost): Phone {
     try {
       return await resetAll(true);
     } finally {
-      await tellResets();
+      const told = tellResets();
+      // With a slow network the person goes on, and the windows hear later that the relay was told.
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([goodbyes(), new Promise<void>((resolve) => { timer = setTimeout(resolve, GOODBYES_SHOWN_MS); })]);
+      clearTimeout(timer);
+      if (leaving.size > 0) void told.then(push);
+      else await told;
     }
   });
   action('phone:newCode', async (_arg, window) => {
@@ -1008,13 +1064,17 @@ export function createPhone(host: PhoneHost): Phone {
       if (owner?.id === window.id) pairing = null;
       return mapRelayError(res.error);
     }
+    // The code before this one can have been lost while this one was asked for, which is no longer of interest.
+    const failed = pairingFailed as PhoneState['pairingFailed'];
+    if (failed?.codeUsed) pairingFailed = failed.replaced.length ? { replaced: failed.replaced } : undefined;
+    const lost = codesLost;
     const qr = await svg(res.url);
     if (owner?.id !== window.id || relay !== asked) {
       asked.cancelInvitation();
       devices().endCode();
       return undefined;
     }
-    pairing = { url: res.url, qr, until: res.until };
+    if (codesLost === lost) pairing = { url: res.url, qr, until: res.until };
     return undefined;
   });
   action('phone:cancelCode', (_arg, window) => {
@@ -1046,7 +1106,8 @@ export function createPhone(host: PhoneHost): Phone {
     const id = field(arg, 'id');
     const can = field(arg, 'can');
     if (!isString(id) || !Array.isArray(can) || !can.every((p): p is Permission => p === 'command' || p === 'approve')) return 'failed';
-    if (!remoteApprovals && can.includes('approve')) return 'failed';
+    const most = devices().grantable(id);
+    if (most && !can.every((p) => most.includes(p))) return 'failed';
     return saved(devices().permit(id, can));
   });
   action('phone:always', (arg) => {

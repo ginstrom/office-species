@@ -28,24 +28,28 @@ import type { SecretCipher } from '../../core/secrets';
 import type { SecretUse } from '../../core/sealedSecrets';
 import { PHONE_LIMITS } from '../../shared/phone/limits';
 import type { AlertKind, Permission, PhoneKind } from '../../shared/phone/protocol';
-import { decodeBase64UrlExact, encodeRelayInvitation } from '../../shared/phone/relayProtocol';
+import { modeOf, readKeySet, type PhoneKeySet } from '../../shared/phone/phoneKeys';
+import { decodeBase64UrlExact, writeInvitation } from '../../shared/phone/relayProtocol';
+import { relayTag } from './origins';
 import { createSealedStore } from '../sealedStore';
 import { REMOTE_APPROVALS } from './remoteApprovals';
+import { REMOTE_INSTRUCTIONS } from './remoteInstructions';
 
 export interface PhoneDevice {
   id: string; name: string; kind: PhoneKind; publicKey: string; can: Permission[]; pairedAt: number; lastSeen?: number;
   alerts: { kinds: AlertKind[]; subscription: PushSubscriptionJSON | null; stopped: boolean };
   channelId: string;
+  /** The phone's hardware keys, pinned when the person confirmed it. */
+  keys: PhoneKeySet;
   renewalTokenHash?: string;
 }
 export interface PhoneRelayConfig {
-  version: 2;
+  version: 3;
   routeId: string;
   desktopPublicKey: string;
   desktopSecretKey: string;
   desktopToken: string;
   relayOrigin: string;
-  pwaOrigin: string;
   /** Channels of phones that are gone here, which the relay still counts because it hasn't been told. */
   pendingRevokes?: string[];
 }
@@ -68,13 +72,18 @@ export interface DeviceStore {
   list(): PhoneDevice[];
   get(id: string): PhoneDevice | undefined;
   /** Replaces any active invitation, and drops a pending candidate. */
+  /** `url` is the QR code's text (`writeInvitation`). */
   newInvitation(pairingTicket: string, lang: string): { url: string; secret: Uint8Array; until: number };
   /** No invitation works and no request waits. */
   endCode(): void;
-  beginCandidate(phone: { publicKey: string; kind: PhoneKind; verificationCode: string }): { request: string; check: string } | null;
+  /** For a phone that has proved it holds its identity key: `confirm` pins exactly these keys. */
+  beginCandidate(phone: { publicKey: string; kind: PhoneKind; verificationCode: string; keys: PhoneKeySet }): { request: string; check: string } | null;
   waiting(): { request: string; check: string; kind: PhoneKind } | null;
   confirm(request: string, name: string, options?: { replaceId?: string }): PhoneDevice | null;
   decline(request: string): void;
+  /** The most the person can give this phone: what the build allows, and its keys are good for. Undefined for no phone. */
+  grantable(id: string): Permission[] | undefined;
+  /** False for more than `grantable`. */
   permit(id: string, can: Permission[]): boolean;
   rename(id: string, name: string): boolean;
   setAlerts(id: string, a: PhoneDevice['alerts']): void;
@@ -99,7 +108,7 @@ export interface DeviceStore {
   keys(): PhoneKeys;
   setKeys(k: PhoneKeys): void;
   /** For a channel the relay knows and this office doesn't. Removing a phone already does this. */
-  oweRevoke(channelId: string): void;
+  oweRevoke(channelId: string): boolean;
   /** The relay on this route has dropped the channel. */
   revokeSent(routeId: string, channelId: string): void;
   onChange(cb: (e: DeviceChange) => void): () => void;
@@ -114,10 +123,12 @@ export interface DeviceStoreDeps {
   cipher: () => SecretCipher;
   /** `safeStorage.getSelectedStorageBackend()` on Linux; nothing elsewhere. */
   backend?: () => string | undefined;
-  /** False: 'approve' can't be given, and one on file isn't shown to anything that asks. */
+  /** False: nothing can be given, and no grant on file is shown to anything that asks. */
+  remoteInstructions?: boolean;
+  /** The same for 'approve' alone. */
   remoteApprovals?: boolean;
-  /** Nothing on file about another relay or phone app is taken: not its registration, its phones or a reset it is owed. */
-  only?: { relayOrigin: string; pwaOrigin: string };
+  /** Nothing on file about another relay is taken: not its registration, its phones or a reset it is owed. */
+  only?: { relayOrigin: string };
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -157,15 +168,15 @@ const isDevice = (v: unknown): v is PhoneDevice =>
   && isRecord(v.alerts)
   && (v.channelId === undefined || typeof v.channelId === 'string')
   && (v.renewalTokenHash === undefined || typeof v.renewalTokenHash === 'string');
-const isRelayConfig = (v: unknown): v is PhoneRelayConfig =>
+/** Version 2 is from before phones had hardware keys. It is read only to give its route back. */
+const isRelayConfig = (v: unknown): v is Omit<PhoneRelayConfig, 'version'> & { version: 2 | 3 } =>
   isRecord(v)
-  && v.version === 2
+  && (v.version === 2 || v.version === 3)
   && isNonEmptyString(v.routeId)
   && isNonEmptyString(v.desktopPublicKey)
   && isNonEmptyString(v.desktopSecretKey)
   && isNonEmptyString(v.desktopToken)
   && isNonEmptyString(v.relayOrigin)
-  && isNonEmptyString(v.pwaOrigin)
   && (v.pendingRevokes === undefined || (Array.isArray(v.pendingRevokes) && v.pendingRevokes.every(isNonEmptyString)));
 
 const isOwedReset = (v: unknown): v is OwedReset =>
@@ -194,6 +205,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((line: string) => console.log(line));
   const remoteApprovals = deps.remoteApprovals ?? REMOTE_APPROVALS;
+  const remoteInstructions = deps.remoteInstructions ?? REMOTE_INSTRUCTIONS;
   const file = join(deps.dir, 'secrets.json');
   const keyFile = join(deps.dir, 'secret-store.key');
   const cipher = (): SecretCipher => (deps.backend?.() === undefined ? deps.cipher() : ownSealOnly(deps.cipher()));
@@ -216,7 +228,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   let wipeRelay = false;
   let failureLoggedAt = -Infinity;
   let invitation: { until: number } | null = null;
-  let pending: { request: string; check: string; kind: PhoneKind; publicKey: string; until: number } | null = null;
+  let pending: { request: string; check: string; kind: PhoneKind; publicKey: string; keys: PhoneKeySet; until: number } | null = null;
   let seenSavedAt = -Infinity;
   const listeners = new Set<(e: DeviceChange) => void>();
 
@@ -285,20 +297,28 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       if (owed.length < onFile.length) unsaved = true;
       const { push, relay, chain } = office.keys as PhoneKeys & { chain?: unknown };
       // 0.1.x served phones itself: it kept its certificate keys here (`chain`), and its phones have no channel.
-      const phonesHere = list.filter((d) => d.channelId);
+      const withChannel = list.filter((d) => d.channelId);
+      const phonesHere = withChannel.filter((d) => readKeySet(d.keys));
       const old = chain !== undefined || phonesHere.length < list.length;
       if (old) unsaved = true;
       if (old && !relay) {
         log('[phone] the phones and keys of an older version were removed');
         return { devices: [], keys: {}, resets: owed };
       }
-      if (only && relay && (relay.relayOrigin !== only.relayOrigin || relay.pwaOrigin !== only.pwaOrigin)) {
+      if (only && relay && relay.relayOrigin !== only.relayOrigin) {
         elsewhere = true;
         unsaved = true;
-        log('[phone] a registration at other addresses was removed with its phones');
+        log('[phone] a registration at another relay was removed with its phones');
         return { devices: [], keys: {}, resets: owed };
       }
-      return { devices: phonesHere, keys: { ...(push ? { push } : {}), ...(relay ? { relay } : {}) }, resets: owed };
+      if (relay && (relay as { version: number }).version !== 3) {
+        unsaved = true;
+        log('[phone] the registration and phones of an older version were removed');
+        return { devices: [], keys: {}, resets: [...owed, { relayOrigin: relay.relayOrigin, routeId: relay.routeId, desktopToken: relay.desktopToken }] };
+      }
+      const registered: PhoneKeys = { ...(push ? { push } : {}), ...(relay ? { relay } : {}) };
+      const keyless = withChannel.filter((d) => !phonesHere.includes(d)).map((d) => d.channelId);
+      return { devices: phonesHere, keys: owing(keyless, registered), resets: owed };
     } catch {
       return null;
     }
@@ -373,9 +393,9 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   }
 
   /** The keys, with these channels to be revoked at the relay. */
-  function owing(channels: string[]): PhoneKeys {
-    if (!keys.relay || channels.length === 0) return keys;
-    return { ...keys, relay: { ...keys.relay, pendingRevokes: [...new Set([...(keys.relay.pendingRevokes ?? []), ...channels])] } };
+  function owing(channels: string[], of: PhoneKeys = keys): PhoneKeys {
+    if (!of.relay || channels.length === 0) return of;
+    return { ...of, relay: { ...of.relay, pendingRevokes: [...new Set([...(of.relay.pendingRevokes ?? []), ...channels])] } };
   }
 
   /** For what takes away: it holds now, and is saved now or at the next chance. */
@@ -395,10 +415,15 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     ready();
     return devices.find((d) => d.id === id);
   };
-  /** A copy of the phone, with the permissions that count in this build. */
+  const most = ({ keys: pinned }: PhoneDevice): Permission[] => {
+    const mode = modeOf(pinned);
+    if (!remoteInstructions || mode === 'view-only') return [];
+    return remoteApprovals && mode === 'full' ? ['command', 'approve'] : ['command'];
+  };
+  /** A copy of the phone, with the permissions that count in this build and for its keys. */
   const shown = (device: PhoneDevice): PhoneDevice => {
-    const copy = structuredClone(device);
-    return remoteApprovals ? copy : { ...copy, can: copy.can.filter((p) => p !== 'approve') };
+    const may = most(device);
+    return { ...structuredClone(device), can: device.can.filter((p) => may.includes(p)) };
   };
   const replaced = (next: PhoneDevice): PhoneDevice[] => devices.map((d) => (d.id === next.id ? next : d));
 
@@ -426,19 +451,20 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
 
     endCode,
 
-    newInvitation(pairingTicket, lang) {
+    /** `url` is the QR code's text (`writeInvitation`). */
+  newInvitation(pairingTicket, lang) {
       endCode();
       const secret = generatePairingSecretBytes();
       if (!ready()) return { url: '', secret, until: now() };
       if (!keys.relay) throw new Error('Relay config is required to create an invitation');
-      const url = encodeRelayInvitation({
-        origin: keys.relay.pwaOrigin,
+      const url = writeInvitation({
+        tag: relayTag(keys.relay.relayOrigin),
         routeId: keys.relay.routeId,
         pairingTicket,
         desktopPublicKey: keys.relay.desktopPublicKey,
         pairingSecret: secret,
         lang
-      }, { allowInsecureLocalhost: true });
+      });
       const until = now() + PHONE_LIMITS.codeMs;
       invitation = { until };
       return { url, secret, until };
@@ -451,11 +477,14 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       if (!isRecord(phone) || !isNonEmptyString(phone.publicKey) || !decodeBase64UrlExact(phone.publicKey)) return null;
       if (phone.kind !== 'ios' && phone.kind !== 'android' && phone.kind !== 'other') return null;
       if (typeof phone.verificationCode !== 'string' || !/^\d{4,8}$/.test(phone.verificationCode)) return null;
+      const keys = readKeySet(phone.keys);
+      if (!keys) return null;
       pending = {
         request: randomBytes(16).toString('base64url'),
         check: phone.verificationCode,
         kind: phone.kind,
         publicKey: phone.publicKey,
+        keys,
         until: invitation.until
       };
       return { request: pending.request, check: pending.check };
@@ -480,7 +509,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       const device: PhoneDevice = {
         id: randomBytes(12).toString('base64url'), name: clean, kind: pending.kind, publicKey: pending.publicKey,
         can: [], pairedAt: now(), alerts: { kinds: [], subscription: null, stopped: false },
-        channelId: randomBytes(12).toString('base64url')
+        channelId: randomBytes(12).toString('base64url'), keys: pending.keys
       };
       const next = [...others, device];
       const nextKeys = owing(old.map((d) => d.channelId));
@@ -505,10 +534,16 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       }
     },
 
+    grantable(id) {
+      const device = find(id);
+      return device && most(device);
+    },
+
     permit(id, can) {
       const device = find(id);
-      if (!device || !can.every((p) => p === 'command' || p === 'approve')) return false;
-      if (!remoteApprovals && can.includes('approve')) return false;
+      if (!device) return false;
+      const may = most(device);
+      if (!can.every((p) => may.includes(p))) return false;
       // Approving needs commanding. Taking 'command' away takes both; asking for 'approve' alone gives nothing.
       if (!can.includes('command') && can.includes('approve') && !device.can.includes('command')) return false;
       const want: Permission[] = !can.includes('command') ? [] : can.includes('approve') ? ['command', 'approve'] : ['command'];
@@ -655,9 +690,10 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     oweRevoke(channelId) {
       ready();
       const owed = keys.relay?.pendingRevokes ?? [];
-      if (!keys.relay || owed.includes(channelId) || owed.length >= UNKNOWN_REVOKES_MAX) return;
+      if (!keys.relay || owed.includes(channelId) || owed.length >= UNKNOWN_REVOKES_MAX) return false;
       keys = owing([channelId]);
       takeAway(devices);
+      return true;
     },
 
     revokeSent(routeId, channelId) {

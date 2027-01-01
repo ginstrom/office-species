@@ -17,26 +17,36 @@ import {
   BAD, anything, bool, exactly, isRecord, list, map, matching, nullable, num, object, oneOf, optional, own, str, whole, words,
   type Fields, type Reader
 } from './read';
+import { CHANNEL_ID_RE, TICKET_RE } from './relayProtocol';
 
 export type { DeskReason } from '../attention';
 
-export const PHONE_PROTOCOL = 5;
-export const MIN_PHONE_PROTOCOL = 5;
+export const PHONE_PROTOCOL = 6;
+export const MIN_PHONE_PROTOCOL = 6;
 export interface ProtocolRange { min: number; max: number }
 export const SUPPORTED_PHONE_PROTOCOL: ProtocolRange = { min: MIN_PHONE_PROTOCOL, max: PHONE_PROTOCOL };
+/** The most commands one `ask` is about. */
+export const ASK_IDS = 100;
 export type PhoneKind = 'ios' | 'android' | 'other';
 /** Reading needs neither. 'approve' is only given together with 'command'. */
 export type Permission = 'command' | 'approve';
 export type AlertKind = 'decision' | 'failure' | 'delivery';
 
+/** `n` is the number of the phone's last `alerts` message that the office has taken on this connection, or 0. */
+export interface AlertSettings { key: string; kinds: AlertKind[]; stopped: boolean; n: number }
+
 export type FromOffice =
   | { t: 'hello'; v: number; minV?: number; office: string; run: string; nonce: string; lang: string }
   | { t: 'no'; why: 'auth' | 'full' | 'declined' }
   | { t: 'welcome'; v?: number; time: number; can: Permission[]; n: number; snapshot: PhoneSnapshot;
-      alerts: { key: string; kinds: AlertKind[]; stopped: boolean } }
+      alerts: AlertSettings }
+  /** The alert settings changed. Without the office, which can be 1 MB. */
+  | { t: 'alerts'; alerts: AlertSettings }
   | { t: 'update'; n: number; change: Change }
   | { t: 'beat'; time: number }
-  | { t: 'outcome'; id: string; stage: Stage; reason?: RefusedWhy; detail?: OutcomeDetail }
+  | { t: 'outcome' } & CommandOutcome
+  /** Several at once: the answer to `ask`, and commands that end together. In one frame, so that they can't add up. */
+  | { t: 'outcomes'; outcomes: CommandOutcome[] }
   | { t: 'open'; alert: string; need?: string; job?: string }
   | { t: 'bye'; why: 'quit' | 'sleep' | 'off' | 'removed' | 'replaced' | 'version' };
 
@@ -44,7 +54,8 @@ export type FromPhone =
   | { t: 'auth'; v?: number; minV?: number; device: string; sig: string }
   | { t: 'command'; id: string; expires: number; do: Command }
   | { t: 'ask'; ids: string[] }
-  | { t: 'alerts'; kinds: AlertKind[]; subscription: PushSubscriptionJSON | null }
+  /** `n` rises with each one. The answer repeats it. */
+  | { t: 'alerts'; n: number; kinds: AlertKind[]; subscription: PushSubscriptionJSON | null }
   | { t: 'opened'; alert: string }
   | { t: 'front'; visible: boolean };
 
@@ -65,10 +76,14 @@ export type RefusedWhy = 'expired' | 'answered' | 'gone' | 'changed' | 'not-perm
   | 'invalid' | 'problems' | 'failed' | 'never-arrived' | 'paused' | 'gated';
 /** `handed`: an approval's answer reached the engine. The stage is still 'acknowledged'. */
 export interface OutcomeDetail { handed?: boolean; by?: 'desktop' | 'phone'; at?: string; problems?: GoOnProblem[] }
+/** How far a command got. */
+export interface CommandOutcome { id: string; stage: Stage; reason?: RefusedWhy; detail?: OutcomeDetail }
 
 export interface PhoneSnapshot {
   /** `left`: how many jobs were left out because the view was too large to send. Not there when none was. */
-  office: { name: string; lang: string; left?: number };
+  office: { name: string; lang: string; left?: number;
+    /** The same for open questions. They are on the computer. */
+    leftQuestions?: number };
   people: number;
   needs: Need[]; questions: PhoneQuestion[]; approvals: PhoneApproval[];
   jobs: PhoneJob[]; agents: PhoneAgent[]; controls: PhoneControl[];
@@ -128,6 +143,8 @@ const id = matching(/^[A-Za-z0-9_-]{8,64}$/);
 const name = words(200);
 /** A card's question is whatever an agent wrote; this is far past any real one. */
 const question = words(16_384);
+/** At most what a P-256 signature takes in DER. Its form is checked with the key, so that every wrong one gets the same answer. */
+const signature = matching(/^[A-Za-z0-9_-]{1,96}$/);
 const base64url = (length: number): Reader<string> => matching(new RegExp(`^[A-Za-z0-9_-]{${length}}$`));
 
 const refFromPhone = object<HumanQARef>({
@@ -183,12 +200,12 @@ function withVersionBounds<T extends { v?: number; minV?: number }>(read: Reader
 
 const fromPhone: Reader<FromPhone> = tagged<FromPhone>('t', {
   auth: withVersionBounds(
-    object<Extract<FromPhone, { t: 'auth' }>>({ t: exactly('auth'), v: optional(whole()), minV: optional(whole()), device: id, sig: base64url(86) }),
+    object<Extract<FromPhone, { t: 'auth' }>>({ t: exactly('auth'), v: optional(whole()), minV: optional(whole()), device: id, sig: signature }),
     MIN_PHONE_PROTOCOL
   ),
   command: object<Extract<FromPhone, { t: 'command' }>>({ t: exactly('command'), id, expires: whole(), do: command }),
-  ask: object<Extract<FromPhone, { t: 'ask' }>>({ t: exactly('ask'), ids: list(id, 100) }),
-  alerts: object<Extract<FromPhone, { t: 'alerts' }>>({ t: exactly('alerts'), kinds: alertKinds, subscription: nullable(usable) }),
+  ask: object<Extract<FromPhone, { t: 'ask' }>>({ t: exactly('ask'), ids: list(id, ASK_IDS) }),
+  alerts: object<Extract<FromPhone, { t: 'alerts' }>>({ t: exactly('alerts'), n: whole(), kinds: alertKinds, subscription: nullable(usable) }),
   opened: object<Extract<FromPhone, { t: 'opened' }>>({ t: exactly('opened'), alert: id }),
   front: object<Extract<FromPhone, { t: 'front' }>>({ t: exactly('front'), visible: bool })
 });
@@ -301,7 +318,7 @@ const engineAnswers = nullable(object<Record<EngineFeature, FeatureAnswer>>(
 ));
 const features = object<PhoneSnapshot['features']>({ claude: engineAnswers, codex: engineAnswers });
 
-const office = object<PhoneSnapshot['office']>({ name: str, lang: str, left: optional(whole()) });
+const office = object<PhoneSnapshot['office']>({ name: str, lang: str, left: optional(whole()), leftQuestions: optional(whole()) });
 const needs = list(need);
 const questions = list(phoneQuestion);
 const approvals = list(approval);
@@ -347,6 +364,9 @@ const outcomeDetail = object<OutcomeDetail>({
   handed: optional(bool), by: optional(oneOf<'desktop' | 'phone'>({ desktop: true, phone: true })), at: optional(str),
   problems: optional(list(problem))
 });
+const commandOutcome = { id: str, stage, reason: optional(refusedWhy), detail: optional(outcomeDetail) };
+
+const alertSettings = object<AlertSettings>({ key: str, kinds: list(alertKind), stopped: bool, n: whole() });
 
 type Office<T extends FromOffice['t']> = Extract<FromOffice, { t: T }>;
 const fromOffice: Reader<FromOffice> = tagged<FromOffice>('t', {
@@ -358,13 +378,15 @@ const fromOffice: Reader<FromOffice> = tagged<FromOffice>('t', {
   welcome: withVersionBounds(
     object<Office<'welcome'>>({
       t: exactly('welcome'), v: optional(whole()), time: num, can: list(permission), n: whole(), snapshot,
-      alerts: object<Office<'welcome'>['alerts']>({ key: str, kinds: list(alertKind), stopped: bool })
+      alerts: alertSettings
     }),
     MIN_PHONE_PROTOCOL
   ),
+  alerts: object<Office<'alerts'>>({ t: exactly('alerts'), alerts: alertSettings }),
   update: object<Office<'update'>>({ t: exactly('update'), n: whole(), change }),
   beat: object<Office<'beat'>>({ t: exactly('beat'), time: num }),
-  outcome: object<Office<'outcome'>>({ t: exactly('outcome'), id: str, stage, reason: optional(refusedWhy), detail: optional(outcomeDetail) }),
+  outcome: object<Office<'outcome'>>({ t: exactly('outcome'), ...commandOutcome }),
+  outcomes: object<Office<'outcomes'>>({ t: exactly('outcomes'), outcomes: list(object<CommandOutcome>(commandOutcome)) }),
   open: object<Office<'open'>>({ t: exactly('open'), alert: str, need: optional(str), job: optional(str) }),
   bye: object<Office<'bye'>>({
     t: exactly('bye'), why: oneOf<Office<'bye'>['why']>({ quit: true, sleep: true, off: true, removed: true, replaced: true, version: true })
@@ -384,6 +406,20 @@ export function readFromOffice(v: unknown): FromOffice | null {
   return read === BAD ? null : read;
 }
 
+/** What a phone that was let in needs to come back. */
+export interface Paired {
+  type: 'paired'; channelId: string; phoneTicket: string; expiresAt: number; renewalToken: string; deviceId: string; deviceName: string;
+}
+/** The ticket has any form: the relay made it, and the phone asks for another if it is no good. Without the rest the pairing would be useless. */
+const paired = object<Paired>({
+  type: exactly('paired'), channelId: matching(CHANNEL_ID_RE), phoneTicket: str, expiresAt: num, renewalToken: matching(TICKET_RE),
+  deviceId: id, deviceName: name
+});
+export function readPaired(v: unknown): Paired | null {
+  const read = paired(v);
+  return read === BAD ? null : read;
+}
+
 /** Negotiate the highest mutually supported inner protocol version, rejecting downgrades and malformed ranges. */
 export function negotiatePhoneVersion(
   offered: { v: number; minV?: number },
@@ -398,6 +434,13 @@ export function negotiatePhoneVersion(
   return low <= high ? high : null;
 }
 
+/** Which of two ends is too old for the other. Null when they have a version in common, or a range makes no sense. */
+export function olderEnd(theirs: ProtocolRange, ours: ProtocolRange): 'theirs' | 'ours' | null {
+  if (theirs.min > theirs.max) return null;
+  if (theirs.max < ours.min) return 'theirs';
+  return theirs.min > ours.max ? 'ours' : null;
+}
+
 /** Verify that `welcome.v` (when present) matches the negotiated protocol version and is not downgraded. */
 export function verifyNegotiatedWelcome(
   welcome: Extract<FromOffice, { t: 'welcome' }>,
@@ -409,7 +452,7 @@ export function verifyNegotiatedWelcome(
   return welcome.v >= supported.min && welcome.v <= supported.max && welcome.v === expectedVersion;
 }
 
-/** What a phone signs to show it holds its key. Text, so that nothing here has to hash. */
-export function signedText(o: { office: string; run: string; nonce: string; device: string; origin: string }): string {
-  return ['office-species-phone-1', o.office, o.run, o.nonce, o.device, o.origin].join('\n');
+/** What a phone's identity key signs at every connection, in the 'identity' statement (`phoneKeys.ts`). */
+export function signedText(o: { office: string; run: string; nonce: string; device: string }): string {
+  return ['office-species-phone-2', o.office, o.run, o.nonce, o.device].join('\n');
 }

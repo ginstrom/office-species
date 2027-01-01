@@ -106,7 +106,7 @@ test('relay-10: PhoneSection exposes separate Approvals switch requiring Instruc
       };
       const state = {
         floor: false, on: true, registered: true, sealing: 'ready', relayStatus: 'connected',
-        always: false, remoteApprovals: true, phones: [phoneRow], waiting: null, pairing: null, ...extra
+        always: false, remoteInstructions: true, remoteApprovals: true, phones: [phoneRow], waiting: null, pairing: null, ...extra
       };
       let stateCall = 0;
       const ReactStub = {
@@ -196,12 +196,11 @@ test('relay-10: PhoneSection exposes separate Approvals switch requiring Instruc
     assert.doesNotMatch(offHtml, /data-phone-approve-switch/, lang);
     assert.doesNotMatch(offHtml, new RegExp(dict.settings.phone.permission.approve), lang);
 
-    // A test alert is offered while alerts work; once they have stopped, the row says so
-    assert.match(commandHtml, /data-phone-test-state="none"/, lang);
-    assert.doesNotMatch(commandHtml, new RegExp(dict.settings.phone.row.alertsStopped), lang);
-    const stoppedHtml = renderWith(['command'], { stopped: true });
-    assert.doesNotMatch(stoppedHtml, /data-phone-test/, lang);
-    assert.match(stoppedHtml, new RegExp(dict.settings.phone.row.alertsStopped), lang);
+    // Alerts come in phase 3: a subscription on file is neither offered a test nor said to have stopped
+    for (const html of [commandHtml, renderWith(['command'], { stopped: true })]) {
+      assert.doesNotMatch(html, /data-phone-test/, lang);
+      assert.doesNotMatch(html, new RegExp(dict.settings.phone.row.alertsStopped), lang);
+    }
 
     // Floor process hides both switches
     const floorHtml = renderWith(['command', 'approve'], { floor: true });
@@ -218,6 +217,85 @@ test('relay-10: PhoneSection exposes separate Approvals switch requiring Instruc
 });
 
 const glance = (over = {}) => ({ floor: false, on: true, problem: false, phones: 0, connected: 0, ...over });
+
+/** The settings as drawn for one state. `cells` replaces what other `useState` calls hold: 4 is "a code was shown". */
+function drawSettings(lang, extra = {}, cells = {}) {
+  const dict = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/locales', lang, 'app.json'), 'utf8'));
+  const t = (key, vars = {}) => String(key.split('.').reduce((acc, part) => acc?.[part], dict) ?? key)
+    .replace(/\{\{(\w+)\}\}/g, (_, k) => String(vars[k] ?? ''));
+  const state = {
+    floor: false, on: true, registered: true, sealing: 'ready', relayStatus: 'connected',
+    always: false, phones: [], waiting: null, pairing: null, test: null, ...extra
+  };
+  let call = 0;
+  const { PhoneSection } = loadTs('src/renderer/src/components/settings/PhoneSection.tsx', {
+    react: {
+      ...React,
+      useState(init) {
+        const at = call++;
+        return [at === 0 ? state : at in cells ? cells[at] : typeof init === 'function' ? init() : init, () => {}];
+      },
+      useEffect() {},
+      useRef: (v) => ({ current: v }),
+      useCallback: (fn) => fn
+    },
+    'react-i18next': { useTranslation: () => ({ t, i18n: { language: lang } }) },
+    '../PixelButton': { PixelButton: ({ children, disabled }) => React.createElement('button', { disabled }, children) },
+    './classicChrome': { settingsKit: { sectionHeadFlush: {}, sectionHeadTight: {} } },
+    './classicBits': { classicInput: {} }
+  });
+  const html = renderToStaticMarkup(React.createElement(PhoneSection, { onShowKeepAwake: () => {} }))
+    .replaceAll('&#x27;', "'").replaceAll('&quot;', '"').replaceAll('&amp;', '&');
+  return { html, words: dict.settings.phone, t };
+}
+
+const aPhone = (more) => ({
+  id: more.id ?? 'p1', name: 'Phone', kind: 'android', mode: 'full', can: [], pairedAt: 1, connected: false,
+  alerts: { kinds: ['decision'], stopped: true }, ...more
+});
+
+for (const lang of ['en', 'ja']) {
+  test(`native-11: getting the app is said in words, with no code, before the pairing code (${lang})`, () => {
+    for (const extra of [{ on: false, relayStatus: 'off' }, {}, { pairing: { url: 'x', qr: '<svg/>', until: Date.now() + 60_000 } }]) {
+      const { html, words } = drawSettings(lang, extra);
+      assert.ok(words.app.notOut, lang);
+      assert.ok(html.includes(words.app.title) && html.includes(words.app.notOut), lang);
+      assert.equal(html.split('<img').length - 1, extra.pairing ? 1 : 0, 'the only picture is the pairing code');
+      if (extra.pairing) assert.ok(html.indexOf(words.app.notOut) < html.indexOf(words.pair.scan) && html.indexOf(words.pair.scan) < html.indexOf('<img'));
+    }
+  });
+
+  test(`native-11: each phone says what it can do, and nothing of phase 3 or later is offered (${lang})`, () => {
+    const phones = [
+      aPhone({ id: 'a', mode: 'full', kind: 'ios', can: ['command', 'approve'] }),
+      aPhone({ id: 'b', mode: 'limited' }),
+      aPhone({ id: 'c', mode: 'view-only' })
+    ];
+    const { html, words } = drawSettings(lang, { phones, approvalsAtDesk: true });
+    for (const mode of [words.mode.full, words.mode.limited, words.mode.viewOnly, words.mode.lookOnly]) assert.ok(mode && html.includes(mode), `${lang} ${mode}`);
+    assert.equal(html.split(words.mode.reported).length - 1, 1, 'said of the iPhone only');
+    assert.doesNotMatch(html, /data-phone-command-switch|data-phone-approve-switch|data-phone-test|data-phone-always|data-phone-at-desk/, lang);
+    for (const gone of [words.permission.command, words.permission.approve, words.test.send, words.row.alertsStopped]) assert.ok(!html.includes(gone), `${lang} ${gone}`);
+  });
+
+  test(`native-11: a phone with an old app is to be updated (${lang})`, () => {
+    const { html, words } = drawSettings(lang, { oldApp: true });
+    assert.ok(words.oldApp && html.includes(words.oldApp), lang);
+    assert.doesNotMatch(drawSettings(lang).html, /data-phone-old-app/);
+  });
+
+  test(`native-11: a used-up code has words of its own, offers a new one, and names what was removed (${lang})`, () => {
+    const used = drawSettings(lang, { pairingFailed: { replaced: [], codeUsed: true } }, { 4: true });
+    const { codeUsed, alone } = used.words.pairingFailed;
+    assert.ok(codeUsed && used.html.includes(codeUsed), lang);
+    assert.ok(!used.html.includes(alone), lang);
+    assert.ok(!used.html.includes(used.words.pair.expired), 'the code did not run out');
+    assert.ok(used.html.includes(`<button>${used.words.pair.refresh}</button>`), lang);
+    const both = drawSettings(lang, { pairingFailed: { replaced: ['Old Phone'], codeUsed: true } });
+    assert.ok(both.html.includes(codeUsed) && both.html.includes(both.t('settings.phone.pairingFailed.replacedToo', { names: 'Old Phone' })), lang);
+    assert.ok(drawSettings(lang, {}, { 4: true }).html.includes(used.words.pair.expired), 'a code that ran out still says so');
+  });
+}
 
 test('the phone button says how things are, a problem first', () => {
   assert.deepEqual(buttonOf(glance()), { mark: 'none', label: 'phoneButton.connect' });

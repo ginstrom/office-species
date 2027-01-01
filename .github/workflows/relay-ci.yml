@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'relay/**'
+      - 'src/shared/phone/channel.ts'
       - 'src/shared/phone/relayProtocol.ts'
       - 'src/shared/phone/noise.ts'
       - 'src/shared/phone/limits.ts'
@@ -12,6 +13,7 @@ on:
     branches: [main]
     paths:
       - 'relay/**'
+      - 'src/shared/phone/channel.ts'
       - 'src/shared/phone/relayProtocol.ts'
       - 'src/shared/phone/noise.ts'
       - 'src/shared/phone/limits.ts'

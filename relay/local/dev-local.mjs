@@ -153,7 +153,6 @@ export async function startLocalDev(options = {}) {
   const relay = await startStandinRelay({
     host,
     port: requestedRelayPort,
-    allowedPwaOrigin: pwaOrigin,
     onLog: quiet ? null : (line) => console.log(`[standin] ${line}`)
   });
 

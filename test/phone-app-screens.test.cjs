@@ -153,6 +153,32 @@ const renderLang = (lang, view, hash = '') => {
   return renderToStaticMarkup(React.createElement(App, { connection: { view: () => state, subscribe: () => () => {} } }));
 };
 
+test('the page says which end is too old, in both EN and JA, and only while it isn\'t connected', () => {
+  const both = {
+    en: { app: /role="alert">This page is an old version\. Close it and open it again\.</, computer: /role="alert">Update the app on your computer</ },
+    ja: { app: /role="alert">このページは古いバージョンです。一度閉じて、開き直してください。</, computer: /role="alert">パソコンのアプリを更新してください</ }
+  };
+  const asleep = { en: /Check that it&#x27;s awake/, ja: /スリープしておらず/ };
+  for (const lang of ['en', 'ja']) {
+    for (const update of ['app', 'computer']) {
+      const text = both[lang][update];
+      const other = both[lang][update === 'app' ? 'computer' : 'app'];
+      for (const view of [
+        { link: 'desktop-unavailable' }, { link: 'connecting' },
+        { link: 'idle', device: null, snapshot: null, pairing: { step: 'failed', why: 'code' } }
+      ]) {
+        const html = renderLang(lang, { ...view, update });
+        assert.match(html, text);
+        assert.doesNotMatch(html, other);
+        assert.doesNotMatch(html, asleep[lang]);
+      }
+      // The office seen before stays in view, as old.
+      assert.match(renderLang(lang, { link: 'desktop-unavailable', update }), /class="old"/);
+    }
+    assert.match(renderLang(lang, { link: 'desktop-unavailable', update: null }), asleep[lang]);
+  }
+});
+
 test('relay and offline error states render in both EN and JA, and stale views keep actions disabled', () => {
   for (const [lang, expectedDesktop, expectedRelay, expectedRemoved] of [
     ['en', /Can&#x27;t reach your computer\. Check that it&#x27;s awake and Office Species is open\./, /relay service is temporarily unavailable/i, /This phone has been removed/],
@@ -203,7 +229,7 @@ test('a job the phone was not sent may still be on the computer, and the jobs li
 
 // ── What a phone with permission can press ───────────────────────────────────
 
-const { PhoneCommands } = loadTs('src/phone/commands.ts');
+const { PhoneCommands } = loadTs('src/shared/phoneClient/commands.ts');
 const ref = { q: 'Which one?', askedAt: 'then', labels: ['A', 'B'] };
 const office = {
   ...snapshot,
@@ -356,11 +382,7 @@ test('nothing sends on Enter, so the Enter that picks a kanji never does', () =>
 
 // ── What the app decides ─────────────────────────────────────────────────────
 
-const model = loadTs('src/phone/model.ts');
-
-test('a code is used wherever a browser can pair, including iOS Safari before Add to Home Screen', () => {
-  assert.deepEqual(['ready', 'optional', 'needs-install', 'unsupported'].map((state) => model.mayPair({ state, steps: [] })), [true, true, true, false]);
-});
+const model = loadTs('src/shared/phoneClient/model.ts');
 
 test('the badge follows the office, and goes with it', () => {
   assert.equal(model.badgeFor({ ready: true, device: 'd', link: 'connected', snapshot: { people: 3 } }), 3);
@@ -379,18 +401,23 @@ test('a need finds its own agent\'s question', () => {
 // ── Storage ──────────────────────────────────────────────────────────────────
 
 const fakeIndexedDB = require('./fake-indexeddb.cjs');
+const { pairingKeys, softwareKeys } = require('./phone-keys.cjs');
 
-const samplePairing = (deviceId = 'd1') => ({
-  schemaVersion: 2,
+/** Another computer may give the same device ID, so here they all do. */
+const samplePairing = (pairingId = 'd1') => ({
+  schemaVersion: 3,
+  ...pairingKeys(softwareKeys(), pairingId).saved,
+  protocolVersion: 2,
+  relayOrigin: 'https://relay.example.test',
+  name: 'Office',
   routeId: 'route_12345678',
   desktopPublicKey: 'A'.repeat(43),
-  deviceId,
-  channelId: `ch-${deviceId}`,
+  deviceId: 'device-1',
+  channelId: `ch-${pairingId}`,
   devicePublicKey: 'B'.repeat(43),
   deviceSecretKey: 'C'.repeat(43),
   renewalToken: 'renew-token-123',
-  pairedAt: 1000,
-  pwaOrigin: 'https://phone.officespecies.com'
+  pairedAt: 1000
 });
 
 test('a database the browser closed is opened again and uses v2 schema', async (t) => {
@@ -433,7 +460,7 @@ test('a spent admission ticket is cleared from its own pairing only, and nothing
   assert.deepEqual((await storage.load()).open, [{ id: 'mine' }]);
 });
 
-test('open commands and sanitized view are kept with their own device only', async (t) => {
+test('open commands and sanitized view are kept with their own pairing only', async (t) => {
   const indexed = fakeIndexedDB();
   globalThis.indexedDB = indexed;
   t.after(() => { delete globalThis.indexedDB; });
@@ -454,7 +481,7 @@ test('open commands and sanitized view are kept with their own device only', asy
   // Replacing pairing clears previous view and open commands.
   await storage.save(samplePairing('d2'));
   const replaced = await storage.load();
-  assert.equal(replaced.pairing.deviceId, 'd2');
+  assert.equal(replaced.pairing.pairingId, 'd2');
   assert.equal(replaced.view, undefined);
   assert.equal(replaced.open, undefined);
 });
@@ -590,7 +617,7 @@ test('Pages _headers enforces strict CSP, Referrer-Policy, wasm-unsafe-eval, and
 
 // ── Somebody waits: said wherever the person is ──────────────────────────────
 
-const { jobHeld } = loadTs('src/phone/model.ts');
+const { jobHeld } = loadTs('src/shared/phoneClient/model.ts');
 const bear = { id: 'god', name: 'Bear', character: 'bear', title: '', engine: 'claude', state: 'waiting', bear: true, start: 's0' };
 const newJob = (id, more = {}) => ({ id, title: id, state: 'open', stage: 'asked', openedAt: '2026-12-28T00:00:00Z', pieces: [], events: [], ...more });
 const held = { id: 'held-1', agent: 'god', engine: 'claude', tool: 'Bash', at: 0, until: 540_000 };
@@ -753,7 +780,7 @@ test('a phone that may only look is told to answer at the computer', () => {
 });
 
 test('an alert for a reply opens its job', () => {
-  assert.equal(loadTs('src/phone/model.ts').openTarget({ need: 'need-9', job: 'job-1' }, replying), '#/job/job-1');
+  assert.equal(loadTs('src/shared/phoneClient/model.ts').openTarget({ need: 'need-9', job: 'job-1' }, replying), '#/job/job-1');
 });
 
 test('a request the bear has not taken says so on its job and on Home', () => {

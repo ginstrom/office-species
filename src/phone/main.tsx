@@ -1,40 +1,21 @@
-/** Starts the hosted phone PWA: strips any QR fragment first, then starts connection, UI, and static SW. */
+/**
+ * Starts the old phone web page: its connection, UI, and static SW. THIS PAGE CAN NO LONGER PAIR. A computer takes only
+ * phones with hardware keys, which a page hasn't got, so it reads no code and opens no link. It stays as the model for
+ * the native app's screens until native-18 deletes it.
+ */
 import { createRoot } from 'react-dom/client';
 import { PhoneAlerts } from './alerts';
 import { App } from './App';
-import { PhoneCommands } from './commands';
-import {
-  captureAndStripInvitation,
-  deriveRelayOrigin,
-  PhoneConnection,
-  type SocketLike
-} from './connection';
+import { PhoneCommands } from '../shared/phoneClient/commands';
+import { PhoneConnection, type SocketLike } from '../shared/phoneClient/connection';
 import { speak, startI18n } from './i18n';
 import { platform } from './platform';
 import { dropSubscription } from './platform/browser';
-import { badgeFor, mayPair } from './model';
+import { badgeFor } from '../shared/phoneClient/model';
 import { createStorage } from './storage';
 import './phone.css';
 
-declare const __RELAY_ORIGIN__: string | undefined;
-
-const RELOADED = 'phone-reloaded';
-
-const isLocalhost =
-  location.protocol === 'http:' &&
-  (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
-
-// Strip any QR invitation fragment from browser history BEFORE any network request (`X1`, `C-LOGGING`).
-const captured = captureAndStripInvitation(
-  location.href,
-  (cleanPath) => history.replaceState(null, '', cleanPath),
-  { allowInsecureLocalhost: isLocalhost }
-);
-
-const relayOrigin = deriveRelayOrigin(
-  location.origin,
-  typeof __RELAY_ORIGIN__ === 'string' ? __RELAY_ORIGIN__ : undefined
-);
+declare const __RELAY_ORIGIN__: string;
 
 const storage = createStorage();
 
@@ -43,28 +24,16 @@ const connection = new PhoneConnection({
   fetch: (input, init) => fetch(input, init),
   clock: { now: Date.now, setTimeout: (cb, ms) => window.setTimeout(cb, ms), clearTimeout: (id) => window.clearTimeout(id as number) },
   storage,
-  origin: location.origin,
-  relayOrigin,
+  // A web page has no hardware keys, so it can't pair or connect.
+  keys: {
+    create: () => Promise.reject(new Error()),
+    signIdentity: () => Promise.reject(new Error()),
+    remove: () => Promise.resolve()
+  },
+  relayOrigin: __RELAY_ORIGIN__ || 'https://relay.officespecies.com',
   kind: platform.kind,
   defaultLang: navigator.language,
-  allowInsecureLocalhost: isLocalhost,
-  isOnline: () => navigator.onLine,
-  reload: {
-    once() {
-      // Without a place to note it, reloading could go on for ever.
-      try {
-        if (sessionStorage.getItem(RELOADED)) return false;
-        sessionStorage.setItem(RELOADED, '1');
-      } catch {
-        return false;
-      }
-      location.reload();
-      return true;
-    },
-    done() {
-      try { sessionStorage.removeItem(RELOADED); } catch { /* nothing was noted */ }
-    }
-  }
+  isOnline: () => navigator.onLine
 });
 
 const commands = new PhoneCommands({
@@ -108,27 +77,14 @@ async function start(): Promise<void> {
   const prefs = await storage.loadPrefs().catch(() => ({} as { alertsOptIn?: boolean }));
   alertsOptInPref = prefs.alertsOptIn;
   alerts.syncOfferPref(prefs.alertsOptIn);
-  const canPair = mayPair(platform.install());
   // Before it connects, so that the first thing the office hears is right.
   connection.front(document.visibilityState === 'visible');
-  await connection.start({
-    invitation: canPair ? captured.invitation : null,
-    invitationError: canPair ? captured.error : null
-  });
+  await connection.start();
   await speak(connection.view().lang);
   createRoot(document.getElementById('root')!).render(<App connection={connection} commands={commands} alerts={alerts} />);
   platform.onFront((visible) => { connection.front(visible); alerts.front(visible); });
   window.addEventListener('online', () => connection.online());
   window.addEventListener('offline', () => connection.offline());
-  window.addEventListener('hashchange', () => {
-    const next = captureAndStripInvitation(
-      location.href,
-      (cleanPath) => history.replaceState(null, '', cleanPath),
-      { allowInsecureLocalhost: isLocalhost }
-    );
-    if (!next.hadFragment || !mayPair(platform.install())) return;
-    connection.stageInvitation(next.invitation, next.error);
-  });
   connection.subscribe(() => {
     const count = badgeFor(connection.view());
     if (count !== null) platform.setBadge(count);

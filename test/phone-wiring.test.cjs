@@ -13,13 +13,17 @@ const net = require('node:net');
 const { setTimeout: wait } = require('node:timers/promises');
 const { WebSocket } = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { scan } = require('./phone-pairing.cjs');
 const { pairPhone } = require('./phone-pairing.cjs');
+const { keySet, softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const HARDWARE = softwareKeys();
 
 const { createPhone } = loadTs('src/main/phone/index.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
 const { createSealedStore } = loadTs('src/main/sealedStore.ts');
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
-const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
+const { PhoneConnection } = loadTs('src/shared/phoneClient/connection.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
 
 const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
@@ -80,19 +84,19 @@ function memoryStorage() {
       };
     },
     async save(next) { pairing = structuredClone(next); view = null; open = null; },
-    async keep(deviceId, nextView) {
-      if (pairing?.deviceId === deviceId) view = structuredClone(nextView);
+    async keep(pairingId, nextView) {
+      if (pairing?.pairingId === pairingId) view = structuredClone(nextView);
     },
-    async spendTicket(deviceId) {
-      if (pairing?.deviceId !== deviceId) return;
+    async spendTicket(pairingId) {
+      if (pairing?.pairingId !== pairingId) return;
       delete pairing.channelTicket;
       delete pairing.channelTicketExpiresAt;
     },
-    async keepOpen(deviceId, nextOpen) {
-      if (pairing?.deviceId === deviceId) open = structuredClone(nextOpen);
+    async keepOpen(pairingId, nextOpen) {
+      if (pairing?.pairingId === pairingId) open = structuredClone(nextOpen);
     },
-    async forget(deviceId) {
-      if (deviceId !== undefined && pairing && pairing.deviceId !== deviceId) return false;
+    async forget(pairingId) {
+      if (pairingId !== undefined && pairing && pairing.pairingId !== pairingId) return false;
       pairing = null; view = null; open = null;
       return true;
     },
@@ -101,7 +105,7 @@ function memoryStorage() {
   };
 }
 
-function createPhoneHarness(t, relayOrigin, { origin = PWA_ORIGIN, defaultLang = 'en' } = {}) {
+function createPhoneHarness(t, relayOrigin, { origin = PWA_ORIGIN, defaultLang = 'en', forge = (bytes) => bytes, keys = HARDWARE } = {}) {
   const sockets = [];
   const trackedFetch = async (url, init = {}) => {
     const headers = new Headers(init.headers ?? {});
@@ -115,7 +119,7 @@ function createPhoneHarness(t, relayOrigin, { origin = PWA_ORIGIN, defaultLang =
       get protocol() { return ws.protocol; },
       send(data) {
         if (ws.readyState === WebSocket.OPEN) {
-          ws.send(data, { binary: typeof data !== 'string' });
+          ws.send(typeof data === 'string' ? data : forge(data), { binary: typeof data !== 'string' });
         }
       },
       close(code, reason) {
@@ -140,6 +144,7 @@ function createPhoneHarness(t, relayOrigin, { origin = PWA_ORIGIN, defaultLang =
     return link;
   };
   const conn = new PhoneConnection({
+    keys,
     socket,
     fetch: trackedFetch,
     clock: {
@@ -153,9 +158,7 @@ function createPhoneHarness(t, relayOrigin, { origin = PWA_ORIGIN, defaultLang =
     kind: 'ios',
     defaultLang,
     random: () => 0.5,
-    allowInsecureLocalhost: origin.startsWith('http://'),
-    isOnline: () => true,
-    reload: { once: () => false, done: () => {} }
+    isOnline: () => true
   });
   t.after(() => {
     conn.stop();
@@ -164,11 +167,13 @@ function createPhoneHarness(t, relayOrigin, { origin = PWA_ORIGIN, defaultLang =
   return {
     conn,
     view: () => conn.view(),
-    async pairFromUrl(url) {
-      const cap = captureAndStripInvitation(url, () => {}, { allowInsecureLocalhost: true });
-      assert.equal(cap.error, null, `unexpected QR parse error: ${cap.error}`);
-      await conn.start({ invitation: cap.invitation, invitationError: null });
+    /** Goes no further than asking: a refusal can come before anybody sees the digits. */
+    async ask(url) {
+      await conn.start({ invitation: scan(url) });
       conn.confirmConnect();
+    },
+    async pairFromUrl(url) {
+      await this.ask(url);
       const checkView = await until('phone check code', () => {
         const v = conn.view();
         return v.pairing?.step === 'check' ? v : null;
@@ -194,7 +199,6 @@ function setup(t, over = {}) {
     lang: () => 'ja',
     text: (k) => k,
     relayOrigin: over.relayOrigin,
-    pwaOrigin: over.pwaOrigin ?? PWA_ORIGIN,
     view: {
       office: () => ({ name: 'Office', lang: 'ja' }),
       jobs: () => [], cards: () => [], registry: () => ({ agents: {}, godId: null }),
@@ -213,6 +217,7 @@ function setup(t, over = {}) {
     windows: () => env.windows,
     visible: (w) => w.visible !== false,
     floor: false,
+    remoteInstructions: true,
     pingIntervalMs: 0,
     now: () => env.time,
     log: (line) => env.lines.push(line),
@@ -231,7 +236,7 @@ function setup(t, over = {}) {
     return fn({ sender: window }, arg);
   };
   env.state = (window) => env.call('phone:state', undefined, window);
-  env.store = () => createDeviceStore({ dir, cipher: env.host.cipher, log: () => {} });
+  env.store = () => createDeviceStore({ dir, cipher: env.host.cipher, log: () => {}, remoteInstructions: true });
   return env;
 }
 
@@ -244,6 +249,20 @@ async function enabledEnv(t, over = {}) {
   await until('relay connected', async () => (await env.state()).relayStatus === 'connected');
   return { env, relay };
 }
+
+test('native-10: Settings hears that a phone with an old app tried to connect', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const { state } = await env.call('phone:newCode');
+  assert.equal(state.oldApp, undefined);
+  // "OS", then the version it speaks and the lowest and highest it can.
+  const old = createPhoneHarness(t, relay.relayOrigin, { forge: (bytes) => Uint8Array.from([0x4f, 0x53, 1, 1, 1, ...bytes.slice(5)]) });
+  await old.conn.start({ invitation: scan(state.pairing.url) });
+  old.conn.confirmConnect();
+  await until('the old app is noticed', async () => (await env.state()).oldApp === true);
+  // An open Settings hears of it with the next tick, and asks for nothing.
+  await env.phone.tick();
+  assert.equal(env.window.sent.at(-1)[1].oldApp, true);
+});
 
 test('off by default: no folder, nothing asks the keychain, relayStatus is off', async (t) => {
   let asked = 0;
@@ -290,7 +309,6 @@ test('enable registers, persists sealed config and office.json, and connects out
   assert.equal(saved.on, true);
   assert.ok(saved.officeId);
   assert.equal(env.phone.store().keys().relay.relayOrigin, relay.relayOrigin);
-  assert.equal(env.phone.store().keys().relay.pwaOrigin, PWA_ORIGIN);
 });
 
 test('turning phone access on opens no port: not to connect, to pair or with a phone connected', async (t) => {
@@ -316,19 +334,14 @@ test('turning phone access on opens no port: not to connect, to pair or with a p
 test('the environment never says which relay or phone app is used: only the host does', async (t) => {
   const relay = await startRelay(t, { allowedPwaOrigin: 'http://127.0.0.1:8788' });
   const prevRelay = process.env.OFFICE_SPECIES_RELAY_ORIGIN;
-  const prevPwa = process.env.OFFICE_SPECIES_PWA_ORIGIN;
   process.env.OFFICE_SPECIES_RELAY_ORIGIN = relay.relayOrigin;
-  process.env.OFFICE_SPECIES_PWA_ORIGIN = 'http://127.0.0.1:8788';
   t.after(() => {
     if (prevRelay === undefined) delete process.env.OFFICE_SPECIES_RELAY_ORIGIN;
     else process.env.OFFICE_SPECIES_RELAY_ORIGIN = prevRelay;
-    if (prevPwa === undefined) delete process.env.OFFICE_SPECIES_PWA_ORIGIN;
-    else process.env.OFFICE_SPECIES_PWA_ORIGIN = prevPwa;
   });
 
   const without = setup(t);
   delete without.host.relayOrigin;
-  delete without.host.pwaOrigin;
   await without.make().start();
   assert.notEqual((await without.call('phone:enable')).error, undefined);
   assert.equal(without.phone.store().keys().relay, undefined);
@@ -338,7 +351,6 @@ test('the environment never says which relay or phone app is used: only the host
   await env.make().start();
   assert.equal((await env.call('phone:enable')).error, undefined);
   assert.equal(env.phone.store().keys().relay.relayOrigin, own.relayOrigin);
-  assert.equal(env.phone.store().keys().relay.pwaOrigin, PWA_ORIGIN);
 });
 
 test('a relay that limits new registrations leaves phone access off and writes nothing', async (t) => {
@@ -404,7 +416,7 @@ test('restart reconnects automatically, and unreachable relay leaves desktop sta
 
 /** Phone access on with a phone paired, as a development run leaves it, and then the packaged app on the same files:
  *  its relay is `relay`, and `net` has every address asked and every token sent since. */
-async function packagedAfter(t, { off = false, same = {}, owed = false } = {}) {
+async function packagedAfter(t, { off = false, owed = false } = {}) {
   const net = { asked: [], sockets: [], tokens: [], answer: null };
   const { env, relay: first } = await enabledEnv(t, {
     fetch: (url, init) => {
@@ -427,7 +439,7 @@ async function packagedAfter(t, { off = false, same = {}, owed = false } = {}) {
   const { routeId, desktopToken } = env.phone.store().keys().relay;
   await env.phone.stop('quit');
   const relay = await startRelay(t, { allowedPwaOrigin: BUILT_IN });
-  Object.assign(env.host, { builtIn: true, relayOrigin: relay.relayOrigin, pwaOrigin: BUILT_IN }, same.relay ? { relayOrigin: first.relayOrigin } : {}, same.pwa ? { pwaOrigin: PWA_ORIGIN } : {});
+  Object.assign(env.host, { builtIn: true, relayOrigin: relay.relayOrigin });
   net.on = true;
   return { env, net, first, relay, old: { routeId, desktopToken } };
 }
@@ -443,10 +455,10 @@ test('a packaged app that finds phone access on at other addresses drops that an
   assert.deepEqual([...new Set(net.sockets)], [new URL(relay.relayOrigin).host]);
   assert.ok(!net.tokens.some((token) => token?.includes(old.desktopToken)), 'the old token is sent nowhere');
   const { state } = await env.call('phone:newCode');
-  assert.equal(new URL(state.pairing.url).origin, BUILT_IN);
+  assert.equal(scan(state.pairing.url).routeId, env.store().keys().relay.routeId);
 
   const kept = env.store();
-  assert.deepEqual([kept.list(), kept.keys().relay.relayOrigin, kept.keys().relay.pwaOrigin], [[], relay.relayOrigin, BUILT_IN]);
+  assert.deepEqual([kept.list(), kept.keys().relay.relayOrigin], [[], relay.relayOrigin]);
   assert.notEqual(kept.keys().relay.routeId, old.routeId);
   // The next start keeps that registration.
   await env.phone.stop('quit');
@@ -455,15 +467,13 @@ test('a packaged app that finds phone access on at other addresses drops that an
   assert.equal(env.store().keys().relay.routeId, kept.keys().relay.routeId);
 });
 
-test('one other address is enough: the relay\'s or the phone app\'s', async (t) => {
-  for (const same of [{ relay: true }, { pwa: true }]) {
-    const { env, old } = await packagedAfter(t, { off: true, same });
-    await env.make().start();
-    const state = await env.state();
-    assert.deepEqual([state.registered, state.phones, state.error], [false, [], 'not-registered'], JSON.stringify(same));
-    await env.phone.stop('quit');
-    assert.notEqual(env.store().keys().relay?.routeId, old.routeId);
-  }
+test('a registration at another relay goes with its phones while phone access is off too', async (t) => {
+  const { env, old } = await packagedAfter(t, { off: true });
+  await env.make().start();
+  const state = await env.state();
+  assert.deepEqual([state.registered, state.phones, state.error], [false, [], 'not-registered']);
+  await env.phone.stop('quit');
+  assert.notEqual(env.store().keys().relay?.routeId, old.routeId);
 });
 
 test('a packaged app that finds phone access off at other addresses says that it is not set up, and registers when it is turned on', async (t) => {
@@ -659,7 +669,7 @@ test('2-minute QR pairing goes only to requesting window, never logs secrets, an
   const { state } = await env.call('phone:newCode');
   assert.ok(state.pairing);
   assert.match(state.pairing.qr, /^<svg/);
-  assert.ok(state.pairing.url.startsWith(`${PWA_ORIGIN}/#`));
+  const secret = Buffer.from(scan(state.pairing.url).pairingSecret).toString('base64url');
   assert.equal(state.pairing.until, env.time + PHONE_LIMITS.codeMs);
   assert.equal((await env.state(other)).pairing, null);
 
@@ -668,9 +678,8 @@ test('2-minute QR pairing goes only to requesting window, never logs secrets, an
   assert.ok((await env.state()).pairing);
 
   // C-LOGGING: no invitation URL or pairing secret in logs or other window
-  const secretFrag = new URL(state.pairing.url).hash;
-  assert.ok(!JSON.stringify(other.sent).includes(secretFrag));
-  assert.ok(!env.lines.join('\n').includes(secretFrag));
+  assert.ok(!JSON.stringify(other.sent).includes(secret));
+  assert.ok(!env.lines.join('\n').includes(secret));
 
   // Cancel explicitly
   const cancelled = await env.call('phone:cancelCode');
@@ -779,6 +788,80 @@ test('a pairing that failed is told to the windows with the phone it replaced, u
   assert.equal(paired.state.pairingFailed, undefined);
 });
 
+test('a code that a phone used up without pairing goes off the screen, and the windows are told, until the next code', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const qr = await env.call('phone:newCode');
+  // The chip signs something else than it was given.
+  const phone = createPhoneHarness(t, relay.relayOrigin, {
+    keys: { ...HARDWARE, signIdentity: (id) => HARDWARE.signIdentity(id, new Uint8Array([1])) }
+  });
+  await phone.ask(qr.state.pairing.url);
+  const told = await until('the windows are told', () => env.window.sent.map(([, s]) => s ?? {}).find((s) => s.pairingFailed));
+  assert.deepEqual([told.pairing, told.waiting, told.pairingFailed], [null, null, { replaced: [], codeUsed: true }]);
+  const again = await env.call('phone:newCode');
+  assert.ok(again.state.pairing.url);
+  assert.equal(again.state.pairingFailed, undefined);
+});
+
+/** A phone that takes the code and then never sends its keys. */
+function silentPhone(t, relayOrigin) {
+  const phone = { signing: false };
+  phone.harness = createPhoneHarness(t, relayOrigin, {
+    keys: { ...HARDWARE, signIdentity: () => { phone.signing = true; return new Promise(() => {}); } }
+  });
+  return phone;
+}
+
+test('a code used just before its time was up, and whose keys never came, is said to have been used', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const { state } = await env.call('phone:newCode');
+  const phone = silentPhone(t, relay.relayOrigin);
+  await phone.harness.ask(state.pairing.url);
+  await until('the phone has the answer', () => phone.signing);
+  env.time += PHONE_LIMITS.codeMs + 1;
+  await env.phone.tick();
+  const after = await env.state();
+  assert.deepEqual([after.pairing, after.waiting, after.pairingFailed], [null, null, { replaced: [], codeUsed: true }]);
+});
+
+/** Uses the code up: the chip signs something else than it was given. Ends once the windows have been told. */
+async function useUp(t, env, relayOrigin, url) {
+  const phone = createPhoneHarness(t, relayOrigin, {
+    keys: { ...HARDWARE, signIdentity: (id) => HARDWARE.signIdentity(id, new Uint8Array([1])) }
+  });
+  env.window.sent.length = 0;
+  await phone.ask(url);
+  await until('the windows are told', () => env.window.sent.some(([, s]) => s?.pairingFailed?.codeUsed));
+}
+
+test('a new code that is used up while its picture is being drawn isn\'t shown', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const QRCode = require('qrcode');
+  const draw = QRCode.toString.bind(QRCode);
+  t.mock.method(QRCode, 'toString', async (text, options) => {
+    await useUp(t, env, relay.relayOrigin, text);
+    return draw(text, options);
+  });
+  const { state } = await env.call('phone:newCode');
+  assert.deepEqual([state.pairing, state.pairingFailed], [null, { replaced: [], codeUsed: true }]);
+});
+
+test('a new code doesn\'t start with what was said of the one before it', async (t) => {
+  let during = null;
+  const { env, relay } = await enabledEnv(t, {
+    fetch: async (url, init) => {
+      if (during && String(url).endsWith('/v1/tickets') && JSON.parse(init.body).role === 'pair') await during();
+      return fetch(url, init);
+    }
+  });
+  const first = await env.call('phone:newCode');
+  during = async () => { during = null; await useUp(t, env, relay.relayOrigin, first.state.pairing.url); };
+  const { state } = await env.call('phone:newCode');
+  assert.ok(state.pairing.url);
+  assert.notEqual(state.pairing.url, first.state.pairing.url);
+  assert.equal(state.pairingFailed, undefined);
+});
+
 test('quitting while a phone is being let in leaves no phone behind that has no credentials', async (t) => {
   let asked = false;
   const { env, relay } = await enabledEnv(t, {
@@ -879,6 +962,26 @@ test('quitting while the relay is told of a full reset: it is told at the next s
   assert.equal(net.resets[1][1], `Bearer ${old.desktopToken}`);
   await until('nothing is noted', () => !fs.existsSync(marker));
 });
+
+for (const on of [true, false]) {
+  test(`a registration of version 2 found with phone access ${on ? 'on: the relay is told of the reset at that start' : 'off: the relay is told once settings are open'}`, async (t) => {
+    const { env, net, old } = await resettable(t);
+    if (!on) await env.call('phone:disable');
+    await env.phone.stop('quit');
+    const use = { kind: 'phone' };
+    const file = createSealedStore({ secretsFile: path.join(env.dir, 'secrets.json'), keyFile: path.join(env.dir, 'secret-store.key'), cipher: env.host.cipher });
+    const value = JSON.parse(file.get('phone:keys', use));
+    value.keys.relay.version = 2;
+    assert.equal(file.set('phone:keys', use, JSON.stringify(value)).ok, true);
+
+    await env.make().start();
+    if (!on) await env.state();
+    await until('the relay was told', () => net.resets.length === 1 && env.store().pendingResets().length === 0);
+    assert.deepEqual([net.resets[0][0].includes(old.routeId), net.resets[0][1]], [true, `Bearer ${old.desktopToken}`]);
+    const state = await env.state();
+    assert.deepEqual([state.on, state.registered, state.phones], [false, false, []]);
+  });
+}
 
 /** From the next `make` on, a keychain that can refuse, as a person's Deny does, and counts how often it was asked then. */
 function refusable(env) {
@@ -1048,7 +1151,7 @@ async function takeable(t) {
   await until('connected', async () => (await env.state()).relayStatus === 'connected');
   const store = env.phone.store();
   store.newInvitation('A'.repeat(43), 'en');
-  const { request } = store.beginCandidate({ publicKey: randomBytes(32).toString('base64url'), kind: 'ios', verificationCode: '123456' });
+  const { request } = store.beginCandidate({ publicKey: randomBytes(32).toString('base64url'), kind: 'ios', verificationCode: '123456', keys: keySet() });
   const { id } = store.confirm(request, 'Phone');
   assert.equal((await env.call('phone:permit', { id, can: ['command'] })).error, undefined);
   const ticks = async () => { for (let i = 0; i < 5; i++) await env.phone.tick(); };
@@ -1770,6 +1873,103 @@ for (const [step, slow, prepare] of HELD_ENABLES) {
   });
 }
 
+/**
+ * An office with a phone, whose first connection to the relay is `old` and sends nothing more while `net.stuck`.
+ * `net.told`: the routes that the relay was asked to reset.
+ */
+async function slowGoodbyes(t) {
+  const net = { stuck: false, told: [], sockets: [] };
+  const { env, relay } = await holdingEnv(t, {
+    fetch: (url, init) => {
+      if (String(url).includes('/v1/reset')) net.told.push(new URL(url).searchParams.get('route'));
+      return fetch(url, init);
+    },
+    connectSocket: (...args) => {
+      const ws = connectRelaySocket(...args);
+      if (net.sockets.push(ws) === 1) Object.defineProperty(ws, 'bufferedAmount', { get: () => (net.stuck ? 1_000_000 : 0) });
+      return ws;
+    }
+  });
+  net.open = () => net.sockets.filter((ws) => ws.readyState === WebSocket.OPEN).length;
+  await env.call('phone:enable');
+  await env.connected();
+  const phone = await connectedPhone(t, env, relay, 'Old');
+  const { routeId } = env.phone.store().keys().relay;
+  net.stuck = true;
+  return { env, relay, net, phone, routeId, old: net.sockets[0] };
+}
+
+test('a full reset holds at once and is answered while the phones\' goodbyes still leave, and the relay is told after them', async (t) => {
+  const { env, net, phone, routeId, old } = await slowGoodbyes(t);
+  const reset = env.call('phone:reset');
+  await wait(50);
+  const store = env.store();
+  assert.deepEqual([store.list(), store.keys(), env.phone.approvals.on(), env.savedOn()], [[], {}, false, false]);
+  await until('the phone is told', () => phone.view().link === 'removed');
+
+  const { state, error } = await reset;
+  assert.deepEqual([error, state.on, state.reset], [undefined, false, 'untold']);
+  // Opening phone settings tries to tell the relay, and turning off ends connections. Neither may cut them short.
+  await env.state();
+  await env.call('phone:disable');
+  await wait(50);
+  assert.deepEqual([old.readyState, net.told], [WebSocket.OPEN, []]);
+
+  net.stuck = false;
+  await until('the window hears that the relay was told', () => env.window.last().reset === 'done');
+  assert.deepEqual(net.told, [routeId]);
+  assert.notEqual(old.readyState, WebSocket.OPEN);
+});
+
+test('phone access turned on again with a new phone, while the goodbyes of a full reset still leave, stays as it is', async (t) => {
+  const { env, relay, net, routeId, old } = await slowGoodbyes(t);
+  await env.call('phone:reset');
+  assert.equal((await env.call('phone:enable')).error, undefined);
+  await env.connected();
+  const phone = await connectedPhone(t, env, relay, 'New');
+  assert.deepEqual([old.readyState, net.told, net.open()], [WebSocket.OPEN, [], 2]);
+
+  net.stuck = false;
+  await until('the relay was told', () => env.store().pendingResets().length === 0);
+  await wait(50);
+  assert.deepEqual([net.told, net.open(), phone.view().link], [[routeId], 1, 'connected']);
+  const { relayStatus, phones } = await env.state();
+  assert.deepEqual([relayStatus, phones.map((p) => [p.name, p.connected])], ['connected', [['New', true]]]);
+  const kept = env.store();
+  assert.notEqual(kept.keys().relay.routeId, routeId);
+  assert.deepEqual([kept.list().map((p) => p.name), env.savedOn()], [['New'], true]);
+});
+
+for (const next of ['quit', 'sleep']) {
+  test(`${next} while the goodbyes of a full reset still leave ends them at once, and the relay is still told`, async (t) => {
+    const { env, net, phone, routeId, old } = await slowGoodbyes(t);
+    const reset = env.call('phone:reset');
+    await until('the phone is told', () => phone.view().link === 'removed');
+    assert.deepEqual([old.readyState, net.told], [WebSocket.OPEN, []]);
+    if (next === 'quit') await env.phone.stop('quit');
+    else env.phone.suspend();
+    assert.notEqual(old.readyState, WebSocket.OPEN);
+    assert.equal((await reset).error, undefined);
+    if (next === 'quit') {
+      assert.deepEqual([net.told, env.store().pendingResets().length], [[], 1]);
+      await env.make().start();
+    }
+    await until('the relay was told', () => env.store().pendingResets().length === 0);
+    assert.deepEqual(net.told, [routeId]);
+  });
+}
+
+test('forget tells the relay after the phones\' goodbyes, and leaves what it is owed on file until then', async (t) => {
+  const { env, net, phone, routeId } = await slowGoodbyes(t);
+  const forgotten = env.phone.forget();
+  await until('the phone is told', () => phone.view().link === 'removed');
+  await wait(50);
+  assert.deepEqual([net.told, env.store().pendingResets().map((owed) => owed.routeId)], [[], [routeId]]);
+  net.stuck = false;
+  await forgotten;
+  assert.deepEqual([net.told, fs.existsSync(env.dir)], [[routeId], false]);
+});
+
 test('turning off while a new code is made holds at once, and the code is gone without an error', async (t) => {
   const { env, relay } = await holdingEnv(t);
   await env.call('phone:enable');
@@ -1863,4 +2063,29 @@ test('an off that could not be saved while phone access connects is still saved 
   fs.rmSync(tmp, { recursive: true });
   await env.phone.tick();
   await assertOff(env, 'after the next try');
+});
+
+test('the text about an old app goes once a phone is paired', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const { state } = await env.call('phone:newCode');
+  const old = createPhoneHarness(t, relay.relayOrigin, { forge: (bytes) => Uint8Array.from([0x4f, 0x53, 1, 1, 1, ...bytes.slice(5)]) });
+  await old.conn.start({ invitation: scan(state.pairing.url) });
+  old.conn.confirmConnect();
+  await until('old', async () => (await env.state()).oldApp === true);
+  old.conn.stop();
+  const qr = await env.call('phone:newCode');
+  const phone = createPhoneHarness(t, relay.relayOrigin);
+  await phone.pairFromUrl(qr.state.pairing.url);
+  const waiting = await until('waits', async () => (await env.state()).waiting);
+  await env.call('phone:confirm', { request: waiting.request, name: 'New' });
+  await phone.waitConnected();
+  assert.equal((await env.state()).oldApp, undefined);
+});
+
+test('a used code is not spoken of after phone access is turned off', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const first = await env.call('phone:newCode');
+  await useUp(t, env, relay.relayOrigin, first.state.pairing.url);
+  await env.call('phone:disable');
+  assert.equal((await env.state()).pairingFailed, undefined);
 });

@@ -13,9 +13,13 @@ const { spawn } = require('node:child_process');
 const { setTimeout: wait } = require('node:timers/promises');
 const { WebSocket } = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const HARDWARE = softwareKeys();
+const { scan } = require('./phone-pairing.cjs');
 const { createPushService } = require('../tools/phone-fixture/push.cjs');
 
-const { PhoneConnection, captureAndStripInvitation } = loadTs('src/phone/connection.ts');
+const { PhoneConnection } = loadTs('src/shared/phoneClient/connection.ts');
 const { redactSecrets } = loadTs('src/shared/redactSecrets.ts');
 
 const SERVE = path.resolve(__dirname, '..', 'tools/phone-fixture/serve.cjs');
@@ -107,7 +111,7 @@ async function until(what, check, ms = 30_000) {
 /** What the phone keeps, in memory. */
 function memoryStorage() {
   let saved = null;
-  const mine = (id) => saved?.pairing.deviceId === id;
+  const mine = (id) => saved?.pairing.pairingId === id;
   return {
     load: async () => structuredClone(saved),
     save: async (pairing) => { saved = structuredClone({ pairing }); },
@@ -134,6 +138,7 @@ function newPhone(t, f, storage = memoryStorage()) {
   const sockets = [];
   const phone = { storage, sockets, heard: 0, links: [], outcomes: [] };
   phone.connection = new PhoneConnection({
+    keys: HARDWARE,
     socket: (url, protocols) => {
       const ws = new WebSocket(url, protocols, { origin });
       ws.binaryType = 'arraybuffer';
@@ -143,8 +148,7 @@ function newPhone(t, f, storage = memoryStorage()) {
     },
     fetch: (url, init = {}) => fetch(url, { ...init, headers: { ...init.headers, Origin: origin } }),
     clock: { now: Date.now, setTimeout, clearTimeout },
-    storage, origin, relayOrigin: f.ready.relayOrigin, kind: 'ios', defaultLang: 'en', allowInsecureLocalhost: true,
-    reload: { once: () => false, done() {} }
+    storage, relayOrigin: f.ready.relayOrigin, kind: 'ios', defaultLang: 'en'
   });
   phone.connection.subscribe(() => {
     const { link } = phone.view;
@@ -172,13 +176,12 @@ async function connected(phone) {
 
 async function pair(t, f, { pairingUrl = f.ready.pairingUrl, confirm = true } = {}) {
   const phone = newPhone(t, f);
-  const { invitation, error } = captureAndStripInvitation(pairingUrl, () => {}, { allowInsecureLocalhost: true });
-  assert.equal(error, null);
+  const invitation = scan(pairingUrl);
   await phone.connection.start({ invitation });
   phone.connection.confirmConnect();
   if (confirm) {
     const { check } = await until('the digits', () => phone.view.pairing?.step === 'check' && phone.view.pairing);
-    assert.equal((await f.do('state')).waiting.check, check);
+    await until('the same digits in the office', async () => (await f.do('state')).waiting?.check === check);
     await f.do('confirm', { name: 'Test phone' });
   }
   return connected(phone);
@@ -239,7 +242,7 @@ test('one line says where it is, and it serves the app or says it is not built',
   assert.deepEqual(Object.keys(f.ready).sort(), ['appOrigin', 'control', 'pairingUrl', 'relayOrigin', 'stop', 'until']);
   for (const origin of [f.ready.appOrigin, f.ready.relayOrigin]) assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
   assert.match(f.ready.control, /^http:\/\/127\.0\.0\.1:\d+\/$/);
-  assert.ok(f.ready.pairingUrl.startsWith(`${f.ready.appOrigin}/#`));
+  assert.ok(scan(f.ready.pairingUrl));
   assert.ok(f.ready.until > Date.now());
   assert.deepEqual(f.ready.stop, { pid: f.child.pid, signal: 'SIGTERM' });
   const page = await get(`${f.ready.appOrigin}/`);

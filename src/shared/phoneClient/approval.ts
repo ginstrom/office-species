@@ -4,8 +4,8 @@
  *
  * No React, no DOM: the clock, the commands and what is shown are handed in.
  */
-import type { DeskReason, Need } from '../shared/attention';
-import type { PhoneSnapshot } from '../shared/phone/protocol';
+import type { DeskReason, Need } from '../attention';
+import type { PhoneSnapshot } from '../phone/protocol';
 import type { PhoneCommands, SentCommand } from './commands';
 
 /** Never within this of the page appearing or changing. */

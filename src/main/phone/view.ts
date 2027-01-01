@@ -14,7 +14,6 @@ import { jobLink, jobTitle, type Job, type JobEvent } from '../../shared/jobs';
 import { stageOf } from '../../shared/jobShow';
 import type { Change, Permission, PhoneAgent, PhoneApproval, PhoneControl, PhoneJob, PhoneQuestion, PhoneSnapshot } from '../../shared/phone/protocol';
 import { PHONE_LIMITS } from '../../shared/phone/limits';
-import { RELAY_FRAME_HEADER_BYTES } from '../../shared/phone/relayProtocol';
 import { redactSecrets as clean } from '../../shared/redactSecrets';
 import type { Registry, RegistryAgent } from '../hive';
 import type { ControlRegistry } from '../control';
@@ -77,12 +76,10 @@ const BURST_MS = 100;
 /** The least time between two looks at what the engines can do. */
 const PROBE_EVERY_MS = 10 * 60_000;
 
-/** What a frame has besides the message: its header, the longest channel ID and the tag Noise adds. */
-const FRAME_BYTES = RELAY_FRAME_HEADER_BYTES + 64 + 16;
 /** Room for a `welcome` or an `update` around the view: the longest, with a push key in it, is under 400. */
 const MESSAGE_BYTES = 512;
-/** The largest snapshot a phone is sent, as JSON. The relay client drops a frame over the relay's limit. */
-export const VIEW_BYTES = PHONE_LIMITS.relayFrameBytes - FRAME_BYTES - MESSAGE_BYTES;
+/** The largest snapshot a phone is sent, as JSON. The relay client ends the connection rather than send a message over the limit. */
+export const VIEW_BYTES = PHONE_LIMITS.officeMessageBytes - MESSAGE_BYTES;
 /** How much of a long text is kept in a view that's too large. */
 const CUT_CHARS = 40;
 /** How much of a job's history is kept in one: how it began, and how it went lately. */
@@ -156,12 +153,49 @@ function waitsFor({ needs }: PhoneSnapshot): (job: PhoneJob) => boolean {
     || job.pieces.some((p) => p.question || ((p.state === 'working' || p.state === 'blocked') && held(p.owner)))));
 }
 
+/** A need names its question by the card and the ref. */
+const questionKey = ({ taskId, ref }: Pick<PhoneQuestion, 'taskId' | 'ref'>): string => JSON.stringify([taskId, ref.q, ref.askedAt, ref.nth]);
+
+/**
+ * Leaves out open questions, with their needs, until `over` bytes are gone: always the last one of whoever's take the
+ * most room. So an agent that asks without end loses its own, and not the others'. Whoever writes a card fills in the
+ * name, so all names that aren't on the roster count as one.
+ */
+function fewerQuestions(questions: PhoneQuestion[], needs: Need[], roster: ReadonlySet<string>, over: number): { questions: PhoneQuestion[]; needs: Need[] } {
+  const askedBy = (q: PhoneQuestion): string => (q.agent !== undefined && roster.has(q.agent) ? q.agent : '');
+  const bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v)) + 1;
+  const ofNeeds = new Map<string, number>();
+  for (const n of needs) if (n.question) ofNeeds.set(questionKey(n.question), (ofNeeds.get(questionKey(n.question)) ?? 0) + bytes(n));
+  const agents = new Map<string, { total: number; asked: { q: PhoneQuestion; size: number }[] }>();
+  for (const q of questions) {
+    const of = agents.get(askedBy(q)) ?? { total: 0, asked: [] };
+    const size = bytes(q) + (ofNeeds.get(questionKey(q)) ?? 0);
+    of.total += size;
+    of.asked.push({ q, size });
+    agents.set(askedBy(q), of);
+  }
+  const gone = new Set<PhoneQuestion>();
+  for (let left = over; left > 0 && gone.size < questions.length;) {
+    const most = [...agents.values()].reduce((a, b) => (b.total > a.total ? b : a));
+    const { q, size } = most.asked.pop()!;
+    most.total -= size;
+    left -= size;
+    gone.add(q);
+  }
+  const keys = new Set([...gone].map(questionKey));
+  return { questions: questions.filter((q) => !gone.has(q)), needs: needs.filter((n) => !n.question || !keys.has(questionKey(n.question))) };
+}
+
+/** In a view that's too large, how much the open questions and what needs the person may take. The jobs need room too. */
+const QUESTION_BYTES = VIEW_BYTES / 2;
+
 interface Shown { snapshot: PhoneSnapshot; next: Map<string, Change>; text: Map<string, string>; tooLarge: boolean }
 
 /**
- * The view as it's sent. One that's too large for the relay loses, until it fits, the middle of its finished
+ * The view as it's sent. One that's too large for a message loses, until it fits, the middle of its finished
  * jobs' histories, then its oldest finished jobs, then the middle of the open jobs' histories and last of those
- * that wait for the person, then the ends of long texts, then the oldest open jobs that nobody waits for. A job
+ * that wait for the person, then the ends of long texts, then the oldest open jobs that nobody waits for. Before all
+ * that, open questions that take more than half of it: `office.leftQuestions` counts them (`fewerQuestions`). A job
  * left out is only absent: the phone hears `dropJob`, never an ending, and `office.left` counts them. Each job is
  * written once, and once more if it's shortened.
  */
@@ -214,13 +248,27 @@ function toFit(whole: PhoneSnapshot): Shown {
     }
   };
 
+  let { questions, needs } = whole;
+  const tooMany = (): number => bytesOf('questions') + bytesOf('needs') - QUESTION_BYTES;
+  if (tooMany() > 0 && questions.some((q) => q.earlier.length)) {
+    questions = questions.map(cutEarlier);
+    replace('questions', { questions });
+  }
+  if (tooMany() > 0 && questions.length) {
+    const asked = questions.length;
+    ({ questions, needs } = fewerQuestions(questions, needs, new Set(whole.agents.map((a) => a.id)), tooMany()));
+    office = { ...office, leftQuestions: asked - questions.length };
+    replace('questions', { questions });
+    replace('needs', { needs, people: whole.people });
+    replace('office', { office });
+  }
+
   const finished = oldestFirst((j) => j.closedAt ?? j.openedAt, spare.filter((j) => j.state !== 'open'));
   const open = oldestFirst((j) => j.openedAt, spare.filter((j) => j.state === 'open'));
   shorten(finished);
   leaveOut(finished);
   shorten(open);
   shorten(oldestFirst((j) => j.openedAt, whole.jobs.filter(waits)));
-  let { questions } = whole;
   if (size > VIEW_BYTES && questions.some((q) => q.earlier.length)) {
     questions = questions.map(cutEarlier);
     replace('questions', { questions });
@@ -237,8 +285,18 @@ function toFit(whole: PhoneSnapshot): Shown {
   for (const key of unwritten.keys()) text.set(key, JSON.stringify(next.get(key)));
 
   const jobs = left();
-  return { snapshot: { ...whole, office, questions, jobs }, next, text, tooLarge: size > VIEW_BYTES };
+  return { snapshot: { ...whole, office, needs, questions, jobs }, next, text, tooLarge: size > VIEW_BYTES };
 }
+
+/** The longest name or ID that goes to a phone. Agents write some of them, and one without end would leave no room for the office. */
+const NAME_MAX = 200;
+const nameOf = (text: string): string => {
+  const safe = clean(text);
+  return safe.length > NAME_MAX ? `${safe.slice(0, NAME_MAX - 1).replace(/[\uD800-\uDBFF]$/, '')}…` : safe;
+};
+/** Whichever of these names are there. */
+const named = <K extends string>(from: Partial<Record<K, string>>, ...keys: K[]): Partial<Record<K, string>> =>
+  Object.fromEntries(keys.flatMap((k) => (from[k] ? [[k, nameOf(from[k])]] : []))) as Partial<Record<K, string>>;
 
 /** Whichever of these fields are there, the text ones without secrets. */
 const said = <K extends string>(from: Partial<Record<K, string>>, ...keys: K[]): Partial<Record<K, string>> =>
@@ -252,7 +310,7 @@ function phoneLink(link: unknown): string | undefined {
 
 const phoneEvent = (e: JobEvent): JobEvent => ({
   seq: e.seq, at: e.at, job: e.job, kind: e.kind,
-  ...said(e, 'piece', 'agent', 'from'),
+  ...named(e, 'piece', 'agent', 'from'),
   ...(e.attempt !== undefined ? { attempt: e.attempt } : {})
 });
 
@@ -260,7 +318,7 @@ function phoneJob(job: Job): PhoneJob {
   const link = phoneLink(job.link);
   return {
     id: job.id,
-    title: clean(job.title),
+    title: nameOf(job.title),
     state: job.state,
     stage: stageOf(job),
     openedAt: job.openedAt,
@@ -268,14 +326,14 @@ function phoneJob(job: Job): PhoneJob {
     ...said(job, 'result'),
     ...(link ? { link } : {}),
     ...(job.joined ? { joined: job.joined } : {}),
-    ...said(job, 'by'),
-    ...(job.names ? { names: Object.fromEntries(Object.entries(job.names).map(([id, name]) => [clean(id), clean(name)])) } : {}),
+    ...named(job, 'by'),
+    ...(job.names ? { names: Object.fromEntries(Object.entries(job.names).map(([id, name]) => [nameOf(id), nameOf(name)])) } : {}),
     ...(job.stopped?.length
-      ? { stopped: { agents: job.stopped.map((a) => clean(a)), seq: job.events.filter((e) => e.kind === 'stopped').at(-1)?.seq ?? 0 } } : {}),
+      ? { stopped: { agents: job.stopped.map(nameOf), seq: job.events.filter((e) => e.kind === 'stopped').at(-1)?.seq ?? 0 } } : {}),
     // Kept short and cleared of secrets when it was saved, and its lines matter.
     ...(job.asks ? { asks: { at: job.asks.at, ...(job.asks.text ? { text: job.asks.text } : {}) } } : {}),
     pieces: job.pieces.map((p) => ({
-      id: p.id, title: clean(p.title), ...said(p, 'owner'), state: p.state, attempt: p.attempt,
+      id: p.id, title: nameOf(p.title), ...named(p, 'owner'), state: p.state, attempt: p.attempt,
       ...(p.question ? { question: true } : {})
     })),
     events: job.events.map(phoneEvent)
@@ -284,7 +342,7 @@ function phoneJob(job: Job): PhoneJob {
 
 /** Field by field, like everything else: a need gains nothing on its way to a phone. */
 const phoneNeed = (n: Need, refFor: ReturnType<typeof phoneQuestions>['refFor']): Need => ({
-  id: n.id, kind: n.kind, ...said(n, 'agent', 'job'), since: n.since,
+  id: n.id, kind: n.kind, ...named(n, 'agent', 'job'), since: n.since,
   ...(n.approval ? { approval: n.approval } : {}),
   ...(n.question ? { question: refFor(n.question.taskId, n.question.ref) } : {}),
   ...(n.why ? { why: n.why } : {}),
@@ -303,7 +361,7 @@ function phoneApprovals(held: readonly HeldRequest[]): PhoneApproval[] {
   const count = new Map<string, number>();
   for (const h of held) count.set(alike(h), (count.get(alike(h)) ?? 0) + 1);
   return held.map((h) => ({
-    id: h.id, agent: h.agent, ...(h.helper ? { helper: clean(h.helper) } : {}), engine: h.engine, tool: h.tool, at: h.at, until: h.until,
+    id: h.id, agent: h.agent, ...(h.helper ? { helper: nameOf(h.helper) } : {}), engine: h.engine, tool: h.tool, at: h.at, until: h.until,
     ...(count.get(alike(h))! > 1 ? { same: count.get(alike(h)) } : {}),
     // Shown whole or not at all, so nothing is taken out of it, nor out of the tool's name (core/approvals.ts barred).
     action: { digest: h.digest, cwd: h.cwd, input: h.input ?? null, ...(h.reason ? { reason: h.reason } : {}) }
@@ -340,7 +398,7 @@ export function createOfficeView(deps: OfficeViewDeps): OfficeView {
       state,
       bear: id === godId || !!a.isGod,
       start: run ? startOf(run.id, run.startedAt) : null,
-      ...(work ? { work: clean(work) } : {})
+      ...(work ? { work: nameOf(work) } : {})
     };
   }
 

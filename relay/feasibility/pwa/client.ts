@@ -9,15 +9,27 @@ import {
   readyNoise
 } from '../../../src/shared/phone/noise';
 import {
+  ownVersions, readOpening, versionsRepeated, writeOpening
+} from '../../../src/shared/phone/channel';
+import {
   RELAY_HEARTBEAT_PING,
   RELAY_HEARTBEAT_PONG,
   RELAY_PROTOCOL_VERSION,
   RELAY_SUBPROTOCOL,
-  type RelayInvitation,
   decodeBase64UrlExact,
-  encodeBase64Url,
-  parseRelayInvitation
+  encodeBase64Url
 } from '../../../src/shared/phone/relayProtocol';
+import { parseRelayInvitation, type RelayInvitation } from '../invitation';
+
+const VERSIONS = ownVersions(RELAY_PROTOCOL_VERSION);
+const OPENING = writeOpening(VERSIONS);
+
+function readAnswer(hs: NoiseHandshake, bytes: Uint8Array): void {
+  const opening = readOpening(bytes);
+  if (!opening || !versionsRepeated(hs.readMessage(opening.handshake), opening.versions)) {
+    throw new Error('Incompatible desktop protocol version');
+  }
+}
 
 export interface FeasibilityPairingRecord {
   schemaVersion: 1;
@@ -409,7 +421,7 @@ export class FeasibilityPhoneClient {
     const deviceKeys = generateStaticKeyPair();
     const hs = createPairingHandshake({
       role: 'phone',
-      protocolVersion: RELAY_PROTOCOL_VERSION,
+      opening: OPENING,
       routeId: invitation.routeId,
       localStatic: deviceKeys,
       remoteStaticPublicKey: invitation.desktopPublicKey,
@@ -499,9 +511,9 @@ export class FeasibilityPhoneClient {
             return;
           }
           const helloBytes = textEncoder.encode(
-            JSON.stringify({ type: 'pair-hello', protocolVersion: RELAY_PROTOCOL_VERSION })
+            JSON.stringify({ type: 'pair-hello' })
           );
-          const msg1 = hs.writeMessage(helloBytes);
+          const msg1 = writeOpening(VERSIONS, hs.writeMessage(helloBytes));
           ws.send(msg1);
           this.log('Sent Noise IKpsk1 message 1');
         } catch (err) {
@@ -515,7 +527,7 @@ export class FeasibilityPhoneClient {
         if (!bytes) return;
         try {
           if (step === 'await-msg2') {
-            hs.readMessage(bytes);
+            readAnswer(hs, bytes);
             pairSession = hs.split();
             const code = pairSession.verificationCode();
             onVerificationCode(code);
@@ -610,7 +622,7 @@ export class FeasibilityPhoneClient {
 
       const hs = createSessionHandshake({
         role: 'phone',
-        protocolVersion: RELAY_PROTOCOL_VERSION,
+        opening: OPENING,
         routeId: pairing.routeId,
         channelId: pairing.channelId,
         localStatic,
@@ -655,9 +667,9 @@ export class FeasibilityPhoneClient {
               return;
             }
             const hello = textEncoder.encode(
-              JSON.stringify({ type: 'hello', protocolVersion: RELAY_PROTOCOL_VERSION })
+              JSON.stringify({ type: 'hello' })
             );
-            ws.send(hs.writeMessage(hello));
+            ws.send(writeOpening(VERSIONS, hs.writeMessage(hello)));
             this.log('WebSocket open; sent Noise KK message 1');
           } catch (err) {
             failHandshake(err instanceof Error ? err : new Error('Failed to send KK msg1'));
@@ -686,13 +698,7 @@ export class FeasibilityPhoneClient {
 
           if (!handshakeDone) {
             try {
-              const payload = hs.readMessage(bytes);
-              if (payload.byteLength > 0) {
-                const welcome = JSON.parse(textDecoder.decode(payload)) as { protocolVersion?: number };
-                if (welcome.protocolVersion !== undefined && welcome.protocolVersion !== RELAY_PROTOCOL_VERSION) {
-                  throw new Error('Incompatible desktop protocol version');
-                }
-              }
+              readAnswer(hs, bytes);
               const session = hs.split();
               this.session = session;
               handshakeDone = true;
