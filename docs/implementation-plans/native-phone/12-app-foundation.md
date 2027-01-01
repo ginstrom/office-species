@@ -89,7 +89,7 @@ export interface ConnectionDeps {
 
 ## Execution record
 
-Items 1, 2, 3, 5, 6 and 7 are built. Item 4, the device runs and the release builds are left, so the step is `in progress`.
+All seven items are built. The device runs and the release builds are left, so the step is `in progress`.
 
 | Check (head 9cf4502) | Run ID | Result |
 |---|---|---|
@@ -155,6 +155,19 @@ Items 1, 2, 3, 5, 6 and 7 are built. Item 4, the device runs and the release bui
 | The failing tests before each fix | #3325 (rejected save), #3332 (late key) | 24 and 22 fail as the findings say |
 | 12 changes that undo or weaken the two fixes, one at a time | #3336 | each fails a test |
 
+**Item 4, hardware keys** (head b8f7427)
+
+| Check | Run ID | Result |
+|---|---|---|
+| `mobile`: `npm run typecheck`, `npm test` | #3376, #3377 | pass, 301 passed |
+| `mobile`: `check:package`, `check:licenses` | #3378, #3379 | pass |
+| Root typecheck | #3370 | pass |
+| The merge, before any change: `mobile` typecheck, root typecheck, `mobile` tests | #3346, #3347, #3348 | pass: it needed no repair |
+| The new tests against a port that does nothing | #3351 | 43 of 45 fail |
+| 31 changes that remove or weaken a protection in `hardwareKeys.ts`, one at a time | #3354 | each fails a test |
+| `expo export` for both systems with the device screen as the app, in a scratch copy | exit 0, in the copy's own runlog (#3) | both bundle |
+| Simulator and emulator | none | open: steps below |
+
 **Native code read** (new packages). "Searched" means for network, storage, Keychain, dynamic loading and device identifiers; it is not a reading of every line.
 
 - `expo-localization` 58.0.5 (4 files, 480 lines): skimmed the declarations of both modules and read iOS `getLocales`. Reads the system's locale and calendar; writes only its own right-to-left flags to `UserDefaults`/`SharedPreferences`. No network.
@@ -173,7 +186,29 @@ Items 1, 2, 3, 5, 6 and 7 are built. Item 4, the device runs and the release bui
   - iOS: a write isn't atomic, and a move over a file deletes that file first. `create` doesn't report a failure. `exists` is false when it can't tell; `list` throws.
   - No option to leave a file out of a backup.
 
+- `@sbaiahmed1/react-native-biometrics` 1.0.1: read the create, delete, sign, public key and sensor paths in `ReactNativeBiometrics.swift`, `Utils.swift`, `ReactNativeBiometricsSharedImpl.kt`, `Utils.kt` and `index.tsx`. Searched the rest for network, storage and dynamic loading: no network found; `loadClass` is in its check for Xposed, which we don't call.
+  - `failIfExists`: Android asks `containsAlias`, iOS looks with and without the Secure Enclave, and both reject with `KEY_ALREADY_EXISTS` before they touch anything. Without it, both delete the old key first.
+  - `keyType`: left out, Android makes an RSA key. So it is always passed.
+  - `requireAuthentication: true` without device credentials: Android sets `setUserAuthenticationRequired(true)` and a validity of -1, which is a prompt for every use and biometrics only. iOS sets `biometryCurrentSet` and `privateKeyUsage`, and the key needs a passcode on the phone.
+  - `biometricStrength`: for keys it matters on iOS only, where `strong` is what ends the key when a face or finger is added. Android doesn't read it for keys; its key ends then by the system's default (phase 1 saw it).
+  - `isSensorAvailable`: asked for strong, Android also answers `available: true` with `biometricStrength: 'weak'` when it has only weak ones. iOS ignores the option and gives no strength.
+  - `useStrongBox` is true by default. Any failure there falls back to the other hardware silently, so only `key-level` can tell.
+  - iOS can reject after it has made the key (when the public half can't be exported). So a failed `create` deletes too.
+  - `sign` turns interaction off on iOS and refuses a key that needs a prompt on Android. It resolves with `success: false` and an `errorCode`, and doesn't reject.
+  - Form: on both systems the public key is SPKI DER (iOS puts the header in front of the point itself) and the signature DER (`ecdsaSignatureMessageX962SHA256`), in base64 with padding.
+  - `deleteKeys` resolves when there is no key and looks again after deleting, on both.
+  - iOS keeps a record of the enrolled biometrics for each authorization key, in `UserDefaults` and the Keychain (this device only, not a secret), under the key's name. `deleteKeys` removes it.
+  - Error texts can name the key. Its JavaScript logger and its debug log are off unless turned on; we don't.
+- `mobile/modules/key-level`, all of it. iOS says `secure-enclave` or `software`. Android says `strongbox`, `tee`, `software` or `unknown`, and **always `unknown` below Android 12**, since `KeyInfo.securityLevel` is new there. Both give null for a key that isn't there; Android can throw.
+
 **Deviations and hand-off:**
+
+- **Hardware keys** (`mobile/src/hardwareKeys.ts`): `createHardwareKeys(storage)` is the `PhoneKeysPort`, and `removeHardwareKeys` its `remove`. Give it the app's one `createStorage()`.
+  - **No conversion of points or signatures**, other than base64 to base64url. The assignment expected a bare point on iOS; 1.0.1 doesn't give one. Any other form is refused (`BAD_PUBLIC_KEY`, `BAD_SIGNATURE`), and a refused key is deleted. The fixed vectors are RFC 6979's.
+  - `create` makes all or nothing. If the authorization key fails, both go and `create` rejects, rather than pair a phone that can never approve. Try again with a new pairing ID. `KEY_ALREADY_EXISTS` for the identity key deletes nothing, since those keys are an earlier call's.
+  - "Left out when nothing is enrolled" is: whenever strong biometrics can't be used now. That includes weak ones only, Face ID refused for the app, and a lockout after failed attempts. The phone is then `limited` until it is paired again.
+  - Errors say `hardware keys: <code>` and have `code`; they never name the pairing.
+- **Android 11, to decide.** It is our oldest system, and every such phone is `view-only`, since its level is `unknown` and counts as software. To change that, use `info.isInsideSecureHardware` below `S` in `KeyLevelModule.kt`: `"tee"` if true, else `"software"`. It would call a StrongBox key `trusted-environment`, never the other way round. Not done: it can't be tried without a build and an Android 11 phone.
 
 - **Storage** (`mobile/src/storage.ts`, `createStorage()`). `os-pairings` lists the current pairing ID and every ID that may have something left; writing it is the commit. What a crash leaves is deleted at the next start. The X4 types are a copy in `mobile/src/contract.ts`, to delete when native-10 is in.
 - The last view is in the cache folder, since that is the only one iOS leaves out of backups that Expo offers. The system may empty it when space is short: the view is then gone until the next connection, and the pairing stays.
@@ -196,15 +231,19 @@ Items 1, 2, 3, 5, 6 and 7 are built. Item 4, the device runs and the release bui
 
 **Left to do**
 
-- Item 4: hardware keys, with `mobile/modules/key-level` and the biometrics library. Its `faceIDPermission` text is in `app.config.ts`, in English only.
-  - Fill in `removeHardwareKeys(pairingId)` in `mobile/src/hardwareKeys.ts`. Storage calls it for replaced, forgotten, half-made and reinstalled pairings. Resolve when there is no key, reject when one couldn't be deleted. `PhoneKeysPort.remove` can be the same function.
-  - Call `storage.noteKeys(pairingId)` and wait for it **before** making the first key. The library's `getAllKeys` gives only the exact alias asked for, so a key whose ID wasn't noted is never found again. It also runs the clearing after a reinstall first.
-  - Use one `createStorage()` for the whole app. A second one would delete the keys of a pairing in progress as leftovers.
-  - iOS `deleteKeys` resolves when there is no key and checks that the key is gone.
-  - `metro.config.js` and `random.ts` already serve `@noble`.
+- Face ID's text, `faceIDPermission` in `app.config.ts`, is in English only.
+- **Hardware keys on the simulator and the emulator.** Not run. `mobile/test/device/DeviceCheck.tsx` is a screen of buttons over the real storage and keys; `verify.cjs` beside it checks the logged signatures. Each answer is on the screen and in the log as `N12 <button> <answer>`.
+  1. In a scratch copy of the repository (`git archive HEAD`, root `node_modules` linked, `mobile/node_modules` copied), replace `mobile/App.tsx` with `export { default } from './test/device/DeviceCheck';`. Then `cd mobile && npm run typecheck && npm run prebuild`. Never commit that `App.tsx`.
+  2. **Emulator:** with JDK 17, `cd android && ./gradlew :app:assembleRelease`, `adb logcat -c`, `adb install app/build/outputs/apk/release/app-release.apk`, and open "Office Species Test". For the log: `adb logcat -d -s ReactNativeJS | node ../test/device/verify.cjs`.
+  3. **Simulator:** `cd ios && pod install`, then `xcodebuild -workspace *.xcworkspace -scheme <the app's> -configuration Release -sdk iphonesimulator -derivedDataPath build`, `xcrun simctl install booted <the .app>`, and `xcrun simctl launch --console booted com.officespecies.phone.test | tee run.log`. Check with `node ../test/device/verify.cjs < run.log`.
+  4. Nothing enrolled: `sensor`, `create`. Expect no `authorize`, level `software` and mode `view-only` on both (their keys are in software), and no prompt. `again` gives `KEY_ALREADY_EXISTS`. `save`, `sign`.
+  5. Close the app (`adb shell am force-stop com.officespecies.phone.test`, `xcrun simctl terminate booted com.officespecies.phone.test`) and open it: `load` gives the same ID. `sign`. `verify.cjs` says "good" for every line.
+  6. Enrol (emulator: a PIN, then a fingerprint in Settings with `adb emu finger touch 1`; simulator: Features, Face ID, Enrolled). `create` gives `authorize` and no prompt. `prompt` asks each time, twice in a row, and Cancel signs nothing. On Android, `load` after `save` shows `prompt: true`, `promptSeconds` of 0 or less and `biometricsOnly: true` for it. The simulator has no passcode, which this key asks for: if `create` rejects there, write down the code, and see that `load` and `remove` show no key.
+  7. `remove` gives null for both keys, and again the second time. After `create` and `save`, `forget` gives `forgot: true` and null for both.
+  8. Reinstall: `create`, `save`, write down the ID, delete the app, install it again. `load` gives `id: null`. Then, for the old keys: build again with `let id = '<the old ID>'` in the screen, install it over that one without deleting, and `load` has to give null for both keys. The simulator is the real test, since an iPhone's Keychain outlives the app.
 - The package check allows links and `file:` specs only for the names in its `LOCAL` list (`key-level`). A new module in `mobile/modules` goes there.
 - Both: `ConnectionDeps.tag` and `relayOrigin` come from `appVariant()`. Jest tests go in `mobile/test/`. If `src/shared` code imports a root package that the list in `metro.config.js` doesn't name, add it there and to `mobile/package.json`.
-- **Storage on the Android emulator** (the Jest stand-in assumes these; `SharedPreferences` itself was not read, its behaviour is from memory):
+- **Storage on the Android emulator** (with the same screen: `save`, `view`, `note`, `prefs`, `forget`, then `load` after a restart. Fill the disk with `adb shell fallocate -l <bytes> /data/local/tmp/fill`, and delete that file to free it. the Jest stand-in assumes these; `SharedPreferences` itself was not read, its behaviour is from memory):
   - Fill the disk. `save`, `noteKeys`, `savePrefs` and `forget` reject, and again when repeated. After a restart the old pairing is whole.
   - Free the space without closing the app. The next call resolves, and after `am force-stop` everything it said is there. This is the assumption that a commit which changes nothing writes what an earlier one couldn't.
   - With room, deleting a name that isn't there resolves, also the first time in a new installation.
