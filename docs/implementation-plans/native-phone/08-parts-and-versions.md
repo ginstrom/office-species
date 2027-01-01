@@ -115,12 +115,26 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 | Last code commit: relay types; relay tests (99) | 3072; 3073 | pass |
 | Last code commit: build; web app build | 3074; 3075 | pass |
 | Last code commit: all desktop tests, the Noise vectors included (3,232; 7 skipped) | 3076 | pass |
+| Review 1: malformed tickets, before the fix; after | 3104; 3106 | 16 fail; 16 pass |
+| Review 1: the tests of the silent pairing slot and the quiet minute, with each guard removed; as the code is | 3119; 3120 | both fail; both pass |
+| Review 1: alert settings and repeated connections, before the fix | 3121 | 7 fail, as they should (480 frames) |
+| Review 1: no limit on whole offices | 3145 | 2 fail, as they should |
+| Review 1, last code commit: all desktop tests (3,262; 7 skipped) | 3130 | pass |
+| Review 1, last code commit: types, text, phone app types | 3131, 3133, 3135 | pass |
+| Review 1, last code commit: build; web app build | 3132; 3136 | pass |
+| Review 1, last code commit: relay types; relay tests (99) | 3138; 3140 | pass |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
+| 1 | 7 | 5: malformed tickets, whole office at each alert change, two missing tests, the crypto document | None. Moved: close code 4001 to native-16; `mobile/App.tsx`'s `BIG` ends with native-12 |
 
 **Deviations and hand-off:**
 
+- **From review 1:**
+  - A new message from the office, `{ t: 'alerts', alerts }`, confirms a change of alert settings. The first change is confirmed at once, more within a second together at the next tick. `AlertSettings` is the type, in `welcome` too.
+  - A phone gets the whole office 4 times in 2 seconds (`WELCOMES` in `sessions.ts`). After that `admit` refuses it before the handshake, and it comes back after its usual wait.
+  - `TICKET_RE` is exported from `relayProtocol.ts`. A pairing that comes with a malformed ticket is saved without one, and the phone asks for a new one.
+  - **Still open, read in the code and not run:** an `ask` with 100 IDs is answered with 100 `outcome` messages, so 30 of them can also pass the relay's 120 frames a second (`ask` in `commands.ts`). It sends no view, so it wasn't part of this round. One message with all outcomes would end it.
 - **Done:** `channel.ts` with its tests, the X1 limits, `VIEW_BYTES`. `relayPendingBytes` is 2,097,152, moved forward from native-09. `PHONE_LIMITS.wholeMessageMs` (30,000) is new and isn't in X1's list.
 - **Wired:** both ends split and join, for pairing and sessions, and Noise's length refusal is in. `joinParts` and `say` on the phone; `sendMessage`, `handlePhoneData` and `breakPhoneChannel` on the desktop. `test/phone-parts.cjs` does the same for tests that encrypt by hand.
 - **Tested at both ends, with no defect found:** the 30 seconds, nothing left for the next connection, and parts that are repeated, missing, swapped or from another channel. On the phone each is tested in a session and after the pairing handshake.
