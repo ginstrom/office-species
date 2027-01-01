@@ -1,5 +1,6 @@
 {
   "extends": "expo/tsconfig.base",
   "compilerOptions": { "strict": true },
-  "include": ["*.ts", "*.tsx", "phase1/*.d.cts"]
+  "include": ["*.ts", "*.tsx"],
+  "exclude": ["phase1"]
 }

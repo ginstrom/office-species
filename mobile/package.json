@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "license": "MIT",
-  "description": "The Office Species phone app for iPhone and Android. Phase 1: a feasibility test, not the app",
+  "description": "The Office Species phone app for iPhone and Android. The phase 1 feasibility test is in phase1/",
   "main": "index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -22,7 +22,6 @@
     "expo": "58.1.5",
     "expo-build-properties": "58.0.12",
     "expo-crypto": "58.0.9",
-    "expo-notifications": "58.1.12",
     "react": "19.3.0",
     "react-native": "0.88.2",
     "salty-crypto": "1.0.0-rc.4"

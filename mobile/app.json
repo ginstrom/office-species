@@ -9,14 +9,10 @@
       "android"
     ],
     "ios": {
-      "bundleIdentifier": "com.officespecies.phone.test",
-      "infoPlist": {
-        "NSLocalNetworkUsageDescription": "To reach the test desk on your computer."
-      }
+      "bundleIdentifier": "com.officespecies.phone.test"
     },
     "android": {
-      "package": "com.officespecies.phone.test",
-      "googleServicesFile": "./google-services.json"
+      "package": "com.officespecies.phone.test"
     },
     "plugins": [
       [
@@ -29,12 +25,10 @@
         "expo-build-properties",
         {
           "android": {
-            "minSdkVersion": 30,
-            "usesCleartextTraffic": true
+            "minSdkVersion": 30
           }
         }
-      ],
-      "expo-notifications"
+      ]
     ]
   }
 }
