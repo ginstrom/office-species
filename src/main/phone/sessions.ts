@@ -103,6 +103,8 @@ interface Conn {
   /** When it was last told of a change to its alert settings, and whether the next tick has to. */
   alertsAt: number;
   alertsDue: boolean;
+  /** The number of the last alert settings it sent, which every answer repeats. */
+  alertsN: number;
 }
 
 /** What a phone may still say, as of `at`. */
@@ -206,8 +208,8 @@ export function createSessions(deps: SessionsDeps): Sessions {
     end(c, why && { t: 'no', why });
   }
 
-  const alertSettings = ({ alerts }: PhoneDevice): AlertSettings =>
-    ({ key: store.keys().push?.publicKey ?? '', kinds: alerts.kinds, stopped: alerts.stopped });
+  const alertSettings = (c: Conn, { alerts }: PhoneDevice): AlertSettings =>
+    ({ key: store.keys().push?.publicKey ?? '', kinds: alerts.kinds, stopped: alerts.stopped, n: c.alertsN });
 
   /** A phone can change them 30 times at once. It's told of the first at once, and of the rest together. */
   function tellAlerts(c: Conn): void {
@@ -221,7 +223,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     const device = c.session && store.get(c.session.device);
     if (!device) return;
     c.alertsAt = now();
-    send(c, { t: 'alerts', alerts: alertSettings(device) });
+    send(c, { t: 'alerts', alerts: alertSettings(c, device) });
   }
 
   function welcome(c: Conn, session: PhoneSession): boolean {
@@ -231,7 +233,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       const { n, snapshot } = deps.snapshotFor(session, device.can);
       send(c, {
         t: 'welcome', v: c.version, time: now(), can: device.can, n, snapshot,
-        alerts: alertSettings(device)
+        alerts: alertSettings(c, device)
       });
       c.alertsDue = false;
       return c.state === 'session';
@@ -342,8 +344,11 @@ export function createSessions(deps: SessionsDeps): Sessions {
     }
     if (!session) return end(c);
     if (m.t === 'alerts') {
+      c.alertsN = m.n;
       const device = store.get(session.device);
-      if (device && sameAlerts(device.alerts, m)) return;
+      if (device && sameAlerts(device.alerts, m)) return tellAlerts(c);
+      // The change is what answers it. If there is none after all, the next tick does.
+      c.alertsDue = true;
     }
     tell(messageListeners, session, m);
   }
@@ -390,7 +395,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       const c: Conn = {
         address, link, state: 'hello', nonce: randomBytes(32).toString('base64url'), office,
         openedAt: now(), version: PHONE_PROTOCOL, authContext, front: false, over: false,
-        alertsAt: -Infinity, alertsDue: false
+        alertsAt: -Infinity, alertsDue: false, alertsN: 0
       };
       conns.add(c);
       send(c, { t: 'hello', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, office, run: deps.run, nonce: c.nonce, lang: deps.lang() });

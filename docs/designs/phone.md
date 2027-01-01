@@ -427,7 +427,7 @@ export const PHONE_PROTOCOL = 5;
 { t: 'pairing', check: '4821' }                             // waiting for the desktop
 { t: 'paired', device, name }
 { t: 'welcome', time, can: Permission[], n, snapshot }
-{ t: 'alerts', alerts: { key, kinds, stopped } }            // they changed: without the office
+{ t: 'alerts', alerts: { key, kinds, stopped, n } }         // they changed, or the phone sent some: without the office
 { t: 'update', n, change }                                  // n rises by one
 { t: 'beat', time }
 { t: 'outcome', id, stage, reason?, detail? }
@@ -437,7 +437,7 @@ export const PHONE_PROTOCOL = 5;
 // And the phone sends
 { t: 'command', id, expires, do: Command }
 { t: 'ask', ids: string[] }                                 // what happened to these?
-{ t: 'alerts', kinds, subscription | null }
+{ t: 'alerts', n, kinds, subscription | null }              // `alerts.n` is the last n the office has taken, or 0
 { t: 'front', visible: boolean }
 ```
 

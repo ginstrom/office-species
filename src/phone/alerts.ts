@@ -29,7 +29,8 @@ export interface AlertsDeps {
     subscribe(cb: () => void): () => void;
     /** Another computer has taken this one's place. */
     onReplaced(cb: () => void): () => void;
-    setAlerts(kinds: AlertKind[], subscription: PushSubscriptionJSON | null): void;
+    /** Returns the number that the office's answer repeats. */
+    setAlerts(kinds: AlertKind[], subscription: PushSubscriptionJSON | null): number;
   };
   platform: Pick<PhonePlatform, 'askForAlerts' | 'currentSubscription'>;
   clock: { setTimeout(cb: () => void, ms: number): unknown; clearTimeout(handle: unknown): void };
@@ -53,9 +54,8 @@ export class PhoneAlerts {
   private lost = false;
   private problem: AlertProblem | null = null;
   private connected = false;
-  /** Sent, and not yet in a `welcome`. */
-  private asked: AlertKind[] | null = null;
-  private heard: PhoneView['alerts'] = null;
+  /** The last that was sent, until the office has answered it. */
+  private asked: { kinds: AlertKind[]; n: number } | null = null;
   /** The last subscription this phone was seen to have. */
   private known: PushSubscriptionJSON | null = null;
   /** Rises at each tap, so that what was being looked up before it is not sent after it. */
@@ -106,22 +106,23 @@ export class PhoneAlerts {
   private changed(): void {
     const { link, alerts, device } = this.deps.connection.view();
     if (device === null) this.offerDismissed = false;
-    if (alerts !== this.heard) {
-      this.heard = alerts;
-      // The office's answer to what was sent: it takes only Apple's and Google's push services.
-      if (this.asked && alerts && !this.asked.every((k) => alerts.kinds.includes(k))) this.problem = { why: 'failed', steps: [] };
-      this.asked = null;
-    }
     const connected = link === 'connected';
     const opened = connected && !this.connected;
     this.connected = connected;
+    const { asked } = this;
+    // An earlier answer isn't the one waited for. After a lost connection none comes: what the office has then counts.
+    if (asked && (!alerts || opened || alerts.n === asked.n)) {
+      // It takes only Apple's and Google's push services.
+      if (alerts && !asked.kinds.every((k) => alerts.kinds.includes(k))) this.problem = { why: 'failed', steps: [] };
+      this.asked = null;
+    }
     this.update();
     if (opened) void this.open();
   }
 
   /** What the person last asked for: the office's answer may not be here yet. */
   private wanted(): AlertKind[] {
-    return this.asked ?? this.deps.connection.view().alerts?.kinds ?? [];
+    return this.asked?.kinds ?? this.deps.connection.view().alerts?.kinds ?? [];
   }
 
   private limited<T>(work: Promise<T>): Promise<T> {
@@ -155,9 +156,8 @@ export class PhoneAlerts {
 
   private send(kinds: AlertKind[], subscription: PushSubscriptionJSON | null): void {
     if (this.deps.connection.view().link !== 'connected') return;
-    this.asked = kinds;
     this.known = subscription ?? this.known;
-    this.deps.connection.setAlerts(kinds, subscription);
+    this.asked = { kinds, n: this.deps.connection.setAlerts(kinds, subscription) };
   }
 
   /** A tap on a switch. Turning on has to ask before anything is awaited, while the tap counts. */

@@ -27,8 +27,8 @@ const FROM_PHONE = {
   goOn: command({ a: 'go-on', job: 'job-3', stoppedSeq: 12, fresh: ['agent-1'] }),
   approve: command({ a: 'approve', approval: 'approval-1', digest: b64(43), decision: 'allow' }),
   ask: { t: 'ask', ids: [ID] },
-  alerts: { t: 'alerts', kinds: ['decision', 'failure', 'delivery'], subscription },
-  alertsOff: { t: 'alerts', kinds: [], subscription: null },
+  alerts: { t: 'alerts', n: 1, kinds: ['decision', 'failure', 'delivery'], subscription },
+  alertsOff: { t: 'alerts', n: 2, kinds: [], subscription: null },
   opened: { t: 'opened', alert: 'alert-0001' },
   front: { t: 'front', visible: false }
 };
@@ -64,8 +64,8 @@ const outcome = (detail) => ({ t: 'outcome', id: ID, stage: 'refused', reason: '
 const FROM_OFFICE = {
   hello: { t: 'hello', v: 3, office: 'o', run: 'r', nonce: b64(43), lang: 'en' },
   no: { t: 'no', why: 'declined' },
-  welcome: { t: 'welcome', time: 9, can: ['command', 'approve'], n: 0, snapshot, alerts: { key: 'k', kinds: ['decision'], stopped: false } },
-  alerts: { t: 'alerts', alerts: { key: 'k', kinds: ['failure'], stopped: true } },
+  welcome: { t: 'welcome', time: 9, can: ['command', 'approve'], n: 0, snapshot, alerts: { key: 'k', kinds: ['decision'], stopped: false, n: 0 } },
+  alerts: { t: 'alerts', alerts: { key: 'k', kinds: ['failure'], stopped: true, n: 3 } },
   job: update({ job }),
   dropJob: update({ dropJob: 'job-1' }),
   office: update({ office: { name: 'Mac', lang: 'en' } }),

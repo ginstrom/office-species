@@ -392,7 +392,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
             can: peer.can,
             n: peer.n,
             snapshot: peer.snapshot,
-            alerts: { key: 'push-key', kinds: [], stopped: false }
+            alerts: { key: 'push-key', kinds: [], stopped: false, n: 0 }
           });
         }
       }
@@ -834,7 +834,7 @@ test('a desktop that vanished without closing is noticed: the saved view, no act
   peer.sendInner(channelId, {
     t: 'welcome', v: peer.helloVersion, time: Date.now(), can: ['command', 'approve'], n: peer.n,
     snapshot: { ...peer.snapshot, approvals: [approval] },
-    alerts: { key: 'push-key', kinds: [], stopped: false }
+    alerts: { key: 'push-key', kinds: [], stopped: false, n: 0 }
   });
   await until('can decide', () => p.view().can.length === 2);
   const heardAt = p.view().lastContact;

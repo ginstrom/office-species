@@ -571,11 +571,11 @@ test('30 changes of a phone\'s alerts stay within a few frames, however large th
   // What the app does with them: src/main/phone/index.ts.
   d.sessions.onMessage((s, m) => d.store.setAlerts(s.device, { kinds: m.kinds, subscription: null, stopped: false }));
   const before = c.kinds().length;
-  for (let i = 0; i < 30; i++) c.say({ t: 'alerts', kinds: i % 2 ? [] : ['decision'], subscription: null });
+  for (let i = 0; i < 30; i++) c.say({ t: 'alerts', n: i + 1, kinds: i % 2 ? [] : ['decision'], subscription: null });
   d.sessions.tick();
   assert.equal(d.heard.length, 30);
   assert.ok(c.kinds().length - before <= 3, `${c.kinds().length - before} frames`);
-  assert.deepEqual(c.messages().at(-1), { t: 'alerts', alerts: { key: '', kinds: [], stopped: false } });
+  assert.deepEqual(c.messages().at(-1), { t: 'alerts', alerts: { key: '', kinds: [], stopped: false, n: 30 } });
   assert.equal(c.closed(), false);
 });
 
@@ -601,7 +601,7 @@ test('the phone takes the answer to its alert settings, and keeps the office it 
   const p = await phone(t);
   const desk = await p.connected();
   const shown = p.view().snapshot;
-  const alerts = { key: 'k', kinds: ['failure'], stopped: false };
+  const alerts = { key: 'k', kinds: ['failure'], stopped: false, n: 1 };
   await desk.say({ t: 'alerts', alerts });
   assert.deepEqual(p.view().alerts, alerts);
   assert.equal(p.view().snapshot, shown);

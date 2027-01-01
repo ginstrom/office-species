@@ -183,7 +183,7 @@ test('a change to a phone\'s alerts is confirmed without the office', (t) => {
   const phone = env.signIn(who);
   env.store.setAlerts(who.id, { kinds: ['delivery'], subscription: null, stopped: true });
   assert.deepEqual(phone.types(), ['hello', 'welcome', 'alerts']);
-  assert.deepEqual(phone.last(), { t: 'alerts', alerts: { key: '', kinds: ['delivery'], stopped: true } });
+  assert.deepEqual(phone.last(), { t: 'alerts', alerts: { key: '', kinds: ['delivery'], stopped: true, n: 0 } });
   assert.deepEqual(readFromOffice(phone.last()), phone.last());
 });
 
@@ -236,7 +236,7 @@ test('commands, questions, alert settings and opened alerts are passed on; front
   const before = env.changes;
   const sent = [
     { t: 'command', id: 'command-1', expires: 2_000_000, do: { a: 'tell-bear', text: 'hi' } },
-    { t: 'ask', ids: ['command-1'] }, { t: 'alerts', kinds: ['decision'], subscription: null }, { t: 'opened', alert: 'alert-0001' }
+    { t: 'ask', ids: ['command-1'] }, { t: 'alerts', n: 1, kinds: ['decision'], subscription: null }, { t: 'opened', alert: 'alert-0001' }
   ];
   for (const m of sent) phone.say(m);
   assert.deepEqual(env.messages, sent.map((m) => [who.id, m]));
@@ -515,7 +515,7 @@ test('a start and three quick reconnects stay far under the limit', (t) => {
   // All that a phone says of itself each time it connects: src/shared/phoneClient/connection.ts, commands.ts and alerts.ts.
   const start = [
     { t: 'front', visible: true }, { t: 'opened', alert: 'alert-0001' }, { t: 'ask', ids: ['command-1'] },
-    { t: 'alerts', kinds: ['decision'], subscription: null }
+    { t: 'alerts', n: 1, kinds: ['decision'], subscription: null }
   ];
   let phone;
   for (let i = 0; i < 4; i++) {
@@ -542,7 +542,7 @@ test('alert settings that would change nothing are not passed on', (t) => {
   const phone = env.signIn(who);
   const say = (kinds, subscription) => {
     env.messages.length = 0;
-    phone.say({ t: 'alerts', kinds, subscription });
+    phone.say({ t: 'alerts', n: 1, kinds, subscription });
     return env.messages.length;
   };
   assert.equal(say([], null), 0, 'none, as before');
@@ -560,4 +560,32 @@ test('alert settings that would change nothing are not passed on', (t) => {
   // A refused address is stored as none, so the phone still hears that nothing is on.
   env.store.setAlerts(who.id, { kinds: [], subscription: null, stopped: false });
   assert.equal(say([], place('https://refused.example/one')), 1);
+});
+
+test('every answer repeats the number of the last alert settings, also when they change nothing or are not stored', (t) => {
+  const env = room(t);
+  const who = pairDirect(env.store);
+  const phone = env.signIn(who);
+  let store = true;
+  env.sessions.onMessage((s, m) => { if (store) env.store.setAlerts(s.device, { kinds: m.kinds, subscription: null, stopped: false }); });
+  const say = (n, ...kinds) => phone.say({ t: 'alerts', n, kinds, subscription: null });
+  const answers = () => phone.link.out.filter((m) => m.t === 'alerts').map((m) => [m.alerts.n, m.alerts.kinds]);
+  assert.equal(phone.last().alerts.n, 0, 'nothing heard yet');
+  say(1);
+  assert.deepEqual(answers(), [[1, []]], 'nothing changed, and it is said');
+  say(2);
+  say(3, 'failure');
+  say(4, 'failure');
+  assert.equal(answers().length, 1, 'one answer a second');
+  env.sessions.tick();
+  assert.deepEqual(answers().slice(1), [[4, ['failure']]]);
+  say(5, 'decision');
+  env.store.permit(who.id, ['command']);
+  assert.deepEqual([phone.last().t, phone.last().alerts.n, phone.last().alerts.kinds], ['welcome', 5, ['decision']]);
+  store = false;
+  env.time += 1_000;
+  say(6, 'delivery');
+  env.sessions.tick();
+  assert.deepEqual(answers().slice(2), [[6, ['decision']]]);
+  assert.equal(env.signIn(who).last().alerts.n, 0, 'a new connection begins again');
 });

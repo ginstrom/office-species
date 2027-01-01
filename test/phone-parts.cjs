@@ -376,7 +376,7 @@ async function phone(t, { paired = true, protocolVersion } = {}) {
 
 const HELLO = { t: 'hello', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, office: 'office-1', run: 'run-1', nonce: 'A'.repeat(43), lang: 'en' };
 const welcome = (name) => ({
-  t: 'welcome', v: PHONE_PROTOCOL, time: START, can: [], n: 0, snapshot: snapshot(name), alerts: { key: '', kinds: [], stopped: false }
+  t: 'welcome', v: PHONE_PROTOCOL, time: START, can: [], n: 0, snapshot: snapshot(name), alerts: { key: '', kinds: [], stopped: false, n: 0 }
 });
 const renamed = (n, name) => ({ t: 'update', n, change: { office: { name, lang: 'en' } } });
 const PAIRED = {

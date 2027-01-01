@@ -60,7 +60,7 @@ test('inner protocol version negotiation rejects downgrades and unsupported vers
     office: { name: 'Mac', lang: 'en' }, people: 0, needs: [], questions: [], approvals: [],
     jobs: [], agents: [], controls: [], features: { claude: null, codex: null }
   };
-  const welcomeV6 = { t: 'welcome', v: 6, time: 1, can: [], n: 0, snapshot, alerts: { key: 'k', kinds: [], stopped: false } };
+  const welcomeV6 = { t: 'welcome', v: 6, time: 1, can: [], n: 0, snapshot, alerts: { key: 'k', kinds: [], stopped: false, n: 0 } };
   assert.equal(verifyNegotiatedWelcome(welcomeV6, 6), true);
   assert.equal(verifyNegotiatedWelcome({ ...welcomeV6, v: 5 }, 6), false);
   assert.equal(verifyNegotiatedWelcome({ ...welcomeV6, v: 7 }, 6), false);

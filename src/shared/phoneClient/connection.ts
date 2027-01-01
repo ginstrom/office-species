@@ -298,6 +298,8 @@ export class PhoneConnection {
   private session: NoiseSession | null = null;
   /** Rises when a connection is given up, so that stale socket events are ignored. */
   private generation = 0;
+  /** How many alert settings were sent. It goes on over a new connection, where the computer begins at 0. */
+  private alertsSent = 0;
   private ticketRequest: AbortController | null = null;
   private ticketTimer: unknown = null;
   private saved: SavedPhone | null = null;
@@ -1340,8 +1342,11 @@ export class PhoneConnection {
     await this.deps.storage.keepOpen(this.saved.pairing.deviceId, open);
   }
 
-  setAlerts(kinds: AlertKind[], subscription: PushSubscriptionJSON | null): void {
-    if (this.state.link === 'connected') this.say({ t: 'alerts', kinds, subscription });
+  /** Returns the number it's sent with. `alerts.n` in the view is that number once the computer has taken it. */
+  setAlerts(kinds: AlertKind[], subscription: PushSubscriptionJSON | null): number {
+    const n = ++this.alertsSent;
+    if (this.state.link === 'connected') this.say({ t: 'alerts', n, kinds, subscription });
+    return n;
   }
 
   online(): void {

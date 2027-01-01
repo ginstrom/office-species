@@ -31,7 +31,8 @@ export type PhoneKind = 'ios' | 'android' | 'other';
 export type Permission = 'command' | 'approve';
 export type AlertKind = 'decision' | 'failure' | 'delivery';
 
-export interface AlertSettings { key: string; kinds: AlertKind[]; stopped: boolean }
+/** `n` is the number of the phone's last `alerts` message that the office has taken on this connection, or 0. */
+export interface AlertSettings { key: string; kinds: AlertKind[]; stopped: boolean; n: number }
 
 export type FromOffice =
   | { t: 'hello'; v: number; minV?: number; office: string; run: string; nonce: string; lang: string }
@@ -52,7 +53,8 @@ export type FromPhone =
   | { t: 'auth'; v?: number; minV?: number; device: string; sig: string }
   | { t: 'command'; id: string; expires: number; do: Command }
   | { t: 'ask'; ids: string[] }
-  | { t: 'alerts'; kinds: AlertKind[]; subscription: PushSubscriptionJSON | null }
+  /** `n` rises with each one. The answer repeats it. */
+  | { t: 'alerts'; n: number; kinds: AlertKind[]; subscription: PushSubscriptionJSON | null }
   | { t: 'opened'; alert: string }
   | { t: 'front'; visible: boolean };
 
@@ -198,7 +200,7 @@ const fromPhone: Reader<FromPhone> = tagged<FromPhone>('t', {
   ),
   command: object<Extract<FromPhone, { t: 'command' }>>({ t: exactly('command'), id, expires: whole(), do: command }),
   ask: object<Extract<FromPhone, { t: 'ask' }>>({ t: exactly('ask'), ids: list(id, ASK_IDS) }),
-  alerts: object<Extract<FromPhone, { t: 'alerts' }>>({ t: exactly('alerts'), kinds: alertKinds, subscription: nullable(usable) }),
+  alerts: object<Extract<FromPhone, { t: 'alerts' }>>({ t: exactly('alerts'), n: whole(), kinds: alertKinds, subscription: nullable(usable) }),
   opened: object<Extract<FromPhone, { t: 'opened' }>>({ t: exactly('opened'), alert: id }),
   front: object<Extract<FromPhone, { t: 'front' }>>({ t: exactly('front'), visible: bool })
 });
@@ -359,7 +361,7 @@ const outcomeDetail = object<OutcomeDetail>({
 });
 const commandOutcome = { id: str, stage, reason: optional(refusedWhy), detail: optional(outcomeDetail) };
 
-const alertSettings = object<AlertSettings>({ key: str, kinds: list(alertKind), stopped: bool });
+const alertSettings = object<AlertSettings>({ key: str, kinds: list(alertKind), stopped: bool, n: whole() });
 
 type Office<T extends FromOffice['t']> = Extract<FromOffice, { t: T }>;
 const fromOffice: Reader<FromOffice> = tagged<FromOffice>('t', {
