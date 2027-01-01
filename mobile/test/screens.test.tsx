@@ -171,6 +171,43 @@ test('text that turns itself around is marked, and no address in it is a link', 
   expect(screen.queryAllByRole('link')).toHaveLength(0);
 });
 
+/** What has to be as it is for the office to hold together. All other text may come from an agent or a file. */
+const FIXED = ['kind', 'state', 'stage', 'why', 'lang', 'at', 'openedAt', 'closedAt', 'answeredAt', 'features'];
+const TURNS = '\u202E';
+const turned = (value: unknown): any => (typeof value === 'string' ? `${value}${TURNS}` : Array.isArray(value) ? value.map(turned)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, FIXED.includes(k) ? v : k === 'names' ? Object.fromEntries(Object.entries(v as object).map(([id, name]) => [turned(id), turned(name)])) : turned(v)])) : value);
+
+test('with a character that turns text around in every field, no page lets one through', async () => {
+  const filled = turned({
+    ...snapshot,
+    agents: snapshot.agents.map((a) => ({ ...a, title: 'Title', work: 'Work' })),
+    controls: snapshot.agents.map(({ id }) => ({ agent: id, paused: true, stopping: true, steers: 2 })),
+    approvals: snapshot.approvals.map((a, i) => ({ ...a, tool: 'Tool', same: 2, ...(i ? {} : { helper: 'Helper' }) })),
+    questions: snapshot.questions.map((q) => ({ ...q, options: [{ label: 'Label', detail: 'Detail' }], recommended: 0, earlier: [{ q: 'Before', a: 'Answer' }] })),
+    jobs: snapshot.jobs.map((j) => ({ ...j, joined: 'Other', result: j.result ?? 'Result', link: j.link ?? 'Link' }))
+  }) as PhoneSnapshot;
+  const check = (where: unknown): void => {
+    // A list's `data` holds the keys of its rows, which nobody sees or hears.
+    const all = JSON.stringify(screen.toJSON(), (key, value) => (key === 'data' ? undefined : value));
+    const at = all.indexOf(TURNS);
+    expect([where, at < 0 ? '' : all.slice(Math.max(0, at - 80), at)]).toEqual([where, '']);
+    expect(all).toContain('U+202E');
+  };
+  for (const target of everyPage) {
+    await open(filled, target && { ...target, id: turned(target.id) }, { name: turned('Phone') });
+    await list();
+    check(target);
+    if (!target) {
+      await act(async () => { await fireEvent.press(screen.getByRole('button', { name: 'Show 3 more' })); });
+      await list();
+      check('home with more');
+      await act(async () => go.navigate('Settings'));
+      check('settings');
+    }
+    await cleanup();
+  }
+}, 120_000);
+
 test('700 KB of jobs: a screenful is drawn, and a change to one job draws the rest no further', async () => {
   const [first] = snapshot.jobs;
   const jobs = Array.from({ length: 1400 }, (_, i) => ({ ...first, id: `many-${i}`, title: `Job ${i} ${'x'.repeat(280)}`, state: 'open' as const, openedAt: new Date(1e12 - i).toISOString() }));

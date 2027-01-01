@@ -32,6 +32,11 @@ const styleOf = (kind: WordsKind, c: Palette): TextStyle => ({
   path: text(sizes.small, c.ink, { fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }) })
 }[kind]);
 
+/** The text with its marks, each in a box of its own. */
+const marked = (said: string, box: string, ink: string) => inPieces(said).map((p, i) => ('code' in p
+  ? <Text key={i} style={{ backgroundColor: box, color: ink }}>{p.code}</Text>
+  : p.text));
+
 export function Words({ children, kind = 'body', copy = false, most }: {
   children: string; kind?: WordsKind; /** Can be selected, to copy. */ copy?: boolean;
   /** How far it grows with the phone's text size. Only for where the system sets the height. */ most?: number;
@@ -40,9 +45,7 @@ export function Words({ children, kind = 'body', copy = false, most }: {
   const heading = kind === 'title' || kind === 'heading';
   return (
     <Text style={styleOf(kind, c)} selectable={copy} accessibilityRole={heading ? 'header' : undefined} dataDetectorType="none" maxFontSizeMultiplier={most}>
-      {inPieces(children).map((p, i) => ('code' in p
-        ? <Text key={i} style={{ backgroundColor: c.ink, color: c.paper }}>{p.code}</Text>
-        : p.text))}
+      {marked(children, c.ink, c.paper)}
     </Text>
   );
 }
@@ -51,7 +54,7 @@ export function Tag({ children }: { children: string }) {
   const c = useColors();
   return (
     <View style={{ alignSelf: 'flex-start', maxWidth: '100%', backgroundColor: c.mark, borderRadius: 3, paddingHorizontal: 6 }}>
-      <Text style={text(sizes.small, c.onMark)}>{children}</Text>
+      <Text style={text(sizes.small, c.onMark)}>{marked(children, c.onMark, c.mark)}</Text>
     </View>
   );
 }
