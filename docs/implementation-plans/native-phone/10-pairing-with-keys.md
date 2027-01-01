@@ -64,7 +64,7 @@ export interface SavedPairing {
 }
 export interface ConnectionDeps {
   socket(url: string, protocols: string[]): SocketLike; fetch: typeof fetch; clock: Clock;
-  storage: PhoneStorage; keys: PhoneKeysPort; relayOrigin: string; tag: RelayTag; kind: PhoneKind;
+  storage: PhoneStorage; keys: PhoneKeysPort; relayOrigin: string; kind: PhoneKind;
   defaultLang?: string; random?: () => number; isOnline?: () => boolean;
 }
 ```
@@ -79,7 +79,7 @@ interface PhoneDevice { /* as now, and */ keys: PhoneKeySet }
 interface PhoneRelayConfig { version: 3; /* as now, without pwaOrigin */ }
 beginCandidate(phone: { publicKey: string; kind: PhoneKind; verificationCode: string; keys: PhoneKeySet }): { request: string; check: string } | null;
 interface PhoneRow { /* as now, and */ mode: PhoneMode }
-interface PhoneState { /* as now, and */ remoteInstructions?: true; oldApp?: true }
+interface PhoneState { /* as now, and */ remoteInstructions?: true; oldApp?: true; pairingFailed?: { replaced: string[]; codeUsed?: true } }
 ```
 
 - A file with a version 2 registration is treated like one from 0.1.x: its phones and keys are dropped, and a reset is owed to the relay.
@@ -150,7 +150,7 @@ Part 1 is done: the QR code, the shared key code, the desktop's signature check 
 
 - `signedText` has already lost `origin` and starts with `office-species-phone-2`, because the desktop no longer has an origin to sign.
 - `PhoneRelayConfig` and `SavedPairing` have no `pwaOrigin`, but are still version 2. An old file's extra field is ignored. Version 3 belongs with the device records' keys.
-- `relayTag(relayOrigin)` in `origins.ts` gives the tag of the relay the desktop is registered with, so it stays right when a development run changes relay. `ConnectionDeps` has no `tag` yet: only the scanner needs it.
+- `relayTag(relayOrigin)` in `origins.ts` gives the tag of the relay the desktop is registered with, so it stays right when a development run changes relay. `ConnectionDeps` has no `tag`: the scanner gives it to `readInvitation`.
 - `pairing.url` and `newInvitation().url` keep their name and hold the QR code's text.
 - Web Push opens the fixed address `https://phone.officespecies.com`, until phase 3 replaces the sending.
 - The feasibility page keeps its own link form in `relay/feasibility/invitation.ts`. native-18 deletes it.
@@ -173,7 +173,6 @@ Part 4 is done: the phone's record (X4, `schemaVersion: 3`), storage by `pairing
 - The keys of a removed or forgotten phone go once its record is deleted, not before: without them it couldn't sign in and hear `removed` again.
 - Keys left when the app is killed while it pairs, or before the old ones are removed, are the storage's to find: native-12 lists the IDs, the old web page doesn't.
 - The old web page shows `phone.storageRefused` for `unreadable`. Its version 2 records are no longer read.
-- `ConnectionDeps` still has no `tag`.
 
 Part 5 is done: item 5, and a demo phone without the web page. Nothing of the step is left but its review.
 

@@ -48,7 +48,7 @@ export interface SavedPairing {
 }
 export interface ConnectionDeps {
   socket(url: string, protocols: string[]): SocketLike; fetch: typeof fetch; clock: Clock;
-  storage: PhoneStorage; keys: PhoneKeysPort; relayOrigin: string; tag: RelayTag; kind: PhoneKind;
+  storage: PhoneStorage; keys: PhoneKeysPort; relayOrigin: string; kind: PhoneKind;
   defaultLang?: string; random?: () => number; isOnline?: () => boolean;
 }
 ```

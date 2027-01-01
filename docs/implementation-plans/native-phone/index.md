@@ -148,7 +148,7 @@ export interface SavedPairing {
 }
 export interface ConnectionDeps {
   socket(url: string, protocols: string[]): SocketLike; fetch: typeof fetch; clock: Clock;
-  storage: PhoneStorage; keys: PhoneKeysPort; relayOrigin: string; tag: RelayTag; kind: PhoneKind;
+  storage: PhoneStorage; keys: PhoneKeysPort; relayOrigin: string; kind: PhoneKind;
   defaultLang?: string; random?: () => number; isOnline?: () => boolean;
 }
 ```
@@ -163,7 +163,7 @@ interface PhoneDevice { /* as now, and */ keys: PhoneKeySet }
 interface PhoneRelayConfig { version: 3; /* as now, without pwaOrigin */ }
 beginCandidate(phone: { publicKey: string; kind: PhoneKind; verificationCode: string; keys: PhoneKeySet }): { request: string; check: string } | null;
 interface PhoneRow { /* as now, and */ mode: PhoneMode }
-interface PhoneState { /* as now, and */ remoteInstructions?: true; oldApp?: true }
+interface PhoneState { /* as now, and */ remoteInstructions?: true; oldApp?: true; pairingFailed?: { replaced: string[]; codeUsed?: true } }
 ```
 
 - A file with a version 2 registration is treated like one from 0.1.x: its phones and keys are dropped, and a reset is owed to the relay.
