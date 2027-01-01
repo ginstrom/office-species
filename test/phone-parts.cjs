@@ -108,6 +108,8 @@ function fakeClock() {
   const timers = new Map();
   return {
     now: () => now,
+    /** How many timers are running. */
+    running: () => timers.size,
     setTimeout: (cb, ms) => { timers.set(++next, { cb, at: now + ms }); return next; },
     clearTimeout: (id) => { timers.delete(id); },
     async advance(ms) {
@@ -280,6 +282,7 @@ async function phone(t, { paired = true, protocolVersion } = {}) {
     renewalToken: 'renewal_token_01', pairedAt: START, pwaOrigin: ORIGIN, relayOrigin: RELAY, name: 'Office'
   } : null);
   const sockets = [];
+  const p = { clock, storage, sockets, fetch: async () => answer({ ticket: 'ticket_test_02', expiresAt: START + 3_600_000 }) };
   const connection = new PhoneConnection({
     socket: () => {
       const socket = {
@@ -296,13 +299,14 @@ async function phone(t, { paired = true, protocolVersion } = {}) {
       sockets.push(socket);
       return socket;
     },
-    fetch: async () => answer({ ticket: 'ticket_test_02', expiresAt: START + 3_600_000 }),
+    // What the relay answers. A test may put another one here.
+    fetch: (...args) => p.fetch(...args),
     clock, storage, origin: ORIGIN, relayOrigin: RELAY, kind: 'ios',
     defaultLang: 'en', random: () => 0.5, allowInsecureLocalhost: true, isOnline: () => true
   });
   t.after(() => connection.stop());
 
-  const p = { clock, storage, sockets, connection, view: () => connection.view() };
+  Object.assign(p, { connection, view: () => connection.view() });
 
   /** The handshake on the phone's newest socket, answered by the desktop. `forge` is what the relay makes of the answer. */
   async function answered(hs, forge = (bytes) => bytes) {

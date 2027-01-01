@@ -53,6 +53,8 @@ export type { PhonePrefs, PhoneStorage, SavedPairing, SavedPhone, SavedView } fr
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8', { fatal: true });
 const HANDSHAKE_TIMEOUT_MS = 15_000;
+/** How long the relay may take to give a ticket, to the end of its answer. */
+const TICKET_TIMEOUT_MS = 15_000;
 /**
  * How long the digits may wait to be confirmed. The desktop ends it, when its invitation does; the invitation doesn't
  * say when that is. So this is all the time it can have left, and a little more for its last answer to arrive.
@@ -93,6 +95,10 @@ function readAnswer(hs: NoiseHandshake, { use, ...own }: VersionStatement, bytes
   if (opening.versions.use !== use || !versionsRepeated(payload, opening.versions)) throw new Error('A changed opening');
   return null;
 }
+
+type TicketAnswer =
+  | { ok: true; ticket: string }
+  | { ok: false; outcome: 'refused' | 'quota-exceeded' | 'relay-unavailable' | 'offline' };
 
 export interface Clock {
   now(): number;
@@ -289,6 +295,8 @@ export class PhoneConnection {
   private session: NoiseSession | null = null;
   /** Rises when a connection is given up, so that stale socket events are ignored. */
   private generation = 0;
+  private ticketRequest: AbortController | null = null;
+  private ticketTimer: unknown = null;
   private saved: SavedPhone | null = null;
   private stored = false;
   /** Admission tickets already used. Storage that refuses the change goes on returning them. */
@@ -451,6 +459,7 @@ export class PhoneConnection {
     this.stopReading = null;
     this.deps.clock.clearTimeout(this.retryTimer);
     this.retryTimer = null;
+    this.endTicketRequest();
     this.endHandshakeLimit();
     this.deps.clock.clearTimeout(this.wholeTimer);
     this.wholeTimer = null;
@@ -727,10 +736,7 @@ export class PhoneConnection {
     }
   }
 
-  private async obtainPhoneTicket(pairing: SavedPairing, relayOrigin: string): Promise<
-    | { ok: true; ticket: string }
-    | { ok: false; outcome: 'refused' | 'quota-exceeded' | 'relay-unavailable' | 'offline' }
-  > {
+  private async obtainPhoneTicket(pairing: SavedPairing, relayOrigin: string): Promise<TicketAnswer> {
     if (
       pairing.channelTicket &&
       !this.spentTickets.has(pairing.channelTicket) &&
@@ -748,10 +754,39 @@ export class PhoneConnection {
       return { ok: false, outcome: 'refused' };
     }
 
+    const request = new AbortController();
+    // Not left to fetch: it may take no notice of the signal, above all once the headers are in.
+    const givenUp = new Promise<TicketAnswer>((resolve) => {
+      request.signal.addEventListener('abort', () => resolve(this.noTicket()));
+    });
+    this.ticketRequest = request;
+    this.ticketTimer = this.deps.clock.setTimeout(() => request.abort(), TICKET_TIMEOUT_MS);
+    try {
+      return await Promise.race([this.askForTicket(pairing, relayOrigin, request.signal), givenUp]);
+    } finally {
+      // After a drop, these may be the next connection's.
+      if (this.ticketRequest === request) this.endTicketRequest();
+    }
+  }
+
+  private endTicketRequest(): void {
+    this.deps.clock.clearTimeout(this.ticketTimer);
+    this.ticketTimer = null;
+    this.ticketRequest?.abort();
+    this.ticketRequest = null;
+  }
+
+  private noTicket(): TicketAnswer {
+    return { ok: false, outcome: this.isOffline() ? 'offline' : 'relay-unavailable' };
+  }
+
+  /** It only answers, and changes nothing: it may have been given up. */
+  private async askForTicket(pairing: SavedPairing, relayOrigin: string, signal: AbortSignal): Promise<TicketAnswer> {
     let res: Response;
     try {
       res = await this.deps.fetch(`${relayOrigin}/v1/tickets`, {
         method: 'POST',
+        signal,
         headers: {
           Authorization: `Bearer ${pairing.renewalToken}`,
           'Content-Type': 'application/json'
@@ -763,7 +798,7 @@ export class PhoneConnection {
         })
       });
     } catch {
-      return { ok: false, outcome: this.isOffline() ? 'offline' : 'relay-unavailable' };
+      return this.noTicket();
     }
 
     if (res.status === 401 || res.status === 403 || res.status === 404) {
