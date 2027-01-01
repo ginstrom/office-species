@@ -44,7 +44,7 @@ import {
 import { reportSample, sampleRows, sampled } from './usage';
 
 export const PHONE_MAX_FRAMES_PER_SEC = 30;
-export const DESKTOP_MAX_FRAMES_PER_SEC = 120;
+export const DESKTOP_MAX_FRAMES_PER_SEC = 240;
 /**
  * Closes phones and pairing when the desktop's socket goes. Phones take a code they don't know for a desktop
  * they can't reach, and try again after a wait: 4001, 4003 and 4004 mean something else to them.
@@ -331,7 +331,6 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       channelId?: string;
       token?: string;
       renewalTokenHash?: string;
-      fromOrigin?: boolean;
       killSwitch?: boolean;
     };
     const { routeId, role, token } = body;
@@ -349,10 +348,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
     }
 
     const now = Date.now();
-    const isDesktop =
-      !body.fromOrigin &&
-      inst.expires_at > now &&
-      constantTimeEqual(tokenHash, inst.desktop_token_hash);
+    const isDesktop = inst.expires_at > now && constantTimeEqual(tokenHash, inst.desktop_token_hash);
 
     if (isDesktop) {
       if (role === 'desktop') {
@@ -497,7 +493,7 @@ export class InstallationDO extends DurableObject<RelayEnv> {
       return jsonResponse({ error: 'unauthorized' }, 401);
     }
 
-    // A browser can't read why a handshake was refused, but it can read this.
+    // A phone can't read why a handshake was refused, but it can read this.
     const counts = this.readCounts();
     const limits = readLimits(this.env);
     const refusal = frameRefusal(counts, limits, now) ?? channelFrameRefusal(counts, limits, 'phone', channelId, now);

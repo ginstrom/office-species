@@ -81,7 +81,7 @@ const MINUTE = 60_000;
 const ALERTS_MS = 1000;
 /**
  * How often a phone that connects again and again gets the whole office: this many times in so long. Each can be
- * 17 frames, and the relay ends this computer's connection, and so every phone's, over 120 frames a second.
+ * 17 frames, and the relay ends this computer's connection, and so every phone's, over 240 frames a second.
  */
 const WELCOMES = 4;
 const WELCOMES_MS = 2000;
