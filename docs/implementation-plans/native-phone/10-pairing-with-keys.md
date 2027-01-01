@@ -126,15 +126,20 @@ interface PhoneState { /* as now, and */ remoteInstructions?: true; oldApp?: tru
 | Part 2 (item 2, and the desktop's store), on 1487fcd: all desktop tests | 3367 | 3301 pass, 1 fails: text in the code of `src/phone/main.tsx`, fixed in the next commit |
 | Types, licenses, web page build, phone app types, relay tests and types | 3368, 3372-3375, 3380 | pass |
 | Each new check removed in turn (`test/phone-pairing-keys.test.cjs`, `phone-devices`) | 3361-3366 | a test fails each time |
+| Part 3 (item 3), on 4fbf2e2: all desktop tests, three runs on a machine with a load of 200 to 370 | 3427, 3441, 3455 | **no clean run**: 1, 4 and 2 failures, see below |
+| The files that failed, alone | 3439, 3453, 3458 | pass |
+| Types, text, licenses, web page build | 3429, 3432, 3433, 3434 | pass |
+| Phone app types, relay types and tests | 3435, 3436, 3437 | pass |
+| Each part of the check removed in turn, on both ends and at pairing | 3404-3405, 3407-3414, 3416-3424 | a test fails each time. 3415 found none for a changed office, so one was added (3424) |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
 
 **Deviations and hand-off:**
 
-Part 1 is done: the QR code, the shared key code, the desktop's signature check (`signedBy` in `src/main/phone/signatures.ts`, which nothing uses yet), the software `PhoneKeysPort`, and the web page that can't pair. Items 2 to 5 are open.
+Part 1 is done: the QR code, the shared key code, the desktop's signature check (`signedBy` in `src/main/phone/signatures.ts`), the software `PhoneKeysPort`, and the web page that can't pair. Items 4 and 5 are open.
 
-- `signedText` has already lost `origin` and starts with `office-species-phone-2`, because the desktop no longer has an origin to sign. It is still proved with BLAKE2b.
+- `signedText` has already lost `origin` and starts with `office-species-phone-2`, because the desktop no longer has an origin to sign.
 - `PhoneRelayConfig` and `SavedPairing` have no `pwaOrigin`, but are still version 2. An old file's extra field is ignored. Version 3 belongs with the device records' keys.
 - `relayTag(relayOrigin)` in `origins.ts` gives the tag of the relay the desktop is registered with, so it stays right when a development run changes relay. `ConnectionDeps` has no `tag` yet: only the scanner needs it.
 - `pairing.url` and `newInvitation().url` keep their name and hold the QR code's text.
@@ -142,11 +147,16 @@ Part 1 is done: the QR code, the shared key code, the desktop's signature check 
 - The feasibility page keeps its own link form in `relay/feasibility/invitation.ts`. native-18 deletes it.
 - `tools/demo-phone.cjs` pairs the web page, so it can't run, and `.github/workflows/ci.yml` still calls it. native-11 lists it as a check.
 
-Part 2 is done: the desktop's store (version 3, pinned `keys`) and pairing with the keys. **Item 3 is open: a connection is still proved with BLAKE2b, so a copied pairing record still connects.** What it needs:
+Part 2 is done: the desktop's store (version 3, pinned `keys`) and pairing with the keys.
 
-- Desktop: `auth` in `sessions.ts` checks `signedBy(device.keys.identity, statement('identity', handshakeHash, text), m.sig)`. Then `computeHandshakeProof`, `verifyHandshakeProof`, their vector test and libsodium's part in it can go. libsodium also makes public keys in `test/phone-noise-vectors.test.cjs`.
-- Phone: `case 'hello'` in `connection.ts` signs with `keys.signIdentity(pairing.pairingId, ...)`. Don't await it in `receive`: that holds the inbox, so a connection that ends meanwhile isn't noticed. Do as `sendKeys` does, and compare `generation` afterwards. A refusal by the chip may use `refused()`, which keeps the pairing and tries again every 60 seconds.
-- Tests: `HARDWARE` in each `test/phone-*.test.cjs` is the phones' software chip. Pairings written by hand (`phone-parts.cjs`, `phone-alert-answers`, `phone-app`, `phone-app-screens`) have no `pairingId` or `mode` yet. `pairPhone` takes `keys`, and without them pins keys nobody holds.
+Part 3 is done: every connection needs the identity key's signature, so a copied pairing record can't connect. `computeHandshakeProof` and `verifyHandshakeProof` are gone. libsodium stays, for the public keys of the Noise vectors.
+
+- Desktop: `auth` in `sessions.ts`. Every wrong signature gets `no: auth`, also one that is no DER, because the message's reader only limits its length (96 characters). A message that is no `auth` still gets no answer, a removed phone hears `bye: removed` and a wrong version `bye: version`, all before a signature is checked.
+- Phone: `signIn` in `connection.ts`, outside the inbox. A chip that refuses gives `refused`, and is asked again after 60 seconds. Signing shares the handshake's 15 seconds. A chip that takes longer never connects, and the retries each ask it again: native-13 and native-14 should measure it on a real StrongBox.
+- Tests: `test/phone-connecting-keys.test.cjs`. `pairingKeys(hardware)` in `test/phone-keys.cjs` gives a pairing written by hand its `pairingId`, `mode` and keys, and `signIn` makes an `auth.sig`.
+- The failures of the full runs were other ones each time, except one that came twice: `phone-wiring` ended by an error inside Node's own fetch (`onParserTimeout`, `parser.deref(...)` is undefined). No earlier log has it. The cause isn't proved. All desktop tests need one clean run on a quiet machine.
+
+Left: the rest of `SavedPairing` 3 and storage by `pairingId`, item 4 (replacing a pairing safely, a failed `load` or `save`), item 5 (permissions by mode, `REMOTE_INSTRUCTIONS`), and `tools/demo-phone.cjs`.
 
 Deviations: the store and pairing are one commit, because `beginCandidate` needs the keys. The phone shows the digits once its keys are signed and sent, since no message says that the desktop has checked them; the desktop shows them only after the check. A chip that can't make keys gives the failure `storage`, and one that won't sign gives `lost`: native-13 may want its own text. The desktop also refuses an authorization key that is no point on P-256. A phone on file without valid keys is dropped, and the relay is owed its channel.
 
