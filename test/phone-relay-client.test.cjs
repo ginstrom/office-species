@@ -1278,6 +1278,8 @@ test('competing phones: 5 concurrent phones stay isolated and replaceId works at
   const paired = [];
   for (let i = 0; i < PHONE_LIMITS.phones; i++) {
     paired.push(await pairPhoneEndToEnd(t, relay, env, `Phone ${i}`));
+    // The desktop sends at most 32 frames in this time.
+    env.clock.advance(200);
   }
   assert.equal(env.sessions.list().length, PHONE_LIMITS.phones);
 
@@ -1458,7 +1460,7 @@ test('pairing decline, cancelInvitation, stop(sleep), pong timeout, and BUFFER_L
   phone.connection.front(true);
   await until('phone reconnected after sleep', () => phone.view().link === 'connected' && env.sessions.list().length === 1);
 
-  // 4. Slow-consumer drop when virtual Link buffered() exceeds BUFFER_LIMIT (8 MB) & pong timeout reconnect
+  // 4. Slow-consumer drop when virtual Link buffered() exceeds BUFFER_LIMIT (16 MB) & pong timeout reconnect
   let fakeBuffered = 0;
   let suppressPong = false;
   const mockEnv = createDesktopEnv(t, relay, {
@@ -1491,7 +1493,7 @@ test('pairing decline, cancelInvitation, stop(sleep), pong timeout, and BUFFER_L
   await mockEnv.client.start();
   await until('mockEnv connected', () => mockEnv.client.status() === 'connected');
   const slow = await pairPhoneEndToEnd(t, relay, mockEnv, 'Slow Phone');
-  fakeBuffered = 9 * 1024 * 1024;
+  fakeBuffered = 17 * 1024 * 1024;
   mockEnv.sessions.list()[0].send({ t: 'update', n: 2, change: { office: { name: 'Drop', lang: 'en' } } });
   await until('slow consumer dropped', () => mockEnv.sessions.list().length === 0);
   void slow;

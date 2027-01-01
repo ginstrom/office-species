@@ -165,7 +165,7 @@ function desktopEnd(t, { clock, fetch: fetchFn, connectSocket, snapshotFor }) {
 async function desktop(t) {
   await noise.readyNoise();
   const clock = fakeClock();
-  const d = { clock, sent: [], heard: [], snapshot: snapshot(), failAt: 0 };
+  const d = { clock, sent: [], heard: [], asked: [], snapshot: snapshot(), failAt: 0 };
   const ws = Object.assign(new EventEmitter(), {
     readyState: 1,
     bufferedAmount: 0,
@@ -176,12 +176,18 @@ async function desktop(t) {
     close() {},
     terminate() {}
   });
+  d.ws = ws;
   Object.assign(d, desktopEnd(t, {
     clock,
-    fetch: async (url) => (url.endsWith('/v1/register')
-      ? answer({ routeId: 'route_test_01', desktopToken: 'desktop_token_01' }, 201)
-      : answer({ ticket: 'ticket_test_02', expiresAt: START + 60_000, renewalToken: 'renewal_token_01' })),
-    connectSocket: () => ws,
+    fetch: async (url) => {
+      // What the relay was asked, and how many frames it had been sent by then.
+      d.asked.push({ path: new URL(url).pathname, sent: d.sent.length });
+      return url.endsWith('/v1/register')
+        ? answer({ routeId: 'route_test_01', desktopToken: 'desktop_token_01' }, 201)
+        : answer({ ticket: 'ticket_test_02', expiresAt: START + 60_000, renewalToken: 'renewal_token_01' });
+    },
+    // A test may put another one here for the next connection.
+    connectSocket: () => d.ws,
     snapshotFor: () => ({ n: 0, snapshot: d.snapshot })
   }));
   d.sessions.onMessage((s, m) => d.heard.push([s.device, m]));

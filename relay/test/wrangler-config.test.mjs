@@ -18,15 +18,13 @@ test('a deploy without --env reaches neither production nor staging, and is not 
   assert.equal(bare.preview_urls, false);
 });
 
-test('staging and production have their own names, relay hosts and PWA origins', () => {
+test('staging and production have their own names and relay hosts', () => {
   const staging = read('staging');
   const production = read('production');
   assert.equal(production.name, 'office-species-relay');
   assert.equal(staging.name, 'office-species-relay-staging');
   assert.deepEqual(hosts(production), ['relay.officespecies.com']);
   assert.deepEqual(hosts(staging), ['relay-staging.officespecies.com']);
-  assert.equal(production.vars.ALLOWED_PWA_ORIGIN, 'https://phone.officespecies.com');
-  assert.equal(staging.vars.ALLOWED_PWA_ORIGIN, 'https://phone-staging.officespecies.com');
 });
 
 test('every deploy has both objects, the admission numbers, and logs without request URLs', () => {

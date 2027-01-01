@@ -587,7 +587,13 @@ test('a phone that connects again and again stays within the relay\'s limit, how
   let welcomes = 0;
   for (let i = 0; i < PHONE_LIMITS.connectsPerMinute; i++) {
     const from = d.sent.length;
-    if (welcomes < 4) { a.connect(); welcomes++; continue; }
+    if (welcomes < 4) {
+      a.connect();
+      welcomes++;
+      // The desktop sends at most 32 frames in this time.
+      await d.clock.advance(200);
+      continue;
+    }
     // Refused before the handshake.
     a.connect({ forge: (bytes) => bytes });
     assert.ok(d.sent.slice(from).every((f) => f.kind === 'close'));
