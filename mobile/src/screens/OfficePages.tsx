@@ -4,7 +4,7 @@ import { useEffect, useMemo } from 'react';
 import { setBear, speak } from '../i18n';
 import { heldStill, OfficeContext, useOffice, type OfficeSource } from '../office';
 import { plainly } from '../parts/marks';
-import { useColors } from '../parts/theme';
+import { palettes, useColors } from '../parts/theme';
 import { useWords } from '../parts/words';
 import { AgentPage } from './Agent';
 import { Home } from './Home';
@@ -28,7 +28,7 @@ function Navigator({ forget }: { forget: Forget }) {
   // `speak` forgets the bear's name, so that is said after it, for the texts outside these pages.
   useEffect(() => { void (lang ? speak(lang) : Promise.resolve()).then(() => setBear(bear)); }, [lang, bear]);
   return (
-    <Stack.Navigator screenOptions={{ headerStyle: { backgroundColor: c.paper }, headerTintColor: c.ink, contentStyle: { backgroundColor: c.paper } }}>
+    <Stack.Navigator screenOptions={{ statusBarStyle: c === palettes.dark ? 'light' : 'dark', headerStyle: { backgroundColor: c.paper }, headerTintColor: c.ink, contentStyle: { backgroundColor: c.paper } }}>
       <Stack.Screen name="Home" component={Home} options={{ title: plainly(name ?? 'Office Species'), headerRight: SettingsButton }} />
       <Stack.Screen name="Job" component={JobPage} options={{ title: t('phone.app.job') }} />
       <Stack.Screen name="Agent" component={AgentPage} options={{ title: t('phone.app.agent') }} />

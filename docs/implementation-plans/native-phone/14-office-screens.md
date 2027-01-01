@@ -53,7 +53,7 @@ export interface LiveOffice extends OfficeSource {
 
 ## Execution record
 
-Done: items 1 to 7 in code. Left: the device check for the pages (below), the screenshots, and the Pixel 8 measurement.
+Done: items 1 to 7 in code, and a first look on both systems. Left: the fixes from that look haven't been seen on a device, the rest of the screenshots, the scroll on iOS, and the Pixel 8 measurement (native-17). See "Device check" below.
 
 | Check (on the commit with the settings page) | Run ID | Result |
 |---|---|---|
@@ -62,6 +62,7 @@ Done: items 1 to 7 in code. Left: the device check for the pages (below), the sc
 | Root typecheck, check:locales, check:licenses | 3619, 3621, 3623 | passed |
 | Root tests of the faces, the license list and the texts | 3627 | passed |
 | Without the guard against a double press, its test fails | 3617 | failed, as it should |
+| The tests for the status bar and the forget question, before the fixes | 3648 | failed; the status bar's for the wrong reason, so again without the fix: 3663 |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
@@ -78,7 +79,11 @@ Done: items 1 to 7 in code. Left: the device check for the pages (below), the sc
 - **The computer's name.** The phone is never told one: `PhoneView.name` is the phone's own. The settings and the question before forgetting name the office instead, and the settings also show the phone's name, which the computer lists it by.
 - **When forgetting fails**, `PhoneConnection.forget` doesn't reject: it sets `storage` to `kept`, and the page says so from that. If not even the list of pairings could be written, the phone is still paired and the next start has nothing to delete, so the text says to try again now, and that the next start also tries.
 - **Licenses.** `npm test` writes the list first; `npx jest` alone uses an old one or none. It now has `own`: the app, the upstream code and the art from `assets/LICENSES.json`. Libraries from CocoaPods and Gradle are still not in it.
-- **Device check, not written.** Put `PagesCheck.tsx` beside `mobile/test/device/DeviceCheck.tsx`, never imported by the app. `test/fakes/office.cjs <file>` writes the fixture office in both languages as JSON (not for git; read it with `require`, so that the typecheck does without it). The 700 KB and the empty office are made as in `test/screens.test.tsx`. Give one source a null snapshot, then the real one. For the time to first paint: a component that reads the same source, its `useLayoutEffect`, then two `requestAnimationFrame`. React's `Profiler` does nothing in a release build. Write the times to the console and to a file in the cache folder, as `n12-log`.
-- **To look at on a device:** the settings button in home's header at the largest text (it grows to 1.4 times at most), the status bar in dark mode, and the question before forgetting, which opens at the bottom of the page.
+- **Device check.** `mobile/test/device/PagesCheck.tsx`, built as in native-12's record with `export { default } from './test/device/PagesCheck';` in the scratch copy's `App.tsx`. It needs `test/device/office.json` (not in git): run `node test/fakes/office.cjs <file>` and keep `{ en: en.snapshot, ja: ja.snapshot }` of it. Write commands, one a line, to `n14-do` in the app's cache folder, and read `n14-log` there; the commands are in the file.
+- **It isn't in the app.** `test/app-only.test.ts` follows the imports from `index.ts` and finds nothing of `test/`; with an import of the check in `App.tsx` it fails (#3636, #3637). Release bundles of the real app for both systems have no source from `test/` and no `n14-do` (#3638, #3639). Without the ungitted `office.json` such a build would also stop.
+- **Seen and fixed, not yet seen on a device again:** on Android in light mode the status bar was white on cream (now `statusBarStyle` in `OfficePages`; the stack of native-13 needs the same). The question before forgetting opened mostly below the screen on both systems (now `ShowPart` in `parts/Page.tsx` scrolls to it once it is laid out).
+- **Seen and left:** on Android with three buttons, changing between light and dark while the app is open leaves the old bar behind the buttons until the next start. At the largest text the header's title stays small beside the settings button. In the history of a job, a time is as far from its own event as from the one before. The job page's header says 仕事 where the rest says 案件.
+- **Times on the Android 15 emulator, on a busy Mac** (text of the snapshot to the second frame after the commit): fixture 82 ms; 1,400 jobs, 1.26 million characters, English, 190 to 269 ms in four runs; Japanese, 1.02 million, 199 ms; empty 29 ms. The simulator: fixture 33 ms. Eight fast swipes: 260 frames, 16% late, median 27 ms, 99th percentile 150 ms, JavaScript busy for 169 ms at most. The check now makes 780 jobs, for about 700 KB.
+- **Place kept, Android:** with 11 updates in 6 seconds, six of them new rows above, the first row moved by 0.4 points (153.9 to 153.5). After swipes during updates, two screenshots some seconds apart show the rows in the same place.
 - **Faces.** `tools/phone-faces.cjs` makes `mobile/assets/faces` from `assets/sprites`, for densities 1 to 4. Run it after a sprite changes; `test/phone-faces.test.cjs` fails on old files. Lines of kind `who`, and `Who` in `parts/Page.tsx`, draw the face.
 - **Parts:** `Page`, `Row`, `Notice` in `parts/Page.tsx`; `Words`, `Tag`, `useWords`, `useTime` in `parts/words.tsx`; `palettes`, `sizes`, `useColors`, `DIM` in `parts/theme.ts`. Office text always goes through `Words` or `Row`.

@@ -6,6 +6,7 @@ import type { PhoneSnapshot } from '../../src/shared/phone/protocol';
 import type { PhoneView } from '../../src/shared/phoneClient/connection';
 import { speak, startI18n } from '../src/i18n';
 import { OfficePages } from '../src/screens/OfficePages';
+import { FlatList } from 'react-native';
 import { officeOf, viewOf, type FakeOffice } from './fakes/source';
 
 jest.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-US', languageCode: 'en' }] }));
@@ -132,4 +133,16 @@ test('the licenses open at full length with a screenful drawn, and each shows it
   const said = (open.props.data as { text?: string }[]).flatMap((d) => d.text ?? []).join('\n\n');
   const words = (s: string) => s.split(/\s+/).filter(Boolean);
   expect(words(said)).toEqual(words(notices.map((n) => licenses.notices[n]).join('\n\n')));
+});
+
+test('the question before forgetting is brought into view when it opens, its first words at the top if it is too long', async () => {
+  const scrolled = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+  await settings();
+  await press('Forget this computer');
+  const question = screen.getByTestId('forget question');
+  expect(scrolled).not.toHaveBeenCalled();
+  // Only now is its height known.
+  await act(async () => { await fireEvent(question, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 500 } } }); });
+  expect(scrolled.mock.calls).toEqual([[{ index: 1, viewPosition: 0, animated: true }]]);
+  scrolled.mockRestore();
 });

@@ -1,5 +1,5 @@
 /** What every page is made of: a list that stays where it is when the office changes, and the rows in it. */
-import { memo, useContext, useMemo, type ReactElement } from 'react';
+import { createContext, memo, useCallback, useContext, useMemo, useRef, type ReactElement } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { OfficeContext, useOffice, type StillOffice } from '../office';
@@ -15,6 +15,9 @@ const keyOf = (item: Item): string => item.key;
 /** What is on the screen stays there when something comes in above it. */
 const STAY = { minIndexForVisible: 0 };
 
+/** Scrolls the part with this key into view: to the top, or as far as the page goes. Call it once the part is laid out. */
+export const ShowPart = createContext<(key: string) => void>(() => {});
+
 /** `render` has to be the same function each time, and draw a memoized component. */
 export function Page<T extends Item>({ items, render, fixed = false }: {
   items: T[]; render: (item: T) => ReactElement | null;
@@ -26,17 +29,22 @@ export function Page<T extends Item>({ items, render, fixed = false }: {
   const still = useContext(OfficeContext) as Partial<StillOffice> | null;
   const old = useOffice((v) => !fixed && v.link !== 'connected');
   const data = useMemo<Item[]>(() => (fixed ? items : [FRAME, ...items]), [items, fixed]);
+  const list = useRef<FlatList<Item>>(null);
+  const show = useCallback((key: string) => {
+    const index = data.findIndex((item) => item.key === key);
+    if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 0, animated: true });
+  }, [data]);
   return (
-    <View style={{ flex: 1, backgroundColor: c.paper }} onTouchStart={() => still?.hold?.()}
+    <ShowPart.Provider value={show}><View style={{ flex: 1, backgroundColor: c.paper }} onTouchStart={() => still?.hold?.()}
       onTouchEnd={(e) => { if (!e.nativeEvent.touches?.length) still?.letGo?.(); }} onTouchCancel={() => still?.letGo?.()}>
       <FlatList
-        testID="page" data={data} keyExtractor={keyOf} extraData={old} maintainVisibleContentPosition={STAY}
+        ref={list} testID="page" data={data} keyExtractor={keyOf} extraData={old} maintainVisibleContentPosition={STAY}
         contentContainerStyle={{ paddingTop: sizes.gap, paddingBottom: sizes.page + bottom, paddingLeft: sizes.page + left, paddingRight: sizes.page + right }}
         renderItem={({ item }) => (item === FRAME ? <Frame /> : (
           <View testID="part" style={{ marginVertical: sizes.gap / 2, gap: sizes.gap, opacity: old ? DIM : 1 }}>{render(item as T)}</View>
         ))}
       />
-    </View>
+    </View></ShowPart.Provider>
   );
 }
 
