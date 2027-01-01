@@ -431,6 +431,7 @@ export const PHONE_PROTOCOL = 5;
 { t: 'update', n, change }                                  // n rises by one
 { t: 'beat', time }
 { t: 'outcome', id, stage, reason?, detail? }
+{ t: 'outcomes', outcomes: { id, stage, reason?, detail? }[] } // the answer to `ask`, or several that end at once: one frame
 { t: 'bye', why: 'quit'|'sleep'|'off'|'removed'|'replaced'|'version' }
 
 // And the phone sends

@@ -84,6 +84,10 @@ const FROM_OFFICE = {
       { agent: 'a', kind: 'changed', path: '/p', was: 'x', now: 'y' }, { agent: 'a', kind: 'session' }, { agent: 'a', kind: 'failed', why: 'no' }
     ]
   }),
+  outcomes: { t: 'outcomes', outcomes: [
+    { id: ID, stage: 'refused', reason: 'problems', detail: { problems: [{ agent: 'a', kind: 'session' }] } },
+    { id: ID, stage: 'acknowledged', detail: { handed: true, by: 'phone', at: 'x' } }
+  ] },
   open: { t: 'open', alert: 'alert-0001', need: 'n1', job: 'job-1' },
   bye: { t: 'bye', why: 'replaced' }
 };

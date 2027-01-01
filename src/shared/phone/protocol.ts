@@ -24,6 +24,8 @@ export const PHONE_PROTOCOL = 6;
 export const MIN_PHONE_PROTOCOL = 6;
 export interface ProtocolRange { min: number; max: number }
 export const SUPPORTED_PHONE_PROTOCOL: ProtocolRange = { min: MIN_PHONE_PROTOCOL, max: PHONE_PROTOCOL };
+/** The most commands one `ask` is about. */
+export const ASK_IDS = 100;
 export type PhoneKind = 'ios' | 'android' | 'other';
 /** Reading needs neither. 'approve' is only given together with 'command'. */
 export type Permission = 'command' | 'approve';
@@ -40,7 +42,9 @@ export type FromOffice =
   | { t: 'alerts'; alerts: AlertSettings }
   | { t: 'update'; n: number; change: Change }
   | { t: 'beat'; time: number }
-  | { t: 'outcome'; id: string; stage: Stage; reason?: RefusedWhy; detail?: OutcomeDetail }
+  | { t: 'outcome' } & CommandOutcome
+  /** Several at once: the answer to `ask`, and commands that end together. In one frame, so that they can't add up. */
+  | { t: 'outcomes'; outcomes: CommandOutcome[] }
   | { t: 'open'; alert: string; need?: string; job?: string }
   | { t: 'bye'; why: 'quit' | 'sleep' | 'off' | 'removed' | 'replaced' | 'version' };
 
@@ -69,6 +73,8 @@ export type RefusedWhy = 'expired' | 'answered' | 'gone' | 'changed' | 'not-perm
   | 'invalid' | 'problems' | 'failed' | 'never-arrived' | 'paused' | 'gated';
 /** `handed`: an approval's answer reached the engine. The stage is still 'acknowledged'. */
 export interface OutcomeDetail { handed?: boolean; by?: 'desktop' | 'phone'; at?: string; problems?: GoOnProblem[] }
+/** How far a command got. */
+export interface CommandOutcome { id: string; stage: Stage; reason?: RefusedWhy; detail?: OutcomeDetail }
 
 export interface PhoneSnapshot {
   /** `left`: how many jobs were left out because the view was too large to send. Not there when none was. */
@@ -191,7 +197,7 @@ const fromPhone: Reader<FromPhone> = tagged<FromPhone>('t', {
     MIN_PHONE_PROTOCOL
   ),
   command: object<Extract<FromPhone, { t: 'command' }>>({ t: exactly('command'), id, expires: whole(), do: command }),
-  ask: object<Extract<FromPhone, { t: 'ask' }>>({ t: exactly('ask'), ids: list(id, 100) }),
+  ask: object<Extract<FromPhone, { t: 'ask' }>>({ t: exactly('ask'), ids: list(id, ASK_IDS) }),
   alerts: object<Extract<FromPhone, { t: 'alerts' }>>({ t: exactly('alerts'), kinds: alertKinds, subscription: nullable(usable) }),
   opened: object<Extract<FromPhone, { t: 'opened' }>>({ t: exactly('opened'), alert: id }),
   front: object<Extract<FromPhone, { t: 'front' }>>({ t: exactly('front'), visible: bool })
@@ -351,6 +357,7 @@ const outcomeDetail = object<OutcomeDetail>({
   handed: optional(bool), by: optional(oneOf<'desktop' | 'phone'>({ desktop: true, phone: true })), at: optional(str),
   problems: optional(list(problem))
 });
+const commandOutcome = { id: str, stage, reason: optional(refusedWhy), detail: optional(outcomeDetail) };
 
 const alertSettings = object<AlertSettings>({ key: str, kinds: list(alertKind), stopped: bool });
 
@@ -371,7 +378,8 @@ const fromOffice: Reader<FromOffice> = tagged<FromOffice>('t', {
   alerts: object<Office<'alerts'>>({ t: exactly('alerts'), alerts: alertSettings }),
   update: object<Office<'update'>>({ t: exactly('update'), n: whole(), change }),
   beat: object<Office<'beat'>>({ t: exactly('beat'), time: num }),
-  outcome: object<Office<'outcome'>>({ t: exactly('outcome'), id: str, stage, reason: optional(refusedWhy), detail: optional(outcomeDetail) }),
+  outcome: object<Office<'outcome'>>({ t: exactly('outcome'), ...commandOutcome }),
+  outcomes: object<Office<'outcomes'>>({ t: exactly('outcomes'), outcomes: list(object<CommandOutcome>(commandOutcome)) }),
   open: object<Office<'open'>>({ t: exactly('open'), alert: str, need: optional(str), job: optional(str) }),
   bye: object<Office<'bye'>>({
     t: exactly('bye'), why: oneOf<Office<'bye'>['why']>({ quit: true, sleep: true, off: true, removed: true, replaced: true, version: true })

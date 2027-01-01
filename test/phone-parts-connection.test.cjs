@@ -609,3 +609,14 @@ test('the phone takes the answer to its alert settings, and keeps the office it 
   assert.equal(p.view().snapshot.office.name, 'Next', 'it takes no number from the updates');
   assert.equal(p.sockets.length, 1);
 });
+
+test('the phone hears each of the outcomes that come in one message', async (t) => {
+  const p = await phone(t);
+  const desk = await p.connected();
+  const heard = [];
+  p.connection.onOutcome((m) => heard.push([m.id, m.stage, m.reason]));
+  await desk.say({ t: 'outcomes', outcomes: [{ id: 'command-1', stage: 'applied' }, { id: 'command-2', stage: 'refused', reason: 'gone' }] });
+  await desk.say({ t: 'outcome', id: 'command-3', stage: 'unknown' });
+  assert.deepEqual(heard, [['command-1', 'applied', undefined], ['command-2', 'refused', 'gone'], ['command-3', 'unknown', undefined]]);
+  assert.equal(p.sockets.length, 1);
+});

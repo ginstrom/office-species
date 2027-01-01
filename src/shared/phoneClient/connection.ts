@@ -31,6 +31,7 @@ import {
   type AlertKind,
   type AlertSettings,
   type Change,
+  type CommandOutcome,
   type FromOffice,
   type FromPhone,
   type Permission,
@@ -292,7 +293,7 @@ export class PhoneConnection {
   private state: PhoneView = { ...nothing(), ready: false };
   private listeners = new Set<() => void>();
   private replacements = new Set<() => void>();
-  private outcomes = new Set<(m: Extract<FromOffice, { t: 'outcome' }>) => void>();
+  private outcomes = new Set<(m: CommandOutcome) => void>();
   private socket: SocketLike | null = null;
   private session: NoiseSession | null = null;
   /** Rises when a connection is given up, so that stale socket events are ignored. */
@@ -1198,6 +1199,9 @@ export class PhoneConnection {
       case 'outcome':
         for (const cb of [...this.outcomes]) cb(m);
         return false;
+      case 'outcomes':
+        for (const one of m.outcomes) for (const cb of [...this.outcomes]) cb(one);
+        return false;
       case 'open':
         if (m.alert !== this.tapped) return false;
         this.tapped = null;
@@ -1310,7 +1314,7 @@ export class PhoneConnection {
     return this.say(m);
   }
 
-  onOutcome(cb: (m: Extract<FromOffice, { t: 'outcome' }>) => void): () => void {
+  onOutcome(cb: (m: CommandOutcome) => void): () => void {
     this.outcomes.add(cb);
     return () => { this.outcomes.delete(cb); };
   }
