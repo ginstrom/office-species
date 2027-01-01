@@ -48,10 +48,33 @@ export interface LiveOffice extends OfficeSource {
 
 ## Execution record
 
-| Check | Run ID | Result |
-|---|---|---|
+Checks on `3ebd7f8`, which has every other finished step merged, on the Omarchy machine. It has no run log: the commit stands for the run.
 
-| Round | Found | Fixed | Disputed |
+| Check | Result |
+|---|---|
+| `test:focused`, in four shards | 3,548 passed, 0 failed, 7 skipped |
+| Root `typecheck`, `check:locales`, `build` | pass |
+| `mobile/`: `typecheck`, `npm test`, `check:package`, `check:licenses` | pass, 520 tests |
+| Android 15 emulator, airplane mode, app just installed and never paired (`355d332`) | the demo opens, its jobs end at their times, and it can be left. In English, and in Japanese with the text at twice the size. No errors in the log |
+
+| Round | Found | Fixed | Answered |
 |---|---|---|---|
+| 1, of `a37ab4f` | 7, one blocking | 1 to 5 and 7 | 6, below |
+
+**Review**
+
+1. **Blocking:** a job was delivered while its only piece was dropped, another ended with a reason written for a different job, and every result linked the fixture's very long test path. Whoever has the work now says it's done before the bear hands it over, and each job has its own words. A test fails if a delivered job has an unfinished piece.
+2. The demo said "Connected" and "The office on your computer". There is no computer, so it says neither (`MadeUp` in `mobile/src/office.ts`).
+3. A screen reader is told that it is a demo when it opens.
+4. With the largest text the bar took most of a small screen. It is one line now, or two, and its text grows by up to 1.4 times, as in the system's bar.
+5. The script made folders in the real `~/.codex`. It now has a home folder of its own.
+6. Room for phases 4 to 6: see below.
+7. The tests now open every kind of page while the story plays.
 
 **Deviations and hand-off:**
+
+- **The script.** `tools/phone-demo-office.cjs` writes the two files, and `--check` says whether they are current. IDs and times are fixed in the files; `openDemo` moves the times to now. The story is in `STORY`: jobs end 15, 50 and 90 seconds after the demo opens, and then nothing more happens.
+- **Left out:** the fixture's job with very long text, which is there to test the layout.
+- **The demo's language** is the app's when it opens. Settings there don't offer to forget the computer, scan a code or open the demo.
+- **Phases 4 to 6.** Changes go through `show` in `mobile/src/demo/office.ts`, so an answer can go the same way. Two things are missing: each step of the story replaces the whole office, so a later step would undo an answer, and the approval was recorded for a phone that can't approve, so what it asks for isn't in it. Record it again with that permission, and make the steps changes rather than whole offices.
+- **Not seen:** TalkBack and VoiceOver, an iPhone, and the largest text on a small iPhone.
