@@ -821,6 +821,44 @@ test('a code used just before its time was up, and whose keys never came, is sai
   assert.deepEqual([after.pairing, after.waiting, after.pairingFailed], [null, null, { replaced: [], codeUsed: true }]);
 });
 
+/** Uses the code up: the chip signs something else than it was given. Ends once the windows have been told. */
+async function useUp(t, env, relayOrigin, url) {
+  const phone = createPhoneHarness(t, relayOrigin, {
+    keys: { ...HARDWARE, signIdentity: (id) => HARDWARE.signIdentity(id, new Uint8Array([1])) }
+  });
+  env.window.sent.length = 0;
+  await phone.ask(url);
+  await until('the windows are told', () => env.window.sent.some(([, s]) => s?.pairingFailed?.codeUsed));
+}
+
+test('a new code that is used up while its picture is being drawn isn\'t shown', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const QRCode = require('qrcode');
+  const draw = QRCode.toString.bind(QRCode);
+  t.mock.method(QRCode, 'toString', async (text, options) => {
+    await useUp(t, env, relay.relayOrigin, text);
+    return draw(text, options);
+  });
+  const { state } = await env.call('phone:newCode');
+  assert.deepEqual([state.pairing, state.pairingFailed], [null, { replaced: [], codeUsed: true }]);
+});
+
+test('a new code doesn\'t start with what was said of the one before it', async (t) => {
+  let during = null;
+  const { env, relay } = await enabledEnv(t, {
+    fetch: async (url, init) => {
+      if (during && String(url).endsWith('/v1/tickets') && JSON.parse(init.body).role === 'pair') await during();
+      return fetch(url, init);
+    }
+  });
+  const first = await env.call('phone:newCode');
+  during = async () => { during = null; await useUp(t, env, relay.relayOrigin, first.state.pairing.url); };
+  const { state } = await env.call('phone:newCode');
+  assert.ok(state.pairing.url);
+  assert.notEqual(state.pairing.url, first.state.pairing.url);
+  assert.equal(state.pairingFailed, undefined);
+});
+
 test('quitting while a phone is being let in leaves no phone behind that has no credentials', async (t) => {
   let asked = false;
   const { env, relay } = await enabledEnv(t, {

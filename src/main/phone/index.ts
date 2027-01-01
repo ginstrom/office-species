@@ -186,6 +186,8 @@ export function createPhone(host: PhoneHost): Phone {
   let telling = false;
   /** Until the next code, or a phone that is let in. */
   let pairingFailed: PhoneState['pairingFailed'];
+  /** Codes lost so far, so that one lost while its picture was being drawn isn't shown. */
+  let codesLost = 0;
   /** Stops listening to the window that has pairing open. */
   let unwatch: (() => void) | null = null;
 
@@ -516,7 +518,10 @@ export function createPhone(host: PhoneHost): Phone {
       push();
     });
     madeRelay.onPairingFailed((replaced, codeUsed) => {
-      if (codeUsed) pairing = null;
+      if (codeUsed) {
+        pairing = null;
+        codesLost++;
+      }
       // Two can fail at once, and each may have replaced a phone.
       pairingFailed = {
         replaced: [...(pairingFailed?.replaced ?? []), ...replaced],
@@ -1049,13 +1054,16 @@ export function createPhone(host: PhoneHost): Phone {
       if (owner?.id === window.id) pairing = null;
       return mapRelayError(res.error);
     }
+    // The code before this one can have been lost while this one was asked for, which is no longer of interest.
+    if (pairingFailed?.codeUsed) pairingFailed = pairingFailed.replaced.length ? { replaced: pairingFailed.replaced } : undefined;
+    const lost = codesLost;
     const qr = await svg(res.url);
     if (owner?.id !== window.id || relay !== asked) {
       asked.cancelInvitation();
       devices().endCode();
       return undefined;
     }
-    pairing = { url: res.url, qr, until: res.until };
+    if (codesLost === lost) pairing = { url: res.url, qr, until: res.until };
     return undefined;
   });
   action('phone:cancelCode', (_arg, window) => {
