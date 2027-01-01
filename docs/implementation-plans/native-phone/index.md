@@ -27,7 +27,7 @@
 | [native-13](13-pairing-screens.md) | Scan, compare digits, connected | 10, 12 | in progress |
 | [native-14](14-office-screens.md) | The office on the phone, read-only | 12 | in progress |
 | [native-15](15-demo-office.md) | A demo without a computer | 14 | planned |
-| [native-16](16-hostile-relay.md) | Attacks by the relay, as tests | 09, 10 | in progress |
+| [native-16](16-hostile-relay.md) | Attacks by the relay, as tests | 09, 10 | done |
 | [native-17](17-real-phones.md) | Results from the iPhone and the Pixel | 09, 11, 13 to 16 | planned |
 | [native-18](18-remove-web-app.md) | The web app is gone | 17 | planned |
 | [native-19](19-gate.md) | Five new users and a decision | 17, 18 | planned |

@@ -99,5 +99,7 @@ No attribution lines in commits or pull requests. Use existing libraries where p
 - **native-17:** first drawing and scrolling on the Pixel 8, drawing of text with many hidden characters, Cancel on Face ID, a locked phone, scanning with a real camera, signed iPhone builds. There is no Android 11 phone to test.
 - **native-18:** also delete `src/phone/steps.ts` and its texts.
 - **Phase 3:** Google Play's data safety form covers what built-in libraries send, even when it doesn't reach us. The service that sends ML Kit's reports is gone from the development build's merged manifest. That nothing is sent without it is expected and hasn't been seen on a device. Check the staging build too before filling in the form.
+- **Before `REMOTE_APPROVALS`:** a cover over the app in the app switcher, and `FLAG_SECURE` on Android. Android also doesn't bind the stored keys to an unlocked phone (`mobile/src/storage.ts` sets an option only iPhones have): set `setUnlockedDeviceRequired`, or write the limit down. See [reviews/native-16-attacker-3.md](reviews/native-16-attacker-3.md).
+- **Phase 3, alerts:** a finished job within 2 minutes of a phone vanishing in front isn't alerted. Decide whether it should wait, as decisions do.
 - **Phase 5 and 6:** lists of problems are cut at about 64 KB without saying so, and marking hidden characters in approvals can't rely on `Intl.Segmenter`, which Hermes may lack.
 - **Apple** has been asked about the demo mode. The maintainer will pass on the reply. Don't wait for it.
