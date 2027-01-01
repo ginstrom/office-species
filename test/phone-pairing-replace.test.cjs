@@ -343,6 +343,20 @@ test('storage that can be read again and is empty says that nothing is paired', 
   await p.connected();
 });
 
+test('a connection started again after a failed read is ready once the read works, and takes a new code', async (t) => {
+  const p = await paired(t);
+  const { load } = p.storage;
+  p.connection.stop();
+  p.storage.load = refuses;
+  await p.connection.start();
+  assert.equal(p.view().ready, false);
+  p.storage.load = load;
+  await p.clock.advance(10_000);
+  await p.connected();
+  assert.equal(p.view().ready, true);
+  await replace(p);
+});
+
 test('a stopped app doesn\'t go on reading', async (t) => {
   const { p, readable } = await unreadable(t);
   p.connection.stop();
