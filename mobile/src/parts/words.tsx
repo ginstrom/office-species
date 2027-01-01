@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Platform, Text, View, type TextStyle } from 'react-native';
 import { timeText } from '../../../src/shared/phoneClient/text';
 import { useOffice } from '../office';
-import { inPieces } from './marks';
+import { inPieces, plainly } from './marks';
 import { sizes, useColors, type Palette } from './theme';
 
 /** The office's language, with the bear's name from the office: many sentences name whoever runs it. */
@@ -32,18 +32,33 @@ const styleOf = (kind: WordsKind, c: Palette): TextStyle => ({
   path: text(sizes.small, c.ink, { fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }) })
 }[kind]);
 
-export function Words({ children, kind = 'body', copy = false, most }: {
+/** The text with its marks, each in a box of its own. */
+const marked = (said: string, box: string, ink: string) => inPieces(said).map((p, i) => ('code' in p
+  ? <Text key={i} style={{ backgroundColor: box, color: ink }}>{p.code}</Text>
+  : p.text));
+
+export function Words({ children, kind = 'body', copy = false, most, label }: {
   children: string; kind?: WordsKind; /** Can be selected, to copy. */ copy?: boolean;
   /** How far it grows with the phone's text size. Only for where the system sets the height. */ most?: number;
+  /** What a screen reader says instead. */ label?: string;
 }) {
   const c = useColors();
   const heading = kind === 'title' || kind === 'heading';
   return (
-    <Text style={styleOf(kind, c)} selectable={copy} accessibilityRole={heading ? 'header' : undefined} dataDetectorType="none" maxFontSizeMultiplier={most}>
-      {inPieces(children).map((p, i) => ('code' in p
-        ? <Text key={i} style={{ backgroundColor: c.ink, color: c.paper }}>{p.code}</Text>
-        : p.text))}
+    <Text style={styleOf(kind, c)} selectable={copy} accessibilityRole={heading ? 'header' : undefined} dataDetectorType="none" maxFontSizeMultiplier={most} accessibilityLabel={label}>
+      {marked(children, c.ink, c.paper)}
     </Text>
+  );
+}
+
+/** What an agent wrote, with an edge beside it, and named as that to a screen reader: it could read like the app's own words. */
+export function Said({ children, kind, copy }: { children: string; kind?: WordsKind; copy?: boolean }) {
+  const c = useColors();
+  const t = useWords();
+  return (
+    <View style={{ borderLeftWidth: sizes.gap / 2, borderColor: c.line, paddingLeft: sizes.gap }}>
+      <Words kind={kind} copy={copy} label={t('phone.app.said', { text: plainly(children) })}>{children}</Words>
+    </View>
   );
 }
 
@@ -51,7 +66,7 @@ export function Tag({ children }: { children: string }) {
   const c = useColors();
   return (
     <View style={{ alignSelf: 'flex-start', maxWidth: '100%', backgroundColor: c.mark, borderRadius: 3, paddingHorizontal: 6 }}>
-      <Text style={text(sizes.small, c.onMark)}>{children}</Text>
+      <Text style={text(sizes.small, c.onMark)}>{marked(children, c.onMark, c.mark)}</Text>
     </View>
   );
 }

@@ -72,3 +72,10 @@ test('faces are beside the names on every kind of page, and no text is cut or ke
     await screen.unmount();
   }
 });
+
+test.each([['light', 'dark'], ['dark', 'light']] as const)('in %s the status bar is written in %s', async (scheme, style) => {
+  const look = jest.spyOn(require('react-native/Libraries/Utilities/useColorScheme'), 'default').mockReturnValue(scheme);
+  await render(<NavigationContainer><OfficePages source={officeOf(viewOf(null))} forget={null} /></NavigationContainer>);
+  expect(JSON.stringify(screen.toJSON())).toContain(`"statusBarStyle":"${style}"`);
+  look.mockRestore();
+});

@@ -1,7 +1,12 @@
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { useContext } from 'react';
+import { TextInput } from 'react-native';
 import type { PhoneSnapshot } from '../../src/shared/phone/protocol';
 import { startI18n } from '../src/i18n';
+import * as officeModule from '../src/office';
+import { Row } from '../src/parts/Page';
+import * as goneModule from '../src/screens/Gone';
 import { OfficePages } from '../src/screens/OfficePages';
 import type { Pages, Target } from '../src/screens/routes';
 import { fixtures, officeOf, viewOf, type FakeOffice } from './fakes/source';
@@ -101,26 +106,58 @@ const everyPage: (Target | undefined)[] = [undefined,
   ...snapshot.jobs.map(({ id }) => ({ page: 'Job', id }) as const), ...snapshot.agents.map(({ id }) => ({ page: 'Agent', id }) as const),
   ...snapshot.needs.map(({ id }) => ({ page: 'Question', id }) as const), ...snapshot.approvals.map(({ id }) => ({ page: 'Approval', id }) as const)];
 
-test('pressing everything on every page sends nothing, and everything has a label', async () => {
+/** Presses all there is to press on the open page, and says how much that was. `depth`: how many pages are open. */
+async function pressAll(depth: number): Promise<number> {
+  const count = within(await list()).queryAllByRole('button').length;
   let pressed = 0;
-  for (const target of everyPage) {
-    await open(snapshot, target, { can: ['command', 'approve'] });
-    const count = within(await list()).queryAllByRole('button').length;
-    for (let i = 0; i < count; i++) {
-      const button = within(openPage()).queryAllByRole('button')[i];
-      if (!button) break;
-      expect(button.props.accessibilityLabel).toBeTruthy();
-      await act(async () => { await fireEvent.press(button); });
-      pressed++;
-      if (go.canGoBack() && go.getState().routes.length > (target ? 2 : 1)) await act(async () => go.goBack());
-    }
-    expect(screen.queryAllByRole('link')).toHaveLength(0);
-    expect(screen.queryAllByRole('switch')).toHaveLength(0);
-    expect(screen.queryAllByDisplayValue(/./)).toHaveLength(0);
-    await cleanup();
+  for (let i = 0; i < count; i++) {
+    const button = within(openPage()).queryAllByRole('button')[i];
+    if (!button) break;
+    expect(button.props.accessibilityLabel).toBeTruthy();
+    await act(async () => { await fireEvent.press(button); });
+    pressed++;
+    if (go.canGoBack() && go.getState().routes.length > depth) await act(async () => go.goBack());
   }
-  expect(pressed).toBeGreaterThan(20);
-}, 120_000);
+  return pressed;
+}
+
+describe('with an office that could be sent to from any page', () => {
+  // The pages get a copy that can only be read. Here they get the way to send too, so that a page that used it would be seen.
+  beforeEach(() => {
+    const { heldStill } = jest.requireActual('../src/office');
+    jest.spyOn(officeModule, 'heldStill').mockImplementation((source) => ({ ...heldStill(source), send: (source as FakeOffice).send, commands: (source as FakeOffice).commands }));
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  test('pressing everything on every page sends nothing, and everything has a label', async () => {
+    let pressed = 0;
+    for (const target of everyPage) {
+      const office = await open(snapshot, target, { can: ['command', 'approve'] });
+      pressed += await pressAll(target ? 2 : 1);
+      expect([target, office.sent]).toEqual([target, []]);
+      expect(screen.queryAllByRole('link')).toHaveLength(0);
+      expect(screen.queryAllByRole('switch')).toHaveLength(0);
+      // An empty one too.
+      expect(JSON.stringify(screen.toJSON())).not.toMatch(/"type":"[^"]*TextInput/);
+      await cleanup();
+    }
+    expect(pressed).toBeGreaterThan(20);
+  }, 120_000);
+
+  test('a page that did send would be seen', async () => {
+    function Sends() {
+      const source = useContext(officeModule.OfficeContext) as unknown as FakeOffice;
+      return <><Row lines={[{ text: 'One' }]} open={() => source.send('one')} /><Row lines={[{ text: 'Two' }]} open={() => source.commands.send('two')} /><TextInput /></>;
+    }
+    const real = goneModule.Gone;
+    (goneModule as { Gone: unknown }).Gone = Sends;
+    const office = await open(empty, { page: 'Agent', id: 'gone' });
+    expect(await pressAll(2)).toBe(2);
+    (goneModule as { Gone: unknown }).Gone = real;
+    expect(office.sent).toEqual([['one'], ['two']]);
+    expect(JSON.stringify(screen.toJSON())).toMatch(/"type":"[^"]*TextInput/);
+  });
+});
 
 test('an empty office says that nobody is needed', async () => {
   await open(empty);
@@ -170,6 +207,43 @@ test('text that turns itself around is marked, and no address in it is a link', 
   expect(JSON.stringify(screen.toJSON())).not.toContain('\u202E');
   expect(screen.queryAllByRole('link')).toHaveLength(0);
 });
+
+/** What has to be as it is for the office to hold together. All other text may come from an agent or a file. */
+const FIXED = ['kind', 'state', 'stage', 'why', 'lang', 'at', 'openedAt', 'closedAt', 'answeredAt', 'features'];
+const TURNS = '\u202E';
+const turned = (value: unknown): any => (typeof value === 'string' ? `${value}${TURNS}` : Array.isArray(value) ? value.map(turned)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, FIXED.includes(k) ? v : k === 'names' ? Object.fromEntries(Object.entries(v as object).map(([id, name]) => [turned(id), turned(name)])) : turned(v)])) : value);
+
+test('with a character that turns text around in every field, no page lets one through', async () => {
+  const filled = turned({
+    ...snapshot,
+    agents: snapshot.agents.map((a) => ({ ...a, title: 'Title', work: 'Work' })),
+    controls: snapshot.agents.map(({ id }) => ({ agent: id, paused: true, stopping: true, steers: 2 })),
+    approvals: snapshot.approvals.map((a, i) => ({ ...a, tool: 'Tool', same: 2, ...(i ? {} : { helper: 'Helper' }) })),
+    questions: snapshot.questions.map((q) => ({ ...q, options: [{ label: 'Label', detail: 'Detail' }], recommended: 0, earlier: [{ q: 'Before', a: 'Answer' }] })),
+    jobs: snapshot.jobs.map((j) => ({ ...j, joined: 'Other', result: j.result ?? 'Result', link: j.link ?? 'Link' }))
+  }) as PhoneSnapshot;
+  const check = (where: unknown): void => {
+    // A list's `data` holds the keys of its rows, which nobody sees or hears.
+    const all = JSON.stringify(screen.toJSON(), (key, value) => (key === 'data' ? undefined : value));
+    const at = all.indexOf(TURNS);
+    expect([where, at < 0 ? '' : all.slice(Math.max(0, at - 80), at)]).toEqual([where, '']);
+    expect(all).toContain('U+202E');
+  };
+  for (const target of everyPage) {
+    await open(filled, target && { ...target, id: turned(target.id) }, { name: turned('Phone') });
+    await list();
+    check(target);
+    if (!target) {
+      await act(async () => { await fireEvent.press(screen.getByRole('button', { name: 'Show 3 more' })); });
+      await list();
+      check('home with more');
+      await act(async () => go.navigate('Settings'));
+      check('settings');
+    }
+    await cleanup();
+  }
+}, 120_000);
 
 test('700 KB of jobs: a screenful is drawn, and a change to one job draws the rest no further', async () => {
   const [first] = snapshot.jobs;

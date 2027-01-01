@@ -53,7 +53,7 @@ export interface LiveOffice extends OfficeSource {
 
 ## Execution record
 
-Done: items 1 to 7 in code. Left: the device check for the pages (below), the screenshots, and the Pixel 8 measurement.
+Done: items 1 to 7 in code, and a first look on both systems. Left: the fixes from that look haven't been seen on a device, the rest of the screenshots, the scroll on iOS, and the Pixel 8 measurement (native-17). See "Device check" below.
 
 | Check (on the commit with the settings page) | Run ID | Result |
 |---|---|---|
@@ -62,9 +62,11 @@ Done: items 1 to 7 in code. Left: the device check for the pages (below), the sc
 | Root typecheck, check:locales, check:licenses | 3619, 3621, 3623 | passed |
 | Root tests of the faces, the license list and the texts | 3627 | passed |
 | Without the guard against a double press, its test fails | 3617 | failed, as it should |
+| The tests for the status bar and the forget question, before the fixes | 3648 | failed; the status bar's for the wrong reason, so again without the fix: 3663 |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
+| 1 | B1 to B4, N1 to N6, three things from the screenshots | all but N6; see "Review round 1" | none |
 
 **Deviations and hand-off:**
 
@@ -76,9 +78,45 @@ Done: items 1 to 7 in code. Left: the device check for the pages (below), the sc
 - **For native-13:** put `<OfficePages source={connection} forget={() => connection.forget()} />` (`mobile/src/screens/OfficePages.tsx`) inside the `NavigationContainer` in `App.tsx` when the phone is paired. `App.tsx` still shows the placeholder. `OfficePages` needs `startI18n()` and a `SafeAreaProvider`, and changes to the office's language itself. Pairing, `storage` `kept` and `unreadable`, and `removed` without a snapshot are for the app around it.
 - **Settings** (`mobile/src/screens/Settings.tsx`, `Licenses.tsx`). `forget` is a required prop of `OfficePages`; null hides that part, for the demo office. When it works, `device` becomes null and the app around the pages has to take them away.
 - **The computer's name.** The phone is never told one: `PhoneView.name` is the phone's own. The settings and the question before forgetting name the office instead, and the settings also show the phone's name, which the computer lists it by.
-- **When forgetting fails**, `PhoneConnection.forget` doesn't reject: it sets `storage` to `kept`, and the page says so from that. If not even the list of pairings could be written, the phone is still paired and the next start has nothing to delete, so the text says to try again now, and that the next start also tries.
+- **When forgetting fails**, `PhoneConnection.forget` doesn't reject: it sets `storage` to `kept`, and the page says so from that. These words show only while the phone is still paired, so they say that and to try again. **For native-13:** if the list of pairings was written and deleting the rest failed, `device` is null and these pages are gone. The app around them then has to show `kept` itself: something about the office is still saved, and the next start tries to delete it.
 - **Licenses.** `npm test` writes the list first; `npx jest` alone uses an old one or none. It now has `own`: the app, the upstream code and the art from `assets/LICENSES.json`. Libraries from CocoaPods and Gradle are still not in it.
-- **Device check, not written.** Put `PagesCheck.tsx` beside `mobile/test/device/DeviceCheck.tsx`, never imported by the app. `test/fakes/office.cjs <file>` writes the fixture office in both languages as JSON (not for git; read it with `require`, so that the typecheck does without it). The 700 KB and the empty office are made as in `test/screens.test.tsx`. Give one source a null snapshot, then the real one. For the time to first paint: a component that reads the same source, its `useLayoutEffect`, then two `requestAnimationFrame`. React's `Profiler` does nothing in a release build. Write the times to the console and to a file in the cache folder, as `n12-log`.
-- **To look at on a device:** the settings button in home's header at the largest text (it grows to 1.4 times at most), the status bar in dark mode, and the question before forgetting, which opens at the bottom of the page.
+- **Device check.** `mobile/test/device/PagesCheck.tsx`, built as in native-12's record with `export { default } from './test/device/PagesCheck';` in the scratch copy's `App.tsx`. It needs `test/device/office.json` (not in git): run `node test/fakes/office.cjs <file>` and keep `{ en: en.snapshot, ja: ja.snapshot }` of it. Write commands, one a line, to `n14-do` in the app's cache folder, and read `n14-log` there; the commands are in the file.
+- **It isn't in the app.** `test/app-only.test.ts` follows the imports from `index.ts` and finds nothing of `test/`; with an import of the check in `App.tsx` it fails (#3636, #3637). Release bundles of the real app for both systems have no source from `test/` and no `n14-do` (#3638, #3639). Without the ungitted `office.json` such a build would also stop.
+- **Seen and fixed, not yet seen on a device again:** on Android in light mode the status bar was white on cream (now `statusBarStyle` in `OfficePages`; the stack of native-13 needs the same). The question before forgetting opened mostly below the screen on both systems (now `ShowPart` in `parts/Page.tsx` scrolls to it once it is laid out).
+- **Seen and left:** on Android with three buttons, changing between light and dark while the app is open leaves the old bar behind the buttons until the next start. The title, the history's times and the Japanese job header are changed since (see "Review round 1").
+- **Times on the Android 15 emulator, on a busy Mac** (text of the snapshot to the second frame after the commit): fixture 82 ms; 1,400 jobs, 1.26 million characters, English, 190 to 269 ms in four runs; Japanese, 1.02 million, 199 ms; empty 29 ms. The simulator: fixture 33 ms. Eight fast swipes: 260 frames, 16% late, median 27 ms, 99th percentile 150 ms, JavaScript busy for 169 ms at most. The check now makes 780 jobs, for about 700 KB.
+- **Place kept, Android:** with 11 updates in 6 seconds, six of them new rows above, the first row moved by 0.4 points (153.9 to 153.5). After swipes during updates, two screenshots some seconds apart show the rows in the same place.
 - **Faces.** `tools/phone-faces.cjs` makes `mobile/assets/faces` from `assets/sprites`, for densities 1 to 4. Run it after a sprite changes; `test/phone-faces.test.cjs` fails on old files. Lines of kind `who`, and `Who` in `parts/Page.tsx`, draw the face.
 - **Parts:** `Page`, `Row`, `Notice` in `parts/Page.tsx`; `Words`, `Tag`, `useWords`, `useTime` in `parts/words.tsx`; `palettes`, `sizes`, `useColors`, `DIM` in `parts/theme.ts`. Office text always goes through `Words` or `Row`.
+
+### Review round 1
+
+| Finding | State | Commit |
+|---|---|---|
+| B1 a tag didn't mark hidden characters | Fixed. A test puts U+202E in every text field and goes through every page, home with more, and the settings. It doesn't open the question before forgetting | 9e965e2 |
+| B2 the reason a request went | Fixed with `reasonFor`. The page keeps the asking agent, also through a moment without a snapshot | 8e6776f |
+| B3 `forgetFailed` | Fixed, both languages. What native-13 has to show is above | a874ad9 |
+| B4 cost of hidden characters | Fixed: neighbors are one mark (`U+200B ×2000`; past four runs `+N`). After 20 marks the codes go on in the text in brackets, so nothing is left out. Not measured on a phone | 5c4f5ab |
+| N1 surrogates, accents, flags | Fixed: more than three accents on a letter are marked, and only the three real flags with hidden letters stay whole | deff0a7 |
+| N2 ten seconds in all | Fixed: counted from the first touch | 8b28da7 |
+| N3 `limited` | Fixed: names both causes | a874ad9 |
+| N4 an agent's text | Fixed: `Said` in `parts/words.tsx`, or `said` on a line of a row: an edge, and "Written by an agent: …" to a screen reader. For results, links, replies, questions with their options, work and pieces' titles. Not for job and card titles, or a piece's title inside a sentence of the history | b31708c |
+| N5 "sends nothing" can fail | Fixed: the pages get a source with `send` and `commands.send` that keeps what was sent, and a second test has a page that sends | 60a8bc9 |
+| N6 desktop tests on a native-14 commit | **Open.** `npm run test:focused` has never run on this branch. Planned: run it alone on the head, with a limit of 1800 s | |
+| Header title | Fixed, not seen on a device: grows to 1.4 times, as the settings button does | 7870b7e |
+| Times in a job's history | Fixed, not seen on a device | 7870b7e |
+| 案件 in the Japanese job header | Fixed | 7870b7e |
+
+| Check | Run ID | Result |
+|---|---|---|
+| New tests before the fixes: B1 to B4, N4, screenshot items | 3708 | failed, as they should |
+| The same for N1, N2, B3, N3 | 3716 | failed, as they should |
+| Marks, approval and office tests (content of 5c4f5ab) | 3715 | passed |
+| Marks, office and settings tests (content of a874ad9) | 3719 | passed; 3717 before it failed, because Babel rewrites a regular expression and its `source` can't be used again |
+| Tests of what is set apart (content of b31708c) | 3721 | 5 passed; 3720 before it ran on old generated texts |
+| Header and screen tests, mobile typecheck (content of 7870b7e, but for two names in `screens.test.tsx`) | 3722, 3723 | passed |
+| With an unmarked tag and a send put in, the tests for B1 and N5 | 3726 | both failed, as they should |
+
+**Still to run on the head:** all mobile tests together (`npm test` in `mobile`), mobile `check:package`, root typecheck, `check:locales` and `test:focused`. None of them has run since the fixes. In `mobile`, use `npm test -- <file>`: `npx jest` alone reads the texts as they were last generated.
+
+**New screenshots:** every page, as the title in the bar changed; above all job (result, pieces, history), question, agent, home, and the settings in mode `limited`.

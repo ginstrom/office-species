@@ -1,11 +1,11 @@
 /** What this phone is connected to and may do, the app's licenses and version, and forgetting the computer. */
 import { useNavigation } from '@react-navigation/native';
 import * as Application from 'expo-application';
-import { memo, useCallback, useRef, useState } from 'react';
-import { Pressable } from 'react-native';
+import { memo, useCallback, useContext, useRef, useState } from 'react';
+import { Pressable, View } from 'react-native';
 import { useOffice } from '../office';
-import { Notice, Page, Row, type Item } from '../parts/Page';
-import { sizes } from '../parts/theme';
+import { Notice, Page, Row, ShowPart, type Item } from '../parts/Page';
+import { BAR_GROWS, sizes } from '../parts/theme';
 import { useWords, Words } from '../parts/words';
 import { PairAgain } from './PairAgain';
 import type { Navigation } from './routes';
@@ -27,7 +27,7 @@ export function SettingsButton() {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={() => navigation.navigate('Settings')}
       style={{ minHeight: sizes.touch, minWidth: sizes.touch, justifyContent: 'center', alignItems: 'center', paddingHorizontal: sizes.gap }}>
-      <Words most={1.4}>{title}</Words>
+      <Words most={BAR_GROWS}>{title}</Words>
     </Pressable>
   );
 }
@@ -55,6 +55,7 @@ const About = memo(function About() {
 const ForgetComputer = memo(function ForgetComputer({ forget }: { forget: NonNullable<Forget> }) {
   const t = useWords();
   const { office, phone, kept } = useOffice((v) => ({ office: v.snapshot?.office.name, phone: v.name, kept: v.storage === 'kept' }));
+  const show = useContext(ShowPart);
   const [step, setStep] = useState<'start' | 'asks' | 'busy' | 'failed'>('start');
   // A second press can come before the page is drawn again.
   const busy = useRef(false);
@@ -74,13 +75,14 @@ const ForgetComputer = memo(function ForgetComputer({ forget }: { forget: NonNul
   if (step === 'busy') return <Notice><Words kind="strong">{t('phone.app.settings.forgetting')}</Words></Notice>;
   if (step === 'asks') {
     return (
-      <Notice>
+      // It is longer than the button it replaces, at the bottom of the page.
+      <View testID="forget question" onLayout={() => show('forget')}><Notice>
         <Words kind="strong">{office ? t('phone.app.settings.forgetAsk', { office }) : t('phone.app.settings.forgetAskUnknown')}</Words>
         <Words>{t('phone.app.settings.forgetGoes')}</Words>
         <Words>{t('phone.app.settings.forgetStays', { phone })}</Words>
         <Row lines={[{ text: t('phone.settings.forgetYes'), kind: 'strong' }]} open={() => void go()} />
         <Row lines={[{ text: t('common.cancel') }]} open={() => setStep('start')} />
-      </Notice>
+      </Notice></View>
     );
   }
   return (

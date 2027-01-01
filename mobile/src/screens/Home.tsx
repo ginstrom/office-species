@@ -76,7 +76,8 @@ const NeedRow = memo(function NeedRow({ id }: { id: string }) {
     return {
       kind: need.reply ? 'reply' : need.kind, why: need.why, agent: agent?.name, character: agent?.character,
       // The question is at the end of what was said.
-      about: [asks?.split('\n').filter((l) => l.trim()).at(-1), question && (question.q || question.card), approvals.find((a) => a.id === need.approval)?.tool],
+      about: [asks?.split('\n').filter((l) => l.trim()).at(-1), question && (question.q || question.card)],
+      tool: approvals.find((a) => a.id === need.approval)?.tool,
       target: targetOf(need, !!question, agent?.id)
     };
   });
@@ -85,7 +86,8 @@ const NeedRow = memo(function NeedRow({ id }: { id: string }) {
   const lines: Line[] = [
     { text: t(`phone.need.${facts.kind}`), kind: 'tag' },
     ...(facts.agent ? [{ text: facts.agent, kind: 'who', character: facts.character } as const] : []),
-    ...facts.about.flatMap((text) => (text ? [{ text }] : [])),
+    ...facts.about.flatMap((text) => (text ? [{ text, said: true }] : [])),
+    ...(facts.tool ? [{ text: facts.tool }] : []),
     ...(facts.why ? [{ text: t(`phone.approval.why.${facts.why}`) }] : [])
   ];
   return <Row lines={lines} open={target && (() => navigation.push(target.page, { id: target.id }))} />;
@@ -106,7 +108,7 @@ const JobRow = memo(function JobRow({ id }: { id: string }) {
   if (!facts) return null;
   const lines: Line[] = [
     { text: facts.title, kind: 'strong' },
-    ...(facts.result ? [{ text: facts.result }] : []),
+    ...(facts.result ? [{ text: facts.result, said: true }] : []),
     { text: t(facts.tag), kind: 'tag' },
     ...(facts.closedAt ? [{ text: time(facts.closedAt), kind: 'quiet' } as const] : []),
     ...(facts.waits ? [{ text: t(facts.waits.key, facts.waits.more) }] : []),

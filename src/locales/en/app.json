@@ -24,6 +24,7 @@
       "answer": "Answer this on your computer",
       "job": "Job",
       "agent": "Agent",
+      "said": "Written by an agent: {{text}}",
       "asked": "Asked at {{time}}",
       "oldApp": "Update this app",
       "notSaved": "This phone couldn't save anything for the app. It may be empty the next time you open it.",
@@ -40,11 +41,11 @@
         "forgetGoes": "This deletes the connection, the keys, and everything this phone saved about the office. Nothing on the computer changes.",
         "forgetStays": "The computer still lists this phone, as “{{phone}}”. Remove it there too, under Settings, then Phone. To connect again, pair this phone again.",
         "forgetting": "Deleting…",
-        "forgetFailed": "Not everything could be deleted. Something about the office is still on this phone. Try again now. The app also tries to clean up the next time it starts."
+        "forgetFailed": "This phone couldn't forget the computer. It's still paired with it, and what it saved about the office may still be here. Try again."
       },
       "mode": {
         "full": "This phone can protect its keys, and a fingerprint or face is set up on it. It's ready to give instructions and answer approvals when the app can do that.",
-        "limited": "No fingerprint or face was set up on this phone when it was paired, so it won't be able to answer approvals. Set one up in the phone's settings. Then forget this computer here and pair again.",
+        "limited": "This phone can't answer approvals. When it was paired, no fingerprint or face was set up on it, or its hardware couldn't protect the key for approvals. If you set up a fingerprint or face after that, forget this computer here and pair again.",
         "view-only": "This phone can only show the office. It can't protect keys in its hardware, so it will never give instructions or answer approvals.",
         "now": "For now, the app only shows the office. Give instructions and answers on your computer."
       },

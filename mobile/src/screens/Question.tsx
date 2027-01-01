@@ -1,11 +1,12 @@
 /** A question and a held request: what each is about. Both are answered on the computer. */
 import type { RouteProp } from '@react-navigation/native';
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useEffect, useRef, type RefObject } from 'react';
+import { reasonFor } from '../../../src/shared/phoneClient/approval';
 import { questionOf } from '../../../src/shared/phoneClient/model';
 import { engineName } from '../../../src/shared/phoneClient/text';
 import { useOffice } from '../office';
 import { Notice, Page, Row, Who, type Line } from '../parts/Page';
-import { useTime, useWords, Words } from '../parts/words';
+import { Said, useTime, useWords, Words } from '../parts/words';
 import { Gone } from './Gone';
 import type { Pages } from './routes';
 
@@ -18,7 +19,8 @@ export function QuestionPage({ route: { params: { id } } }: { route: RouteProp<P
 
 export function ApprovalPage({ route: { params: { id } } }: { route: RouteProp<Pages, 'Approval'> }) {
   const shown = useOffice((v) => !!v.snapshot);
-  return <Page items={shown ? ITEMS : []} render={useCallback(() => <Approval id={id} />, [id])} />;
+  const asker = useRef<string | null>(null);
+  return <Page items={shown ? ITEMS : []} render={useCallback(() => <Approval id={id} asker={asker} />, [id])} />;
 }
 
 const OnComputer = () => <Notice><Words kind="strong">{useWords()('phone.app.answer')}</Words></Notice>;
@@ -38,24 +40,31 @@ const Question = memo(function Question({ id }: { id: string }) {
     <>
       <Words kind="title" copy>{card}</Words>
       {!!agent && <Who character={character}>{agent}</Who>}
-      <Words kind="strong" copy>{q}</Words>
+      <Said kind="strong" copy>{q}</Said>
       {options && multi && <Words kind="quiet">{t('askMe.pickAny')}</Words>}
       {options?.map(({ label, detail }, i) => (
         <Row key={`${i} ${label}`} lines={[
-          { text: label, kind: 'strong' }, ...(recommended === i ? [{ text: t('askMe.recommended'), kind: 'tag' } as const] : []), ...(detail ? [{ text: detail }] : [])
+          { text: label, kind: 'strong', said: true }, ...(recommended === i ? [{ text: t('askMe.recommended'), kind: 'tag' } as const] : []), ...(detail ? [{ text: detail, said: true }] : [])
         ]} />
       ))}
       <OnComputer />
       {earlier.length > 0 && <Words kind="heading">{t('phone.earlier')}</Words>}
       {earlier.map((past, i) => (
-        <Row key={i} lines={[{ text: past.q }, { text: past.a, kind: 'strong' }, ...(past.answeredAt ? [{ text: time(past.answeredAt), kind: 'quiet' } as const] : [])]} />
+        <Row key={i} lines={[{ text: past.q, said: true }, { text: past.a, kind: 'strong' }, ...(past.answeredAt ? [{ text: time(past.answeredAt), kind: 'quiet' } as const] : [])]} />
       ))}
     </>
   );
 });
 
-/** Who asks and when. What it would do is sent only to a phone that may answer. */
-const Approval = memo(function Approval({ id }: { id: string }) {
+/** No longer listed: why it has to be answered at the computer, if its agent's terminal is what waits now. */
+const Over = memo(function Over({ agent }: { agent: string | null }) {
+  const t = useWords();
+  const why = useOffice((v) => (agent !== null && v.snapshot ? reasonFor(v.snapshot.needs, agent, undefined) : undefined));
+  return why ? <Notice><Words>{t(why === 'at-desk' ? 'phone.approval.back' : `phone.approval.why.${why}`)}</Words></Notice> : <Gone />;
+});
+
+/** Who asks and when. What it would do is sent only to a phone that may answer. `asker` keeps who asked for when it's over. */
+const Approval = memo(function Approval({ id, asker }: { id: string; asker: RefObject<string | null> }) {
   const t = useWords();
   const time = useTime();
   const facts = useOffice(({ snapshot }) => {
@@ -63,9 +72,10 @@ const Approval = memo(function Approval({ id }: { id: string }) {
     if (!snapshot || !approval) return null;
     const { agent, helper, engine, tool, at, same } = approval;
     const who = snapshot.agents.find((a) => a.id === agent);
-    return { name: who?.name ?? agent, character: who?.character, helper: !!helper, engine, tool, at, same };
+    return { agent, name: who?.name ?? agent, character: who?.character, helper: !!helper, engine, tool, at, same };
   });
-  if (!facts) return <Gone />;
+  useEffect(() => { if (facts) asker.current = facts.agent; }, [facts, asker]);
+  if (!facts) return <Over agent={asker.current} />;
   const { name, character, helper, engine, tool, at, same = 1 } = facts;
   const lines: Line[] = [
     { text: helper ? t('phone.approval.helperOf', { agent: name }) : name, kind: 'who', character }, { text: engineName(engine) },

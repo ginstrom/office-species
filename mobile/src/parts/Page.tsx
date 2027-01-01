@@ -1,12 +1,12 @@
 /** What every page is made of: a list that stays where it is when the office changes, and the rows in it. */
-import { memo, useContext, useMemo, type ReactElement } from 'react';
+import { createContext, memo, useCallback, useContext, useMemo, useRef, type ReactElement } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { OfficeContext, useOffice, type StillOffice } from '../office';
 import { Face } from './Face';
 import { plainly } from './marks';
 import { DIM, sizes, useColors } from './theme';
-import { Tag, useTime, useWords, Words, type WordsKind } from './words';
+import { Said, Tag, useTime, useWords, Words, type WordsKind } from './words';
 
 /** One part of a page. The key stays with its job, agent or event, so that a change doesn't move what is being read. */
 export interface Item { key: string }
@@ -14,6 +14,9 @@ const FRAME: Item = { key: 'frame' };
 const keyOf = (item: Item): string => item.key;
 /** What is on the screen stays there when something comes in above it. */
 const STAY = { minIndexForVisible: 0 };
+
+/** Scrolls the part with this key into view: to the top, or as far as the page goes. Call it once the part is laid out. */
+export const ShowPart = createContext<(key: string) => void>(() => {});
 
 /** `render` has to be the same function each time, and draw a memoized component. */
 export function Page<T extends Item>({ items, render, fixed = false }: {
@@ -26,17 +29,22 @@ export function Page<T extends Item>({ items, render, fixed = false }: {
   const still = useContext(OfficeContext) as Partial<StillOffice> | null;
   const old = useOffice((v) => !fixed && v.link !== 'connected');
   const data = useMemo<Item[]>(() => (fixed ? items : [FRAME, ...items]), [items, fixed]);
+  const list = useRef<FlatList<Item>>(null);
+  const show = useCallback((key: string) => {
+    const index = data.findIndex((item) => item.key === key);
+    if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 0, animated: true });
+  }, [data]);
   return (
-    <View style={{ flex: 1, backgroundColor: c.paper }} onTouchStart={() => still?.hold?.()}
+    <ShowPart.Provider value={show}><View style={{ flex: 1, backgroundColor: c.paper }} onTouchStart={() => still?.hold?.()}
       onTouchEnd={(e) => { if (!e.nativeEvent.touches?.length) still?.letGo?.(); }} onTouchCancel={() => still?.letGo?.()}>
       <FlatList
-        testID="page" data={data} keyExtractor={keyOf} extraData={old} maintainVisibleContentPosition={STAY}
+        ref={list} testID="page" data={data} keyExtractor={keyOf} extraData={old} maintainVisibleContentPosition={STAY}
         contentContainerStyle={{ paddingTop: sizes.gap, paddingBottom: sizes.page + bottom, paddingLeft: sizes.page + left, paddingRight: sizes.page + right }}
         renderItem={({ item }) => (item === FRAME ? <Frame /> : (
           <View testID="part" style={{ marginVertical: sizes.gap / 2, gap: sizes.gap, opacity: old ? DIM : 1 }}>{render(item as T)}</View>
         ))}
       />
-    </View>
+    </View></ShowPart.Provider>
   );
 }
 
@@ -72,13 +80,13 @@ export function Notice({ children }: { children: React.ReactNode }) {
   return <View style={{ borderWidth: sizes.edge, borderColor: c.ink, borderRadius: sizes.corner, backgroundColor: c.card, padding: sizes.gap * 1.5, gap: sizes.gap / 2 }}>{children}</View>;
 }
 
-/** A line of a row. `who` is somebody's name: their face goes beside it. */
-export interface Line { text: string; kind?: WordsKind | 'tag' | 'who'; character?: string }
+/** A line of a row. `who` is somebody's name: their face goes beside it. `said`: an agent wrote it. */
+export interface Line { text: string; kind?: WordsKind | 'tag' | 'who'; character?: string; said?: boolean }
 
 export function Lines({ lines, copy }: { lines: Line[]; copy?: boolean }) {
-  return lines.map(({ text, kind = 'body', character }, i) => (kind === 'tag' ? <Tag key={i}>{text}</Tag>
+  return lines.map(({ text, kind = 'body', character, said }, i) => (kind === 'tag' ? <Tag key={i}>{text}</Tag>
     : kind === 'who' ? <Who key={i} character={character} copy={copy}>{text}</Who>
-      : <Words key={i} copy={copy} kind={kind}>{text}</Words>));
+      : said ? <Said key={i} copy={copy} kind={kind}>{text}</Said> : <Words key={i} copy={copy} kind={kind}>{text}</Words>));
 }
 
 /** Somebody's words or name, with their face. */
@@ -94,10 +102,11 @@ export function Who({ children, character, kind, copy }: { children: string; cha
 /** With `open` it can be pressed, and is read out as one thing. */
 export function Row({ lines, open }: { lines: Line[]; open?: () => void }) {
   const c = useColors();
+  const t = useWords();
   const box = { minHeight: sizes.touch, justifyContent: 'center', gap: 2, padding: sizes.gap * 1.5, borderWidth: 1, borderColor: c.line, borderRadius: sizes.corner, backgroundColor: c.card } as const;
   if (!open) return <View style={box}><Lines lines={lines} copy /></View>;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={lines.map((l) => plainly(l.text)).join(', ')} onPress={open}
+    <Pressable accessibilityRole="button" accessibilityLabel={lines.map(({ text, said }) => (said ? t('phone.app.said', { text: plainly(text) }) : plainly(text))).join(', ')} onPress={open}
       style={({ pressed }) => [box, pressed && { borderColor: c.ink }]}>
       <Lines lines={lines} />
     </Pressable>

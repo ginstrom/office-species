@@ -1,11 +1,13 @@
 /** One job: how far it has got, what came of it, its pieces and its history. */
 import { useNavigation, type RouteProp } from '@react-navigation/native';
 import { memo, useCallback } from 'react';
+import { View } from 'react-native';
 import { nameOf } from '../../../src/shared/phoneClient/model';
 import { useOffice } from '../office';
 import { stateOf } from '../parts/held';
 import { Notice, Page, Row } from '../parts/Page';
-import { Tag, useTime, useWords, Words } from '../parts/words';
+import { sizes } from '../parts/theme';
+import { Said, Tag, useTime, useWords, Words } from '../parts/words';
 import { Gone } from './Gone';
 import type { Navigation, Pages } from './routes';
 
@@ -56,12 +58,12 @@ const Top = memo(function Top({ id }: { id: string }) {
       {asks && (
         <Notice>
           <Words>{t('phone.reply.line', { who: facts.bear })}</Words>
-          {!!asks.text && <Words copy>{asks.text}</Words>}
+          {!!asks.text && <Said copy>{asks.text}</Said>}
           <Words kind="strong">{t('phone.app.answer')}</Words>
         </Notice>
       )}
-      {!!facts.result && <Words copy>{facts.result}</Words>}
-      {!!link && <Words kind="path" copy>{link}</Words>}
+      {!!facts.result && <Said copy>{facts.result}</Said>}
+      {!!link && <Said kind="path" copy>{link}</Said>}
       {!!link && !/^https:\/\//i.test(link) && <Words kind="quiet">{t('phone.onComputer')}</Words>}
       {!!facts.joined && <Words>{t('jobs.joinedTo', { job: facts.joined })}</Words>}
     </>
@@ -84,7 +86,7 @@ const Piece = memo(function Piece({ id, piece }: { id: string; piece: string }) 
   if (!facts) return null;
   return (
     <Row lines={[
-      { text: facts.title }, { text: t(facts.tag), kind: 'tag' },
+      { text: facts.title, said: true }, { text: t(facts.tag), kind: 'tag' },
       facts.owner ? { text: facts.owner, kind: 'who', character: facts.character } : { text: t('jobs.nobody') },
       ...(facts.attempt > 1 ? [{ text: t('jobs.attempt', { count: facts.attempt }), kind: 'quiet' } as const] : [])
     ]} />
@@ -102,9 +104,10 @@ const Event = memo(function Event({ id, seq }: { id: string; seq: number }) {
   });
   if (!facts) return null;
   return (
-    <>
+    // The room is below the two, so that the time is seen to belong to what follows it.
+    <View testID="event" style={{ gap: 0, paddingBottom: sizes.gap }}>
       <Words kind="quiet">{time(facts.at)}</Words>
       <Words copy>{t(`jobs.event.${facts.kind}`, { who: facts.who, what: facts.what })}</Words>
-    </>
+    </View>
   );
 });
