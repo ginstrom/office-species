@@ -22,9 +22,16 @@ export default function config(): ExpoConfig {
     orientation: 'portrait',
     platforms: ['ios', 'android'],
     ios: { bundleIdentifier: id, deploymentTarget: '16.4' },
-    android: { package: id },
+    android: {
+      package: id,
+      // Android 12 and later still copy an app to a new phone: expo-secure-store's rules leave its entries and all files out of that.
+      allowBackup: false,
+      // Expo's template and expo-file-system ask for these. The app needs none.
+      blockedPermissions: ['SYSTEM_ALERT_WINDOW', 'VIBRATE', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE'].map((p) => `android.permission.${p}`)
+    },
     plugins: [
       ['@sbaiahmed1/react-native-biometrics', { faceIDPermission: "Confirm that it's you before the office acts on your answer." }],
+      'expo-secure-store',
       ['expo-build-properties', { android: { minSdkVersion: 30 } }]
     ],
     extra: { variant: { tag, relayOrigin } }

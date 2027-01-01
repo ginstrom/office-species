@@ -42,6 +42,16 @@ test('the oldest systems are iOS 16.4 and Android 11, with no cleartext traffic 
   expect(JSON.stringify(config)).not.toMatch(/notification|cleartext|googleServices/i);
 });
 
+test('Android backs nothing up, and the app asks for no permission it does not need', () => {
+  const config = build('production');
+  expect(config.android?.allowBackup).toBe(false);
+  expect(config.plugins).toContain('expo-secure-store');
+  expect(config.android?.blockedPermissions).toEqual([
+    'android.permission.SYSTEM_ALERT_WINDOW', 'android.permission.VIBRATE',
+    'android.permission.READ_EXTERNAL_STORAGE', 'android.permission.WRITE_EXTERNAL_STORAGE'
+  ]);
+});
+
 test('the app refuses to run without its variant', () => {
   constants.expoConfig = { extra: {} };
   expect(() => appVariant()).toThrow();

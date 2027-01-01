@@ -1,0 +1,119 @@
+/**
+ * The phone under `PhoneStorage`: its Keychain and its files, which outlive the app's process.
+ * Every change is one step, and the process can die at any of them. Modelled on the native code of
+ * expo-secure-store 58.0.4 and expo-file-system 58.0.18: on iOS a move over a file deletes it first.
+ */
+export class Died extends Error {}
+
+export const phone = {
+  entries: new Map<string, string>(),
+  options: [] as unknown[],
+  files: new Map<string, Uint8Array>(),
+  hardwareKeys: new Set<string>(),
+  /** What happened, in order. */
+  did: [] as string[],
+  locked: false,
+  /** Reads of entries and files that fail, by part of the name. */
+  unreadable: null as string | null,
+  /** Changes that fail, by part of what would be in `did`. */
+  refuses: null as string | null,
+  /** Changes left before the process dies. */
+  steps: Infinity,
+  /** iOS's `createFile` doesn't say when it fails. */
+  createsNothing: false
+};
+
+export function newPhone(): void {
+  phone.entries.clear();
+  phone.files.clear();
+  phone.hardwareKeys.clear();
+  phone.options = [];
+  phone.did = [];
+  Object.assign(phone, { locked: false, unreadable: null, refuses: null, steps: Infinity, createsNothing: false });
+}
+
+/** Deleting the iPhone app takes its files and leaves the Keychain. */
+export const deleteApp = (): void => phone.files.clear();
+
+export function change(what: string, apply: () => void, half?: () => void): void {
+  if (phone.steps <= 0) {
+    if (phone.steps === 0) half?.();
+    phone.steps = -1;
+    throw new Died();
+  }
+  if (phone.refuses && what.includes(phone.refuses)) throw new Error('refused');
+  phone.steps--;
+  phone.did.push(what);
+  apply();
+}
+
+function read<T>(name: string, get: () => T): T {
+  if (phone.steps < 0) throw new Died();
+  if (phone.unreadable && name.includes(phone.unreadable)) throw new Error('read failed');
+  return get();
+}
+function unlocked(): void {
+  if (phone.locked) throw new Error('errSecInteractionNotAllowed');
+}
+
+export const secureStore = {
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
+  async getItemAsync(key: string, options: unknown) {
+    phone.options.push(options);
+    unlocked();
+    return read(key, () => phone.entries.get(key) ?? null);
+  },
+  async setItemAsync(key: string, value: string, options: unknown) {
+    if (!/^[\w.-]+$/.test(key)) throw new Error('Invalid key');
+    phone.options.push(options);
+    unlocked();
+    change(`set ${key}`, () => phone.entries.set(key, value));
+  },
+  async deleteItemAsync(key: string, options: unknown) {
+    phone.options.push(options);
+    change(`delete ${key}`, () => phone.entries.delete(key));
+  }
+};
+
+class File {
+  uri: string;
+  constructor(dir: string, name?: string) { this.uri = name === undefined ? dir : `${dir}/${name}`; }
+  get name() { return this.uri.slice(this.uri.lastIndexOf('/') + 1); }
+  get exists() { return !phone.unreadable?.includes('file:') && phone.files.has(this.uri); }
+  create() {
+    if (phone.files.has(this.uri)) throw new Error('exists');
+    change(`create ${this.uri}`, () => { if (!phone.createsNothing) phone.files.set(this.uri, new Uint8Array()); });
+  }
+  delete() {
+    if (!phone.files.has(this.uri)) throw new Error('path does not exist');
+    change(`delete ${this.uri}`, () => phone.files.delete(this.uri));
+  }
+  async bytes() {
+    return read(this.uri, () => {
+      const bytes = phone.files.get(this.uri);
+      if (!bytes) throw new Error('no such file');
+      return bytes.slice();
+    });
+  }
+  async write(bytes: Uint8Array) {
+    change(`write ${this.uri}`, () => phone.files.set(this.uri, bytes.slice()),
+      () => phone.files.set(this.uri, bytes.slice(0, bytes.length / 2)));
+  }
+  async move(to: File, options?: { overwrite?: boolean }) {
+    const bytes = phone.files.get(this.uri);
+    if (!bytes) throw new Error('no such file');
+    if (phone.files.has(to.uri)) {
+      if (!options?.overwrite) throw new Error('exists');
+      change(`delete ${to.uri}`, () => phone.files.delete(to.uri));
+    }
+    change(`move ${this.uri}`, () => { phone.files.set(to.uri, bytes); phone.files.delete(this.uri); });
+    this.uri = to.uri;
+  }
+}
+class Directory {
+  constructor(public uri: string) {}
+  list() {
+    return read(this.uri, () => [...phone.files.keys()].filter((f) => f.startsWith(`${this.uri}/`)).map((f) => new File(f)));
+  }
+}
+export const fileSystem = { File, Directory, Paths: { document: 'file:documents', cache: 'file:caches' } };

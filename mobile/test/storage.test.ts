@@ -1,0 +1,414 @@
+import type { SavedView } from '../../src/shared/phoneClient/storage';
+import type { SavedPairing } from '../src/contract';
+import { createStorage } from '../src/storage';
+import { change, deleteApp, newPhone, phone } from './fakes/phone';
+
+jest.mock('expo-secure-store', () => jest.requireActual('./fakes/phone').secureStore);
+jest.mock('expo-file-system', () => jest.requireActual('./fakes/phone').fileSystem);
+jest.mock('../src/hardwareKeys', () => ({
+  removeHardwareKeys: async (id: string) => {
+    const fake = jest.requireActual('./fakes/phone');
+    fake.change(`remove keys ${id}`, () => fake.phone.hardwareKeys.delete(id));
+  }
+}));
+
+const OFFICE = 'Fixture Office 事務所';
+const pairing = (n: number, more: Partial<SavedPairing> = {}): SavedPairing => ({
+  schemaVersion: 3, pairingId: `pairing-${n}_AAAAAAAAAAAA`, routeId: `route-${n}`, relayOrigin: 'https://relay.example', protocolVersion: 5,
+  desktopPublicKey: 'desk', deviceId: 'the-same-device', channelId: 'channel', devicePublicKey: 'pub', deviceSecretKey: `secret-${n}`,
+  renewalToken: 'renew', channelTicket: 'ticket', channelTicketExpiresAt: 9, pairedAt: n, name: 'Mac', mode: 'full', ...more
+});
+const view = (at: number): SavedView => ({
+  at, lang: 'ja', can: ['view'] as unknown as SavedView['can'],
+  snapshot: {
+    office: { name: OFFICE, lang: 'ja' }, people: 1, needs: [], questions: [], jobs: [], agents: [], controls: [],
+    approvals: [{ id: 'a1', action: { secret: 'the contents' } }], features: { claude: null, codex: null }
+  } as unknown as SavedView['snapshot']
+});
+const shown = (at: number): SavedView => {
+  const v = view(at);
+  return { ...v, snapshot: { ...v.snapshot, approvals: [{ id: 'a1' }] as never } };
+};
+const A = pairing(1);
+const B = pairing(2);
+const open = [{ id: 'c1', a: 'pause', slot: 's', at: 1, stage: 'sent' }] as unknown as Parameters<ReturnType<typeof createStorage>['keepOpen']>[1];
+
+/** Everything the phone holds, to compare. */
+const held = () => ({ entries: [...phone.entries], files: [...phone.files].map(([name, bytes]) => [name, [...bytes]]), keys: [...phone.hardwareKeys] });
+const entry = (part: string) => [...phone.entries.keys()].filter((k) => k.includes(part));
+
+/** Runs `act` once for each change it makes, dying there; then starts the app again and looks. */
+async function dyingAnywhere(
+  before: () => Promise<void>, act: (s: ReturnType<typeof createStorage>) => Promise<unknown>,
+  after: (s: ReturnType<typeof createStorage>) => Promise<void>
+): Promise<number> {
+  for (let steps = 0; ; steps++) {
+    newPhone();
+    await before();
+    const s = createStorage();
+    phone.steps = steps;
+    await act(s).catch(() => undefined);
+    const died = phone.steps < 0;
+    phone.steps = Infinity;
+    phone.did = [];
+    await after(createStorage());
+    if (!died) return steps;
+  }
+}
+
+beforeEach(newPhone);
+
+test('a new app has nothing, and gives back what is saved after a restart', async () => {
+  const s = createStorage();
+  expect(await s.load()).toBeNull();
+  await s.save(A);
+  await s.keep(A.pairingId, view(5));
+  await s.keepOpen(A.pairingId, open);
+  await s.savePrefs({ lang: 'en' });
+  const again = createStorage();
+  expect(await again.load()).toEqual({ pairing: A, view: shown(5), open });
+  expect(await again.loadPrefs()).toEqual({ lang: 'en' });
+});
+
+test('every entry is for this device only, and unlocked', async () => {
+  const s = createStorage();
+  await s.save(A);
+  await s.keep(A.pairingId, view(5));
+  await s.load();
+  await s.forget();
+  expect(new Set(phone.options.map((o) => JSON.stringify(o)))).toEqual(
+    new Set([JSON.stringify({ keychainAccessible: 6, keychainService: 'office-species' })]));
+});
+
+test('the last view is where no backup looks, and only the marker is elsewhere', async () => {
+  const s = createStorage();
+  await s.save(A);
+  await s.keep(A.pairingId, view(5));
+  expect([...phone.files.keys()].filter((f) => !f.startsWith('file:caches/'))).toEqual(['file:documents/installed']);
+  expect(phone.files.get('file:documents/installed')).toHaveLength(0);
+});
+
+test('no saved bytes have the office in them, nor an approval', async () => {
+  const s = createStorage();
+  await s.save(A);
+  await s.keep(A.pairingId, view(5));
+  const saved = [...phone.entries.values(), ...[...phone.files.values()].map((b) => new TextDecoder().decode(b))].join('\n');
+  for (const word of ['Fixture Office', '事務所', 'the contents', '"approvals"']) expect(saved).not.toContain(word);
+  expect(JSON.stringify(await s.load())).not.toContain('the contents');
+});
+
+test('no two saved views look alike', async () => {
+  const s = createStorage();
+  await s.save(A);
+  const file = () => [...phone.files].find(([name]) => name.startsWith('file:caches/'))![1];
+  await s.keep(A.pairingId, view(5));
+  const first = file();
+  await s.keep(A.pairingId, view(5));
+  expect(file()).not.toEqual(first);
+});
+
+test('dying while a pairing replaces another leaves one of them whole, and the next start ends the other', async () => {
+  const seen = new Set<string>();
+  const steps = await dyingAnywhere(async () => {
+    const s = createStorage();
+    await s.save(A);
+    await s.keep(A.pairingId, view(5));
+    await s.keepOpen(A.pairingId, open);
+    phone.hardwareKeys.add(A.pairingId);
+  }, async (s) => {
+    await s.noteKeys(B.pairingId);
+    change('make keys', () => phone.hardwareKeys.add(B.pairingId));
+    await s.save(B);
+  }, async (s) => {
+    const got = await s.load();
+    const old = got?.pairing.pairingId === A.pairingId;
+    expect(got).toEqual(old ? { pairing: A, view: shown(5), open } : { pairing: B });
+    seen.add(got!.pairing.pairingId);
+    const gone = old ? B : A;
+    expect(entry(gone.pairingId)).toEqual([]);
+    expect([...phone.files.keys()].filter((f) => f.includes(gone.pairingId))).toEqual([]);
+    expect([...phone.hardwareKeys]).toEqual([(old ? A : B).pairingId]);
+  });
+  expect(seen.size).toBe(2);
+  expect(steps).toBeGreaterThan(5);
+});
+
+test('dying while a view is saved leaves the old or the new one', async () => {
+  const seen = new Set<number>();
+  await dyingAnywhere(async () => {
+    const s = createStorage();
+    await s.save(A);
+    await s.keep(A.pairingId, view(5));
+  }, (s) => s.keep(A.pairingId, view(6)), async (s) => {
+    const got = await s.load();
+    expect(got?.pairing).toEqual(A);
+    expect([shown(5), shown(6)]).toContainEqual(got?.view);
+    seen.add(got!.view!.at);
+  });
+  expect([...seen].sort()).toEqual([5, 6]);
+});
+
+test('dying twice, the second time in the next save, still leaves a whole view', async () => {
+  // First between the deletion of the old file and the move of the new one.
+  for (let first = 0; first < 4; first++) {
+    await dyingAnywhere(async () => {
+      const s = createStorage();
+      await s.save(A);
+      await s.keep(A.pairingId, view(5));
+      const dying = createStorage();
+      phone.steps = first;
+      await dying.keep(A.pairingId, view(6)).catch(() => undefined);
+      phone.steps = Infinity;
+    }, (s) => s.keep(A.pairingId, view(7)), async (s) => {
+      expect([5, 6, 7]).toContain((await s.load())?.view?.at);
+    });
+  }
+});
+
+test('dying while a ticket is spent leaves the pairing with or without it', async () => {
+  const { channelTicket: _, channelTicketExpiresAt: __, ...spent } = A;
+  await dyingAnywhere(() => createStorage().save(A), (s) => s.spendTicket(A.pairingId), async (s) => {
+    expect([A, spent]).toContainEqual((await s.load())?.pairing);
+  });
+  expect((await createStorage().load())?.pairing).toEqual(spent);
+});
+
+test('dying while a pairing is forgotten leaves it whole or gone, and the next start ends it', async () => {
+  await dyingAnywhere(async () => {
+    const s = createStorage();
+    await s.save(A);
+    await s.keep(A.pairingId, view(5));
+    phone.hardwareKeys.add(A.pairingId);
+  }, (s) => s.forget(), async (s) => {
+    const got = await s.load();
+    if (got) expect(got).toEqual({ pairing: A, view: shown(5) });
+    else {
+      expect(entry(A.pairingId)).toEqual([]);
+      expect([...phone.files.keys()]).toEqual(['file:documents/installed']);
+      expect(phone.hardwareKeys.size).toBe(0);
+    }
+  });
+});
+
+test.each([
+  ['missing', () => phone.entries.delete(entry('os-view-key-')[0])],
+  ['wrong', () => phone.entries.set(entry('os-view-key-')[0], 'ab'.repeat(32))],
+  ['not a key', () => phone.entries.set(entry('os-view-key-')[0], 'x')],
+  ['unreadable', () => { phone.unreadable = 'os-view-key-'; }]
+])('a view key that is %s gives no view and keeps the pairing', async (_, spoil) => {
+  const s = createStorage();
+  await s.save(A);
+  await s.keep(A.pairingId, view(5));
+  spoil();
+  const before = held();
+  expect(await createStorage().load()).toEqual({ pairing: A });
+  expect(held()).toEqual(before);
+});
+
+test('after a lost view key, the next view is saved under a new one', async () => {
+  const s = createStorage();
+  await s.save(A);
+  await s.keep(A.pairingId, view(5));
+  phone.entries.delete(entry('os-view-key-')[0]);
+  await s.keep(A.pairingId, view(6));
+  expect((await createStorage().load())?.view).toEqual(shown(6));
+});
+
+test('a changed or foreign view file gives no view', async () => {
+  const s = createStorage();
+  await s.save(A);
+  await s.keep(A.pairingId, view(5));
+  const [name, bytes] = [...phone.files].find(([n]) => n.startsWith('file:caches/'))!;
+  const key = phone.entries.get(entry('os-view-key-')[0])!;
+  phone.files.set(name, bytes.map((b, i) => (i === 40 ? b ^ 1 : b)));
+  expect(await createStorage().load()).toEqual({ pairing: A });
+  // A's file under B's name, with A's key.
+  await s.save(B);
+  phone.entries.set(`os-view-key-${B.pairingId}`, key);
+  phone.files.set(name.replace(A.pairingId, B.pairingId), bytes);
+  expect(await createStorage().load()).toEqual({ pairing: B });
+});
+
+describe('the app was deleted and installed again', () => {
+  const leftovers = async () => {
+    const s = createStorage();
+    await s.save(A);
+    await s.keep(A.pairingId, view(5));
+    await s.savePrefs({ lang: 'en' });
+    await s.noteKeys(B.pairingId); // its keys were made, and the pairing never ended
+    phone.hardwareKeys.add(A.pairingId).add(B.pairingId);
+    deleteApp();
+    phone.did = [];
+  };
+
+  test('everything old is cleared before the first call does anything', async () => {
+    await leftovers();
+    const C = pairing(3);
+    await createStorage().save(C);
+    const marked = phone.did.indexOf('create file:documents/installed');
+    const firstNew = phone.did.findIndex((d) => d.startsWith('set '));
+    expect(phone.did.slice(0, marked).some((d) => d === `remove keys ${A.pairingId}`)).toBe(true);
+    expect(phone.did.slice(0, marked).some((d) => d === `remove keys ${B.pairingId}`)).toBe(true);
+    expect(firstNew).toBeGreaterThan(marked);
+    expect(phone.hardwareKeys.size).toBe(0);
+    expect(await createStorage().load()).toEqual({ pairing: C });
+    expect(await createStorage().loadPrefs()).toEqual({});
+  });
+
+  test('dying during the clearing is finished at the next start', async () => {
+    const steps = await dyingAnywhere(leftovers, (s) => s.load(), async (s) => {
+      expect(await s.load()).toBeNull();
+      expect(phone.entries.size).toBe(0);
+      expect(phone.hardwareKeys.size).toBe(0);
+      expect([...phone.files.keys()]).toEqual(['file:documents/installed']);
+    });
+    expect(steps).toBeGreaterThan(5);
+  });
+
+  test('a key that will not go is tried again, and until then nothing is saved', async () => {
+    await leftovers();
+    phone.refuses = `remove keys ${B.pairingId}`;
+    const s = createStorage();
+    await expect(s.load()).rejects.toThrow();
+    await expect(s.save(pairing(3))).rejects.toThrow();
+    phone.refuses = null;
+    expect(await s.load()).toBeNull();
+    expect(phone.hardwareKeys.size).toBe(0);
+  });
+
+  test('on a locked phone nothing is cleared or marked', async () => {
+    await leftovers();
+    phone.locked = true;
+    const before = held();
+    await expect(createStorage().load()).rejects.toThrow();
+    expect(held()).toEqual(before);
+  });
+});
+
+test('a marker that could not be made refuses the save, or the next start would clear it', async () => {
+  phone.createsNothing = true;
+  await expect(createStorage().save(A)).rejects.toThrow(/marker/);
+  expect(phone.entries.size).toBe(0);
+});
+
+describe('a failed read', () => {
+  const calls: [string, (s: ReturnType<typeof createStorage>) => Promise<unknown>][] = [
+    ['load', (s) => s.load()],
+    ['save', (s) => s.save(B)],
+    ['keep', (s) => s.keep(A.pairingId, view(6))],
+    ['spendTicket', (s) => s.spendTicket(A.pairingId)],
+    ['keepOpen', (s) => s.keepOpen(A.pairingId, [])],
+    ['forget', (s) => s.forget()],
+    ['forget of one', (s) => s.forget(A.pairingId)],
+    ['savePrefs', (s) => s.savePrefs({ lang: 'ja' })],
+    ['noteKeys', (s) => s.noteKeys(B.pairingId)]
+  ];
+  const causes: [string, () => void][] = [
+    ['a locked phone', () => { phone.locked = true; }],
+    ['a Keychain that fails', () => { phone.unreadable = 'os-'; }],
+    ['files that fail', () => { phone.unreadable = 'file:documents'; }]
+  ];
+  test.each(causes.flatMap(([why, fail]) => calls.map(([name, call]) => [why, name, fail, call] as const)))(
+    '%s: %s rejects and changes nothing', async (_, __, fail, call) => {
+      const s = createStorage();
+      await s.save(A);
+      await s.keep(A.pairingId, view(5));
+      await s.savePrefs({ lang: 'en', alertsOptIn: true });
+      phone.hardwareKeys.add(A.pairingId);
+      const before = held();
+      fail();
+      const again = createStorage();
+      await expect(call(again)).rejects.toThrow();
+      expect(held()).toEqual(before);
+      // The same app, when the phone can be read again.
+      Object.assign(phone, { locked: false, unreadable: null });
+      expect(await again.load()).toEqual({ pairing: A, view: shown(5) });
+    });
+
+  test.each(['os-pairings', 'os-pairing-', 'os-open-'])('of %s alone is not "no pairing"', async (name) => {
+    const s = createStorage();
+    await s.save(A);
+    phone.unreadable = name;
+    const before = held();
+    await expect(s.load()).rejects.toThrow();
+    expect(held()).toEqual(before);
+  });
+
+  test('of the view key makes no new one', async () => {
+    const s = createStorage();
+    await s.save(A);
+    await s.keep(A.pairingId, view(5));
+    phone.unreadable = 'os-view-key-';
+    const before = held();
+    await expect(s.keep(A.pairingId, view(6))).rejects.toThrow();
+    expect(held()).toEqual(before);
+  });
+});
+
+test('a record this app cannot read is no pairing, and stays', async () => {
+  const s = createStorage();
+  await s.save(A);
+  for (const bad of ['{', 'null', JSON.stringify({ ...A, schemaVersion: 2 }), JSON.stringify({ ...A, mode: 'all' }), JSON.stringify({ ...A, pairingId: 'other' })]) {
+    phone.entries.set(`os-pairing-${A.pairingId}`, bad);
+    expect(await createStorage().load()).toBeNull();
+    expect(phone.entries.get(`os-pairing-${A.pairingId}`)).toBe(bad);
+  }
+});
+
+test('a second computer with the same device ID touches nothing of the first', async () => {
+  const s = createStorage();
+  await s.save(A);
+  await s.keep(A.pairingId, view(5));
+  const before = held();
+  expect(B.deviceId).toBe(A.deviceId);
+  await s.keep(B.pairingId, view(6));
+  await s.spendTicket(B.pairingId);
+  await s.keepOpen(B.pairingId, open);
+  expect(await s.forget(B.pairingId)).toBe(false);
+  expect(held()).toEqual(before);
+  expect(await s.forget(A.pairingId)).toBe(true);
+  expect(await s.load()).toBeNull();
+});
+
+test('forgetting says so when something could not be deleted, and the next try ends it', async () => {
+  const s = createStorage();
+  await s.save(A);
+  phone.hardwareKeys.add(A.pairingId);
+  phone.refuses = 'remove keys';
+  await expect(s.forget()).rejects.toThrow();
+  phone.refuses = null;
+  expect(await s.forget()).toBe(true);
+  expect(phone.hardwareKeys.size).toBe(0);
+  expect(entry(A.pairingId)).toEqual([]);
+});
+
+test('a new or forgotten pairing ends the alerts and keeps the language', async () => {
+  const s = createStorage();
+  await s.save(A);
+  await s.savePrefs({ lang: 'en' });
+  await s.savePrefs({ alertsOptIn: true });
+  expect(await s.loadPrefs()).toEqual({ lang: 'en', alertsOptIn: true });
+  await s.save(B);
+  expect(await s.loadPrefs()).toEqual({ lang: 'en' });
+  await s.savePrefs({ alertsOptIn: true });
+  await s.forget();
+  expect(await s.loadPrefs()).toEqual({ lang: 'en' });
+});
+
+test('calls made together run one after another', async () => {
+  const s = createStorage();
+  await Promise.all([s.save(A), s.keep(A.pairingId, view(5)), s.spendTicket(A.pairingId), s.save(B), s.keep(A.pairingId, view(6)), s.keep(B.pairingId, view(7))]);
+  expect(await s.load()).toEqual({ pairing: B, view: shown(7) });
+  expect(entry(A.pairingId)).toEqual([]);
+});
+
+test('keys being made for a pairing survive until the next start', async () => {
+  const s = createStorage();
+  await s.save(A);
+  await s.noteKeys(B.pairingId);
+  change('make', () => phone.hardwareKeys.add(B.pairingId));
+  await s.load();
+  expect(phone.hardwareKeys.has(B.pairingId)).toBe(true);
+  expect(await createStorage().load()).toEqual({ pairing: A });
+  expect(phone.hardwareKeys.size).toBe(0);
+});
