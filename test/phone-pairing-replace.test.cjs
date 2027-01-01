@@ -207,6 +207,42 @@ test('storage that can\'t be read is not "not paired": nothing is offered, delet
   assert.deepEqual([p.sockets.length, p.storage.pairing(), pairings(p)], [sockets, before, [before.pairingId]]);
 });
 
+/** An app whose first read of its storage doesn't end by itself. */
+async function loading(t) {
+  const p = await paired(t);
+  const { load } = p.storage;
+  const before = structuredClone(p.storage.pairing());
+  let end;
+  p.storage.load = () => new Promise((resolve, reject) => {
+    end = async (can) => { p.storage.load = load; await (can ? load().then(resolve) : reject(new Error('refused'))); await settled(); };
+  });
+  void p.launch();
+  await settled();
+  return { p, before, end: (can) => end(can) };
+}
+
+for (const [what, can] of [['can', true], ['can\'t', false]]) {
+  test(`a code scanned before the storage has been read is refused, and the pairing stays, if it ${what} be read then`, async (t) => {
+    const { p, before, end } = await loading(t);
+    const sockets = p.sockets.length;
+    const steps = [];
+    p.connection.subscribe(() => steps.push(p.view().pairing?.step));
+    await assert.rejects(p.pair());
+    assert.deepEqual(p.view().pairing, { step: 'failed', why: 'storage' });
+    await end(can);
+    p.connection.confirmConnect();
+    await settled();
+    assert.ok(steps.every((step) => step === 'failed'), steps.join());
+    assert.equal(p.sockets.length, sockets + (can ? 1 : 0), 'only the old pairing connects');
+    if (!can) await p.clock.advance(10_000);
+    await p.connected();
+    assert.deepEqual([p.storage.pairing(), pairings(p)], [before, [before.pairingId]]);
+    // Now it is known, so it asks.
+    await replace(p);
+    assert.notEqual(p.storage.pairing().pairingId, before.pairingId);
+  });
+}
+
 for (const [what, again] of [
   ['the app comes to the front', async (p) => { p.connection.front(false); p.connection.front(true); await settled(); }],
   ['its timer runs out', (p) => p.clock.advance(10_000)]

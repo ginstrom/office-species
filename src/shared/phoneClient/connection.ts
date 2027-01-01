@@ -365,8 +365,8 @@ export class PhoneConnection {
       return;
     }
     if (!invitation) return;
-    if (this.state.storage === 'unreadable') {
-      // There may be a pairing, which this one would replace without a word.
+    if (!this.state.ready) {
+      // Not read yet, or it can't be. There may be a pairing, which this one would replace without a word.
       this.set({ pairing: { step: 'failed', why: 'storage' } });
       return;
     }
