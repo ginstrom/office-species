@@ -129,11 +129,16 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 | Several outcomes: all desktop tests | 3159 | 1 fails: the new test sent more than the 30 frames a second the relay allows a phone |
 | Several outcomes: `phone-commands` with that test corrected (115) | 3179 | pass |
 | Several outcomes, last code commit: all desktop tests (3,268; 7 skipped) | 3197 | pass |
+| Review 2: both real ends, before the fix | 3222 | 2 of 4 fail, as they should: three quick changes end without the second, and settings that change nothing leave the phone waiting. The two about a lost connection passed before as well |
+| Review 2, code commit: types; phone app types; relay types; text | 3235; 3240; 3241; 3245 | pass |
+| Review 2, code commit: build; web app build; relay tests (99) | 3234; 3243; 3249 | pass |
+| Review 2, code commit: all desktop tests (3,275; 7 skipped) | 3247 | 1 fails, on a busy machine: `agent-commands`, "a command is stopped with everything it would do next", which this change doesn't touch. That file alone: 3274, pass |
+| Review 2, code commit: touched tests (239) | 3275; 3280 | 1 fails, on a busy machine: `phone-app`, "jittered backoff", no open socket within its 10 seconds. That file alone: 3279, pass. All again: 3280, pass |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
 | 1 | 7 | 5: malformed tickets, whole office at each alert change, two missing tests, the crypto document | None. Moved: close code 4001 to native-16; `mobile/App.tsx`'s `BIG` ends with native-12 |
-| 2 | 2 | None yet. Finding 1 (a quick third tap loses the second alert setting) is open: the phone's `alerts` messages need a number that the answer repeats | None. Moved: several phones signing in at once to native-09 |
+| 2 | 2 | 1: a quick third tap lost the second alert setting. The phone's `alerts` messages have a number now, and the answer repeats it | None. Moved: several phones signing in at once to native-09 |
 
 **Deviations and hand-off:**
 
@@ -152,7 +157,7 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 | `command` that runs | 2: `acknowledged` and how it ended | 60, and the updates |
 | `command`: `stop` | 2, or 1 and a share of one message when several end together | 60, by its own allowance |
 | `command`: `approve` | 1 while `REMOTE_APPROVALS` is `false`; then 3 | 30; then 90 |
-| `alerts` | At most 1 a second for all; 0 if nothing changes | 1, and 1 at the next tick |
+| `alerts` | At most 1 a second for all, also if nothing changes | 1, and 1 at the next tick |
 | `opened` | 1 | 30 |
 | `front` | 0 | 0 |
 | Not readable, or past the allowance | At most `bye` and a close, once | 2 |
@@ -164,6 +169,10 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 
 - **From review 1:**
   - A new message from the office, `{ t: 'alerts', alerts }`, confirms a change of alert settings. The first change is confirmed at once, more within a second together at the next tick. `AlertSettings` is the type, in `welcome` too.
+- **From review 2:**
+  - The phone's `alerts` has a required `n`, and so has `AlertSettings`: the last `n` the desktop has taken on that connection, 0 before any. So the answer is `alerts.n`, in `alerts` and in `welcome`; the `n` of `welcome` itself still counts updates. `PHONE_PROTOCOL` stays 6.
+  - Settings that change nothing are answered too, within the same limit of one answer a second. A change that couldn't be stored is answered at the next tick.
+  - `PhoneConnection.setAlerts` gives the number and returns it. `PhoneAlerts` waits for that number, or for the first `welcome` of a new connection. A kind that was lost with the connection shows as off, with the usual "failed"; it isn't sent again.
   - A phone gets the whole office 4 times in 2 seconds (`WELCOMES` in `sessions.ts`). After that `admit` refuses it before the handshake, and it comes back after its usual wait.
   - `TICKET_RE` is exported from `relayProtocol.ts`. A pairing that comes with a malformed ticket is saved without one, and the phone asks for a new one.
   - An `ask` with 100 IDs was answered with 100 messages. Ended in the next round, below.
