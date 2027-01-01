@@ -931,6 +931,29 @@ test('a phone that froze after its check gives up at a second silence, however l
   }
 });
 
+for (const during of ['the wait for the next question', 'the wait for an answer']) {
+  test(`a clock that is set back during ${during} doesn\'t make that longer`, async (t) => {
+    const { peer, p, channelId } = await watching(t);
+    peer.vanished = true;
+    p.clock.advance(ASK_MS);
+    if (during.endsWith('question')) {
+      peer.vanished = false;
+      const { now } = p.clock;
+      p.clock.now = () => now() - 3_600_000;
+      peer.sendInner(channelId, { t: 'open', alert: 'still-there-1' });
+      await until('the answer', () => p.clock.waits()[0] > 10_000);
+      assert.deepEqual(p.clock.waits(), [ASK_MS]);
+      return;
+    }
+    peer.sendInner(channelId, { t: 'update', n: ++peer.n, change: { needs: [], people: 3 } });
+    await until('the update', () => p.view().snapshot.people === 3);
+    const { now } = p.clock;
+    p.clock.now = () => now() - 3_600_000;
+    p.clock.advance(10_000);
+    assert.ok(p.clock.waits()[0] <= 40_000, `${p.clock.waits()[0]}`);
+  });
+}
+
 test('a check timer that is only a little late is not a freeze', async (t) => {
   const { peer, p } = await watching(t);
   peer.vanished = true;

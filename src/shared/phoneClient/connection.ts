@@ -83,6 +83,9 @@ const STILL_THERE = 'still-there-';
 /** How long until storage that couldn't be read is read again. */
 const READ_AGAIN_MS = 10_000;
 
+/** Never more than the whole time, or a clock that is set back would hold everything up. */
+const timeLeft = (from: number, ms: number, now: number): number => Math.min(ms, Math.max(0, from + ms - now));
+
 /** Which end has to be updated before they have a version in common. Null: nothing says so. */
 type Update = 'app' | 'computer' | null;
 
@@ -413,6 +416,8 @@ export class PhoneConnection {
   /** Show what is saved for this device (always starting read-only with `can: []`). */
   private adopt(saved: SavedPhone): void {
     const other = this.saved?.pairing.pairingId !== saved.pairing.pairingId;
+    // Another computer's alert is nothing to this one. One tapped before anything was read is this one's.
+    if (other && this.saved) this.tapped = null;
     this.saved = saved;
     this.stored = saved.pairing.pairingId;
     if (!other) return;
@@ -1056,7 +1061,7 @@ export class PhoneConnection {
   private watch(from: number): void {
     this.stopWatching();
     if (!this.visible || this.state.link !== 'connected') return;
-    this.askTimer = this.deps.clock.setTimeout(() => this.ask(true), Math.max(0, from + ASK_MS - this.deps.clock.now()));
+    this.askTimer = this.deps.clock.setTimeout(() => this.ask(true), timeLeft(from, ASK_MS, this.deps.clock.now()));
   }
 
   /** `again`: a phone that was frozen while it waited may ask once more. */
@@ -1073,7 +1078,7 @@ export class PhoneConnection {
       if (again && clock.now() - question.at > limitMs + FROZEN_MS) this.ask(false);
       else if (limitMs < BUSY_ANSWER_MS && (question.heard || this.wholeTimer !== null)) this.awaitAnswer(question, BUSY_ANSWER_MS, again);
       else this.lost(this.isOffline() ? 'offline' : 'desktop-unavailable');
-    }, Math.max(0, question.at + limitMs - clock.now()));
+    }, timeLeft(question.at, limitMs, clock.now()));
   }
 
   /** The desktop was there when it was asked. Nothing says it still is. */

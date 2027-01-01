@@ -153,15 +153,16 @@ function waitsFor({ needs }: PhoneSnapshot): (job: PhoneJob) => boolean {
     || job.pieces.some((p) => p.question || ((p.state === 'working' || p.state === 'blocked') && held(p.owner)))));
 }
 
-const askedBy = (q: PhoneQuestion): string => q.agent ?? q.taskId;
 /** A need names its question by the card and the ref. */
 const questionKey = ({ taskId, ref }: Pick<PhoneQuestion, 'taskId' | 'ref'>): string => JSON.stringify([taskId, ref.q, ref.askedAt, ref.nth]);
 
 /**
  * Leaves out open questions, with their needs, until `over` bytes are gone: always the last one of whoever's take the
- * most room. So an agent that asks without end loses its own, and not the others'.
+ * most room. So an agent that asks without end loses its own, and not the others'. Whoever writes a card fills in the
+ * name, so all names that aren't on the roster count as one.
  */
-function fewerQuestions(questions: PhoneQuestion[], needs: Need[], over: number): { questions: PhoneQuestion[]; needs: Need[] } {
+function fewerQuestions(questions: PhoneQuestion[], needs: Need[], roster: ReadonlySet<string>, over: number): { questions: PhoneQuestion[]; needs: Need[] } {
+  const askedBy = (q: PhoneQuestion): string => (q.agent !== undefined && roster.has(q.agent) ? q.agent : '');
   const bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v)) + 1;
   const ofNeeds = new Map<string, number>();
   for (const n of needs) if (n.question) ofNeeds.set(questionKey(n.question), (ofNeeds.get(questionKey(n.question)) ?? 0) + bytes(n));
@@ -255,7 +256,7 @@ function toFit(whole: PhoneSnapshot): Shown {
   }
   if (tooMany() > 0 && questions.length) {
     const asked = questions.length;
-    ({ questions, needs } = fewerQuestions(questions, needs, tooMany()));
+    ({ questions, needs } = fewerQuestions(questions, needs, new Set(whole.agents.map((a) => a.id)), tooMany()));
     office = { ...office, leftQuestions: asked - questions.length };
     replace('questions', { questions });
     replace('needs', { needs, people: whole.people });

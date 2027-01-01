@@ -69,6 +69,22 @@ test('an alert of the first computer that was tapped isn\'t named to the next on
   assert.deepEqual(desk.messages().map((m) => m.t), ['auth', 'front']);
 });
 
+test('nor is it named to a computer whose pairing is found in storage', async (t) => {
+  const p = await paired(t);
+  const first = await p.connected();
+  p.connection.openAlert('alert-of-first');
+  const pairingId = b64u(new Uint8Array(16));
+  await p.hardware.create(pairingId);
+  await p.storage.save({ ...p.storage.pairing(), pairingId });
+  first.socket.onclose({ code: 1006 });
+  await settled();
+  p.connection.online();
+  const desk = await p.answer();
+  await desk.say(HELLO);
+  await desk.say(welcome());
+  assert.deepEqual(desk.messages().map((m) => m.t), ['auth', 'front']);
+});
+
 test('another pairing found in storage under the same device ID shows nothing of the one before', async (t) => {
   const p = await paired(t);
   const desk = await p.connected();
