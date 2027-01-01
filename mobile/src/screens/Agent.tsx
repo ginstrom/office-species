@@ -6,7 +6,7 @@ import { useOffice } from '../office';
 import { Notice, Page, Row, Who } from '../parts/Page';
 import { Tag, useWords, Words } from '../parts/words';
 import { Gone } from './Gone';
-import type { Navigation, Pages } from './routes';
+import { openPage, type Navigation, type Pages } from './routes';
 
 const ITEMS = [{ key: 'agent' }];
 
@@ -36,8 +36,8 @@ const Agent = memo(function Agent({ id }: { id: string }) {
       {waiting.map(({ id: need, kind, reply, job, approval, why }) => (
         <Notice key={need}>
           <Tag>{t(`phone.need.${reply ? 'reply' : kind}`)}</Tag>
-          {reply && job ? <Row lines={[{ text: t('phone.held.see') }]} open={() => navigation.push('Job', { id: job })} />
-            : approval ? <Row lines={[{ text: t('phone.approval.open') }]} open={() => navigation.push('Approval', { id: approval })} />
+          {reply && job ? <Row lines={[{ text: t('phone.held.see') }]} open={() => openPage(navigation, 'Job', job)} />
+            : approval ? <Row lines={[{ text: t('phone.approval.open') }]} open={() => openPage(navigation, 'Approval', approval)} />
               : why ? <Words>{t(`phone.approval.why.${why}`)}</Words>
                 : kind !== 'question' && <Words>{t('phone.app.answer')}</Words>}
         </Notice>

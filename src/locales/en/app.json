@@ -26,6 +26,8 @@
       "agent": "Agent",
       "said": "Written by an agent: {{text}}",
       "asked": "Asked at {{time}}",
+      "cancel": "Cancel",
+      "same": "Identical requests waiting: {{count}}",
       "oldApp": "Update this app",
       "notSaved": "This phone couldn't save anything for the app. It may be empty the next time you open it.",
       "settings": {

@@ -1,7 +1,7 @@
 /** Text on the pages. All of it goes through `Words`, which never makes a link and marks what is hidden. */
-import { useCallback } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Text, View, type TextStyle } from 'react-native';
+import { AppState, Platform, Text, View, type TextStyle } from 'react-native';
 import { timeText } from '../../../src/shared/phoneClient/text';
 import { useOffice } from '../office';
 import { inPieces, plainly } from './marks';
@@ -14,8 +14,23 @@ export function useWords(): (key: string, more?: Record<string, unknown>) => str
   return useCallback((key, more) => t(key, { ...(bear ? { godName: bear } : {}), ...more }), [t, bear]);
 }
 
+const today = (): string => new Date().toDateString();
+/** At midnight, and when the app comes back: nothing ran while it was behind. */
+function onNewDay(cb: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  const wait = (): void => {
+    const now = new Date();
+    timer = setTimeout(() => { cb(); wait(); }, new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime() + 1000);
+  };
+  wait();
+  const back = AppState.addEventListener('change', cb);
+  return () => { clearTimeout(timer); back.remove(); };
+}
+
+/** A time says its date once it isn't today's, so whoever shows one is drawn again on a new day. */
 export function useTime(): (at: number | string) => string {
   const { i18n } = useTranslation();
+  useSyncExternalStore(onNewDay, today);
   return (at) => timeText(at, i18n.language);
 }
 

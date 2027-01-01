@@ -28,7 +28,13 @@ function Navigator({ forget }: { forget: Forget }) {
   const { fontScale } = useWindowDimensions();
   const { name, lang, bear } = useOffice((v) => ({ name: v.snapshot?.office.name, lang: v.lang, bear: v.snapshot?.agents.find((a) => a.bear)?.name }));
   // `speak` forgets the bear's name, so that is said after it, for the texts outside these pages.
-  useEffect(() => { void (lang ? speak(lang) : Promise.resolve()).then(() => setBear(bear)); }, [lang, bear]);
+  useEffect(() => {
+    let gone = false;
+    void (lang ? speak(lang) : Promise.resolve()).then(() => { if (!gone) setBear(bear); });
+    return () => { gone = true; };
+  }, [lang, bear]);
+  // A forgotten office's name doesn't stay.
+  useEffect(() => () => setBear(undefined), []);
   return (
     <Stack.Navigator screenOptions={{ statusBarStyle: c === palettes.dark ? 'light' : 'dark', headerStyle: { backgroundColor: c.paper }, headerTintColor: c.ink, headerTitleStyle: { fontSize: titleSize(Platform.OS, fontScale) }, contentStyle: { backgroundColor: c.paper } }}>
       <Stack.Screen name="Home" component={Home} options={{ title: plainly(name ?? 'Office Species'), headerRight: SettingsButton }} />

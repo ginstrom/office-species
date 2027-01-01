@@ -35,7 +35,7 @@ export function atWork(job: PhoneJob): string[] {
 /** A temp who has left is still known by the job's own list. */
 export function nameOf(agents: readonly PhoneAgent[], id: string | undefined, job?: PhoneJob): string {
   if (!id) return '';
-  return agents.find((a) => a.id === id)?.name ?? job?.names?.[id] ?? id;
+  return agents.find((a) => a.id === id)?.name ?? (job?.names && Object.hasOwn(job.names, id) ? job.names[id] : undefined) ?? id;
 }
 
 export interface JobHeld {

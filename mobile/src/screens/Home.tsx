@@ -9,7 +9,7 @@ import { useOffice } from '../office';
 import { stateOf } from '../parts/held';
 import { Page, Row, Who, type Line } from '../parts/Page';
 import { useTime, useWords, Words } from '../parts/words';
-import type { Navigation, Target } from './routes';
+import { openPage, type Navigation, type Target } from './routes';
 
 type HomeItem = { key: string } & (
   | { is: 'clear' | 'left' } | { is: 'heading'; words: string; count?: number }
@@ -90,7 +90,7 @@ const NeedRow = memo(function NeedRow({ id }: { id: string }) {
     ...(facts.tool ? [{ text: facts.tool }] : []),
     ...(facts.why ? [{ text: t(`phone.approval.why.${facts.why}`) }] : [])
   ];
-  return <Row lines={lines} open={target && (() => navigation.push(target.page, { id: target.id }))} />;
+  return <Row lines={lines} open={target && (() => openPage(navigation, target.page, target.id))} />;
 });
 
 const JobRow = memo(function JobRow({ id }: { id: string }) {
@@ -114,5 +114,5 @@ const JobRow = memo(function JobRow({ id }: { id: string }) {
     ...(facts.waits ? [{ text: t(facts.waits.key, facts.waits.more) }] : []),
     ...facts.who.map((who) => ({ ...who, kind: 'who' }) as const)
   ];
-  return <Row lines={lines} open={() => navigation.push('Job', { id })} />;
+  return <Row lines={lines} open={() => openPage(navigation, 'Job', id)} />;
 });

@@ -79,7 +79,7 @@ const ForgetComputer = memo(function ForgetComputer({ forget }: { forget: NonNul
         <Words>{t('phone.app.settings.forgetGoes')}</Words>
         <Words>{t('phone.app.settings.forgetStays', { phone })}</Words>
         <Row lines={[{ text: t('phone.settings.forgetYes'), kind: 'strong' }]} open={() => void go()} />
-        <Row lines={[{ text: t('common.cancel') }]} open={() => setStep('start')} />
+        <Row lines={[{ text: t('phone.app.cancel') }]} open={() => setStep('start')} />
       </Notice></View>
     );
   }
