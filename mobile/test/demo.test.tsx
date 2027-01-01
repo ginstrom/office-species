@@ -1,6 +1,6 @@
 // The made-up office: in and out again, with and without a computer, and nothing of the phone's is touched.
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
-import { BackHandler } from 'react-native';
+import { AccessibilityInfo, BackHandler } from 'react-native';
 import App from '../App';
 import { openDemo } from '../src/demo/office';
 import { speak, startI18n } from '../src/i18n';
@@ -37,6 +37,15 @@ afterEach(() => { jest.useRealTimers(); Object.assign(globalThis, real); });
 const shown = () => JSON.stringify(screen.toJSON());
 const saved = () => JSON.stringify([[...phone.entries], [...phone.files].map(([k, v]) => [k, [...v]]), phone.did]);
 
+type Nav = { navigate(page: string, params?: object): void };
+jest.mock('@react-navigation/native', () => {
+  const real = jest.requireActual('@react-navigation/native');
+  const { createElement, useRef } = jest.requireActual('react');
+  return { ...real, NavigationContainer: (props: object) => { const at = useRef(null); mockAt = at; return createElement(real.NavigationContainer, { ...props, ref: at }); } };
+});
+let mockAt: { current: Nav | null } = { current: null };
+const go = () => mockAt.current!;
+
 describe.each(['en', 'ja'])('in %s', (code) => {
   const { app, need } = texts(code);
   const { demo } = app;
@@ -56,6 +65,11 @@ describe.each(['en', 'ja'])('in %s', (code) => {
     await press(new RegExp(`^${need.question}`));
     expect(screen.getByText(app.answer)).toBeOnTheScreen();
     says();
+    for (const [page, id] of [['Approval', 'approval-1'], ['Agent', 'pig'], ['Job', 'job-5'], ['Settings'], ['Licenses']] as const) {
+      await act(async () => { go().navigate(page, { id }); jest.advanceTimersByTime(25_000); });
+      says();
+      expect(shown()).not.toContain(texts(code).link.connected);
+    }
     await press(demo.leave);
     expect(screen.queryByTestId('demo')).toBeNull();
     expect(shown()).toContain(how === 'with one' ? 'The real office' : app.pairing.about);
@@ -68,8 +82,12 @@ describe.each(['en', 'ja'])('in %s', (code) => {
 test('in its settings nothing can be forgotten, scanned or opened again', async () => {
   await render(<App office={unpaired()} tag="p" />);
   const t = texts('en').app;
+  const said = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
   await press(t.demo.open);
+  expect(said).toHaveBeenCalledWith(t.demo.about);
+  said.mockRestore();
   await press(texts('en').settings.title);
+  expect(screen.queryByText(t.settings.office)).toBeNull();
   expect(screen.getByText(t.settings.licenses)).toBeOnTheScreen();
   for (const name of [t.settings.forget, t.pairing.another, t.demo.open]) expect(screen.queryByRole('button', { name })).toBeNull();
   expect(screen.queryByText(t.settings.languageFollows)).toBeNull();

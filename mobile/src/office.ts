@@ -56,6 +56,9 @@ export function heldStill(source: OfficeSource): StillOffice {
   };
 }
 
+/** The demo: there is no computer, so nothing is said about one or its connection. */
+export const MadeUp = createContext(false);
+
 export const OfficeContext = createContext<OfficeSource | null>(null);
 
 /**

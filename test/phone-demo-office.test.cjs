@@ -25,6 +25,9 @@ for (const lang of ['en', 'ja']) {
       assert.equal(snapshot.office.lang, lang);
       assert.notEqual(JSON.stringify(snapshot), last);
       last = JSON.stringify(snapshot);
+      for (const job of snapshot.jobs.filter((j) => j.state === 'delivered')) {
+        assert.ok(job.pieces.every((p) => p.state === 'finished'), `${job.title}: delivered with ${job.pieces.map((p) => p.state)}`);
+      }
     }
     assert.deepEqual(start.needs.map((n) => n.kind), ['question', 'approval', 'terminal']);
   });

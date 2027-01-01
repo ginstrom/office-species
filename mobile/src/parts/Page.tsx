@@ -2,7 +2,7 @@
 import { createContext, memo, useCallback, useContext, useMemo, useRef, type ReactElement } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { OfficeContext, useOffice, type StillOffice } from '../office';
+import { MadeUp, OfficeContext, useOffice, type StillOffice } from '../office';
 import { Face } from './Face';
 import { plainly } from './marks';
 import { DIM, sizes, useColors } from './theme';
@@ -28,7 +28,8 @@ export function Page<T extends Item>({ items, render, fixed = false }: {
   const { bottom, left, right } = useSafeAreaInsets();
   const still = useContext(OfficeContext) as Partial<StillOffice> | null;
   const old = useOffice((v) => !fixed && v.link !== 'connected');
-  const data = useMemo<Item[]>(() => (fixed ? items : [FRAME, ...items]), [items, fixed]);
+  const bare = useContext(MadeUp) || fixed;
+  const data = useMemo<Item[]>(() => (bare ? items : [FRAME, ...items]), [items, bare]);
   const list = useRef<FlatList<Item>>(null);
   const show = useCallback((key: string) => {
     const index = data.findIndex((item) => item.key === key);

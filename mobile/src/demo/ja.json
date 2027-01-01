@@ -374,8 +374,8 @@
     "stage": "delivered",
     "openedAt": "2026-01-01T11:08:00.000Z",
     "closedAt": "2026-01-01T11:12:00.000Z",
-    "result": "終わりました",
-    "link": "/Users/example/Projects/office-species-made-up/reports/2026/quarter-four/monthly/a-folder-with-a-rather-long-name/final-report-for-the-person-v2.md",
+    "result": "報告書ができました",
+    "link": "/Users/example/dog-tech/reports/monthly.md",
     "pieces": [],
     "events": [
      {
@@ -920,8 +920,8 @@
       "stage": "delivered",
       "openedAt": "2026-01-01T10:56:00.000Z",
       "closedAt": "2026-01-01T12:00:15.000Z",
-      "result": "終わりました",
-      "link": "/Users/example/Projects/office-species-made-up/reports/2026/quarter-four/monthly/a-folder-with-a-rather-long-name/final-report-for-the-person-v2.md",
+      "result": "新しいアイコンができました",
+      "link": "/Users/example/dog-tech/icons",
       "pieces": [
        {
         "id": "job-8.1",
@@ -973,8 +973,8 @@
       "stage": "delivered",
       "openedAt": "2026-01-01T11:08:00.000Z",
       "closedAt": "2026-01-01T11:12:00.000Z",
-      "result": "終わりました",
-      "link": "/Users/example/Projects/office-species-made-up/reports/2026/quarter-four/monthly/a-folder-with-a-rather-long-name/final-report-for-the-person-v2.md",
+      "result": "報告書ができました",
+      "link": "/Users/example/dog-tech/reports/monthly.md",
       "pieces": [],
       "events": [
        {
@@ -1390,14 +1390,13 @@
       "stage": "delivered",
       "openedAt": "2026-01-01T10:28:00.000Z",
       "closedAt": "2026-01-01T12:00:50.000Z",
-      "result": "終わりました",
-      "link": "/Users/example/Projects/office-species-made-up/reports/2026/quarter-four/monthly/a-folder-with-a-rather-long-name/final-report-for-the-person-v2.md",
+      "result": "スマホからオフィスを見られるようになりました",
       "pieces": [
        {
         "id": "job-5.1",
         "title": "スマホから状況を見られるようにする",
         "owner": "pig",
-        "state": "dropped",
+        "state": "finished",
         "attempt": 1
        }
       ],
@@ -1431,7 +1430,7 @@
         "seq": 32,
         "at": "2026-01-01T12:00:50.000Z",
         "job": "job-5",
-        "kind": "dropped",
+        "kind": "finished",
         "piece": "job-5.1",
         "agent": "pig",
         "attempt": 1
@@ -1538,8 +1537,8 @@
       "stage": "delivered",
       "openedAt": "2026-01-01T10:56:00.000Z",
       "closedAt": "2026-01-01T12:00:15.000Z",
-      "result": "終わりました",
-      "link": "/Users/example/Projects/office-species-made-up/reports/2026/quarter-four/monthly/a-folder-with-a-rather-long-name/final-report-for-the-person-v2.md",
+      "result": "新しいアイコンができました",
+      "link": "/Users/example/dog-tech/icons",
       "pieces": [
        {
         "id": "job-8.1",
@@ -1591,8 +1590,8 @@
       "stage": "delivered",
       "openedAt": "2026-01-01T11:08:00.000Z",
       "closedAt": "2026-01-01T11:12:00.000Z",
-      "result": "終わりました",
-      "link": "/Users/example/Projects/office-species-made-up/reports/2026/quarter-four/monthly/a-folder-with-a-rather-long-name/final-report-for-the-person-v2.md",
+      "result": "報告書ができました",
+      "link": "/Users/example/dog-tech/reports/monthly.md",
       "pieces": [],
       "events": [
        {
@@ -2008,14 +2007,13 @@
       "stage": "delivered",
       "openedAt": "2026-01-01T10:28:00.000Z",
       "closedAt": "2026-01-01T12:00:50.000Z",
-      "result": "終わりました",
-      "link": "/Users/example/Projects/office-species-made-up/reports/2026/quarter-four/monthly/a-folder-with-a-rather-long-name/final-report-for-the-person-v2.md",
+      "result": "スマホからオフィスを見られるようになりました",
       "pieces": [
        {
         "id": "job-5.1",
         "title": "スマホから状況を見られるようにする",
         "owner": "pig",
-        "state": "dropped",
+        "state": "finished",
         "attempt": 1
        }
       ],
@@ -2049,7 +2047,7 @@
         "seq": 32,
         "at": "2026-01-01T12:00:50.000Z",
         "job": "job-5",
-        "kind": "dropped",
+        "kind": "finished",
         "piece": "job-5.1",
         "agent": "pig",
         "attempt": 1
@@ -2070,7 +2068,7 @@
       "stage": "failed",
       "openedAt": "2026-01-01T10:40:00.000Z",
       "closedAt": "2026-01-01T12:01:30.000Z",
-      "result": "サービスが閉じていて、できません",
+      "result": "ほかのチームがまだ使っているため、止められません",
       "pieces": [
        {
         "id": "job-6.1",
@@ -2174,8 +2172,8 @@
       "stage": "delivered",
       "openedAt": "2026-01-01T10:56:00.000Z",
       "closedAt": "2026-01-01T12:00:15.000Z",
-      "result": "終わりました",
-      "link": "/Users/example/Projects/office-species-made-up/reports/2026/quarter-four/monthly/a-folder-with-a-rather-long-name/final-report-for-the-person-v2.md",
+      "result": "新しいアイコンができました",
+      "link": "/Users/example/dog-tech/icons",
       "pieces": [
        {
         "id": "job-8.1",
@@ -2227,8 +2225,8 @@
       "stage": "delivered",
       "openedAt": "2026-01-01T11:08:00.000Z",
       "closedAt": "2026-01-01T11:12:00.000Z",
-      "result": "終わりました",
-      "link": "/Users/example/Projects/office-species-made-up/reports/2026/quarter-four/monthly/a-folder-with-a-rather-long-name/final-report-for-the-person-v2.md",
+      "result": "報告書ができました",
+      "link": "/Users/example/dog-tech/reports/monthly.md",
       "pieces": [],
       "events": [
        {

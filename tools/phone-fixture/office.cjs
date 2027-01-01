@@ -126,7 +126,13 @@ async function createOffice({ home, lang }) {
   };
 
   const ask = (title) => book.request(title, `request-${++made}`);
-  const give = (job, to) => send(BEAR, to, 'request', { subject: job.title, job: job.id });
+  /** Who was given each job, and with which mail. */
+  const given = new Map();
+  const give = (job, to) => {
+    const m = send(BEAR, to, 'request', { subject: job.title, job: job.id });
+    given.set(job.id, { to, id: m.id });
+    return m;
+  };
   const startOn = (job, to) => book.read(to, [give(job, to).id], BEAR);
   const card = (job, more) => {
     hive.writeTasks([...cards(), {
@@ -402,6 +408,14 @@ async function createOffice({ home, lang }) {
       return { taskId: need.question.taskId };
     },
     deliver: (job) => end(job, 'finishing', 'done', { subject: words.done, link: LONG_PATH, final: true }),
+    /** As it goes when all is well: whoever has the work says it's done, and then the bear hands it over. */
+    finish(job, subject, link) {
+      const { to, id } = given.get(job) ?? {};
+      const working = book.data.jobs.find((j) => j.id === job)?.pieces.some((p) => p.state === 'working' || p.state === 'assigned');
+      if (working) send(to, BEAR, 'done', { in_reply_to: id });
+      return end(job, 'finishing', 'done', { subject, ...(link ? { link } : {}), final: true });
+    },
+    refuse: (job, subject) => end(job, 'working', 'refuse', { subject }),
     fail: (job) => end(job, 'working', 'refuse', { subject: words.cannot }),
     /** Whatever is under way is cut off, as when the app closes on it. */
     cutOff() {
