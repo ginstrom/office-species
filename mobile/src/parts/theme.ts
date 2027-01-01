@@ -19,4 +19,12 @@ export const DIM = 0.8;
 /** Text sizes grow with the phone's own setting, so nothing here is the height of something with text in it. */
 export const sizes = { gap: 8, page: 16, touch: 48, corner: 4, edge: 2, title: 22, heading: 19, body: 17, small: 15 } as const;
 
+/** How far text in the bar at the top can grow: the system sets the bar's height. */
+export const BAR_GROWS = 1.4;
+/** The title's size there. iOS doesn't make it grow with the phone's text size, and Android does, without an end. */
+export const titleSize = (os: string, fontScale: number): number => {
+  const grown = Math.min(fontScale, BAR_GROWS);
+  return os === 'android' ? 20 * grown / fontScale : 17 * grown;
+};
+
 export const useColors = (): Palette => palettes[useColorScheme() === 'dark' ? 'dark' : 'light'];

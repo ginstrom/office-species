@@ -1,10 +1,12 @@
 /** One job: how far it has got, what came of it, its pieces and its history. */
 import { useNavigation, type RouteProp } from '@react-navigation/native';
 import { memo, useCallback } from 'react';
+import { View } from 'react-native';
 import { nameOf } from '../../../src/shared/phoneClient/model';
 import { useOffice } from '../office';
 import { stateOf } from '../parts/held';
 import { Notice, Page, Row } from '../parts/Page';
+import { sizes } from '../parts/theme';
 import { Said, Tag, useTime, useWords, Words } from '../parts/words';
 import { Gone } from './Gone';
 import type { Navigation, Pages } from './routes';
@@ -102,9 +104,10 @@ const Event = memo(function Event({ id, seq }: { id: string; seq: number }) {
   });
   if (!facts) return null;
   return (
-    <>
+    // The room is below the two, so that the time is seen to belong to what follows it.
+    <View testID="event" style={{ gap: 0, paddingBottom: sizes.gap }}>
       <Words kind="quiet">{time(facts.at)}</Words>
       <Words copy>{t(`jobs.event.${facts.kind}`, { who: facts.who, what: facts.what })}</Words>
-    </>
+    </View>
   );
 });

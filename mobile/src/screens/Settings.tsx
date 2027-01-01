@@ -5,7 +5,7 @@ import { memo, useCallback, useContext, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useOffice } from '../office';
 import { Notice, Page, Row, ShowPart, type Item } from '../parts/Page';
-import { sizes } from '../parts/theme';
+import { BAR_GROWS, sizes } from '../parts/theme';
 import { useWords, Words } from '../parts/words';
 import type { Navigation } from './routes';
 
@@ -26,7 +26,7 @@ export function SettingsButton() {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={() => navigation.navigate('Settings')}
       style={{ minHeight: sizes.touch, minWidth: sizes.touch, justifyContent: 'center', alignItems: 'center', paddingHorizontal: sizes.gap }}>
-      <Words most={1.4}>{title}</Words>
+      <Words most={BAR_GROWS}>{title}</Words>
     </Pressable>
   );
 }
