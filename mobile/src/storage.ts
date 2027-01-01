@@ -265,15 +265,29 @@ async function clearDeletedApp(): Promise<void> {
 
 // ── Preferences ──────────────────────────────────────────────────────────────
 
+/**
+ * Alerts were agreed to for one office, so they are saved with the ID of its pairing and count for no other. That is
+ * what ends them, at the moment another pairing becomes the current one or none is. Without a pairing there are none.
+ */
+type PrefsEntry = PhonePrefs & { alertsFor?: string };
+
 async function readPrefs(): Promise<PhonePrefs> {
   const v = await read(PREFS);
-  return isRecord(v) ? (v as PhonePrefs) : {};
+  if (!isRecord(v)) return {};
+  const { alertsOptIn, alertsFor, ...rest } = v as PrefsEntry;
+  return alertsFor !== undefined && alertsFor === (await readPairings()).current ? { ...rest, alertsOptIn } : rest;
 }
 
-/** Alerts were agreed to for one office. Before the change of pairing, so that no crash carries them over. */
-async function endAlerts(): Promise<void> {
-  const { alertsOptIn, ...rest } = await readPrefs();
-  if (alertsOptIn !== undefined) await write(PREFS, rest);
+async function writePrefs({ alertsOptIn, ...rest }: PhonePrefs): Promise<void> {
+  const { current } = await readPairings();
+  const entry: PrefsEntry = alertsOptIn === undefined || current === null ? rest : { ...rest, alertsOptIn, alertsFor: current };
+  await write(PREFS, entry);
+}
+
+/** What is left in the entry of alerts that have ended. */
+async function dropOldAlerts(): Promise<void> {
+  const v = await read(PREFS);
+  if (isRecord(v) && v.alertsFor !== undefined && v.alertsFor !== (await readPairings()).current) await writePrefs(await readPrefs());
 }
 
 export function createStorage(): AppStorage {
@@ -301,7 +315,7 @@ export function createStorage(): AppStorage {
         await matchCopy().catch(() => undefined);
         const pairings = await readPairings();
         // Left by a crash. If it can't be deleted now, it is still listed for the next start.
-        await eraseOthers(pairings).catch(() => undefined);
+        await tryAll([() => eraseOthers(pairings), dropOldAlerts]).catch(() => undefined);
         ready = true;
       }
       await undoSave();
@@ -338,7 +352,6 @@ export function createStorage(): AppStorage {
       const id = pairing.pairingId;
       const old = await note(id);
       await write(pairingEntry(id), pairing);
-      await endAlerts();
       const now = { current: id, ids: old.ids };
       try {
         await writePairings(now);
@@ -351,7 +364,7 @@ export function createStorage(): AppStorage {
       making = null;
       unfinished.delete(id);
       // The new one is saved, whatever becomes of the old one: that is tried again at the next start.
-      await eraseOthers(now, unfinished).catch(() => undefined);
+      await tryAll([() => eraseOthers(now, unfinished), dropOldAlerts]).catch(() => undefined);
     }),
 
     keep: (id, view) => ifCurrent(id, () => writeView(id, view)),
@@ -376,16 +389,15 @@ export function createStorage(): AppStorage {
         await writePairings({ current, ids });
         return false;
       }
-      await endAlerts();
       const none = { current: null, ids: unlisted ? [...ids, id] : ids };
       if (current !== null || unlisted) await writeBeforeErasing(none);
       // Naming one leaves another that is being paired alone. Naming none ends that too.
-      await eraseOthers(none, unfinished, id === undefined || id === making ? null : making);
+      await tryAll([() => eraseOthers(none, unfinished, id === undefined || id === making ? null : making), dropOldAlerts]);
       return true;
     }),
 
     loadPrefs: () => turn(readPrefs),
-    savePrefs: (prefs) => turn(async () => write(PREFS, { ...(await readPrefs()), ...prefs })),
+    savePrefs: (prefs) => turn(async () => writePrefs({ ...(await readPrefs()), ...prefs })),
 
     noteKeys: (id) => turn(async () => {
       await note(id);

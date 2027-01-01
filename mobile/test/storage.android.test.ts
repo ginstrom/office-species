@@ -113,12 +113,15 @@ describe('a new pairing whose last write fails', () => {
     await s.save(A);
     await s.keep(A.pairingId, view(5));
     await s.keepOpen(A.pairingId, open);
+    await s.savePrefs({ alertsOptIn: true });
     phone.hardwareKeys.add(A.pairingId);
     await s.noteKeys(B.pairingId);
     phone.hardwareKeys.add(B.pairingId);
     return s;
   };
   const whole = { pairing: A, view: shown(5), open };
+  /** The alerts agreed to for the old one are still on. */
+  const alerting = async (s: Storage) => expect((await s.loadPrefs()).alertsOptIn).toBe(true);
   const calls: [string, (s: Storage) => Promise<unknown>][] = [
     ['load', (s) => s.load()],
     ['forget of the new one', async (s) => expect(await s.forget(B.pairingId)).toBe(false)],
@@ -140,6 +143,7 @@ describe('a new pairing whose last write fails', () => {
       await call(s);
       expect(await s.load()).toEqual(whole);
       expect(await restarted().load()).toEqual(whole);
+      await alerting(createStorage());
       expect([...phone.hardwareKeys]).toEqual([A.pairingId]);
       expect(entry('os-pairing-')).toEqual([`os-pairing-${A.pairingId}`]);
     });
@@ -150,6 +154,7 @@ describe('a new pairing whose last write fails', () => {
     await expect(s.save(B)).rejects.toThrow('Could not delete');
     await s.forget(B.pairingId);
     expect(await restarted().load()).toEqual(whole);
+    await alerting(createStorage());
     expect([...phone.hardwareKeys]).toEqual([A.pairingId]);
   });
 
@@ -166,6 +171,7 @@ describe('a new pairing whose last write fails', () => {
       await call(s);
       expect(await s.load()).toEqual(whole);
       expect(await restarted().load()).toEqual(whole);
+      await alerting(createStorage());
       expect([...phone.hardwareKeys]).toEqual([A.pairingId]);
     });
 
@@ -191,6 +197,7 @@ describe('a new pairing whose last write fails', () => {
     }, async () => {
       phone.refuses = null;
       expect(await restarted().load()).toEqual(whole);
+      await alerting(createStorage());
       expect(entry(B.pairingId)).toEqual([]);
       expect(phone.hardwareKeys.has(A.pairingId)).toBe(true);
     });

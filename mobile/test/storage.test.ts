@@ -120,6 +120,7 @@ test('dying while a pairing replaces another leaves one of them whole, and the n
     await s.save(A);
     await s.keep(A.pairingId, view(5));
     await s.keepOpen(A.pairingId, open);
+    await s.savePrefs({ lang: 'en', alertsOptIn: true });
     phone.hardwareKeys.add(A.pairingId);
   }, async (s) => {
     await s.noteKeys(B.pairingId);
@@ -129,8 +130,10 @@ test('dying while a pairing replaces another leaves one of them whole, and the n
     const got = await s.load();
     const old = got?.pairing.pairingId === A.pairingId;
     expect(got).toEqual(old ? { pairing: A, view: shown(5), open } : { pairing: B });
+    expect(await s.loadPrefs()).toEqual(old ? { lang: 'en', alertsOptIn: true } : { lang: 'en' });
     seen.add(got!.pairing.pairingId);
     const gone = old ? B : A;
+    expect([...phone.entries.values()].join()).not.toContain(gone.pairingId);
     expect(entry(gone.pairingId)).toEqual([]);
     expect([...phone.files.keys()].filter((f) => f.includes(gone.pairingId))).toEqual([]);
     expect([...phone.hardwareKeys]).toEqual([(old ? A : B).pairingId]);
@@ -150,13 +153,16 @@ test('dying in a save that nobody announced leaves nothing unlisted', async () =
 test('a save whose last write is refused, and everything after it, does not take the old one from who reads it', async () => {
   const s = createStorage();
   await s.save(A);
+  await s.savePrefs({ lang: 'en', alertsOptIn: true });
   let lists = 0;
   phone.refuses = (what) => what === 'set os-pairings' && ++lists > 1;
   await expect(s.save(B)).rejects.toThrow('refused');
   expect(await s.load()).toEqual({ pairing: A });
+  expect(await s.loadPrefs()).toEqual({ lang: 'en', alertsOptIn: true });
   phone.refuses = null;
   expect(await s.forget(B.pairingId)).toBe(false);
   expect(await createStorage().load()).toEqual({ pairing: A });
+  expect(await createStorage().loadPrefs()).toEqual({ lang: 'en', alertsOptIn: true });
   expect(entry(B.pairingId)).toEqual([]);
 });
 
@@ -205,9 +211,12 @@ test('dying while a pairing is forgotten leaves it whole or gone, and the next s
     const s = createStorage();
     await s.save(A);
     await s.keep(A.pairingId, view(5));
+    await s.savePrefs({ lang: 'en', alertsOptIn: true });
     phone.hardwareKeys.add(A.pairingId);
   }, (s) => s.forget(), async (s) => {
     const got = await s.load();
+    expect(await s.loadPrefs()).toEqual(got ? { lang: 'en', alertsOptIn: true } : { lang: 'en' });
+    if (!got) expect([...phone.entries.values()].join()).not.toContain(A.pairingId);
     if (got) expect(got).toEqual({ pairing: A, view: shown(5) });
     else {
       expect(entry(A.pairingId)).toEqual([]);
@@ -501,6 +510,20 @@ test('a new or forgotten pairing ends the alerts and keeps the language', async 
   await s.savePrefs({ alertsOptIn: true });
   await s.forget();
   expect(await s.loadPrefs()).toEqual({ lang: 'en' });
+});
+
+test('alerts that could not be ended are not the new pairing\'s, and no change of language makes them so', async () => {
+  const s = createStorage();
+  await s.save(A);
+  await s.savePrefs({ lang: 'en', alertsOptIn: true });
+  phone.refuses = 'set os-prefs';
+  await s.save(B);
+  expect(await s.loadPrefs()).toEqual({ lang: 'en' });
+  phone.refuses = null;
+  await s.savePrefs({ lang: 'ja' });
+  expect(await s.loadPrefs()).toEqual({ lang: 'ja' });
+  await s.savePrefs({ alertsOptIn: true });
+  expect(await createStorage().loadPrefs()).toEqual({ lang: 'ja', alertsOptIn: true });
 });
 
 test('calls made together run one after another', async () => {
