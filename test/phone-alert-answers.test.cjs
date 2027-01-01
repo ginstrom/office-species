@@ -55,7 +55,7 @@ async function bothEnds(t) {
     fetch: async () => answer({ ticket: 'ticket_test_02', expiresAt: START + 3_600_000 }),
     clock: d.clock,
     storage: memoryStorage({
-      schemaVersion: 2, ...saved, routeId, desktopPublicKey, deviceId: id, channelId, devicePublicKey: b64u(keys.publicKey),
+      schemaVersion: 3, protocolVersion: 2, ...saved, routeId, desktopPublicKey, deviceId: id, channelId, devicePublicKey: b64u(keys.publicKey),
       deviceSecretKey: b64u(keys.secretKey), renewalToken: 'renewal_token_01', pairedAt: START, relayOrigin: RELAY, name: 'Office'
     }),
     relayOrigin: RELAY, kind: 'android', defaultLang: 'en', random: () => 0.5, isOnline: () => true

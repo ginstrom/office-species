@@ -43,7 +43,7 @@ const shown = (frames) => frames.map((f) => [f.kind, ...(f.payload ? [[...f.payl
 test('the phone states its versions in front of both handshakes, and the one it speaks is its pairing record\'s', async (t) => {
   const old = await phone(t);
   const session = await old.connected();
-  assert.deepEqual([...session.socket.sent[0].slice(0, 5)], OPENING, 'a record without a version is one of version 2');
+  assert.deepEqual([...session.socket.sent[0].slice(0, 5)], OPENING);
   const pairing = await old.pair();
   assert.deepEqual([...pairing.socket.sent[0].slice(0, 5)], OPENING);
 

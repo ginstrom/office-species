@@ -104,7 +104,7 @@ export function App({ connection, commands, alerts }: { connection: PhoneConnect
         </div>
         {home && !pairing && <a className="settings" href="#/settings">{t('phone.settings.title')}</a>}
       </header>
-      {view.storage === 'refused' && <p className="notice" role="alert">{t('phone.storageRefused')}</p>}
+      {(view.storage === 'refused' || view.storage === 'unreadable') && <p className="notice" role="alert">{t('phone.storageRefused')}</p>}
       {view.storage === 'kept' && <p className="notice" role="alert">{t('phone.forgetFailed')}</p>}
       {view.link === 'removed' && <p className="notice" role="alert">{t('phone.link.removed')}</p>}
       {view.update && (!pairing || view.pairing?.step === 'failed') && (

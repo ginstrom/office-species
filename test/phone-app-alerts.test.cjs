@@ -463,19 +463,19 @@ function memoryStorage() {
       open = null;
       delete prefs.alertsOptIn;
     },
-    async keep(deviceId, nextView) {
-      if (pairing?.deviceId === deviceId) view = structuredClone(nextView);
+    async keep(pairingId, nextView) {
+      if (pairing?.pairingId === pairingId) view = structuredClone(nextView);
     },
-    async spendTicket(deviceId) {
-      if (pairing?.deviceId !== deviceId) return;
+    async spendTicket(pairingId) {
+      if (pairing?.pairingId !== pairingId) return;
       delete pairing.channelTicket;
       delete pairing.channelTicketExpiresAt;
     },
-    async keepOpen(deviceId, nextOpen) {
-      if (pairing?.deviceId === deviceId) open = structuredClone(nextOpen);
+    async keepOpen(pairingId, nextOpen) {
+      if (pairing?.pairingId === pairingId) open = structuredClone(nextOpen);
     },
-    async forget(deviceId) {
-      if (deviceId !== undefined && pairing && pairing.deviceId !== deviceId) return false;
+    async forget(pairingId) {
+      if (pairingId !== undefined && pairing && pairing.pairingId !== pairingId) return false;
       pairing = null;
       view = null;
       open = null;

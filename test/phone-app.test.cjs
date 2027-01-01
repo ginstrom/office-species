@@ -88,9 +88,9 @@ function memoryStorage() {
       view = null;
       open = null;
     },
-    async keep(deviceId, nextView) {
+    async keep(pairingId, nextView) {
       if (this.refuse) throw new Error('refused');
-      if (pairing?.deviceId === deviceId) {
+      if (pairing?.pairingId === pairingId) {
         const sanitized = {
           ...nextView,
           snapshot: { ...nextView.snapshot, approvals: nextView.snapshot.approvals.map(({ action: _, ...rest }) => rest) }
@@ -98,19 +98,19 @@ function memoryStorage() {
         view = structuredClone(sanitized);
       }
     },
-    async spendTicket(deviceId) {
+    async spendTicket(pairingId) {
       if (this.refuse) throw new Error('refused');
-      if (pairing?.deviceId !== deviceId) return;
+      if (pairing?.pairingId !== pairingId) return;
       delete pairing.channelTicket;
       delete pairing.channelTicketExpiresAt;
     },
-    async keepOpen(deviceId, nextOpen) {
+    async keepOpen(pairingId, nextOpen) {
       if (this.refuse) throw new Error('refused');
-      if (pairing?.deviceId === deviceId) open = structuredClone(nextOpen);
+      if (pairing?.pairingId === pairingId) open = structuredClone(nextOpen);
     },
-    async forget(deviceId) {
+    async forget(pairingId) {
       if (this.refuseForget) throw new Error('refused');
-      if (deviceId !== undefined && pairing && pairing.deviceId !== deviceId) return false;
+      if (pairingId !== undefined && pairing && pairing.pairingId !== pairingId) return false;
       pairing = null;
       view = null;
       open = null;
@@ -512,7 +512,7 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
 
 // ── Noise IKpsk1 Pairing, Verification Code, KK Session & SavedView ──────────
 
-test('tapping Connect pairs via Noise IKpsk1, shows verification code, switches to Noise KK, and stores v2 record + sanitized SavedView', async (t) => {
+test('tapping Connect pairs via Noise IKpsk1, shows verification code, switches to Noise KK, and stores v3 record + sanitized SavedView', async (t) => {
 const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   const peer = await startDesktopPeer(t, relay, { lang: 'en', autoConfirm: false });
   const { parsed } = await peer.createInvitation('en');
@@ -534,7 +534,7 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   assert.deepEqual(p.view().can, [], 'read-only in Stage 2');
 
   const peek = p.storage.peek();
-  assert.equal(peek.pairing.schemaVersion, 2);
+  assert.equal(peek.pairing.schemaVersion, 3);
   assert.equal(peek.pairing.routeId, peer.routeId);
   assert.ok(peek.pairing.deviceSecretKey);
   assert.ok(peek.pairing.renewalToken);
@@ -1233,7 +1233,7 @@ test('the admission ticket from pairing is used once, across restarts and when s
   const b64u = (n) => Buffer.alloc(32, n).toString('base64url');
   const clock = { now: () => 1_000_000, setTimeout: () => 0, clearTimeout() {} };
   const pairing = {
-    schemaVersion: 2, ...pairingKeys(HARDWARE).saved, routeId: 'route_test_1234', desktopPublicKey: b64u(9), deviceId: 'd1', channelId: 'ch-d1',
+    schemaVersion: 3, protocolVersion: 2, relayOrigin: 'https://relay.example.test', name: 'Office', ...pairingKeys(HARDWARE).saved, routeId: 'route_test_1234', desktopPublicKey: b64u(9), deviceId: 'd1', channelId: 'ch-d1',
     devicePublicKey: b64u(8), deviceSecretKey: b64u(7), renewalToken: 'renewal-token-1', pairedAt: 1,
     channelTicket: 'cached-ticket', channelTicketExpiresAt: 1_060_000
   };
