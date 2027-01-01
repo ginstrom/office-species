@@ -233,7 +233,6 @@ function createPhoneHarness(t, relayOrigin, { clock = fakeClock(), storage = mem
     origin,
     relayOrigin,
     kind: 'ios',
-    reload: { once: () => false, done() {} },
     defaultLang,
     random: () => 0.5,
     allowInsecureLocalhost: true,
@@ -1124,7 +1123,6 @@ test('a desktop that keeps closing the phone\'s channel gets one immediate retry
     origin: PWA_ORIGIN,
     relayOrigin: relay.relayOrigin,
     kind: 'ios',
-    reload: { once: () => false, done() {} },
     random: () => 1,
     allowInsecureLocalhost: true
   });

@@ -500,8 +500,7 @@ function relayPhoneHarness(t, relayOrigin, { pushService, kind = 'android', plat
     kind,
     defaultLang: 'en',
     random: () => 0.5,
-    isOnline: () => true,
-    reload: { once: () => false, done() {} }
+    isOnline: () => true
   });
   let dropped = 0;
   let sub = pushService.subscription(kind === 'ios' ? 'web.push.apple.com' : 'fcm.googleapis.com');

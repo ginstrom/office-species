@@ -143,8 +143,7 @@ function newPhone(t, f, storage = memoryStorage()) {
     },
     fetch: (url, init = {}) => fetch(url, { ...init, headers: { ...init.headers, Origin: origin } }),
     clock: { now: Date.now, setTimeout, clearTimeout },
-    storage, origin, relayOrigin: f.ready.relayOrigin, kind: 'ios', defaultLang: 'en', allowInsecureLocalhost: true,
-    reload: { once: () => false, done() {} }
+    storage, origin, relayOrigin: f.ready.relayOrigin, kind: 'ios', defaultLang: 'en', allowInsecureLocalhost: true
   });
   phone.connection.subscribe(() => {
     const { link } = phone.view;

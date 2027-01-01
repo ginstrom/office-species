@@ -19,8 +19,6 @@ import './phone.css';
 
 declare const __RELAY_ORIGIN__: string | undefined;
 
-const RELOADED = 'phone-reloaded';
-
 const isLocalhost =
   location.protocol === 'http:' &&
   (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
@@ -49,23 +47,7 @@ const connection = new PhoneConnection({
   kind: platform.kind,
   defaultLang: navigator.language,
   allowInsecureLocalhost: isLocalhost,
-  isOnline: () => navigator.onLine,
-  reload: {
-    once() {
-      // Without a place to note it, reloading could go on for ever.
-      try {
-        if (sessionStorage.getItem(RELOADED)) return false;
-        sessionStorage.setItem(RELOADED, '1');
-      } catch {
-        return false;
-      }
-      location.reload();
-      return true;
-    },
-    done() {
-      try { sessionStorage.removeItem(RELOADED); } catch { /* nothing was noted */ }
-    }
-  }
+  isOnline: () => navigator.onLine
 });
 
 const commands = new PhoneCommands({

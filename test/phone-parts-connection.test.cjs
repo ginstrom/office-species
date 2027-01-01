@@ -81,8 +81,7 @@ for (const [what, atLeast, atMost] of [
         return link;
       },
       fetch: (url, init) => fetch(url, { ...init, headers: { ...init.headers, Origin: ORIGIN } }),
-      clock, storage: memoryStorage(), origin: ORIGIN, relayOrigin: relay.relayOrigin, kind: 'ios',
-      reload: { once: () => false, done() {} }, defaultLang: 'en', random: () => 0.5, allowInsecureLocalhost: true, isOnline: () => true
+      clock, storage: memoryStorage(), origin: ORIGIN, relayOrigin: relay.relayOrigin, kind: 'ios', defaultLang: 'en', random: () => 0.5, allowInsecureLocalhost: true, isOnline: () => true
     });
     t.after(() => connection.stop());
     const { url } = await d.client.createInvitation('en');

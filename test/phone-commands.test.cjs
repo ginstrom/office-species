@@ -1821,8 +1821,7 @@ test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero dupli
       return fetch(url, { ...init, headers });
     },
     clock: { now: Date.now, setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; }, clearTimeout },
-    storage, origin: PWA_ORIGIN, relayOrigin: relay.relayOrigin, kind: 'ios',
-    reload: { once: () => false, done() {} }, allowInsecureLocalhost: true, isOnline: () => true
+    storage, origin: PWA_ORIGIN, relayOrigin: relay.relayOrigin, kind: 'ios', allowInsecureLocalhost: true, isOnline: () => true
   });
   t.after(() => { conn.stop(); for (const ws of sockets) ws.terminate(); });
 
@@ -2137,8 +2136,7 @@ test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, cha
         return fetch(url, { ...init, headers });
       },
       clock: { now: () => nowTime, setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; }, clearTimeout },
-      storage, origin: PWA_ORIGIN, relayOrigin: relay.relayOrigin, kind: 'ios',
-      reload: { once: () => false, done() {} }, allowInsecureLocalhost: true, isOnline: () => true
+      storage, origin: PWA_ORIGIN, relayOrigin: relay.relayOrigin, kind: 'ios', allowInsecureLocalhost: true, isOnline: () => true
     });
     t.after(() => { conn.stop(); for (const ws of sockets) ws.terminate(); });
     let seq = 0;

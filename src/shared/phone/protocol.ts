@@ -398,6 +398,13 @@ export function negotiatePhoneVersion(
   return low <= high ? high : null;
 }
 
+/** Which of two ends is too old for the other. Null when they have a version in common, or a range makes no sense. */
+export function olderEnd(theirs: ProtocolRange, ours: ProtocolRange): 'theirs' | 'ours' | null {
+  if (theirs.min > theirs.max) return null;
+  if (theirs.max < ours.min) return 'theirs';
+  return theirs.min > ours.max ? 'ours' : null;
+}
+
 /** Verify that `welcome.v` (when present) matches the negotiated protocol version and is not downgraded. */
 export function verifyNegotiatedWelcome(
   welcome: Extract<FromOffice, { t: 'welcome' }>,

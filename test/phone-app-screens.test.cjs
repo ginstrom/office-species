@@ -153,6 +153,32 @@ const renderLang = (lang, view, hash = '') => {
   return renderToStaticMarkup(React.createElement(App, { connection: { view: () => state, subscribe: () => () => {} } }));
 };
 
+test('the page says which end is too old, in both EN and JA, and only while it isn\'t connected', () => {
+  const both = {
+    en: { app: /role="alert">This page is an old version\. Close it and open it again\.</, computer: /role="alert">Update the app on your computer</ },
+    ja: { app: /role="alert">このページは古いバージョンです。一度閉じて、開き直してください。</, computer: /role="alert">パソコンのアプリを更新してください</ }
+  };
+  const asleep = { en: /Check that it&#x27;s awake/, ja: /スリープしておらず/ };
+  for (const lang of ['en', 'ja']) {
+    for (const update of ['app', 'computer']) {
+      const text = both[lang][update];
+      const other = both[lang][update === 'app' ? 'computer' : 'app'];
+      for (const view of [
+        { link: 'desktop-unavailable' }, { link: 'connecting' },
+        { link: 'idle', device: null, snapshot: null, pairing: { step: 'failed', why: 'code' } }
+      ]) {
+        const html = renderLang(lang, { ...view, update });
+        assert.match(html, text);
+        assert.doesNotMatch(html, other);
+        assert.doesNotMatch(html, asleep[lang]);
+      }
+      // The office seen before stays in view, as old.
+      assert.match(renderLang(lang, { link: 'desktop-unavailable', update }), /class="old"/);
+    }
+    assert.match(renderLang(lang, { link: 'desktop-unavailable', update: null }), asleep[lang]);
+  }
+});
+
 test('relay and offline error states render in both EN and JA, and stale views keep actions disabled', () => {
   for (const [lang, expectedDesktop, expectedRelay, expectedRemoved] of [
     ['en', /Can&#x27;t reach your computer\. Check that it&#x27;s awake and Office Species is open\./, /relay service is temporarily unavailable/i, /This phone has been removed/],

@@ -20,7 +20,7 @@ const {
 } = loadTs('src/shared/phoneClient/connection.ts');
 const { PhoneCommands } = loadTs('src/shared/phoneClient/commands.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
-const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL, readFromPhone } = loadTs('src/shared/phone/protocol.ts');
+const { PHONE_PROTOCOL, readFromPhone } = loadTs('src/shared/phone/protocol.ts');
 const noise = loadTs('src/shared/phone/noise.ts');
 const relayProto = loadTs('src/shared/phone/relayProtocol.ts');
 
@@ -358,7 +358,7 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
           peer.sendInner(chId, {
             t: 'hello',
             v: peer.helloVersion,
-            minV: MIN_PHONE_PROTOCOL,
+            minV: peer.helloVersion,
             office: peer.name,
             run: peer.run,
             nonce: 'A'.repeat(43),
@@ -407,13 +407,6 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
 function createPhoneHarness(t, relay, { clock = fakeClock(), storage = memoryStorage(), origin = PWA_ORIGIN, defaultLang = 'en', random = () => 0.5, isOnline = () => true } = {}) {
   const sockets = [];
   const fetchCalls = [];
-  let reloaded = false;
-  const reload = {
-    count: 0,
-    once() { if (reloaded) return false; reloaded = true; this.count++; return true; },
-    done() { reloaded = false; }
-  };
-
   const trackedFetch = async (url, init = {}) => {
     fetchCalls.push({ url, method: init.method ?? 'GET' });
     const headers = new Headers(init.headers ?? {});
@@ -461,7 +454,6 @@ function createPhoneHarness(t, relay, { clock = fakeClock(), storage = memorySto
     origin,
     relayOrigin: relay.relayOrigin,
     kind: 'other',
-    reload,
     defaultLang,
     random,
     allowInsecureLocalhost: true,
@@ -473,7 +465,7 @@ function createPhoneHarness(t, relay, { clock = fakeClock(), storage = memorySto
     for (const ws of sockets) ws.terminate();
   });
 
-  return { connection, clock, storage, sockets, fetchCalls, reload, view: () => connection.view() };
+  return { connection, clock, storage, sockets, fetchCalls, view: () => connection.view() };
 }
 
 const linked = (p, link) => until(`link ${link}, at ${p.view().link}`, () => p.view().link === link);
@@ -1050,7 +1042,7 @@ test('jittered backoff stays within 1s..60s and foreground/online reconnects imm
   await linked(p, 'connected');
 });
 
-test('all error states: desktop-unavailable, offline stale view without actions, relay-unavailable, quota-exceeded, revoked, closed, replaced, outdated', async (t) => {
+test('all error states: desktop-unavailable, offline stale view without actions, relay-unavailable, quota-exceeded, revoked, closed, replaced, versions', async (t) => {
 const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   const peer = await startDesktopPeer(t, relay);
   const storage = memoryStorage();
@@ -1092,16 +1084,22 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   p.connection.front(true);
   await linked(p, 'connected');
 
-  // Version mismatch reloads once, then enters outdated.
-  peer.helloVersion = PHONE_PROTOCOL + 1;
-  p.connection.offline();
-  p.connection.online();
-  await until('reload once', () => p.reload.count === 1);
-  p.connection.front(true);
-  await linked(p, 'outdated');
-  assert.equal(p.reload.count, 1);
-  assert.deepEqual(p.clock.waits(), []);
+  // No version in common: it says which end is too old, and goes on trying once a minute.
+  const versionMismatch = async (version, update) => {
+    peer.helloVersion = version;
+    p.connection.offline();
+    p.connection.online();
+    await until('the version is refused', () => p.view().update === update);
+    assert.equal(p.view().link, 'desktop-unavailable');
+    assert.deepEqual(p.clock.waits(), [60_000]);
+    assert.ok(await storage.load(), 'the pairing stays');
+  };
+  await versionMismatch(PHONE_PROTOCOL + 1, 'app');
+  await versionMismatch(PHONE_PROTOCOL - 1, 'computer');
   peer.helloVersion = PHONE_PROTOCOL;
+  await p.clock.advance(60_000);
+  await linked(p, 'connected');
+  assert.equal(p.view().update, null);
 
   // Relay 503 / 429 on /v1/tickets -> relay-unavailable / quota-exceeded + auto-retry.
   let mockStatus = 503;
@@ -1122,8 +1120,7 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
     },
     origin: PWA_ORIGIN,
     relayOrigin: relay.relayOrigin,
-    kind: 'other',
-    reload: { once: () => false, done() {} }
+    kind: 'other'
   });
   t.after(() => pMock.stop());
   await pMock.start();
@@ -1247,8 +1244,7 @@ test('the admission ticket from pairing is used once, across restarts and when s
         return { send() {}, close() {}, onopen: null, onmessage: null, onclose: null, onerror: null };
       },
       fetch: async () => new Response(JSON.stringify({ ticket: 'fresh-ticket', expiresAt: 1_060_000 })),
-      clock, storage, origin: PWA_ORIGIN, relayOrigin: 'https://relay.example.test', kind: 'ios',
-      reload: { once: () => false, done() {} }, random: () => 0.5, isOnline: () => true
+      clock, storage, origin: PWA_ORIGIN, relayOrigin: 'https://relay.example.test', kind: 'ios', random: () => 0.5, isOnline: () => true
     });
     return { connection, tickets };
   };

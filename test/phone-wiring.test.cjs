@@ -154,8 +154,7 @@ function createPhoneHarness(t, relayOrigin, { origin = PWA_ORIGIN, defaultLang =
     defaultLang,
     random: () => 0.5,
     allowInsecureLocalhost: origin.startsWith('http://'),
-    isOnline: () => true,
-    reload: { once: () => false, done: () => {} }
+    isOnline: () => true
   });
   t.after(() => {
     conn.stop();

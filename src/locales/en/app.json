@@ -35,7 +35,8 @@
       "replaced": "Open somewhere else",
       "openHere": "Open here",
       "removed": "This phone has been removed",
-      "outdated": "Update the app on your computer"
+      "outdated": "Update the app on your computer",
+      "oldPage": "This page is an old version. Close it and open it again."
     },
     "old": "What you see may be out of date.",
     "forgetFailed": "The saved data couldn't be deleted. Clear this site's data in the browser's settings, or try again.",

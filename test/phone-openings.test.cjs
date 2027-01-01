@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
-const { HELLO, PAIRED, desktop, phone } = require('./phone-parts.cjs');
+const { HELLO, PAIRED, desktop, phone, renamed } = require('./phone-parts.cjs');
 
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
 const { versionsRepeated } = loadTs('src/shared/phone/channel.ts');
@@ -119,7 +119,7 @@ for (const [what, forge] of Object.entries(FORGED)) {
     assert.equal(bad.socket.sent.length, 1, 'the phone says nothing more');
     assert.notEqual(p.view().link, 'connected');
     assert.deepEqual(p.storage.pairing(), before);
-    if (p.sockets.at(-1) === bad.socket) await p.clock.advance(PHONE_LIMITS.relayFirstWaitMaxMs);
+    if (p.sockets.at(-1) === bad.socket) await p.clock.advance(p.view().update ? PHONE_LIMITS.relayBackoffMaxMs : PHONE_LIMITS.relayFirstWaitMaxMs);
     await p.connected();
     assert.deepEqual(p.storage.pairing(), before);
   });
@@ -139,20 +139,131 @@ for (const [what, forge] of Object.entries(FORGED)) {
   });
 }
 
-// ── 4. A desktop that speaks other versions ──────────────────────────────────
+// ── 4. Which end is too old ──────────────────────────────────────────────────
 
-test('the phone ends a connection that is answered with an opening alone, and tries again later', async (t) => {
-  for (const versions of [[1, 1, 1], [3, 3, 3]]) {
+const MINUTE = PHONE_LIMITS.relayBackoffMaxMs;
+const alone = (...versions) => () => Uint8Array.from([0x4f, 0x53, ...versions]);
+const between = (v, minV) => ({ ...HELLO, v, minV });
+const { v: PHONE } = HELLO;
+
+/** What a phone in session hears from a desktop it has no version in common with, or that says so. */
+const TOLD = {
+  'an opening alone with a higher lowest version': [alone(4, 3, 4), [], 'app'],
+  'an opening alone with a lower highest version': [alone(1, 1, 1), [], 'computer'],
+  'an encrypted hello with a higher lowest version, and bye: version': [undefined, [between(PHONE + 2, PHONE + 1), { t: 'bye', why: 'version' }], 'app'],
+  'an encrypted hello with a lower highest version, and bye: version': [undefined, [between(PHONE - 1, PHONE - 1), { t: 'bye', why: 'version' }], 'computer'],
+  'an opening alone with the same versions': [alone(2, 2, 2), [], null],
+  'an opening alone with its lowest version above its highest': [alone(3, 255, 1), [], null],
+  'bye: version alone': [undefined, [{ t: 'bye', why: 'version' }], null],
+  'bye: version from a desktop that stated the same versions': [undefined, [HELLO, { t: 'bye', why: 'version' }], null]
+};
+
+for (const [what, [forge, messages, update]] of Object.entries(TOLD)) {
+  test(`session, ${what}: the phone shows ${update ?? 'no claim'}, keeps its pairing and tries again`, async (t) => {
     const p = await phone(t);
+    const first = await p.connected();
+    await first.say(renamed(1, 'Seen before'));
+    assert.equal(p.view().update, null);
     const before = structuredClone(p.storage.pairing());
-    const { socket } = await p.answer(() => Uint8Array.from([0x4f, 0x53, ...versions]));
-    socket.onclose({ code: 1000 });
+    first.socket.onclose({ code: 1006 });
     await p.clock.advance(0);
-    assert.equal(socket.closed, true);
-    assert.equal(p.sockets.length, 1, 'not at once');
-    assert.equal(p.view().link, 'desktop-unavailable');
-    assert.deepEqual(p.storage.pairing(), before);
     await p.clock.advance(PHONE_LIMITS.relayFirstWaitMaxMs);
+    const desk = await p.answer(forge);
+    for (const m of messages) await desk.say(m);
+    desk.socket.onclose({ code: 1000 });
+    await p.clock.advance(0);
+
+    const { link, can, snapshot, device, pairing } = p.view();
+    assert.deepEqual(
+      { update: p.view().update, link, can, device, pairing, office: snapshot.office.name },
+      { update, link: 'desktop-unavailable', can: [], device: 'device-1', pairing: null, office: 'Seen before' }
+    );
+    assert.equal(desk.socket.closed, true);
+    assert.deepEqual(p.storage.pairing(), before);
+
+    // An opening that claims nothing is a lost connection like any other. The rest is tried once a minute.
+    const wait = update || messages.length ? MINUTE : PHONE_LIMITS.relayFirstWaitMaxMs;
+    const tries = p.sockets.length;
+    if (wait === MINUTE) {
+      await p.clock.advance(MINUTE - 1);
+      assert.equal(p.sockets.length, tries, 'not before a minute is over');
+      await p.clock.advance(1);
+    } else {
+      await p.clock.advance(wait);
+    }
+    assert.equal(p.sockets.length, tries + 1);
+    assert.equal(p.view().update, update, 'it stays until a connection works');
     await p.connected();
+    assert.equal(p.view().update, null);
+    assert.deepEqual(p.storage.pairing(), before);
+  });
+}
+
+for (const [what, versions, update] of [
+  ['a higher lowest version', [3, 3, 3], 'app'], ['a lower highest version', [1, 1, 1], 'computer'], ['the same versions', [2, 2, 2], null]
+]) {
+  test(`pairing, an opening alone with ${what}: the phone shows ${update ?? 'no claim'}, and the next pairing clears it`, async (t) => {
+    const p = await phone(t, { paired: false });
+    await p.pair(alone(...versions));
+    assert.deepEqual([p.view().pairing, p.view().update], [{ step: 'failed', why: 'code' }, update]);
+    assert.equal(p.storage.pairing(), null);
+    const desk = await p.pair();
+    assert.equal(p.view().update, null);
+    await desk.say(PAIRED);
+    assert.equal(p.storage.pairing().deviceId, 'device-2');
+  });
+}
+
+test('what one computer\'s opening said isn\'t said of the computer the phone goes back to', async (t) => {
+  const p = await phone(t);
+  await p.connected();
+  await p.pair(alone(1, 1, 1));
+  assert.equal(p.view().update, 'computer');
+  p.connection.cancelPairing();
+  assert.equal(p.view().update, null);
+  await p.connected();
+});
+
+test('a forged opening every minute never ends the retries', async (t) => {
+  const p = await phone(t);
+  const before = structuredClone(p.storage.pairing());
+  for (let i = 0; i < 5; i++) {
+    await p.answer(alone(3, 3, 3));
+    assert.equal(p.view().update, 'app');
+    await p.clock.advance(MINUTE);
   }
+  await p.connected();
+  assert.deepEqual(p.storage.pairing(), before);
+});
+
+test('a phone that was told a version is too old still follows its screen and network, and can give up a pairing', async (t) => {
+  const p = await phone(t);
+  const told = async () => {
+    await p.answer(alone(3, 3, 3));
+    assert.equal(p.view().update, 'app');
+    return p.sockets.length;
+  };
+
+  let tries = await told();
+  p.connection.front(false);
+  p.connection.front(true);
+  await p.clock.advance(0);
+  assert.equal(p.sockets.length, tries + 1, 'front');
+
+  tries = await told();
+  p.connection.online();
+  await p.clock.advance(0);
+  assert.equal(p.sockets.length, tries + 1, 'online');
+
+  await told();
+  p.connection.offline();
+  assert.equal(p.view().link, 'offline');
+  p.connection.online();
+  await p.clock.advance(0);
+
+  tries = await told();
+  p.connection.cancelPairing();
+  await p.clock.advance(0);
+  assert.equal(p.sockets.length, tries + 1, 'cancelPairing');
+  await p.connected();
 });

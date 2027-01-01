@@ -297,7 +297,7 @@ async function phone(t, { paired = true, protocolVersion } = {}) {
       return socket;
     },
     fetch: async () => answer({ ticket: 'ticket_test_02', expiresAt: START + 3_600_000 }),
-    clock, storage, origin: ORIGIN, relayOrigin: RELAY, kind: 'ios', reload: { once: () => false, done() {} },
+    clock, storage, origin: ORIGIN, relayOrigin: RELAY, kind: 'ios',
     defaultLang: 'en', random: () => 0.5, allowInsecureLocalhost: true, isOnline: () => true
   });
   t.after(() => connection.stop());

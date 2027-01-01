@@ -5,7 +5,8 @@
  * automated tests run in Node against the local stand-in relay.
  */
 import {
-  createJoiner, ownVersions, readOpening, splitMessage, versionsRepeated, writeOpening
+  createJoiner, ownVersions, readOpening, splitMessage, versionsRepeated, writeOpening,
+  type VersionStatement
 } from '../phone/channel';
 import { PHONE_LIMITS } from '../phone/limits';
 import {
@@ -21,6 +22,7 @@ import {
 import {
   MIN_PHONE_PROTOCOL,
   negotiatePhoneVersion,
+  olderEnd,
   PHONE_PROTOCOL,
   readFromOffice,
   signedText,
@@ -32,7 +34,8 @@ import {
   type FromPhone,
   type Permission,
   type PhoneKind,
-  type PhoneSnapshot
+  type PhoneSnapshot,
+  type ProtocolRange
 } from '../phone/protocol';
 import {
   decodeBase64UrlExact,
@@ -70,17 +73,25 @@ const STILL_THERE = 'still-there';
 /** What a pairing saved without a version speaks. */
 const UNSTATED_VERSION = 2;
 
+/** Which end has to be updated before they have a version in common. Null: nothing says so. */
+type Update = 'app' | 'computer' | null;
+
+function updateFor(desktop: ProtocolRange, phone: ProtocolRange): Update {
+  const older = olderEnd(desktop, phone);
+  return older && (older === 'theirs' ? 'computer' : 'app');
+}
+
 /**
- * Reads the desktop's handshake message. False: an opening alone, which anyone can have sent. It throws on one
- * that's no good, and on an opening the desktop didn't send.
+ * Reads the desktop's handshake message. Null when it's whole. Otherwise it's an opening alone, which anyone can
+ * have sent, and `update` is what that says. It throws on one that's no good, and on an opening the desktop didn't send.
  */
-function readAnswer(hs: NoiseHandshake, use: number, bytes: Uint8Array): boolean {
+function readAnswer(hs: NoiseHandshake, { use, ...own }: VersionStatement, bytes: Uint8Array): { update: Update } | null {
   const opening = readOpening(bytes);
   if (!opening) throw new Error('No opening');
-  if (opening.handshake.byteLength === 0) return false;
+  if (opening.handshake.byteLength === 0) return { update: updateFor(opening.versions, own) };
   const payload = hs.readMessage(opening.handshake);
   if (opening.versions.use !== use || !versionsRepeated(payload, opening.versions)) throw new Error('A changed opening');
-  return true;
+  return null;
 }
 
 export interface Clock {
@@ -112,8 +123,7 @@ export type Link =
   | 'refused'
   | 'closed'
   | 'replaced'
-  | 'removed'
-  | 'outdated';
+  | 'removed';
 
 export type PairingFailure = 'code' | 'invalid-qr' | 'auth' | 'full' | 'declined' | 'lost' | 'storage' | 'relay';
 
@@ -133,6 +143,8 @@ export interface PhoneView {
   /** `kept`: what was to be deleted is still saved. */
   storage: 'ok' | 'refused' | 'kept';
   link: Link;
+  /** Which end is too old, as far as the last answer said. It's only for the text: the relay can have made that answer up. */
+  update: Update;
   /** With `link` 'closed': what the office said, and when by this phone's clock. */
   closed: { why: 'quit' | 'sleep' | 'off'; at: number } | null;
   /** By this phone's clock. */
@@ -161,8 +173,6 @@ export interface ConnectionDeps {
   /** The relay origin (`https://relay.<domain>`). */
   relayOrigin: string;
   kind: PhoneKind;
-  /** `once` reloads the app and says true, or says false because it already has. */
-  reload: { once(): boolean; done(): void };
   defaultLang?: string;
   random?: () => number;
   allowInsecureLocalhost?: boolean;
@@ -266,7 +276,7 @@ function applied(snapshot: PhoneSnapshot, change: Change): PhoneSnapshot {
 }
 
 const nothing = (): PhoneView => ({
-  ready: true, device: null, name: '', storage: 'ok', link: 'idle', closed: null, lastContact: null,
+  ready: true, device: null, name: '', storage: 'ok', link: 'idle', update: null, closed: null, lastContact: null,
   snapshot: null, can: [], lang: null, offset: 0, pairing: null, alerts: null, opened: null
 });
 
@@ -408,9 +418,10 @@ export class PhoneConnection {
   cancelPairing(): void {
     this.stagedInvitation = null;
     this.pairingActive = false;
-    this.set({ pairing: null });
+    // It may have been said of the other computer.
+    this.set({ pairing: null, update: null });
     this.drop();
-    if (this.saved && this.state.link !== 'removed' && this.state.link !== 'outdated') {
+    if (this.saved && this.state.link !== 'removed') {
       void this.connect();
     }
   }
@@ -524,7 +535,7 @@ export class PhoneConnection {
     this.drop();
     const mine = this.generation;
     this.pairingActive = true;
-    this.set({ pairing: { step: 'connecting' } });
+    this.set({ pairing: { step: 'connecting' }, update: null });
 
     let hs: NoiseHandshake | null = null;
     let pairSession: NoiseSession | null = null;
@@ -594,7 +605,12 @@ export class PhoneConnection {
 
         if (step === 'await-msg2') {
           try {
-            if (!readAnswer(hs!, versions.use, bytes)) return fail('code');
+            const alone = readAnswer(hs!, versions, bytes);
+            if (alone) {
+              fail('code');
+              this.set(alone);
+              return;
+            }
             pairSession = hs!.split();
             hs = null;
             const check = pairSession.verificationCode();
@@ -880,10 +896,12 @@ export class PhoneConnection {
 
       if (!this.session) {
         try {
-          if (!readAnswer(hs!, versions.use, bytes)) {
+          const alone = readAnswer(hs!, versions, bytes);
+          if (alone) {
             hs!.destroy();
             hs = null;
-            this.lost('desktop-unavailable');
+            if (alone.update) this.noCommonVersion(alone.update);
+            else this.lost('desktop-unavailable');
             return;
           }
           this.session = hs!.split();
@@ -981,11 +999,11 @@ export class PhoneConnection {
     this.say({ t: 'opened', alert: STILL_THERE });
   }
 
-  private lost(reason: Exclude<Link, 'idle' | 'connecting' | 'connected' | 'refused' | 'replaced' | 'removed' | 'outdated'>): void {
+  private lost(reason: Exclude<Link, 'idle' | 'connecting' | 'connected' | 'refused' | 'replaced' | 'removed'>, waitMs?: number): void {
     this.drop();
     if (!this.saved) return;
     this.set({ link: this.state.closed ? 'closed' : reason, can: [] });
-    this.retryLater();
+    this.retryLater(waitMs);
   }
 
   /**
@@ -997,6 +1015,12 @@ export class PhoneConnection {
     if (!this.saved) return;
     this.set({ link: 'refused', closed: null, can: [] });
     this.retryLater(PHONE_LIMITS.relayBackoffMaxMs);
+  }
+
+  /** A lost connection like any other, but for the text, and for the pace: an update takes a while. */
+  private noCommonVersion(update: Update): void {
+    this.set({ update });
+    this.lost('desktop-unavailable', PHONE_LIMITS.relayBackoffMaxMs);
   }
 
   /**
@@ -1041,7 +1065,7 @@ export class PhoneConnection {
       case 'hello': {
         const negotiated = negotiatePhoneVersion({ v: m.v, minV: m.minV }, SUPPORTED_PHONE_PROTOCOL);
         if (negotiated === null) {
-          this.outdated();
+          this.noCommonVersion(updateFor({ min: m.minV ?? m.v, max: m.v }, SUPPORTED_PHONE_PROTOCOL));
           return false;
         }
         this.negotiatedVersion = negotiated;
@@ -1064,16 +1088,16 @@ export class PhoneConnection {
           return false;
         }
         if (!verifyNegotiatedWelcome(m, this.negotiatedVersion, SUPPORTED_PHONE_PROTOCOL)) {
-          this.outdated();
+          this.noCommonVersion(null);
           return false;
         }
         this.endHandshakeLimit();
         this.attempts = 0;
         this.retriedAtOnce = false;
         this.n = m.n;
-        this.deps.reload.done();
         this.set({
           link: 'connected',
+          update: null,
           closed: null,
           can: m.can,
           snapshot: m.snapshot,
@@ -1110,7 +1134,8 @@ export class PhoneConnection {
           return false;
         }
         if (m.why === 'version') {
-          this.outdated();
+          // Which end is too old was for this desktop's `hello` to say, and the connection didn't end there.
+          this.noCommonVersion(null);
           return false;
         }
         if (m.why === 'replaced') {
@@ -1197,16 +1222,6 @@ export class PhoneConnection {
     return this.stored;
   }
 
-  private outdated(): void {
-    this.drop();
-    if (this.deps.reload.once()) return;
-    if (this.pairingActive) {
-      this.pairingActive = false;
-      this.set({ pairing: null });
-    }
-    this.set({ link: 'outdated', can: [] });
-  }
-
   // ── Visibility, Network, Commands & Alerts ─────────────────────────────────
 
   /**
@@ -1218,7 +1233,7 @@ export class PhoneConnection {
     const returned = visible && !this.visible;
     this.visible = visible;
     if (this.pairingActive || !this.saved) return;
-    if (this.state.link === 'removed' || this.state.link === 'outdated') return;
+    if (this.state.link === 'removed') return;
     if (this.state.link === 'connected') {
       if (returned) {
         this.attempts = 0;
@@ -1278,7 +1293,7 @@ export class PhoneConnection {
 
   online(): void {
     const { link } = this.state;
-    if (!this.pairingActive && this.saved && link !== 'connected' && link !== 'replaced' && link !== 'removed' && link !== 'outdated') {
+    if (!this.pairingActive && this.saved && link !== 'connected' && link !== 'replaced' && link !== 'removed') {
       this.attempts = 0;
       void this.connect();
     }
@@ -1286,7 +1301,7 @@ export class PhoneConnection {
 
   offline(): void {
     const { link } = this.state;
-    if (this.pairingActive || !this.saved || link === 'removed' || link === 'outdated' || link === 'replaced') return;
+    if (this.pairingActive || !this.saved || link === 'removed' || link === 'replaced') return;
     this.drop();
     this.set({ link: 'offline', can: [] });
   }
