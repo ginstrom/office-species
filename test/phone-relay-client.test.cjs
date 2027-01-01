@@ -12,13 +12,17 @@ const { randomBytes } = require('node:crypto');
 const { setTimeout: wait } = require('node:timers/promises');
 const { WebSocket, WebSocketServer } = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { signIn, softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const HARDWARE = softwareKeys();
+const { scan } = require('./phone-pairing.cjs');
 const { opener, pairingHandshake, sealed, sessionHandshake } = require('./phone-parts.cjs');
 
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
 const { createSessions } = loadTs('src/main/phone/sessions.ts');
 const { createRelayClient, computeJitteredBackoffMs, postReset } = loadTs('src/main/phone/relayClient.ts');
-const { PhoneConnection, captureAndStripInvitation } = loadTs('src/shared/phoneClient/connection.ts');
+const { PhoneConnection } = loadTs('src/shared/phoneClient/connection.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
 const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL } = loadTs('src/shared/phone/protocol.ts');
 const noise = loadTs('src/shared/phone/noise.ts');
@@ -79,7 +83,8 @@ function makeStore(t, env) {
     dir,
     cipher: () => cipher,
     now: () => env.clock.now(),
-    log: (line) => env.lines.push(line)
+    log: (line) => env.lines.push(line),
+    remoteInstructions: true
   });
 }
 
@@ -98,24 +103,24 @@ function memoryStorage() {
       };
     },
     async save(next) { pairing = structuredClone(next); view = null; open = null; },
-    async keep(deviceId, nextView) {
-      if (pairing?.deviceId === deviceId) {
+    async keep(pairingId, nextView) {
+      if (pairing?.pairingId === pairingId) {
         view = structuredClone({
           ...nextView,
           snapshot: { ...nextView.snapshot, approvals: nextView.snapshot.approvals.map(({ action: _, ...rest }) => rest) }
         });
       }
     },
-    async spendTicket(deviceId) {
-      if (pairing?.deviceId !== deviceId) return;
+    async spendTicket(pairingId) {
+      if (pairing?.pairingId !== pairingId) return;
       delete pairing.channelTicket;
       delete pairing.channelTicketExpiresAt;
     },
-    async keepOpen(deviceId, nextOpen) {
-      if (pairing?.deviceId === deviceId) open = structuredClone(nextOpen);
+    async keepOpen(pairingId, nextOpen) {
+      if (pairing?.pairingId === pairingId) open = structuredClone(nextOpen);
     },
-    async forget(deviceId) {
-      if (deviceId !== undefined && pairing && pairing.deviceId !== deviceId) return false;
+    async forget(pairingId) {
+      if (pairingId !== undefined && pairing && pairing.pairingId !== pairingId) return false;
       pairing = null; view = null; open = null;
       return true;
     },
@@ -156,7 +161,6 @@ function createDesktopEnv(t, relay, over = {}) {
     store: env.store,
     office: () => 'office-secret-1',
     run: 'run-secret-1',
-    origin: () => PWA_ORIGIN,
     lang: () => over.lang ?? 'en',
     snapshotFor: () => ({ n: ++env.n, snapshot: env.snapshot }),
     now: () => env.clock.now(),
@@ -226,6 +230,7 @@ function createPhoneHarness(t, relayOrigin, { clock = fakeClock(), storage = mem
     return link;
   };
   const connection = new PhoneConnection({
+    keys: HARDWARE,
     socket,
     fetch: trackedFetch,
     clock,
@@ -235,7 +240,6 @@ function createPhoneHarness(t, relayOrigin, { clock = fakeClock(), storage = mem
     kind: 'ios',
     defaultLang,
     random: () => 0.5,
-    allowInsecureLocalhost: true,
     isOnline: () => true
   });
   t.after(() => {
@@ -248,10 +252,9 @@ function createPhoneHarness(t, relayOrigin, { clock = fakeClock(), storage = mem
 async function pairPhoneEndToEnd(t, relay, env, name = 'Test Phone', lang = 'en') {
   const inv = await env.client.createInvitation(lang);
   assert.equal(inv.ok, true, JSON.stringify(inv));
-  const captured = captureAndStripInvitation(inv.url, () => {}, { allowInsecureLocalhost: true });
-  assert.equal(captured.error, null);
+  const invitation = scan(inv.url);
   const p = createPhoneHarness(t, relay.relayOrigin, { defaultLang: lang });
-  await p.connection.start({ invitation: captured.invitation });
+  await p.connection.start({ invitation });
   p.connection.confirmConnect();
   const waiting = await until('desktop waiting candidate', () => env.store.waiting());
   const phoneCode = await until('phone verification code', () => p.view().pairing?.step === 'check' && p.view().pairing.check);
@@ -453,7 +456,7 @@ test('registering sends no invite code, and a limited relay says to try later', 
       return answers.shift();
     }
   });
-  const register = () => env.client.register({ relayOrigin: 'https://relay.example', pwaOrigin: PWA_ORIGIN });
+  const register = () => env.client.register({ relayOrigin: 'https://relay.example' });
   const refusals = [[429, 'registration_rate_limited'], [503, 'registration_daily_limit'], [503, 'registration_budget'],
     [503, 'registration_unavailable'], [503, 'pairing_disabled'], [429, 'not_known_yet'], [503, 'not_known_yet']];
   for (const [status, error] of refusals) {
@@ -472,9 +475,9 @@ test('register, outbound WS auth without Origin/Cookie, status transitions, and 
   const env = createDesktopEnv(t, relay);
 
   // Registering takes no code, and saves PhoneRelayConfig v2
-  const ok = await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  const ok = await env.client.register({ relayOrigin: relay.relayOrigin });
   assert.equal(ok.ok, true);
-  assert.equal(ok.config.version, 2);
+  assert.equal(ok.config.version, 3);
   assert.equal(env.store.keys().relay.routeId, ok.config.routeId);
 
   // Connect outbound WebSocket and send a paired phone message
@@ -532,7 +535,7 @@ test('jittered backoff stays within 1s..60s, handles 429/503, and reconnectNow w
 
   const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay, { random: () => 0.5 });
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -563,7 +566,7 @@ test('jittered backoff stays within 1s..60s, handles 429/503, and reconnectNow w
       return fetch(url, init);
     }
   });
-  await errEnv.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await errEnv.client.register({ relayOrigin: relay.relayOrigin });
   await errEnv.client.start();
   await until('quota-exceeded', () => errEnv.client.status() === 'quota-exceeded');
   mintStatus = 503;
@@ -594,8 +597,8 @@ for (const where of ['the ticket', 'the socket']) {
 
     const env = createDesktopEnv(t, { relayOrigin }, { random: () => 1 });
     env.store.setKeys({ relay: {
-      version: 2, routeId: randomBytes(16).toString('base64url'), desktopPublicKey: randomBytes(32).toString('base64url'),
-      desktopSecretKey: randomBytes(32).toString('base64url'), desktopToken: 'token', relayOrigin, pwaOrigin: PWA_ORIGIN
+      version: 3, routeId: randomBytes(16).toString('base64url'), desktopPublicKey: randomBytes(32).toString('base64url'),
+      desktopSecretKey: randomBytes(32).toString('base64url'), desktopToken: 'token', relayOrigin
     } });
     t.after(() => env.client.stop());
     await env.client.start();
@@ -643,7 +646,7 @@ for (const body of [false, true]) {
     const stall = Object.assign(stallingFetch(), { path: '/v1/register', body });
     const env = createDesktopEnv(t, relay, { fetch: stall.fetch });
     let result = null;
-    void env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN }).then((r) => { result = r; });
+    void env.client.register({ relayOrigin: relay.relayOrigin }).then((r) => { result = r; });
     await until('under way', () => stall.finish.length === 1);
     env.clock.advance(HTTP_DEADLINE_MS - 1);
     await wait(30);
@@ -663,7 +666,7 @@ for (const body of [false, true]) {
     const box = holdableSocket();
     const stall = Object.assign(stallingFetch(), { body });
     const env = createDesktopEnv(t, relay, { fetch: stall.fetch, clientDeps: { connectSocket: box.connectSocket } });
-    await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+    await env.client.register({ relayOrigin: relay.relayOrigin });
     stall.path = '/v1/tickets';
     void env.client.start();
     await until('under way', () => stall.finish.length === 1);
@@ -687,7 +690,7 @@ test('a revoke the relay never answers is given up after 15 s, and stays owed', 
   const relay = await startRelay(t);
   const stall = stallingFetch();
   const env = createDesktopEnv(t, relay, { fetch: stall.fetch });
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const { device } = await pairPhoneEndToEnd(t, relay, env, 'Lost Phone');
@@ -710,7 +713,7 @@ test('a new phone whose ticket never comes is gone again after 15 s', async (t) 
   const relay = await startRelay(t);
   const stall = stallingFetch();
   const env = createDesktopEnv(t, relay, { fetch: stall.fetch });
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const { phone, waiting } = await phoneAsking(t, relay, env);
@@ -742,7 +745,7 @@ test('a connection the relay never takes up is given up after 15 s, and tried ag
     ws.binaryType = 'arraybuffer';
     return ws;
   } } });
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('the relay is asked', () => sockets.size === 1);
   assert.deepEqual(env.clock.waits(), [HTTP_DEADLINE_MS]);
@@ -809,7 +812,7 @@ test('a close meant for the phone\'s old connection does not cost its new one a 
   const relay = await startRelay(t);
   const late = lateDesktopFrame();
   const env = createDesktopEnv(t, relay, { clientDeps: { connectSocket: late.connectSocket } });
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Late Close Phone');
@@ -834,7 +837,7 @@ test('the phone\'s immediate retry is there again after each welcome', async (t)
   const relay = await startRelay(t);
   const late = lateDesktopFrame({ renumber: true });
   const env = createDesktopEnv(t, relay, { clientDeps: { connectSocket: late.connectSocket } });
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Rearm Phone');
@@ -858,7 +861,7 @@ test('data meant for the phone\'s old connection does not cost its new one a bac
   const relay = await startRelay(t);
   const late = lateDesktopFrame();
   const env = createDesktopEnv(t, relay, { clientDeps: { connectSocket: late.connectSocket } });
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Late Data Phone');
@@ -880,7 +883,7 @@ test('the desktop drops frames that carry another connection\'s number', async (
   const relay = await startRelay(t);
   const mal = await startMaliciousRelayProxy(t, relay);
   const env = createDesktopEnv(t, mal);
-  await env.client.register({ relayOrigin: mal.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: mal.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const stale = (channelId) => {
@@ -891,9 +894,9 @@ test('the desktop drops frames that carry another connection\'s number', async (
 
   // The pairing slot, while the desktop waits for the person to confirm.
   const inv = await env.client.createInvitation('en');
-  const captured = captureAndStripInvitation(inv.url, () => {}, { allowInsecureLocalhost: true });
+  const invitation = scan(inv.url);
   const phone = createPhoneHarness(t, mal.relayOrigin);
-  await phone.connection.start({ invitation: captured.invitation });
+  await phone.connection.start({ invitation });
   phone.connection.confirmConnect();
   const waiting = await until('waiting candidate', () => env.store.waiting());
   await until('code on the phone', () => phone.view().pairing?.step === 'check');
@@ -921,7 +924,7 @@ test('a session that ends late does not close the phone\'s next connection', asy
     links.push(link);
     return connect.call(env.sessions, channel, link, info);
   };
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Old Link Phone');
@@ -961,7 +964,7 @@ async function phoneAsking(t, relay, env) {
   const inv = await env.client.createInvitation('en');
   assert.equal(inv.ok, true, JSON.stringify(inv));
   const phone = createPhoneHarness(t, relay.relayOrigin);
-  await phone.connection.start({ invitation: captureAndStripInvitation(inv.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  await phone.connection.start({ invitation: scan(inv.url) });
   phone.connection.confirmConnect();
   return { phone, waiting: await until('waiting candidate', () => env.store.waiting()) };
 }
@@ -974,7 +977,7 @@ for (const [what, drop] of [
     const relay = await startRelay(t);
     const box = tappedSocket();
     const env = createDesktopEnv(t, relay, { clientDeps: { connectSocket: box.connectSocket } });
-    await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+    await env.client.register({ relayOrigin: relay.relayOrigin });
     await env.client.start();
     await until('connected', () => env.client.status() === 'connected');
     const { device: old } = await pairPhoneEndToEnd(t, relay, env, 'Old Phone');
@@ -1004,13 +1007,13 @@ test('credentials minted for one pairing connection never reach the next one, an
       return fetch(url, init);
     }
   });
-  await env.client.register({ relayOrigin: mal.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: mal.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const inv = await env.client.createInvitation('en');
-  const captured = captureAndStripInvitation(inv.url, () => {}, { allowInsecureLocalhost: true });
+  const invitation = scan(inv.url);
   const phone = createPhoneHarness(t, mal.relayOrigin);
-  await phone.connection.start({ invitation: captured.invitation });
+  await phone.connection.start({ invitation });
   phone.connection.confirmConnect();
   const waiting = await until('waiting candidate', () => env.store.waiting());
   env.store.confirm(waiting.request, 'First Phone');
@@ -1019,8 +1022,8 @@ test('credentials minted for one pairing connection never reach the next one, an
 
   const first = mal.connectionOf(relayProto.PAIR_CHANNEL_ID);
   const second = new WebSocket(
-    `${mal.relayOrigin.replace(/^http/, 'ws')}/v1/ws/phone?route=${captured.invitation.routeId}`,
-    [relayProto.RELAY_SUBPROTOCOL, `ticket.${captured.invitation.pairingTicket}`],
+    `${mal.relayOrigin.replace(/^http/, 'ws')}/v1/ws/phone?route=${invitation.routeId}`,
+    [relayProto.RELAY_SUBPROTOCOL, `ticket.${invitation.pairingTicket}`],
     { headers: { Origin: PWA_ORIGIN } }
   );
   t.after(() => second.terminate());
@@ -1061,7 +1064,7 @@ for (const { what, answer, before, asked } of [
         return answer ? answer() : fetch(url, init);
       }
     });
-    await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+    await env.client.register({ relayOrigin: relay.relayOrigin });
     await env.client.start();
     await until('connected', () => env.client.status() === 'connected');
     const { device: old } = await pairPhoneEndToEnd(t, relay, env, 'Old Phone');
@@ -1090,7 +1093,7 @@ for (const { what, answer, before, asked } of [
 test('a phone that has its credentials stays when the desktop stops', async (t) => {
   const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const { device } = await pairPhoneEndToEnd(t, relay, env, 'Kept Phone');
@@ -1102,7 +1105,7 @@ test('a phone that has its credentials stays when the desktop stops', async (t) 
 test('a desktop that keeps closing the phone\'s channel gets one immediate retry, then backoff', async (t) => {
   const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const { phone } = await pairPhoneEndToEnd(t, relay, env, 'Refused Phone');
@@ -1111,6 +1114,7 @@ test('a desktop that keeps closing the phone\'s channel gets one immediate retry
   const clock = fakeClock();
   let opened = 0;
   const refused = new PhoneConnection({
+    keys: HARDWARE,
     socket: () => {
       opened++;
       const link = { send() {}, close() {}, onopen: null, onmessage: null, onclose: null, onerror: null };
@@ -1120,11 +1124,9 @@ test('a desktop that keeps closing the phone\'s channel gets one immediate retry
     fetch,
     clock,
     storage: phone.storage,
-    origin: PWA_ORIGIN,
     relayOrigin: relay.relayOrigin,
     kind: 'ios',
     random: () => 1,
-    allowInsecureLocalhost: true
   });
   t.after(() => refused.stop());
   await refused.start();
@@ -1140,7 +1142,7 @@ test('a desktop that keeps closing the phone\'s channel gets one immediate retry
 test('a phone that connects too often is turned away by the desktop for a minute', async (t) => {
   const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const { phone, device } = await pairPhoneEndToEnd(t, relay, env, 'Eager Phone');
@@ -1162,7 +1164,7 @@ test('a phone that connects too often is turned away by the desktop for a minute
 test('hibernation safety: idle session sends zero beat frames over 60s and uses edge ping/pong', async (t) => {
   const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay, { pingIntervalMs: 30_000, pongTimeoutMs: 5_000 });
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -1202,7 +1204,7 @@ test('immediate revocation denies in-flight message at desktop even when relay H
   };
 
   const env = createDesktopEnv(t, relay, { fetch: customFetch });
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -1239,7 +1241,7 @@ test('phones removed while access is off are revoked at the next connection, and
       return fetch(url, init);
     }
   });
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
   const paired = [];
@@ -1271,7 +1273,7 @@ test('phones removed while access is off are revoked at the next connection, and
 test('competing phones: 5 concurrent phones stay isolated and replaceId works at the 5-phone cap', async (t) => {
   const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -1295,7 +1297,7 @@ test('competing phones: 5 concurrent phones stay isolated and replaceId works at
   const inv6 = await env.client.createInvitation('en');
   assert.equal(inv6.ok, true);
   const p6 = createPhoneHarness(t, relay.relayOrigin);
-  await p6.connection.start({ invitation: captureAndStripInvitation(inv6.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  await p6.connection.start({ invitation: scan(inv6.url) });
   p6.connection.confirmConnect();
   const waiting6 = await until('waiting 6', () => env.store.waiting());
   const d6 = env.store.confirm(waiting6.request, 'Phone 6', { replaceId: paired[0].device.id });
@@ -1309,7 +1311,7 @@ test('malicious relay test double: zero plaintext on wire; tamper, replay, reord
   const innerRelay = await startRelay(t);
   const mal = await startMaliciousRelayProxy(t, innerRelay);
   const env = createDesktopEnv(t, mal);
-  await env.client.register({ relayOrigin: mal.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: mal.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -1388,7 +1390,7 @@ test('malicious relay test double: zero plaintext on wire; tamper, replay, reord
   // 7. MITM on pair channel without pairingSecret fails IKpsk1 handshake and leaves store untouched
   const inv = await env.client.createInvitation('en');
   assert.equal(inv.ok, true);
-  const parsedInv = captureAndStripInvitation(inv.url, () => {}, { allowInsecureLocalhost: true }).invitation;
+  const parsedInv = scan(inv.url);
   await noise.readyNoise();
   const attackerKeys = noise.generateStaticKeyPair();
   const wrongSecret = noise.generatePairingSecret();
@@ -1418,7 +1420,7 @@ test('malicious relay test double: zero plaintext on wire; tamper, replay, reord
 test('pairing decline, cancelInvitation, stop(sleep), pong timeout, and BUFFER_LIMIT slow-consumer drop', async (t) => {
   const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay, { pingIntervalMs: 10_000, pongTimeoutMs: 2_000 });
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -1426,7 +1428,7 @@ test('pairing decline, cancelInvitation, stop(sleep), pong timeout, and BUFFER_L
   const inv1 = await env.client.createInvitation('en');
   assert.equal(inv1.ok, true);
   const p1 = createPhoneHarness(t, relay.relayOrigin);
-  await p1.connection.start({ invitation: captureAndStripInvitation(inv1.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  await p1.connection.start({ invitation: scan(inv1.url) });
   p1.connection.confirmConnect();
   const waiting = await until('waiting candidate', () => env.store.waiting());
   env.store.decline(waiting.request);
@@ -1436,7 +1438,7 @@ test('pairing decline, cancelInvitation, stop(sleep), pong timeout, and BUFFER_L
   // A phone that goes away while it waits takes its request with it
   const invGone = await env.client.createInvitation('en');
   const gone = createPhoneHarness(t, relay.relayOrigin);
-  await gone.connection.start({ invitation: captureAndStripInvitation(invGone.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  await gone.connection.start({ invitation: scan(invGone.url) });
   gone.connection.confirmConnect();
   await until('waiting candidate', () => env.store.waiting());
   gone.sockets.at(-1).terminate();
@@ -1447,7 +1449,7 @@ test('pairing decline, cancelInvitation, stop(sleep), pong timeout, and BUFFER_L
   assert.equal(inv2.ok, true);
   env.client.cancelInvitation();
   const p2 = createPhoneHarness(t, relay.relayOrigin);
-  await p2.connection.start({ invitation: captureAndStripInvitation(inv2.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  await p2.connection.start({ invitation: scan(inv2.url) });
   p2.connection.confirmConnect();
   await until('canceled invitation fails', () => p2.view().pairing?.step === 'failed');
 
@@ -1489,7 +1491,7 @@ test('pairing decline, cancelInvitation, stop(sleep), pong timeout, and BUFFER_L
       }
     }
   });
-  await mockEnv.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await mockEnv.client.register({ relayOrigin: relay.relayOrigin });
   await mockEnv.client.start();
   await until('mockEnv connected', () => mockEnv.client.status() === 'connected');
   const slow = await pairPhoneEndToEnd(t, relay, mockEnv, 'Slow Phone');
@@ -1542,7 +1544,7 @@ for (const { what, pairing, kind, nth } of [
     const relay = await startRelay(t);
     const box = holdableSocket();
     const env = createDesktopEnv(t, relay, { clientDeps: { connectSocket: box.connectSocket } });
-    await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+    await env.client.register({ relayOrigin: relay.relayOrigin });
     await env.client.start();
     await until('connected', () => env.client.status() === 'connected');
 
@@ -1560,7 +1562,7 @@ for (const { what, pairing, kind, nth } of [
       const inv = await env.client.createInvitation('en');
       const phone = createPhoneHarness(t, relay.relayOrigin);
       holdFrom(relayProto.PAIR_CHANNEL_ID);
-      await phone.connection.start({ invitation: captureAndStripInvitation(inv.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+      await phone.connection.start({ invitation: scan(inv.url) });
       phone.connection.confirmConnect();
     } else {
       const { phone, device } = await pairPhoneEndToEnd(t, relay, env);
@@ -1613,7 +1615,7 @@ test('a ticket that arrives after stop() has begun connects nobody', async (t) =
       return res;
     }
   });
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
 
   // The desktop's own ticket.
   const starting = env.client.start();
@@ -1632,7 +1634,7 @@ test('a ticket that arrives after stop() has begun connects nobody', async (t) =
   await until('connected', () => env.client.status() === 'connected');
   const inv = await env.client.createInvitation('en');
   const phone = createPhoneHarness(t, relay.relayOrigin);
-  await phone.connection.start({ invitation: captureAndStripInvitation(inv.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  await phone.connection.start({ invitation: scan(inv.url) });
   phone.connection.confirmConnect();
   const waiting = await until('waiting candidate', () => env.store.waiting());
   env.store.confirm(waiting.request, 'Late Phone');
@@ -1651,7 +1653,7 @@ test('a ticket that arrives after stop() has begun connects nobody', async (t) =
 test('a message of 64 KB + 1 that is fine but for its size drops the channel before dispatch', async (t) => {
   const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -1712,12 +1714,9 @@ test('a message of 64 KB + 1 that is fine but for its size drops the channel bef
     const msg = open(bytes);
     if (!msg) return;
     if (msg.t === 'hello') {
-      const signed = loadTs('src/shared/phone/protocol.ts').signedText({
-        office: msg.office, run: msg.run, nonce: msg.nonce, device: saved.deviceId, origin: PWA_ORIGIN
-      });
-      const proof = noise.computeHandshakeProof(session.handshakeHash, signed);
+      const sig = signIn(HARDWARE.made.get(saved.pairingId).identity, session.handshakeHash, { ...msg, device: saved.deviceId });
       for (const frame of sealed(session, {
-        t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: saved.deviceId, sig: relayProto.encodeBase64Url(proof)
+        t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: saved.deviceId, sig
       })) ws.send(frame, { binary: true });
     } else if (msg.t === 'welcome') {
       welcomed = true;
@@ -1738,7 +1737,7 @@ test('a message of 64 KB + 1 that is fine but for its size drops the channel bef
 test('inner deviceId spoofing across valid KK channels is rejected by sessions.ts', async (t) => {
   const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -1794,12 +1793,9 @@ test('inner deviceId spoofing across valid KK channels is rejected by sessions.t
     if (!msg) return;
     if (msg.t === 'hello') {
       // Spoof Phone B's deviceId on Phone A's Noise KK channel
-      const signed = loadTs('src/shared/phone/protocol.ts').signedText({
-        office: msg.office, run: msg.run, nonce: msg.nonce, device: savedB.deviceId, origin: PWA_ORIGIN
-      });
-      const proof = noise.computeHandshakeProof(session.handshakeHash, signed);
+      const sig = signIn(HARDWARE.made.get(savedB.pairingId).identity, session.handshakeHash, { ...msg, device: savedB.deviceId });
       for (const frame of sealed(session, {
-        t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: savedB.deviceId, sig: relayProto.encodeBase64Url(proof)
+        t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: savedB.deviceId, sig
       })) ws.send(frame, { binary: true });
     } else if (msg.t === 'no' && msg.why === 'auth') {
       refusedAuth = true;
@@ -1815,7 +1811,7 @@ test('inner deviceId spoofing across valid KK channels is rejected by sessions.t
 test('relay mode rejects inner auth missing or downgraded protocol version with bye version', async (t) => {
   const relay = await startRelay(t);
   const env = createDesktopEnv(t, relay);
-  await env.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: relay.relayOrigin });
   await env.client.start();
   await until('connected', () => env.client.status() === 'connected');
 
@@ -1872,11 +1868,8 @@ test('relay mode rejects inner auth missing or downgraded protocol version with 
       const msg = open(bytes);
       if (!msg) return;
       if (msg.t === 'hello') {
-        const signed = loadTs('src/shared/phone/protocol.ts').signedText({
-          office: msg.office, run: msg.run, nonce: msg.nonce, device: saved.deviceId, origin: PWA_ORIGIN
-        });
-        const proof = noise.computeHandshakeProof(session.handshakeHash, signed);
-        for (const frame of sealed(session, badAuth(saved.deviceId, relayProto.encodeBase64Url(proof)))) ws.send(frame, { binary: true });
+        const sig = signIn(HARDWARE.made.get(saved.pairingId).identity, session.handshakeHash, { ...msg, device: saved.deviceId });
+        for (const frame of sealed(session, badAuth(saved.deviceId, sig))) ws.send(frame, { binary: true });
       } else if (msg.t === 'bye' && msg.why === 'version') {
         gotByeVersion = true;
       }
@@ -1898,6 +1891,7 @@ test('Stage 4 Exit: malicious relay replaying an encrypted instruction frame is 
   t.after(() => fs.rmSync(gateDir, { recursive: true, force: true }));
   const gate = createCommandGate({
     file: path.join(gateDir, 'commands.jsonl'),
+    remoteInstructions: true,
     now: () => env.clock.now(),
     officeId: () => 'office-secret-1',
     phone: (id) => env.store.get(id),
@@ -1922,7 +1916,7 @@ test('Stage 4 Exit: malicious relay replaying an encrypted instruction frame is 
     if (m.t === 'command') void gate.take(s, m);
   });
 
-  await env.client.register({ relayOrigin: proxy.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  await env.client.register({ relayOrigin: proxy.relayOrigin });
   await env.client.start();
   await until('desktop connected through malicious proxy', () => env.client.status() === 'connected');
 

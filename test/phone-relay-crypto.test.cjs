@@ -512,52 +512,60 @@ test('outer relay envelope carries the connection number as six big-endian bytes
   }
 });
 
-// ── QR Invitation Fragment Encoder / Decoder ─────────────────────────────────
+// ── The pairing QR code ──────────────────────────────────────────────────────
 
-test('QR invitation fragment round-trips and rejects malformed parameters or query-string credentials', () => {
-  const desktopKeys = noise.generateStaticKeyPair();
-  const pairingSecret = noise.generatePairingSecret();
-  const url = relay.encodeRelayInvitation({
-    origin: 'https://phone.example.com',
-    routeId: 'route_0123456789',
-    pairingTicket: 'tkt_abcdef0123456789',
-    desktopPublicKey: desktopKeys.publicKey,
-    pairingSecret,
-    lang: 'ja'
-  });
+const INVITATION = {
+  tag: 's', routeId: 'route_0123456789', pairingTicket: 'tkt_abcdef.0123456789',
+  desktopPublicKey: relay.encodeBase64Url(new Uint8Array(32).fill(7)), pairingSecret: new Uint8Array(32).fill(9), lang: 'zh-Hans-CN'
+};
+const why = (text, tag = 's') => relay.readInvitation(text, tag).why;
 
-  const u = new URL(url);
-  assert.equal(u.origin, 'https://phone.example.com');
-  assert.equal(u.pathname, '/');
-  assert.equal(u.search, '');
-  assert.ok(u.hash.startsWith('#v=2&'));
+test('the QR code is plain text with no scheme, and reads back', () => {
+  const secret = relay.encodeBase64Url(INVITATION.pairingSecret);
+  for (const tag of ['p', 's', 'd']) {
+    const text = relay.writeInvitation({ ...INVITATION, tag });
+    assert.equal(text, `OS2|${tag}|route_0123456789|tkt_abcdef.0123456789|${INVITATION.desktopPublicKey}|${secret}|zh-Hans-CN`);
+    assert.equal(URL.canParse(text), false);
+    assert.deepEqual(relay.readInvitation(text, tag), {
+      ok: true,
+      value: {
+        version: 2, routeId: INVITATION.routeId, pairingTicket: INVITATION.pairingTicket, desktopPublicKey: new Uint8Array(32).fill(7),
+        desktopPublicKeyB64u: INVITATION.desktopPublicKey, pairingSecret: INVITATION.pairingSecret, lang: 'zh-Hans-CN'
+      }
+    });
+  }
+});
 
-  const parsed = relay.readRelayInvitation(url);
-  assert.ok(parsed);
-  assert.equal(parsed.version, 2);
-  assert.equal(parsed.routeId, 'route_0123456789');
-  assert.equal(parsed.pairingTicket, 'tkt_abcdef0123456789');
-  assert.deepEqual(parsed.desktopPublicKey, desktopKeys.publicKey);
-  assert.deepEqual(parsed.pairingSecret, pairingSecret);
-  assert.equal(parsed.lang, 'ja');
+test('a QR code that can\'t be used says why', () => {
+  const text = relay.writeInvitation(INVITATION);
+  for (const other of ['', 'hello', 'https://phone.officespecies.com/#v=2&r=x', 'OS', 'OS2', 'OS02|s|', 'OS0|s|', 'os2|s|', ` ${text}`, `x${text}`, 'OS-1|', 'OS1e1|']) {
+    assert.equal(why(other), 'not-ours', other);
+  }
+  // Another version may have other fields altogether, and another relay's tag.
+  for (const newer of ['OS3|', 'OS10|x', text.replace('OS2', 'OS999'), text.replace('OS2|s', 'OS3|p')]) assert.equal(why(newer), 'newer', newer);
+  for (const older of ['OS1|', text.replace('OS2', 'OS1')]) assert.equal(why(older), 'older', older);
+  for (const tag of ['p', 'd']) assert.equal(why(text, tag), 'other-relay');
+});
 
-  // Query-string credentials MUST be rejected
-  assert.equal(relay.readRelayInvitation(url.replace('/#', '/?s=leak#')), null);
-  assert.equal(relay.readRelayInvitation('https://phone.example.com/?v=2&r=route_0123456789&t=tkt_abcdef0123456789'), null);
+test('a QR code with any field missing, added or wrong is broken', () => {
+  const fields = relay.writeInvitation(INVITATION).split('|');
+  const field = (at, value) => fields.map((f, i) => (i === at ? value : f)).join('|');
+  const key = INVITATION.desktopPublicKey;
+  const bad = {
+    'one too few': fields.slice(0, -1).join('|'), 'one too many': `${fields.join('|')}|x`, 'an empty one at the end': `${fields.join('|')}|`,
+    'an unknown tag': field(1, 'x'), 'no tag': field(1, ''), 'a long tag': field(1, 'ss'),
+    'a short route': field(2, 'route'), 'a route with a dot': field(2, 'route.0123456789'), 'a long route': field(2, 'r'.repeat(129)),
+    'a short ticket': field(3, 'tkt'), 'a ticket with a space': field(3, 'tkt abcdef01'), 'a long ticket': field(3, 't'.repeat(513)),
+    'a short key': field(4, key.slice(0, -2)), 'a key with other trailing bits': field(4, `${key.slice(0, -1)}d`), 'a padded key': field(4, `${key}=`),
+    'a short secret': field(5, 'AAAA'), 'a secret of zeros': field(5, relay.encodeBase64Url(new Uint8Array(32))),
+    'no language': field(6, ''), 'a language that is none': field(6, 'e'), 'a new line at the end': `${fields.join('|')}\n`
+  };
+  for (const [what, text] of Object.entries(bad)) assert.equal(why(text), 'broken', what);
+});
 
-  // Insecure HTTP, embedded credentials, non-root path rejected
-  assert.equal(relay.readRelayInvitation(url.replace('https://', 'http://')), null);
-  assert.equal(relay.readRelayInvitation(url.replace('https://', 'https://user:pass@')), null);
-  assert.equal(relay.readRelayInvitation(url.replace('/#', '/app#')), null);
-
-  // Missing, duplicate, unknown, downgraded, or malformed fragment params rejected
-  assert.equal(relay.readRelayInvitation('https://phone.example.com/'), null);
-  assert.equal(relay.readRelayInvitation(url.replace(/&s=[^&]+/, '')), null);
-  assert.equal(relay.readRelayInvitation(url.replace(/&k=[^&]+/, '')), null);
-  assert.equal(relay.readRelayInvitation(`${url}&r=route_0123456789`), null);
-  assert.equal(relay.readRelayInvitation(`${url}&extra=1`), null);
-  assert.equal(relay.readRelayInvitation(url.replace('#v=2&', '#v=0&')), null);
-  assert.equal(relay.readRelayInvitation(url.replace('#v=2&', '#v=99&')), null);
-  assert.equal(relay.readRelayInvitation(url.replace(/&k=[^&]+/, '&k=short')), null);
-  assert.equal(relay.readRelayInvitation(url.replace(/&s=[^&]+/, `&s=${relay.encodeBase64Url(new Uint8Array(32))}`)), null);
+test('a QR code that couldn\'t be read back isn\'t written, and the error says nothing of its contents', () => {
+  for (const wrong of [
+    { tag: 'x' }, { routeId: 'a|b' }, { routeId: 'route|0123456789' }, { pairingTicket: '' }, { desktopPublicKey: 'short' },
+    { pairingSecret: new Uint8Array(32) }, { pairingSecret: new Uint8Array(31).fill(1) }, { lang: 'x' }
+  ]) assert.throws(() => relay.writeInvitation({ ...INVITATION, ...wrong }), { message: 'Invalid invitation: broken' });
 });

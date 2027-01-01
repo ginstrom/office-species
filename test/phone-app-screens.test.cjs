@@ -384,10 +384,6 @@ test('nothing sends on Enter, so the Enter that picks a kanji never does', () =>
 
 const model = loadTs('src/shared/phoneClient/model.ts');
 
-test('a code is used wherever a browser can pair, including iOS Safari before Add to Home Screen', () => {
-  assert.deepEqual(['ready', 'optional', 'needs-install', 'unsupported'].map((state) => loadTs('src/phone/mayPair.ts').mayPair({ state, steps: [] })), [true, true, true, false]);
-});
-
 test('the badge follows the office, and goes with it', () => {
   assert.equal(model.badgeFor({ ready: true, device: 'd', link: 'connected', snapshot: { people: 3 } }), 3);
   assert.equal(model.badgeFor({ ready: true, device: null, link: 'idle', snapshot: null }), 0);
@@ -405,18 +401,23 @@ test('a need finds its own agent\'s question', () => {
 // ── Storage ──────────────────────────────────────────────────────────────────
 
 const fakeIndexedDB = require('./fake-indexeddb.cjs');
+const { pairingKeys, softwareKeys } = require('./phone-keys.cjs');
 
-const samplePairing = (deviceId = 'd1') => ({
-  schemaVersion: 2,
+/** Another computer may give the same device ID, so here they all do. */
+const samplePairing = (pairingId = 'd1') => ({
+  schemaVersion: 3,
+  ...pairingKeys(softwareKeys(), pairingId).saved,
+  protocolVersion: 2,
+  relayOrigin: 'https://relay.example.test',
+  name: 'Office',
   routeId: 'route_12345678',
   desktopPublicKey: 'A'.repeat(43),
-  deviceId,
-  channelId: `ch-${deviceId}`,
+  deviceId: 'device-1',
+  channelId: `ch-${pairingId}`,
   devicePublicKey: 'B'.repeat(43),
   deviceSecretKey: 'C'.repeat(43),
   renewalToken: 'renew-token-123',
-  pairedAt: 1000,
-  pwaOrigin: 'https://phone.officespecies.com'
+  pairedAt: 1000
 });
 
 test('a database the browser closed is opened again and uses v2 schema', async (t) => {
@@ -459,7 +460,7 @@ test('a spent admission ticket is cleared from its own pairing only, and nothing
   assert.deepEqual((await storage.load()).open, [{ id: 'mine' }]);
 });
 
-test('open commands and sanitized view are kept with their own device only', async (t) => {
+test('open commands and sanitized view are kept with their own pairing only', async (t) => {
   const indexed = fakeIndexedDB();
   globalThis.indexedDB = indexed;
   t.after(() => { delete globalThis.indexedDB; });
@@ -480,7 +481,7 @@ test('open commands and sanitized view are kept with their own device only', asy
   // Replacing pairing clears previous view and open commands.
   await storage.save(samplePairing('d2'));
   const replaced = await storage.load();
-  assert.equal(replaced.pairing.deviceId, 'd2');
+  assert.equal(replaced.pairing.pairingId, 'd2');
   assert.equal(replaced.view, undefined);
   assert.equal(replaced.open, undefined);
 });

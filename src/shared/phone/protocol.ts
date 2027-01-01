@@ -140,6 +140,8 @@ const id = matching(/^[A-Za-z0-9_-]{8,64}$/);
 const name = words(200);
 /** A card's question is whatever an agent wrote; this is far past any real one. */
 const question = words(16_384);
+/** At most what a P-256 signature takes in DER. Its form is checked with the key, so that every wrong one gets the same answer. */
+const signature = matching(/^[A-Za-z0-9_-]{1,96}$/);
 const base64url = (length: number): Reader<string> => matching(new RegExp(`^[A-Za-z0-9_-]{${length}}$`));
 
 const refFromPhone = object<HumanQARef>({
@@ -195,7 +197,7 @@ function withVersionBounds<T extends { v?: number; minV?: number }>(read: Reader
 
 const fromPhone: Reader<FromPhone> = tagged<FromPhone>('t', {
   auth: withVersionBounds(
-    object<Extract<FromPhone, { t: 'auth' }>>({ t: exactly('auth'), v: optional(whole()), minV: optional(whole()), device: id, sig: base64url(86) }),
+    object<Extract<FromPhone, { t: 'auth' }>>({ t: exactly('auth'), v: optional(whole()), minV: optional(whole()), device: id, sig: signature }),
     MIN_PHONE_PROTOCOL
   ),
   command: object<Extract<FromPhone, { t: 'command' }>>({ t: exactly('command'), id, expires: whole(), do: command }),
@@ -433,7 +435,7 @@ export function verifyNegotiatedWelcome(
   return welcome.v >= supported.min && welcome.v <= supported.max && welcome.v === expectedVersion;
 }
 
-/** What a phone signs to show it holds its key. Text, so that nothing here has to hash. */
-export function signedText(o: { office: string; run: string; nonce: string; device: string; origin: string }): string {
-  return ['office-species-phone-1', o.office, o.run, o.nonce, o.device, o.origin].join('\n');
+/** What a phone's identity key signs at every connection, in the 'identity' statement (`phoneKeys.ts`). */
+export function signedText(o: { office: string; run: string; nonce: string; device: string }): string {
+  return ['office-species-phone-2', o.office, o.run, o.nonce, o.device].join('\n');
 }

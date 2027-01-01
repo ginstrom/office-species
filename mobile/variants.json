@@ -1,0 +1,14 @@
+{
+  "staging": {
+    "name": "Office Species Test",
+    "id": "com.officespecies.phone.test",
+    "tag": "s",
+    "relayOrigin": "https://relay-staging.officespecies.com"
+  },
+  "production": {
+    "name": "Office Species",
+    "id": "com.officespecies.phone",
+    "tag": "p",
+    "relayOrigin": "https://relay.officespecies.com"
+  }
+}

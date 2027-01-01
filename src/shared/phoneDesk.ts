@@ -2,6 +2,7 @@
  * What the desktop's phone settings are told and ask (contract X7). Main is
  * `src/main/phone/index.ts`; the window is `PhoneSection.tsx`.
  */
+import type { PhoneMode } from './phone/phoneKeys';
 import type { AlertKind, Command, Permission, PhoneKind, RefusedWhy, Stage } from './phone/protocol';
 
 /** Live state of the outbound relay connection. */
@@ -41,6 +42,8 @@ export interface PhoneRow {
   id: string;
   name: string;
   kind: PhoneKind;
+  /** What its keys are good for, and so the most it can be given. */
+  mode: PhoneMode;
   can: Permission[];
   pairedAt: number;
   lastSeen?: number;
@@ -65,11 +68,15 @@ export interface PhoneState {
   approvalsAtDesk?: true;
   /** This build lets phones answer permission requests. Without it, Settings doesn't offer the switch. */
   remoteApprovals?: true;
+  /** This build lets phones give instructions. Without it no phone has any permission. */
+  remoteInstructions?: true;
+  /** A phone with an old app tried to connect since the relay connection was made. Anyone can make it so: only a text may depend on it. */
+  oldApp?: true;
   phones: PhoneRow[];
   waiting: { request: string; check: string; kind: PhoneKind; suggestedName: string } | null;
   /** The last phone that was let in never got its credentials, and is gone again. `replaced`: the phones that went for it. */
   pairingFailed?: { replaced: string[] };
-  /** Only for the window that has pairing open: 2-minute QR invitation (`qr` is an SVG). */
+  /** Only for the window that has pairing open: 2-minute QR invitation (`url` is its text, `qr` an SVG). */
   pairing: { url: string; qr: string; until: number } | null;
   /** The last test alert. `opened`: the phone says it was tapped. */
   test: { phone: string; state: 'waiting' | 'sent' | 'opened' | 'failed' } | null;

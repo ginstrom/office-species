@@ -6,13 +6,14 @@
  */
 import { randomBytes } from 'node:crypto';
 import { PHONE_LIMITS } from '../../shared/phone/limits';
-import { verifyHandshakeProof } from '../../shared/phone/noise';
+import { statement } from '../../shared/phone/phoneKeys';
 import {
   MIN_PHONE_PROTOCOL, PHONE_PROTOCOL, SUPPORTED_PHONE_PROTOCOL,
   negotiatePhoneVersion, readFromPhone, signedText,
   type AlertSettings, type FromOffice, type FromPhone, type Permission, type PhoneSnapshot
 } from '../../shared/phone/protocol';
 import { samePublicKey, type DeviceChange, type DeviceStore, type PhoneDevice } from './devices';
+import { signedBy } from './signatures';
 
 export interface PhoneSession {
   device: string;
@@ -52,7 +53,6 @@ export interface SessionsDeps {
   store: DeviceStore;
   office: () => string;
   run: string;
-  origin: () => string;
   lang: () => string;
   snapshotFor: (session: PhoneSession, can: readonly Permission[]) => { n: number; snapshot: PhoneSnapshot };
   now?: () => number;
@@ -285,9 +285,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
       failed(c.address);
       return end(c, { t: 'bye', why: 'removed' });
     }
-    const text = signedText({ office: c.office, run: deps.run, nonce: c.nonce, device: m.device, origin: deps.origin() });
+    const text = signedText({ office: c.office, run: deps.run, nonce: c.nonce, device: m.device });
     const withinTime = now() - c.openedAt <= PHONE_LIMITS.nonceMs && c.office === deps.office();
-    const good = withinTime && verifyHandshakeProof(c.authContext.handshakeHash, text, m.sig);
+    const good = withinTime && signedBy(device.keys.identity, statement('identity', c.authContext.handshakeHash, text), m.sig);
     if (!good) return refuse(c, 'auth');
     begin(c, m.device);
   }

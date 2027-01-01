@@ -32,7 +32,7 @@ interface StoredViewRecord {
 
 /** Stored open command IDs (never command text) in the `prefs` object store. */
 interface StoredOpenRecord {
-  deviceId: string;
+  pairingId: string;
   open: SentCommand[];
 }
 
@@ -40,16 +40,20 @@ const isValidPairing = (v: unknown): v is SavedPairing => {
   if (typeof v !== 'object' || v === null) return false;
   const r = v as Partial<SavedPairing>;
   return (
-    r.schemaVersion === 2 &&
-    (r.protocolVersion === undefined || (Number.isInteger(r.protocolVersion) && r.protocolVersion >= 1 && r.protocolVersion <= 255)) &&
+    r.schemaVersion === 3 &&
+    typeof r.pairingId === 'string' && r.pairingId.length > 0 &&
+    (r.mode === 'full' || r.mode === 'limited' || r.mode === 'view-only') &&
+    Number.isInteger(r.protocolVersion) && r.protocolVersion! >= 1 && r.protocolVersion! <= 255 &&
+    typeof r.relayOrigin === 'string' && r.relayOrigin.length > 0 &&
+    typeof r.renewalToken === 'string' && r.renewalToken.length > 0 &&
+    typeof r.name === 'string' &&
     typeof r.routeId === 'string' && r.routeId.length > 0 &&
     typeof r.desktopPublicKey === 'string' && r.desktopPublicKey.length > 0 &&
     typeof r.deviceId === 'string' && r.deviceId.length > 0 &&
     typeof r.channelId === 'string' && r.channelId.length > 0 &&
     typeof r.devicePublicKey === 'string' && r.devicePublicKey.length > 0 &&
     typeof r.deviceSecretKey === 'string' && r.deviceSecretKey.length > 0 &&
-    typeof r.pairedAt === 'number' &&
-    typeof r.pwaOrigin === 'string'
+    typeof r.pairedAt === 'number'
   );
 };
 
@@ -136,7 +140,7 @@ export function createStorage(): PhoneStorage {
           }
         : undefined;
       const openRec = rawOpen as StoredOpenRecord | undefined;
-      const open = openRec && openRec.deviceId === rawPairing.deviceId && Array.isArray(openRec.open)
+      const open = openRec && openRec.pairingId === rawPairing.pairingId && Array.isArray(openRec.open)
         ? openRec.open
         : undefined;
       return {
@@ -154,12 +158,12 @@ export function createStorage(): PhoneStorage {
       await finishTx(tx, () => undefined);
     },
 
-    async keep(deviceId, view) {
+    async keep(pairingId, view) {
       const tx = await begin([STORE_PAIRING, STORE_VIEW], 'readwrite');
       const read = tx.objectStore(STORE_PAIRING).get(KEY_CURRENT);
       read.onsuccess = () => {
         const current = read.result;
-        if (isValidPairing(current) && current.deviceId === deviceId) {
+        if (isValidPairing(current) && current.pairingId === pairingId) {
           const record: StoredViewRecord = {
             savedAt: view.at,
             view: withoutActions(view.snapshot),
@@ -172,13 +176,13 @@ export function createStorage(): PhoneStorage {
       await finishTx(tx, () => undefined);
     },
 
-    async spendTicket(deviceId) {
+    async spendTicket(pairingId) {
       const tx = await begin(STORE_PAIRING, 'readwrite');
       const store = tx.objectStore(STORE_PAIRING);
       const read = store.get(KEY_CURRENT);
       read.onsuccess = () => {
         const current = read.result;
-        if (isValidPairing(current) && current.deviceId === deviceId) {
+        if (isValidPairing(current) && current.pairingId === pairingId) {
           const { channelTicket: _, channelTicketExpiresAt: __, ...rest } = current;
           store.put(rest, KEY_CURRENT);
         }
@@ -186,26 +190,26 @@ export function createStorage(): PhoneStorage {
       await finishTx(tx, () => undefined);
     },
 
-    async keepOpen(deviceId, open) {
+    async keepOpen(pairingId, open) {
       const tx = await begin([STORE_PAIRING, STORE_PREFS], 'readwrite');
       const read = tx.objectStore(STORE_PAIRING).get(KEY_CURRENT);
       read.onsuccess = () => {
         const current = read.result;
-        if (isValidPairing(current) && current.deviceId === deviceId) {
-          const record: StoredOpenRecord = { deviceId, open: [...open] };
+        if (isValidPairing(current) && current.pairingId === pairingId) {
+          const record: StoredOpenRecord = { pairingId, open: [...open] };
           tx.objectStore(STORE_PREFS).put(record, KEY_OPEN);
         }
       };
       await finishTx(tx, () => undefined);
     },
 
-    async forget(deviceId) {
+    async forget(pairingId) {
       const tx = await begin([STORE_PAIRING, STORE_VIEW, STORE_PREFS], 'readwrite');
       let deleted = false;
       const read = tx.objectStore(STORE_PAIRING).get(KEY_CURRENT);
       read.onsuccess = () => {
         const current = read.result;
-        if (deviceId !== undefined && isValidPairing(current) && current.deviceId !== deviceId) {
+        if (pairingId !== undefined && isValidPairing(current) && current.pairingId !== pairingId) {
           deleted = false;
           return;
         }

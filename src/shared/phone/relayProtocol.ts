@@ -1,7 +1,7 @@
 /**
  * Shared wire contracts for the Cloudflare phone relay:
- * - X1: QR invitation URL fragment encoder/decoder
- * - X2: Outer binary multiplexing envelope encoder/decoder
+ * - The pairing QR code: writer and reader
+ * - Outer binary multiplexing envelope encoder/decoder
  * - Protocol version & subprotocol constants
  *
  * No I/O: runs in Electron main (Node 20), Cloudflare Worker, and browser PWA.
@@ -21,7 +21,6 @@ const MAX_CONNECTION = 2 ** (8 * CONNECTION_BYTES) - 1;
 /** Bytes an outer frame adds to its payload, besides the channel ID. */
 export const RELAY_FRAME_HEADER_BYTES = 3 + CONNECTION_BYTES;
 const KEY_BYTES = 32;
-const B64U_32_LEN = 43;
 
 const ROUTE_ID_RE = /^[A-Za-z0-9_-]{8,128}$/;
 const CHANNEL_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -43,32 +42,17 @@ export interface RelayFrame {
   payload?: Uint8Array;
 }
 
+export type RelayTag = 'p' | 's' | 'd'; // production, staging, a development relay
+
+/** What a pairing QR code says. */
 export interface RelayInvitation {
-  origin: string;
   version: number;
   routeId: string;
   pairingTicket: string;
   desktopPublicKey: Uint8Array;
   desktopPublicKeyB64u: string;
   pairingSecret: Uint8Array;
-  pairingSecretB64u: string;
   lang: string;
-}
-
-export interface RelayInvitationInput {
-  origin: string;
-  version?: number;
-  routeId: string;
-  pairingTicket: string;
-  desktopPublicKey: Uint8Array | string;
-  pairingSecret: Uint8Array | string;
-  lang: string;
-}
-
-export interface InvitationOptions {
-  allowInsecureLocalhost?: boolean;
-  minVersion?: number;
-  maxVersion?: number;
 }
 
 const KIND_TO_BYTE: Record<RelayFrameKind, number> = {
@@ -118,161 +102,41 @@ function isAllZero(bytes: Uint8Array): boolean {
   return acc === 0;
 }
 
-function isAllowedOrigin(url: URL, allowInsecureLocalhost: boolean): boolean {
-  if (url.username !== '' || url.password !== '') return false;
-  if (url.protocol === 'https:') return true;
-  if (allowInsecureLocalhost && url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1')) {
-    return true;
-  }
-  return false;
+/**
+ * The pairing QR code (`X2`): `OS2|<tag>|<routeId>|<pairingTicket>|<desktopPublicKey>|<pairingSecret>|<lang>`. Plain
+ * text, so that a phone's camera app offers nothing to open. The number is the relay protocol's version.
+ */
+export function writeInvitation(i: {
+  tag: RelayTag; routeId: string; pairingTicket: string; desktopPublicKey: string; pairingSecret: Uint8Array; lang: string;
+}): string {
+  const text = [
+    `OS${RELAY_PROTOCOL_VERSION}`, i.tag, i.routeId, i.pairingTicket, i.desktopPublicKey, encodeBase64Url(i.pairingSecret), i.lang
+  ].join('|');
+  const read = readInvitation(text, i.tag);
+  if (!read.ok) throw new Error(`Invalid invitation: ${read.why}`);
+  return text;
 }
 
-function resolveKey32(value: Uint8Array | string, label: string): { bytes: Uint8Array; b64u: string } {
-  if (typeof value === 'string') {
-    const decoded = decodeBase64UrlExact(value, KEY_BYTES);
-    if (!decoded) throw new Error(`Invalid ${label}`);
-    return { bytes: decoded, b64u: value };
-  }
-  if (!(value instanceof Uint8Array) || value.byteLength !== KEY_BYTES) {
-    throw new Error(`${label} must be ${KEY_BYTES} bytes`);
-  }
-  return { bytes: value, b64u: encodeBase64Url(value) };
-}
+/** `tag` is the reading app's own relay: a code never says where to connect, only that it's for another app build. */
+export function readInvitation(text: string, tag: RelayTag):
+  | { ok: true; value: RelayInvitation }
+  | { ok: false; why: 'not-ours' | 'newer' | 'older' | 'other-relay' | 'broken' } {
+  const start = /^OS([1-9]\d{0,8})\|/.exec(text);
+  if (!start) return { ok: false, why: 'not-ours' };
+  // First, because nothing else is known about another version's code.
+  const version = Number(start[1]);
+  if (version > RELAY_PROTOCOL_VERSION) return { ok: false, why: 'newer' };
+  if (version < RELAY_MIN_PROTOCOL_VERSION) return { ok: false, why: 'older' };
 
-/** Encode a QR pairing invitation keeping all secrets strictly inside the URL fragment (`#...`). */
-export function encodeRelayInvitation(input: RelayInvitationInput, options: InvitationOptions = {}): string {
-  const version = input.version ?? RELAY_PROTOCOL_VERSION;
-  const minVersion = options.minVersion ?? RELAY_MIN_PROTOCOL_VERSION;
-  const maxVersion = options.maxVersion ?? RELAY_PROTOCOL_VERSION;
-  if (!Number.isSafeInteger(version) || version < minVersion || version > maxVersion) {
-    throw new Error(`Unsupported relay invitation version: ${version}`);
-  }
-
-  let base: URL;
-  try {
-    base = new URL(input.origin);
-  } catch {
-    throw new Error('Invalid invitation origin URL');
-  }
-  if (!isAllowedOrigin(base, options.allowInsecureLocalhost ?? false) || base.search !== '' || base.hash !== '' || (base.pathname !== '/' && base.pathname !== '')) {
-    throw new Error('Invitation origin must be an HTTPS origin with no path, query, or credentials');
-  }
-  if (!ROUTE_ID_RE.test(input.routeId)) throw new Error('Invalid routeId');
-  if (!TICKET_RE.test(input.pairingTicket)) throw new Error('Invalid pairingTicket');
-  if (!LANG_RE.test(input.lang)) throw new Error('Invalid lang');
-
-  const k = resolveKey32(input.desktopPublicKey, 'desktopPublicKey');
-  const s = resolveKey32(input.pairingSecret, 'pairingSecret');
-  if (isAllZero(s.bytes)) throw new Error('pairingSecret must not be all zeros');
-
-  const fragment = `v=${version}&r=${input.routeId}&t=${input.pairingTicket}&k=${k.b64u}&s=${s.b64u}&l=${input.lang}`;
-  return `${base.origin}/#${fragment}`;
-}
-
-/** Parse and strictly validate a QR pairing invitation URL (`X1`). */
-export function parseRelayInvitation(
-  rawUrl: string,
-  options: InvitationOptions = {}
-): { ok: true; value: RelayInvitation } | { ok: false; error: string } {
-  if (typeof rawUrl !== 'string' || rawUrl.length === 0 || rawUrl.length > 4096) {
-    return { ok: false, error: 'Invalid invitation URL length' };
-  }
-  let url: URL;
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    return { ok: false, error: 'Malformed invitation URL' };
-  }
-  if (!isAllowedOrigin(url, options.allowInsecureLocalhost ?? false)) {
-    return { ok: false, error: 'Invitation URL must use HTTPS without embedded credentials' };
-  }
-  if (url.search !== '') {
-    return { ok: false, error: 'Invitation URL must not carry query parameters' };
-  }
-  if (url.pathname !== '/') {
-    return { ok: false, error: 'Invitation URL must target the root path' };
-  }
-  if (!url.hash.startsWith('#') || url.hash.length <= 1) {
-    return { ok: false, error: 'Invitation URL missing fragment' };
-  }
-
-  const rawFragment = url.hash.slice(1);
-  const fields = new Map<string, string>();
-  const allowedKeys = new Set(['v', 'r', 't', 'k', 's', 'l']);
-  for (const part of rawFragment.split('&')) {
-    const eq = part.indexOf('=');
-    if (eq <= 0 || eq === part.length - 1) {
-      return { ok: false, error: 'Malformed fragment parameter' };
-    }
-    const rawKey = part.slice(0, eq);
-    const rawVal = part.slice(eq + 1);
-    if (!allowedKeys.has(rawKey)) {
-      return { ok: false, error: `Unexpected fragment parameter: ${rawKey}` };
-    }
-    if (fields.has(rawKey)) {
-      return { ok: false, error: `Duplicate fragment parameter: ${rawKey}` };
-    }
-    let decodedVal: string;
-    try {
-      decodedVal = decodeURIComponent(rawVal);
-    } catch {
-      return { ok: false, error: `Malformed encoding for parameter: ${rawKey}` };
-    }
-    fields.set(rawKey, decodedVal);
-  }
-
-  for (const req of allowedKeys) {
-    if (!fields.has(req)) return { ok: false, error: `Missing fragment parameter: ${req}` };
-  }
-
-  const vStr = fields.get('v')!;
-  if (!/^\d+$/.test(vStr)) return { ok: false, error: 'Invalid protocol version' };
-  const version = Number(vStr);
-  const minVersion = options.minVersion ?? RELAY_MIN_PROTOCOL_VERSION;
-  const maxVersion = options.maxVersion ?? RELAY_PROTOCOL_VERSION;
-  if (!Number.isSafeInteger(version) || version < minVersion || version > maxVersion) {
-    return { ok: false, error: 'Unsupported protocol version' };
-  }
-
-  const routeId = fields.get('r')!;
-  if (!ROUTE_ID_RE.test(routeId)) return { ok: false, error: 'Invalid routeId' };
-
-  const pairingTicket = fields.get('t')!;
-  if (!TICKET_RE.test(pairingTicket)) return { ok: false, error: 'Invalid pairingTicket' };
-
-  const kB64u = fields.get('k')!;
-  if (kB64u.length !== B64U_32_LEN) return { ok: false, error: 'Invalid desktopPublicKey length' };
-  const desktopPublicKey = decodeBase64UrlExact(kB64u, KEY_BYTES);
-  if (!desktopPublicKey) return { ok: false, error: 'Invalid desktopPublicKey' };
-
-  const sB64u = fields.get('s')!;
-  if (sB64u.length !== B64U_32_LEN) return { ok: false, error: 'Invalid pairingSecret length' };
-  const pairingSecret = decodeBase64UrlExact(sB64u, KEY_BYTES);
-  if (!pairingSecret || isAllZero(pairingSecret)) return { ok: false, error: 'Invalid pairingSecret' };
-
-  const lang = fields.get('l')!;
-  if (!LANG_RE.test(lang)) return { ok: false, error: 'Invalid lang' };
-
-  return {
-    ok: true,
-    value: {
-      origin: url.origin,
-      version,
-      routeId,
-      pairingTicket,
-      desktopPublicKey,
-      desktopPublicKeyB64u: kB64u,
-      pairingSecret,
-      pairingSecretB64u: sB64u,
-      lang
-    }
-  };
-}
-
-/** Convenience reader returning null on any invalid or insecure invitation URL. */
-export function readRelayInvitation(rawUrl: string, options?: InvitationOptions): RelayInvitation | null {
-  const parsed = parseRelayInvitation(rawUrl, options);
-  return parsed.ok ? parsed.value : null;
+  const fields = text.split('|');
+  const [, codeTag, routeId, pairingTicket, desktopPublicKeyB64u, secret, lang] = fields;
+  if (fields.length !== 7 || !/^[psd]$/.test(codeTag)) return { ok: false, why: 'broken' };
+  if (codeTag !== tag) return { ok: false, why: 'other-relay' };
+  const desktopPublicKey = decodeBase64UrlExact(desktopPublicKeyB64u, KEY_BYTES);
+  const pairingSecret = decodeBase64UrlExact(secret, KEY_BYTES);
+  if (!ROUTE_ID_RE.test(routeId) || !TICKET_RE.test(pairingTicket) || !LANG_RE.test(lang)
+    || !desktopPublicKey || !pairingSecret || isAllZero(pairingSecret)) return { ok: false, why: 'broken' };
+  return { ok: true, value: { version, routeId, pairingTicket, desktopPublicKey, desktopPublicKeyB64u, pairingSecret, lang } };
 }
 
 /**

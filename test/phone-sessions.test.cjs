@@ -9,15 +9,13 @@ const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 const loadTs = require('./load-ts.cjs');
 const { pairPhone } = require('./phone-pairing.cjs');
+const { newKey, pairingKeys, signIn, softwareKeys } = require('./phone-keys.cjs');
 
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
-const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL, signedText, readFromOffice } = loadTs('src/shared/phone/protocol.ts');
-const { computeHandshakeProof, readyNoise } = loadTs('src/shared/phone/noise.ts');
+const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL, readFromOffice } = loadTs('src/shared/phone/protocol.ts');
 const { createSessions } = loadTs('src/main/phone/sessions.ts');
-
-test.before(() => readyNoise());
 
 const ORIGIN = 'https://phone.example';
 const snapshot = () => ({
@@ -31,31 +29,30 @@ function makeStore(t, env) {
   const inner = createKeyCipher(randomBytes(32));
   env.sealing = true;
   const cipher = { available: () => env.sealing, encrypt: (x) => inner.encrypt(x), decrypt: (b) => inner.decrypt(b) };
-  return createDeviceStore({ dir, cipher: () => cipher, now: () => env.time, log: (line) => env.lines.push(line) });
+  return createDeviceStore({ dir, cipher: () => cipher, now: () => env.time, log: (line) => env.lines.push(line), remoteInstructions: true });
 }
 
 /** A phone already let in. */
 const pairDirect = (store, phone) => {
-  const { id, publicKey } = pairPhone(store, 'Phone', phone);
-  return { id, publicKey };
+  const { keys, identity } = pairingKeys(softwareKeys());
+  const { id, publicKey } = pairPhone(store, 'Phone', { ...phone, keys });
+  return { id, publicKey, identity };
 };
 
-/** What a phone answers on its connection: a proof bound to that connection's handshake. */
+/** What a phone answers on its connection: its identity key's signature, bound to that connection's handshake. */
 const authFor = (who, { hello, handshakeHash }, over = {}) => ({
   t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: who.id,
-  sig: Buffer.from(computeHandshakeProof(handshakeHash, signedText({
-    office: hello.office, run: hello.run, nonce: hello.nonce, device: who.id, origin: ORIGIN, ...over
-  }))).toString('base64url')
+  sig: signIn(who.identity ?? newKey(), handshakeHash, { ...hello, device: who.id, ...over })
 });
 
 // ── The session's rules ──────────────────────────────────────────────────────
 
 function room(t) {
-  const env = { time: 1_000_000, lines: [], messages: [], changes: 0 };
+  const env = { time: 1_000_000, office: 'office-1', lines: [], messages: [], changes: 0 };
   env.store = makeStore(t, env);
   let n = 0;
   env.sessions = createSessions({
-    store: env.store, office: () => 'office-1', run: 'run-1', origin: () => ORIGIN, lang: () => 'ja',
+    store: env.store, office: () => env.office, run: 'run-1', lang: () => 'ja',
     snapshotFor: () => ({ n: ++n, snapshot: snapshot() }), now: () => env.time, log: (line) => env.lines.push(line)
   });
   t.after(env.sessions.attach());
@@ -101,7 +98,7 @@ test('a paired phone that signs gets a welcome the phone can read', (t) => {
 });
 
 for (const [what, over] of [
-  ['another office', { office: 'office-2' }], ['another run', { run: 'run-2' }], ['another origin', { origin: 'https://other.example' }],
+  ['another office', { office: 'office-2' }], ['another run', { run: 'run-2' }],
   ['another nonce', { nonce: randomBytes(32).toString('base64url') }]
 ]) {
   test(`a signature for ${what} is refused`, (t) => {
@@ -138,6 +135,16 @@ test('a nonce answers once, and not after 30 seconds', (t) => {
   env.time += PHONE_LIMITS.nonceMs + 1;
   late.say(authFor(who, late));
   assert.deepEqual(late.last(), { t: 'no', why: 'auth' });
+});
+
+test('a signature is no longer good once the desktop opens another office', (t) => {
+  const env = room(t);
+  const who = pairDirect(env.store);
+  const phone = env.connect(who);
+  env.office = 'office-2';
+  phone.say(authFor(who, phone));
+  assert.deepEqual(phone.types(), ['hello', 'no']);
+  assert.ok(phone.link.ended);
 });
 
 test('a phone that never answers is closed after 30 seconds', (t) => {

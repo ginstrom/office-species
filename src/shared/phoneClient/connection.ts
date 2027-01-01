@@ -4,6 +4,7 @@
  * No React, no DOM: handed a WebSocket factory, fetch, clock, and versioned storage so
  * automated tests run in Node against the local stand-in relay.
  */
+import { randomBytes } from '@noble/hashes/utils.js';
 import {
   createJoiner, ownVersions, readOpening, splitMessage, versionsRepeated, writeOpening,
   type VersionStatement
@@ -11,7 +12,6 @@ import {
 import { PHONE_LIMITS } from '../phone/limits';
 import {
   createPairingHandshake,
-  computeHandshakeProof,
   createSessionHandshake,
   generateStaticKeyPair,
   readyNoise,
@@ -42,13 +42,14 @@ import {
 import {
   decodeBase64UrlExact,
   encodeBase64Url,
-  parseRelayInvitation,
   RELAY_HEARTBEAT_PONG,
   RELAY_SUBPROTOCOL,
   TICKET_RE,
   type RelayInvitation
 } from '../phone/relayProtocol';
 import type { SentCommand } from './commands';
+import { keysText, modeOf, statement, type KeysMessage, type PhoneKeySet, type PhoneMode } from '../phone/phoneKeys';
+import { isLocked, type PhoneKeysPort } from './keys';
 import { withoutActions, type PhoneStorage, type SavedPairing, type SavedPhone, type SavedView } from './storage';
 
 export type { PhonePrefs, PhoneStorage, SavedPairing, SavedPhone, SavedView } from './storage';
@@ -56,6 +57,8 @@ export type { PhonePrefs, PhoneStorage, SavedPairing, SavedPhone, SavedView } fr
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8', { fatal: true });
 const HANDSHAKE_TIMEOUT_MS = 15_000;
+/** How long the phone may take to make its keys. Some secure chips are slow. */
+const KEYS_TIMEOUT_MS = 30_000;
 /** How long the relay may take to give a ticket, to the end of its answer. */
 const TICKET_TIMEOUT_MS = 15_000;
 /**
@@ -74,9 +77,8 @@ const FROZEN_MS = 15_000;
  * it only says it back: nothing is recorded, and it doesn't count as the person being there, as `front` does.
  */
 const STILL_THERE = 'still-there';
-
-/** What a pairing saved without a version speaks. */
-const UNSTATED_VERSION = 2;
+/** How long until storage that couldn't be read is read again. */
+const READ_AGAIN_MS = 10_000;
 
 /** Which end has to be updated before they have a version in common. Null: nothing says so. */
 type Update = 'app' | 'computer' | null;
@@ -146,11 +148,16 @@ export type Pairing =
 export interface PhoneView {
   /** The storage has been read. */
   ready: boolean;
-  /** Null: not paired. */
+  /** Null: not paired, or not known yet (`ready`). */
   device: string | null;
   name: string;
-  /** `kept`: what was to be deleted is still saved. */
-  storage: 'ok' | 'refused' | 'kept';
+  /** What the paired phone's keys are good for. */
+  mode: PhoneMode | null;
+  /**
+   * `kept`: what was to be deleted is still saved. `unreadable`: whether the phone is paired isn't known, as while it's
+   * locked; `ready` is false and `device` null, and it's read again by itself. Don't offer to pair then.
+   */
+  storage: 'ok' | 'refused' | 'kept' | 'unreadable';
   link: Link;
   /** Which end is too old, as far as the last answer said. It's only for the text: the relay can have made that answer up. */
   update: Update;
@@ -177,69 +184,17 @@ export interface ConnectionDeps {
   fetch: typeof fetch;
   clock: Clock;
   storage: PhoneStorage;
-  /** The PWA's own origin. */
-  origin: string;
+  keys: PhoneKeysPort;
   /** The relay origin (`https://relay.<domain>`). */
   relayOrigin: string;
   kind: PhoneKind;
   defaultLang?: string;
   random?: () => number;
-  allowInsecureLocalhost?: boolean;
   isOnline?: () => boolean;
 }
 
 export interface StartOptions {
   invitation?: RelayInvitation | null;
-  invitationError?: string | null;
-}
-
-/**
- * Capture a QR invitation from `href` and strip `#...` from browser history immediately
- * before any network request (`X1`, `C-LOGGING`). Leaves `#/...` in-app routes untouched.
- */
-export function captureAndStripInvitation(
-  href: string,
-  replaceState: (cleanUrl: string) => void,
-  options: { allowInsecureLocalhost?: boolean } = {}
-): { invitation: RelayInvitation | null; error: string | null; hadFragment: boolean } {
-  let url: URL;
-  try {
-    url = new URL(href);
-  } catch {
-    return { invitation: null, error: 'Malformed page URL', hadFragment: false };
-  }
-  if (!url.hash || url.hash.length <= 1 || url.hash.startsWith('#/')) {
-    return { invitation: null, error: null, hadFragment: false };
-  }
-  replaceState(url.pathname);
-  const parsed = parseRelayInvitation(href, options);
-  if (!parsed.ok) {
-    return { invitation: null, error: parsed.error, hadFragment: true };
-  }
-  return { invitation: parsed.value, error: null, hadFragment: true };
-}
-
-/** Derive the relay origin from the hosted PWA origin or an explicit build-time override. */
-export function deriveRelayOrigin(pageOrigin: string, buildRelayOrigin?: string): string {
-  const configured = (buildRelayOrigin ?? '').trim();
-  if (configured.length > 0) {
-    return new URL(configured).origin;
-  }
-  try {
-    const url = new URL(pageOrigin);
-    if (url.hostname.startsWith('phone-staging.')) {
-      return `${url.protocol}//relay-staging.${url.hostname.slice('phone-staging.'.length)}`;
-    }
-    if (url.hostname.startsWith('phone.')) {
-      return `${url.protocol}//relay.${url.hostname.slice('phone.'.length)}`;
-    }
-    if (url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost')) {
-      return `http://${url.hostname}:8787`;
-    }
-  } catch {
-    // fallback below
-  }
-  return 'https://relay.officespecies.com';
 }
 
 /**
@@ -285,7 +240,7 @@ function applied(snapshot: PhoneSnapshot, change: Change): PhoneSnapshot {
 }
 
 const nothing = (): PhoneView => ({
-  ready: true, device: null, name: '', storage: 'ok', link: 'idle', update: null, closed: null, lastContact: null,
+  ready: true, device: null, name: '', mode: null, storage: 'ok', link: 'idle', update: null, closed: null, lastContact: null,
   snapshot: null, can: [], lang: null, offset: 0, pairing: null, alerts: null, opened: null
 });
 
@@ -303,7 +258,12 @@ export class PhoneConnection {
   private ticketRequest: AbortController | null = null;
   private ticketTimer: unknown = null;
   private saved: SavedPhone | null = null;
-  private stored = false;
+  /** The ID of the pairing that storage holds. It can outlast `saved`, when it couldn't be deleted. */
+  private stored: string | null = null;
+  /** Runs until storage that couldn't be read is read again. */
+  private readTimer: unknown = null;
+  private reading = false;
+  private stopped = false;
   /** Admission tickets already used. Storage that refuses the change goes on returning them. */
   private spentTickets = new Set<string>();
   private stagedInvitation: RelayInvitation | null = null;
@@ -324,11 +284,13 @@ export class PhoneConnection {
   private negotiatedVersion = PHONE_PROTOCOL;
   private visible = true;
   private tapped: string | null = null;
+  /** The pairing whose keys were made, or are being made, and that isn't done. They go when it fails. */
+  private unusedKeys: string | null = null;
   private inbox: Promise<unknown> = Promise.resolve();
   /** Ends the wait for bytes that are still being read. */
   private stopReading: (() => void) | null = null;
   /** The latest view, waiting for the write before it. */
-  private unkept: { deviceId: string; view: SavedView } | null = null;
+  private unkept: { pairingId: string; view: SavedView } | null = null;
   private keeping = false;
 
   constructor(private deps: ConnectionDeps) {}
@@ -350,45 +312,45 @@ export class PhoneConnection {
   }
 
   async start(initial?: StartOptions): Promise<void> {
-    let prefLang: string | undefined;
+    this.stopped = false;
+    await this.readStorage(initial?.invitation?.lang);
+    if (this.stopped) return;
+    if (initial?.invitation) {
+      this.stageInvitation(initial.invitation);
+      return;
+    }
+    if (this.saved) await this.connect();
+  }
+
+  /** Learns whether the phone is paired. Storage that can't say is asked again, and until then nothing is changed in it. */
+  private async readStorage(lang?: string): Promise<void> {
+    if (this.reading) return;
+    this.reading = true;
+    this.deps.clock.clearTimeout(this.readTimer);
+    this.readTimer = null;
     try {
       const [saved, prefs] = await Promise.all([
         this.deps.storage.load(),
         this.deps.storage.loadPrefs().catch(() => ({} as { lang?: string }))
       ]);
-      prefLang = prefs.lang;
-      if (saved) {
-        this.stored = true;
-        this.adopt(saved);
-      } else {
-        this.set({
-          ready: true,
-          lang: initial?.invitation?.lang ?? prefLang ?? this.deps.defaultLang ?? null
-        });
-      }
+      if (this.state.storage === 'unreadable') this.set({ storage: 'ok' });
+      if (saved) this.adopt(saved);
+      else this.set({ ready: true, lang: lang ?? prefs.lang ?? this.deps.defaultLang ?? null });
     } catch {
-      this.set({
-        ready: true,
-        storage: 'refused',
-        lang: initial?.invitation?.lang ?? this.deps.defaultLang ?? null
-      });
-    }
-
-    if (initial?.invitationError) {
-      this.stageInvitation(null, initial.invitationError);
-      return;
-    }
-    if (initial?.invitation) {
-      this.stageInvitation(initial.invitation);
-      return;
-    }
-    if (this.saved) {
-      await this.connect();
+      this.set({ ready: false, storage: 'unreadable', lang: lang ?? this.state.lang ?? this.deps.defaultLang ?? null });
+      if (!this.stopped) this.readTimer = this.deps.clock.setTimeout(() => { void this.readAgain(); }, READ_AGAIN_MS);
+    } finally {
+      this.reading = false;
     }
   }
 
+  private async readAgain(): Promise<void> {
+    await this.readStorage();
+    if (this.saved && !this.stopped) await this.connect();
+  }
+
   /**
-   * Stage a scanned or opened QR invitation without making any network requests.
+   * Stage a scanned QR invitation without making any network requests.
    * Waits for explicit user confirmation (**Connect** or **Replace and connect**).
    */
   stageInvitation(invitation: RelayInvitation | null, error?: string | null): void {
@@ -403,6 +365,11 @@ export class PhoneConnection {
       return;
     }
     if (!invitation) return;
+    if (this.state.storage === 'unreadable') {
+      // There may be a pairing, which this one would replace without a word.
+      this.set({ pairing: { step: 'failed', why: 'storage' } });
+      return;
+    }
     this.stagedInvitation = invitation;
     if (this.saved || this.state.device !== null) {
       const currentName = this.saved?.pairing.name || this.state.name || this.state.snapshot?.office.name || '';
@@ -420,10 +387,6 @@ export class PhoneConnection {
     const invitation = this.stagedInvitation;
     if (!invitation) return;
     this.stagedInvitation = null;
-    if (this.state.storage === 'refused') {
-      this.set({ pairing: { step: 'failed', why: 'storage' } });
-      return;
-    }
     void this.pairWithInvitation(invitation);
   }
 
@@ -441,14 +404,16 @@ export class PhoneConnection {
 
   /** Show what is saved for this device (always starting read-only with `can: []`). */
   private adopt(saved: SavedPhone): void {
-    const other = this.saved?.pairing.deviceId !== saved.pairing.deviceId;
+    const other = this.saved?.pairing.pairingId !== saved.pairing.pairingId;
     this.saved = saved;
+    this.stored = saved.pairing.pairingId;
     if (!other) return;
     const view = saved.view;
     this.set({
       ready: true,
       device: saved.pairing.deviceId,
-      name: saved.pairing.name ?? '',
+      name: saved.pairing.name,
+      mode: saved.pairing.mode,
       snapshot: view?.snapshot ?? null,
       can: [],
       lang: view?.lang ?? this.state.lang ?? this.deps.defaultLang ?? null,
@@ -460,6 +425,8 @@ export class PhoneConnection {
 
   private drop(): void {
     this.generation++;
+    if (this.unusedKeys !== null) this.removeKeys(this.unusedKeys);
+    this.unusedKeys = null;
     this.stopReading?.();
     this.stopReading = null;
     this.deps.clock.clearTimeout(this.retryTimer);
@@ -495,6 +462,10 @@ export class PhoneConnection {
       this.stopReading = () => resolve(null);
       toUint8Array(data).then(resolve, reject);
     });
+  }
+
+  private removeKeys(pairingId: string): void {
+    this.deps.keys.remove(pairingId).catch(() => { /* Nothing uses them. */ });
   }
 
   private limitHandshake(ms: number, over: () => void): void {
@@ -554,7 +525,7 @@ export class PhoneConnection {
     let hs: NoiseHandshake | null = null;
     let pairSession: NoiseSession | null = null;
     let wsOpened = false;
-    let step: 'await-msg2' | 'await-paired' | 'done' = 'await-msg2';
+    let step: 'await-msg2' | 'sign' | 'await-paired' | 'done' = 'await-msg2';
 
     const fail = (why: PairingFailure): void => {
       if (mine !== this.generation || step === 'done') return;
@@ -571,6 +542,22 @@ export class PhoneConnection {
     try {
       await readyNoise();
       if (mine !== this.generation) return;
+
+      // Before the socket opens: the desktop doesn't wait long for them.
+      const pairingId = encodeBase64Url(randomBytes(16));
+      this.unusedKeys = pairingId;
+      this.limitHandshake(KEYS_TIMEOUT_MS, () => fail('lost'));
+      let keys: PhoneKeySet;
+      try {
+        keys = await this.deps.keys.create(pairingId);
+      } catch {
+        return fail('storage');
+      }
+      if (mine !== this.generation) {
+        // They weren't there yet when the attempt ended.
+        this.removeKeys(pairingId);
+        return;
+      }
 
       const deviceKeys: NoiseKeyPair = generateStaticKeyPair();
       const versions = ownVersions(invitation.version);
@@ -596,6 +583,21 @@ export class PhoneConnection {
         this.inbox = this.inbox
           .then(() => (mine === this.generation ? run() : undefined))
           .catch(() => fail('lost'));
+      };
+
+      /** Not in the queue: signing can take seconds, and the connection can end meanwhile. */
+      const sendKeys = async (session: NoiseSession): Promise<void> => {
+        try {
+          const sig = await this.deps.keys.signIdentity(pairingId, statement('pair', session.handshakeHash, keysText(keys)));
+          if (mine !== this.generation || step !== 'sign') return;
+          const message: KeysMessage = { t: 'keys', ...keys, sig: encodeBase64Url(sig) };
+          for (const part of splitMessage(textEncoder.encode(JSON.stringify(message)))) socket.send(session.encrypt(part));
+        } catch {
+          return fail('lost');
+        }
+        step = 'await-paired';
+        this.limitHandshake(CONFIRM_TIMEOUT_MS, () => fail('code'));
+        this.set({ pairing: { step: 'check', check: session.verificationCode() } });
       };
 
       socket.onopen = () => queue(() => {
@@ -627,17 +629,16 @@ export class PhoneConnection {
             }
             pairSession = hs!.split();
             hs = null;
-            const check = pairSession.verificationCode();
-            step = 'await-paired';
-            this.limitHandshake(CONFIRM_TIMEOUT_MS, () => fail('code'));
-            this.set({ pairing: { step: 'check', check } });
+            step = 'sign';
+            this.limitHandshake(HANDSHAKE_TIMEOUT_MS, () => fail('lost'));
+            void sendKeys(pairSession);
           } catch {
             fail('code');
           }
           return;
         }
 
-        if (step === 'await-paired' && pairSession) {
+        if (pairSession) {
           let msg: Record<string, unknown>;
           try {
             const pt = join(pairSession.decrypt(bytes));
@@ -656,6 +657,7 @@ export class PhoneConnection {
           }
 
           if (
+            step !== 'await-paired' ||
             msg.type !== 'paired' ||
             typeof msg.channelId !== 'string' ||
             typeof msg.phoneTicket !== 'string' ||
@@ -666,7 +668,6 @@ export class PhoneConnection {
           }
 
           step = 'done';
-          this.pairingActive = false;
           this.endHandshakeLimit();
           pairSession.destroy();
           pairSession = null;
@@ -675,7 +676,9 @@ export class PhoneConnection {
           const deviceName = typeof msg.deviceName === 'string' ? msg.deviceName : (typeof msg.name === 'string' ? msg.name : '');
 
           const pairing: SavedPairing = {
-            schemaVersion: 2,
+            schemaVersion: 3,
+            pairingId,
+            mode: modeOf(keys),
             protocolVersion: invitation.version,
             routeId: invitation.routeId,
             desktopPublicKey: invitation.desktopPublicKeyB64u,
@@ -687,37 +690,12 @@ export class PhoneConnection {
             ...(TICKET_RE.test(msg.phoneTicket) ? { channelTicket: msg.phoneTicket, channelTicketExpiresAt: msg.expiresAt } : {}),
             renewalToken: msg.renewalToken,
             pairedAt: this.deps.clock.now(),
-            pwaOrigin: this.deps.origin,
             relayOrigin,
             name: deviceName
           };
 
-          let storageState: PhoneView['storage'] = 'ok';
-          try {
-            await this.deps.storage.save(pairing);
-            this.stored = true;
-          } catch {
-            storageState = 'refused';
-          }
-          const replaced = this.saved !== null;
-          this.saved = { pairing };
-          this.drop();
-          this.set({
-            device: deviceId,
-            name: deviceName,
-            storage: storageState,
-            pairing: null,
-            link: 'connecting',
-            snapshot: null,
-            can: [],
-            closed: null,
-            lastContact: null,
-            alerts: null,
-            opened: null,
-            lang: invitation.lang
-          });
-          if (replaced) for (const cb of [...this.replacements]) cb();
-          await this.connect();
+          // Not in the queue: a write can stall.
+          void this.replaceWith(pairing, invitation.lang);
         }
       });
 
@@ -741,6 +719,55 @@ export class PhoneConnection {
     }
   }
 
+  /**
+   * The new pairing is saved first, then the old record goes (`PhoneStorage.save`), and its keys last. So wherever the
+   * app is killed, one pairing is whole. One that can't be saved is over, and the old one goes on.
+   */
+  private async replaceWith(pairing: SavedPairing, lang: string): Promise<void> {
+    const mine = this.generation;
+    // While it's being saved nobody knows which keys are needed, so giving up now removes none.
+    this.unusedKeys = null;
+    try {
+      await this.deps.storage.save(pairing);
+    } catch {
+      this.removeKeys(pairing.pairingId);
+      if (mine !== this.generation) return;
+      this.pairingActive = false;
+      this.drop();
+      this.set({ pairing: { step: 'failed', why: 'storage' } });
+      if (this.saved) void this.connect();
+      return;
+    }
+    const old = this.stored;
+    const replaced = this.saved !== null;
+    this.stored = pairing.pairingId;
+    this.saved = { pairing };
+    if (old !== null && old !== pairing.pairingId) this.removeKeys(old);
+    // Cancelled too late, it's paired all the same. Only an attempt begun since then goes on.
+    const another = mine !== this.generation && this.pairingActive;
+    if (!another) {
+      this.pairingActive = false;
+      this.drop();
+    }
+    this.set({
+      device: pairing.deviceId,
+      name: pairing.name,
+      mode: pairing.mode,
+      storage: 'ok',
+      ...(another ? {} : { pairing: null }),
+      link: 'connecting',
+      snapshot: null,
+      can: [],
+      closed: null,
+      lastContact: null,
+      alerts: null,
+      opened: null,
+      lang
+    });
+    if (replaced) for (const cb of [...this.replacements]) cb();
+    if (!another) await this.connect();
+  }
+
   private async obtainPhoneTicket(pairing: SavedPairing, relayOrigin: string): Promise<TicketAnswer> {
     if (
       pairing.channelTicket &&
@@ -752,12 +779,8 @@ export class PhoneConnection {
       const ticket = pairing.channelTicket;
       // One-shot: later connections fetch a fresh one.
       this.spentTickets.add(ticket);
-      try { await this.deps.storage.spendTicket(pairing.deviceId); } catch { /* remembered above */ }
+      try { await this.deps.storage.spendTicket(pairing.pairingId); } catch { /* remembered above */ }
       return { ok: true, ticket };
-    }
-
-    if (!pairing.renewalToken) {
-      return { ok: false, outcome: 'refused' };
     }
 
     const request = new AbortController();
@@ -837,6 +860,7 @@ export class PhoneConnection {
     try {
       saved = await this.deps.storage.load();
     } catch {
+      // As while the phone is locked. What was read before is still right.
       saved = this.saved;
     }
     if (mine !== this.generation) return;
@@ -861,7 +885,7 @@ export class PhoneConnection {
       return;
     }
 
-    const relayOrigin = pairing.relayOrigin || this.deps.relayOrigin;
+    const { relayOrigin } = pairing;
     const ticketRes = await this.obtainPhoneTicket(pairing, relayOrigin);
     if (mine !== this.generation) return;
     if (!ticketRes.ok) {
@@ -873,7 +897,7 @@ export class PhoneConnection {
       return;
     }
 
-    const versions = ownVersions(pairing.protocolVersion ?? UNSTATED_VERSION);
+    const versions = ownVersions(pairing.protocolVersion);
     let hs: NoiseHandshake | null = createSessionHandshake({
       role: 'phone',
       opening: writeOpening(versions),
@@ -1066,6 +1090,13 @@ export class PhoneConnection {
     this.retryLater(PHONE_LIMITS.relayBackoffMaxMs);
   }
 
+  /** Nothing is wrong but that nobody has unlocked the phone. Whoever does sees the app come to the front, and that connects at once. */
+  private locked(): void {
+    this.drop();
+    this.set({ link: 'connecting', can: [] });
+    this.retryLater(PHONE_LIMITS.relayBackoffMaxMs);
+  }
+
   /** A lost connection like any other, but for the text, and for the pace: an update takes a while. */
   private noCommonVersion(update: Update): void {
     this.set({ update });
@@ -1109,6 +1140,28 @@ export class PhoneConnection {
 
   // ── Inner Office Protocol (`X5`) ───────────────────────────────────────────
 
+  /**
+   * Shows the desktop that this is the phone it paired with, and no copy of what that phone saved.
+   * Not awaited by the inbox: signing can take seconds, and the connection can end meanwhile.
+   */
+  private async signIn(hello: Extract<FromOffice, { t: 'hello' }>, version: number): Promise<void> {
+    const mine = this.generation;
+    const { pairingId, deviceId } = this.saved!.pairing;
+    const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: deviceId });
+    let sig: Uint8Array;
+    try {
+      sig = await this.deps.keys.signIdentity(pairingId, statement('identity', this.session!.handshakeHash, text));
+    } catch (error) {
+      if (mine !== this.generation) return;
+      // The chip may be willing later, so the pairing stays. A locked phone isn't even a refusal.
+      if (isLocked(error)) this.locked();
+      else this.refused();
+      return;
+    }
+    if (mine !== this.generation) return;
+    this.say({ t: 'auth', v: version, minV: MIN_PHONE_PROTOCOL, device: deviceId, sig: encodeBase64Url(sig) });
+  }
+
   private async receive(m: FromOffice): Promise<boolean> {
     switch (m.t) {
       case 'hello': {
@@ -1119,16 +1172,7 @@ export class PhoneConnection {
         }
         this.negotiatedVersion = negotiated;
         this.set({ lang: m.lang });
-        const pairing = this.saved!.pairing;
-        const text = signedText({ office: m.office, run: m.run, nonce: m.nonce, device: pairing.deviceId, origin: this.deps.origin });
-        const proof = computeHandshakeProof(this.session!.handshakeHash, text);
-        this.say({
-          t: 'auth',
-          v: negotiated,
-          minV: MIN_PHONE_PROTOCOL,
-          device: pairing.deviceId,
-          sig: encodeBase64Url(proof)
-        });
+        void this.signIn(m, negotiated);
         return false;
       }
       case 'welcome': {
@@ -1219,7 +1263,7 @@ export class PhoneConnection {
     const { snapshot, can, lang, lastContact } = this.state;
     if (!this.saved || !snapshot || this.state.link !== 'connected') return;
     this.unkept = {
-      deviceId: this.saved.pairing.deviceId,
+      pairingId: this.saved.pairing.pairingId,
       view: {
         snapshot: withoutActions(snapshot),
         can,
@@ -1234,15 +1278,15 @@ export class PhoneConnection {
   private async writeViews(): Promise<void> {
     this.keeping = true;
     while (this.unkept) {
-      const { deviceId, view } = this.unkept;
+      const { pairingId, view } = this.unkept;
       this.unkept = null;
       let storage: PhoneView['storage'] = 'ok';
       try {
-        await this.deps.storage.keep(deviceId, view);
+        await this.deps.storage.keep(pairingId, view);
       } catch {
         storage = 'refused';
       }
-      if (this.saved?.pairing.deviceId !== deviceId) continue;
+      if (this.saved?.pairing.pairingId !== pairingId) continue;
       if (storage === 'refused' || this.state.storage === 'refused') this.set({ storage });
     }
     this.keeping = false;
@@ -1255,13 +1299,16 @@ export class PhoneConnection {
 
   /** Only for the desktop's own `bye`, which came encrypted. */
   private async removed(): Promise<void> {
-    const deviceId = this.saved?.pairing.deviceId;
+    const pairingId = this.saved?.pairing.pairingId;
     this.drop();
     this.unkept = null;
-    if (deviceId === undefined) return;
+    if (pairingId === undefined) return;
     let mine = true;
     try {
-      mine = await this.deps.storage.forget(deviceId);
+      mine = await this.deps.storage.forget(pairingId);
+      // Only once the record is gone: without them the phone couldn't sign in, and hear again that it was removed.
+      this.removeKeys(pairingId);
+      if (this.stored === pairingId) this.stored = null;
     } catch {
       this.notDeleted();
     }
@@ -1273,8 +1320,8 @@ export class PhoneConnection {
   }
 
   private notDeleted(): boolean {
-    if (this.stored) this.set({ storage: 'kept' });
-    return this.stored;
+    if (this.stored !== null) this.set({ storage: 'kept' });
+    return this.stored !== null;
   }
 
   // ── Visibility, Network, Commands & Alerts ─────────────────────────────────
@@ -1287,6 +1334,10 @@ export class PhoneConnection {
     const transitioned = visible !== this.visible;
     const returned = visible && !this.visible;
     this.visible = visible;
+    if (this.state.storage === 'unreadable') {
+      if (visible) void this.readAgain();
+      return;
+    }
     if (this.pairingActive || !this.saved) return;
     if (this.state.link === 'removed') return;
     if (this.state.link === 'connected') {
@@ -1339,7 +1390,7 @@ export class PhoneConnection {
   async keepOpen(open: SentCommand[]): Promise<void> {
     if (!this.saved) return;
     this.saved = { ...this.saved, open };
-    await this.deps.storage.keepOpen(this.saved.pairing.deviceId, open);
+    await this.deps.storage.keepOpen(this.saved.pairing.pairingId, open);
   }
 
   /** Returns the number it's sent with. `alerts.n` in the view is that number once the computer has taken it. */
@@ -1365,6 +1416,8 @@ export class PhoneConnection {
   }
 
   async forget(): Promise<void> {
+    // Nobody was shown what this would delete.
+    if (this.state.storage === 'unreadable') return;
     this.stagedInvitation = null;
     this.pairingActive = false;
     this.drop();
@@ -1377,12 +1430,17 @@ export class PhoneConnection {
         return;
       }
     }
-    this.stored = false;
+    // By now it can be one that was still being saved when this was asked.
+    if (this.stored !== null) this.removeKeys(this.stored);
+    this.stored = null;
     this.set({ storage: 'ok' });
     this.unpaired('idle');
   }
 
   stop(): void {
+    this.stopped = true;
+    this.deps.clock.clearTimeout(this.readTimer);
+    this.readTimer = null;
     this.drop();
   }
 }

@@ -10,6 +10,7 @@ import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import QRCode from 'qrcode';
 import type { SecretCipher } from '../../core/secrets';
+import { modeOf } from '../../shared/phone/phoneKeys';
 import type { Permission, PhoneKind } from '../../shared/phone/protocol';
 import type { ConfirmChoice, PhoneAnswer, PhoneError, PhoneGlance, PhoneState, RecordRow, RelayStatus } from '../../shared/phoneDesk';
 import { hasProblem } from '../../shared/phoneDesk';
@@ -19,6 +20,7 @@ import { createDeviceStore, type DeviceStore, type OwedReset } from './devices';
 import { readOfficeFile, removeOfficeFile, writeOfficeFile, type OfficeFile } from './officeFile';
 import { createRelayClient, postReset, type RelayClient, type RelayClientDeps, type RelayClientError } from './relayClient';
 import { REMOTE_APPROVALS } from './remoteApprovals';
+import { REMOTE_INSTRUCTIONS } from './remoteInstructions';
 import { createSessions, type Sessions } from './sessions';
 import { createOfficeView, type OfficeView, type OfficeViewDeps } from './view';
 
@@ -64,11 +66,12 @@ export interface PhoneHost {
   floor: boolean;
   /** May phones answer permission requests? Only tests say; the app goes by its build (./remoteApprovals). */
   remoteApprovals?: boolean;
+  /** May phones give instructions? As above (./remoteInstructions). */
+  remoteInstructions?: boolean;
   /** Active office ID for execution-time rechecks (`R8`). Defaults to `office.json`'s `officeId`. */
   officeId?: () => string;
   /** ./origins.ts. There is no fallback here, and the environment isn't read. */
   relayOrigin: string;
-  pwaOrigin: string;
   builtIn?: true;
   fetch?: typeof fetch;
   connectSocket?: RelayClientDeps['connectSocket'];
@@ -154,6 +157,7 @@ export function createPhone(host: PhoneHost): Phone {
   const now = host.now ?? Date.now;
   const log = host.log ?? ((line: string) => console.log(line));
   const remoteApprovals = host.remoteApprovals ?? REMOTE_APPROVALS;
+  const remoteInstructions = host.remoteInstructions ?? REMOTE_INSTRUCTIONS;
   const runId = randomBytes(16).toString('base64url');
   let store: DeviceStore | null = null;
   let sessions: Sessions | null = null;
@@ -276,8 +280,8 @@ export function createPhone(host: PhoneHost): Phone {
   function devices(): DeviceStore {
     if (store) return store;
     store = createDeviceStore({
-      dir: host.dir, cipher, backend: host.backend, remoteApprovals, now, log,
-      ...(host.builtIn ? { only: { relayOrigin: host.relayOrigin, pwaOrigin: host.pwaOrigin } } : {})
+      dir: host.dir, cipher, backend: host.backend, remoteInstructions, remoteApprovals, now, log,
+      ...(host.builtIn ? { only: { relayOrigin: host.relayOrigin } } : {})
     });
     store.onChange((e) => {
       // Paired: clear QR panel for the owning window.
@@ -368,11 +372,13 @@ export function createPhone(host: PhoneHost): Phone {
       relayStatus,
       ...(problem ? { error: problem } : {}),
       ...(host.tellsAway?.() === false ? { approvalsAtDesk: true as const } : {}),
+      ...(remoteInstructions ? { remoteInstructions: true as const } : {}),
       ...(remoteApprovals ? { remoteApprovals: true as const } : {}),
+      ...(relay?.oldPhoneTried() ? { oldApp: true as const } : {}),
       ...(untold ? { reset: 'untold' as const } : lastReset === 'done' ? { reset: 'done' as const } : {}),
       always: file.always === true,
       phones: list.map((d) => ({
-        id: d.id, name: d.name, kind: d.kind, can: d.can, pairedAt: d.pairedAt,
+        id: d.id, name: d.name, kind: d.kind, mode: modeOf(d.keys), can: d.can, pairedAt: d.pairedAt,
         ...(d.lastSeen !== undefined ? { lastSeen: d.lastSeen } : {}),
         connected: connected.has(d.id),
         alerts: { kinds: d.alerts.kinds, stopped: d.alerts.stopped }
@@ -443,7 +449,8 @@ export function createPhone(host: PhoneHost): Phone {
       jobs: host.view.jobs,
       approvals: () => host.view.approvals?.list() ?? [],
       front: (device) => sessions?.list().some((s) => s.device === device && s.front()) ?? false,
-      origin: () => devices().keys().relay?.pwaOrigin ?? host.pwaOrigin
+      // Only for Web Push. No phone can pair from there any more, and phase 3 replaces the sending.
+      origin: () => 'https://phone.officespecies.com'
     });
     return outbox;
   }
@@ -452,7 +459,7 @@ export function createPhone(host: PhoneHost): Phone {
 
   function commands(): CommandGate {
     gate ??= createCommandGate({
-      file: join(host.dir, 'commands.jsonl'), now, log, at: host.at, remoteApprovals,
+      file: join(host.dir, 'commands.jsonl'), now, log, at: host.at, remoteInstructions, remoteApprovals,
       officeId: activeOfficeId,
       phone: (id) => devices().get(id),
       send: (device, m) => sessions?.list().find((s) => s.device === device)?.send(m),
@@ -477,7 +484,6 @@ export function createPhone(host: PhoneHost): Phone {
       store: phones,
       office: activeOfficeId,
       run: runId,
-      origin: () => phones.keys().relay?.pwaOrigin ?? host.pwaOrigin,
       lang: host.lang,
       snapshotFor: (s, can) => view!.snapshotFor(s.device, can),
       now,
@@ -638,7 +644,7 @@ export function createPhone(host: PhoneHost): Phone {
     }
   }
 
-  const register = (): ReturnType<RelayClient['register']> => ensureRelay().relay.register({ relayOrigin: host.relayOrigin, pwaOrigin: host.pwaOrigin });
+  const register = (): ReturnType<RelayClient['register']> => ensureRelay().relay.register({ relayOrigin: host.relayOrigin });
 
   /** `pressed`: `turnedOff` when the person asked for it. */
   async function enable(pressed: number): Promise<PhoneError | undefined> {
@@ -879,7 +885,8 @@ export function createPhone(host: PhoneHost): Phone {
         return;
       }
       await open();
-      if (!error && devices().pendingResets().length > 0) void tellAgain();
+      // `not-registered` is also what an older version's registration, dropped just now, leaves.
+      if ((!error || error === 'not-registered') && devices().pendingResets().length > 0) void tellAgain();
     } catch {
       log('[phone] phone access could not be started');
       error = 'failed';
@@ -1076,7 +1083,8 @@ export function createPhone(host: PhoneHost): Phone {
     const id = field(arg, 'id');
     const can = field(arg, 'can');
     if (!isString(id) || !Array.isArray(can) || !can.every((p): p is Permission => p === 'command' || p === 'approve')) return 'failed';
-    if (!remoteApprovals && can.includes('approve')) return 'failed';
+    const most = devices().grantable(id);
+    if (most && !can.every((p) => most.includes(p))) return 'failed';
     return saved(devices().permit(id, can));
   });
   action('phone:always', (arg) => {

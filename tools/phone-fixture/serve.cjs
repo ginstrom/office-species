@@ -17,7 +17,6 @@ const loadTs = require('../../test/load-ts.cjs');
 const ROOT = path.resolve(__dirname, '../..');
 const STANDIN = path.join(ROOT, 'relay/local/standin.mjs');
 const HOST = '127.0.0.1';
-/** Where the app looks for its relay when its own page is on loopback (`deriveRelayOrigin`). */
 const RELAY_PORT = 8787;
 const APP_PORT = 8788;
 const CONTROL_PORT = 47900;
@@ -255,10 +254,10 @@ async function main() {
 
     /** A run of the app: it has a run ID of its own, and reads the phones and the registration again. */
     function newRun() {
-      const phones = createDeviceStore({ dir: phoneDir, cipher: () => createKeyCipher(key), log, remoteApprovals: true });
+      const phones = createDeviceStore({ dir: phoneDir, cipher: () => createKeyCipher(key), log, remoteInstructions: true, remoteApprovals: true });
       const madeRun = crypto.randomBytes(16).toString('base64url');
       const made = createSessions({
-        store: phones, office: () => officeId, run: madeRun, origin: () => appOrigin, lang: () => o.lang, log,
+        store: phones, office: () => officeId, run: madeRun, lang: () => o.lang, log,
         snapshotFor: (s, can) => office.view.snapshotFor(s.device, can)
       });
       const madeClient = createRelayClient({ store: phones, sessions: made, log });
@@ -279,7 +278,7 @@ async function main() {
       // A new run of the gate on the same file, as after the app starts again.
       gate?.close();
       const taken = createCommandGate({
-        file: path.join(phoneDir, 'commands.jsonl'), log, remoteApprovals: true, officeId: () => officeId,
+        file: path.join(phoneDir, 'commands.jsonl'), log, remoteInstructions: true, remoteApprovals: true, officeId: () => officeId,
         office: { ...office.act(), canStop: (engine) => office.view.features()[engine]?.stop.state === 'available' },
         phone: (id) => phones.get(id),
         send: (device, m) => made.list().find((s) => s.device === device)?.send(m),
@@ -331,7 +330,7 @@ async function main() {
 
     async function start() {
       if (!store.keys().relay) {
-        const registered = await client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: appOrigin });
+        const registered = await client.register({ relayOrigin: relay.relayOrigin });
         if (!registered.ok) throw new Refused(`could not register with the relay (${registered.error})`);
       }
       await client.start();
