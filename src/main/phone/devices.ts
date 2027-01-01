@@ -28,11 +28,12 @@ import type { SecretCipher } from '../../core/secrets';
 import type { SecretUse } from '../../core/sealedSecrets';
 import { PHONE_LIMITS } from '../../shared/phone/limits';
 import type { AlertKind, Permission, PhoneKind } from '../../shared/phone/protocol';
-import { readKeySet, type PhoneKeySet } from '../../shared/phone/phoneKeys';
+import { modeOf, readKeySet, type PhoneKeySet } from '../../shared/phone/phoneKeys';
 import { decodeBase64UrlExact, writeInvitation } from '../../shared/phone/relayProtocol';
 import { relayTag } from './origins';
 import { createSealedStore } from '../sealedStore';
 import { REMOTE_APPROVALS } from './remoteApprovals';
+import { REMOTE_INSTRUCTIONS } from './remoteInstructions';
 
 export interface PhoneDevice {
   id: string; name: string; kind: PhoneKind; publicKey: string; can: Permission[]; pairedAt: number; lastSeen?: number;
@@ -80,6 +81,9 @@ export interface DeviceStore {
   waiting(): { request: string; check: string; kind: PhoneKind } | null;
   confirm(request: string, name: string, options?: { replaceId?: string }): PhoneDevice | null;
   decline(request: string): void;
+  /** The most the person can give this phone: what the build allows, and its keys are good for. Undefined for no phone. */
+  grantable(id: string): Permission[] | undefined;
+  /** False for more than `grantable`. */
   permit(id: string, can: Permission[]): boolean;
   rename(id: string, name: string): boolean;
   setAlerts(id: string, a: PhoneDevice['alerts']): void;
@@ -119,7 +123,9 @@ export interface DeviceStoreDeps {
   cipher: () => SecretCipher;
   /** `safeStorage.getSelectedStorageBackend()` on Linux; nothing elsewhere. */
   backend?: () => string | undefined;
-  /** False: 'approve' can't be given, and one on file isn't shown to anything that asks. */
+  /** False: nothing can be given, and no grant on file is shown to anything that asks. */
+  remoteInstructions?: boolean;
+  /** The same for 'approve' alone. */
   remoteApprovals?: boolean;
   /** Nothing on file about another relay is taken: not its registration, its phones or a reset it is owed. */
   only?: { relayOrigin: string };
@@ -199,6 +205,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((line: string) => console.log(line));
   const remoteApprovals = deps.remoteApprovals ?? REMOTE_APPROVALS;
+  const remoteInstructions = deps.remoteInstructions ?? REMOTE_INSTRUCTIONS;
   const file = join(deps.dir, 'secrets.json');
   const keyFile = join(deps.dir, 'secret-store.key');
   const cipher = (): SecretCipher => (deps.backend?.() === undefined ? deps.cipher() : ownSealOnly(deps.cipher()));
@@ -408,10 +415,15 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
     ready();
     return devices.find((d) => d.id === id);
   };
-  /** A copy of the phone, with the permissions that count in this build. */
+  const most = ({ keys: pinned }: PhoneDevice): Permission[] => {
+    const mode = modeOf(pinned);
+    if (!remoteInstructions || mode === 'view-only') return [];
+    return remoteApprovals && mode === 'full' ? ['command', 'approve'] : ['command'];
+  };
+  /** A copy of the phone, with the permissions that count in this build and for its keys. */
   const shown = (device: PhoneDevice): PhoneDevice => {
-    const copy = structuredClone(device);
-    return remoteApprovals ? copy : { ...copy, can: copy.can.filter((p) => p !== 'approve') };
+    const may = most(device);
+    return { ...structuredClone(device), can: device.can.filter((p) => may.includes(p)) };
   };
   const replaced = (next: PhoneDevice): PhoneDevice[] => devices.map((d) => (d.id === next.id ? next : d));
 
@@ -522,10 +534,16 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       }
     },
 
+    grantable(id) {
+      const device = find(id);
+      return device && most(device);
+    },
+
     permit(id, can) {
       const device = find(id);
-      if (!device || !can.every((p) => p === 'command' || p === 'approve')) return false;
-      if (!remoteApprovals && can.includes('approve')) return false;
+      if (!device) return false;
+      const may = most(device);
+      if (!can.every((p) => may.includes(p))) return false;
       // Approving needs commanding. Taking 'command' away takes both; asking for 'approve' alone gives nothing.
       if (!can.includes('command') && can.includes('approve') && !device.can.includes('command')) return false;
       const want: Permission[] = !can.includes('command') ? [] : can.includes('approve') ? ['command', 'approve'] : ['command'];

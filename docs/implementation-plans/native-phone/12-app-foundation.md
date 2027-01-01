@@ -104,6 +104,7 @@ All seven items are built, and the release builds and device runs are done. CI o
 | The three files with those failures, alone | #3122 | 85 passed |
 | `expo export` for both systems (JavaScript only) | #3125 | both bundle |
 | CI workflow on Linux | none | open: the branch isn't pushed |
+| Root `test:focused`, on 951f9df with native-10 merged | #3571 | 3401 passed, 7 skipped. #3548, before that merge, had 13 failures: fake storages in native-10's tests still used `deviceId` |
 
 **Item 3, storage** (head 360c460)
 

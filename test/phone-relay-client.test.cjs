@@ -83,7 +83,8 @@ function makeStore(t, env) {
     dir,
     cipher: () => cipher,
     now: () => env.clock.now(),
-    log: (line) => env.lines.push(line)
+    log: (line) => env.lines.push(line),
+    remoteInstructions: true
   });
 }
 
@@ -102,24 +103,24 @@ function memoryStorage() {
       };
     },
     async save(next) { pairing = structuredClone(next); view = null; open = null; },
-    async keep(deviceId, nextView) {
-      if (pairing?.deviceId === deviceId) {
+    async keep(pairingId, nextView) {
+      if (pairing?.pairingId === pairingId) {
         view = structuredClone({
           ...nextView,
           snapshot: { ...nextView.snapshot, approvals: nextView.snapshot.approvals.map(({ action: _, ...rest }) => rest) }
         });
       }
     },
-    async spendTicket(deviceId) {
-      if (pairing?.deviceId !== deviceId) return;
+    async spendTicket(pairingId) {
+      if (pairing?.pairingId !== pairingId) return;
       delete pairing.channelTicket;
       delete pairing.channelTicketExpiresAt;
     },
-    async keepOpen(deviceId, nextOpen) {
-      if (pairing?.deviceId === deviceId) open = structuredClone(nextOpen);
+    async keepOpen(pairingId, nextOpen) {
+      if (pairing?.pairingId === pairingId) open = structuredClone(nextOpen);
     },
-    async forget(deviceId) {
-      if (deviceId !== undefined && pairing && pairing.deviceId !== deviceId) return false;
+    async forget(pairingId) {
+      if (pairingId !== undefined && pairing && pairing.pairingId !== pairingId) return false;
       pairing = null; view = null; open = null;
       return true;
     },
@@ -1890,6 +1891,7 @@ test('Stage 4 Exit: malicious relay replaying an encrypted instruction frame is 
   t.after(() => fs.rmSync(gateDir, { recursive: true, force: true }));
   const gate = createCommandGate({
     file: path.join(gateDir, 'commands.jsonl'),
+    remoteInstructions: true,
     now: () => env.clock.now(),
     officeId: () => 'office-secret-1',
     phone: (id) => env.store.get(id),

@@ -28,7 +28,7 @@ function office(t, over = {}) {
   if (!over.root) t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const env = { root, dir: path.join(root, 'phone'), time: 1_000_000, lines: [], cipher: over.cipher ?? hostCipher() };
   env.open = (more = {}) => createDeviceStore({
-    dir: env.dir, cipher: () => env.cipher, now: () => env.time, log: (line) => env.lines.push(line), remoteApprovals: true, ...more
+    dir: env.dir, cipher: () => env.cipher, now: () => env.time, log: (line) => env.lines.push(line), remoteInstructions: true, remoteApprovals: true, ...more
   });
   env.store = env.open(over.deps);
   env.file = path.join(env.dir, 'secrets.json');
@@ -117,6 +117,48 @@ test('relay-10: a build without remote approvals neither gives the approve grant
   assert.equal(off.permit(id, ['command']), true);
   assert.deepEqual(env.open().get(id).can, ['command'], 'what was taken away is off the file too');
 });
+
+test('native-10: a build without remote instructions gives no grant and honours none on file', (t) => {
+  assert.equal(loadTs('src/main/phone/remoteInstructions.ts').REMOTE_INSTRUCTIONS, false, 'on only from phase 4');
+  const env = office(t);
+  const { id } = pair(env.store);
+  assert.equal(env.store.permit(id, ['command', 'approve']), true);
+  // Approving needs commanding, so a build with approvals alone has neither.
+  for (const remoteApprovals of [undefined, true]) {
+    const off = env.open({ remoteInstructions: undefined, remoteApprovals });
+    assert.deepEqual([off.get(id).can, off.list()[0].can, off.grantable(id)], [[], [], []]);
+    for (const can of [['command'], ['command', 'approve'], ['approve']]) assert.equal(off.permit(id, can), false);
+  }
+  assert.deepEqual(env.open().get(id).can, ['command', 'approve'], 'a refusal changes nothing on file');
+  assert.equal(env.open({ remoteInstructions: undefined }).permit(id, []), true);
+  assert.deepEqual(env.open().get(id).can, [], 'it can still be taken away');
+});
+
+for (const [mode, hardware, most] of [
+  ['full', {}, ['command', 'approve']],
+  ['limited, without an authorization key', { authorize: null }, ['command']],
+  ['limited, with one in software', { authorize: 'software' }, ['command']],
+  ['view-only', { level: 'software', authorize: 'secure-enclave' }, []]
+]) {
+  test(`native-10: a phone that is ${mode} can be given ${most.join(' and ') || 'nothing'}`, (t) => {
+    const env = office(t);
+    const device = pair(env.store, 'Phone', { keys: keySet(hardware) });
+    const { id } = device;
+    assert.deepEqual(env.store.grantable(id), most);
+    for (const can of [['command'], ['command', 'approve']]) {
+      const may = can.every((p) => most.includes(p));
+      const before = env.store.get(id).can;
+      assert.equal(env.store.permit(id, can), may, can.join());
+      assert.deepEqual(env.store.get(id).can, may ? can : before);
+    }
+    assert.equal(env.store.permit(id, []), true);
+
+    // A file that says more than the phone's keys are good for.
+    sealFile(env, [{ ...device, can: ['command', 'approve'] }], env.store.keys());
+    const again = env.open();
+    assert.deepEqual([again.get(id).can, again.list()[0].can], [most, most]);
+  });
+}
 
 test('phones and keys survive a restart, and a removed phone is not in the file', (t) => {
   const env = office(t);
