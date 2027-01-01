@@ -1,13 +1,25 @@
 'use strict';
-// The app never has expo-updates, asks for exact versions only, and takes packages from the npm registry
-// only (C-LIBRARIES).
+// The app never has expo-updates, a development client, analytics or crash reporting. It asks for exact
+// versions only, and takes packages from the npm registry only (C-LIBRARIES).
 //
 //   node tools/check-mobile-package.cjs [mobile]
 const fs = require('node:fs');
 const path = require('node:path');
 
 const SECTIONS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'overrides'];
-const BANNED = ['expo-updates'];
+/** Code that arrives after the store's review, a development client, and analytics and crash reporting (C-LIBRARIES). */
+const BANNED = [
+  /^expo-updates$/,
+  // Expo links a development dependency into release builds too, so not even as one.
+  /^expo-dev-(client|launcher|menu)$/,
+  /^(@sentry\/.+|sentry-expo|expo-insights|expo-observe)$/,
+  /^@react-native-firebase\/(analytics|crashlytics|perf)$/,
+  /^(firebase|@firebase\/(analytics|crashlytics|performance)|expo-firebase-analytics|react-native-google-analytics-bridge)$/,
+  /^(@bugsnag\/|bugsnag-|@datadog\/|@segment\/|@amplitude\/|@newrelic\/|@instabug\/|@rollbar\/|appcenter|@embrace-io\/|@fullstory\/|@logrocket\/).*/,
+  /^(amplitude-js|mixpanel|mixpanel-.+|posthog-.+|newrelic-.+|instabug-.+|rollbar|rollbar-.+|countly-.+|@countly\/.+)$/,
+  /^(react-native-appsflyer|react-native-adjust|react-native-branch|@microsoft\/react-native-clarity|react-native-smartlook.*)$/
+];
+const banned = (name) => BANNED.some((pattern) => pattern.test(name ?? ''));
 const EXACT = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
 
 /** The app's own packages, in mobile/modules, by name. */
@@ -32,7 +44,7 @@ function problems(pkg, lock) {
   const walk = (section, specs) => {
     for (const [name, spec] of Object.entries(specs ?? {})) {
       if (typeof spec === 'object') walk(section, spec);
-      else if (BANNED.includes(name)) {
+      else if (banned(name)) {
         asked.add(name);
         found.push(`package.json ${section}: ${name} may never be in the app`);
       } else if (!EXACT.test(spec) && !isLocal(name, spec.replace(/^file:(\.\/)?/, ''))) {
@@ -45,9 +57,9 @@ function problems(pkg, lock) {
     if (!key) continue;
     // Its folder, its own name when that is another one (an alias), and the name in its address.
     const names = [key.split('node_modules/').pop(), entry.name, REGISTRY.exec(entry.resolved ?? '')?.[1]];
-    const banned = names.find((name) => BANNED.includes(name));
+    const refused = names.find(banned);
     // Asked for directly, it is in both files: once is enough.
-    if (banned && !asked.has(banned)) found.push(`package-lock.json ${key}: ${banned} may never be in the app`);
+    if (refused && !asked.has(refused)) found.push(`package-lock.json ${key}: ${refused} may never be in the app`);
     const why = foreign(key, entry);
     if (why) found.push(`package-lock.json ${key}: ${why}`);
   }

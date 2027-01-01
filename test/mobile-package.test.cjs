@@ -79,6 +79,32 @@ test("the app's own modules in mobile/modules are allowed, by name", () => {
   assert.strictEqual(problems(asks('other'), local('other')).length, 3);
 });
 
+test('analytics and crash reporting are refused, asked for or brought in', () => {
+  for (const name of [
+    '@sentry/react-native', '@sentry/core', 'sentry-expo', 'expo-insights', 'expo-observe', '@react-native-firebase/analytics',
+    '@react-native-firebase/crashlytics', '@react-native-firebase/perf', 'firebase', '@firebase/analytics', '@bugsnag/react-native',
+    '@datadog/mobile-react-native', '@segment/analytics-react-native', '@amplitude/analytics-react-native', 'mixpanel-react-native',
+    'posthog-react-native', 'newrelic-react-native-agent', 'instabug-reactnative', 'rollbar-react-native', 'appcenter-crashes',
+    'react-native-appsflyer', 'react-native-adjust', '@microsoft/react-native-clarity', '@embrace-io/react-native'
+  ]) {
+    assert.strictEqual(problems({ dependencies: { [name]: '1.0.0' } }, lock()).length, 1, name);
+    assert.strictEqual(problems(fine, lock({ [`node_modules/${name}`]: registry(name) })).length, 1, name);
+  }
+  // Names that only look alike.
+  for (const name of ['@react-native-firebase/app', 'expo-insights-of-my-own', 'source-map']) {
+    assert.deepStrictEqual(problems(fine, lock({ [`node_modules/${name}`]: registry(name) })), [], name);
+  }
+});
+
+test('expo-dev-client is refused: Expo links a development dependency into release builds too', () => {
+  for (const name of ['expo-dev-client', 'expo-dev-launcher', 'expo-dev-menu']) {
+    for (const section of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+      assert.strictEqual(problems({ [section]: { [name]: '1.0.0' } }, lock()).length, 1, `${section} ${name}`);
+    }
+    assert.strictEqual(problems(fine, lock({ [`node_modules/${name}`]: registry(name) })).length, 1, name);
+  }
+});
+
 test('the app as it is passes', () => {
   const checked = run(path.join(ROOT, 'mobile'));
   assert.strictEqual(checked.status, 0, checked.stderr);
