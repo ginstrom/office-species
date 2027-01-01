@@ -120,7 +120,6 @@ test('end-to-end feasibility: register, IKpsk1 pair, KK session, ping/pong, encr
     persist: false,
     logLevel: 'error',
     vars: {
-      ALLOWED_PWA_ORIGIN: PWA_ORIGIN,
       PAIRING_KILL_SWITCH: 'false',
       TICKET_SIGNING_KEY: TEST_SIGNING_KEY
     },

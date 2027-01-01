@@ -10,6 +10,10 @@ const { EventEmitter } = require('node:events');
 const { randomBytes } = require('node:crypto');
 const { setImmediate: turn, setTimeout: wait } = require('node:timers/promises');
 const loadTs = require('./load-ts.cjs');
+const { pairingKeys, signIn: signedIn, softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const { statement, keysText } = loadTs('src/shared/phone/phoneKeys.ts');
+const HARDWARE = softwareKeys();
 const { pairPhone, scan } = require('./phone-pairing.cjs');
 
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
@@ -21,7 +25,7 @@ const {
   OPENING_BYTES, createJoiner, ownVersions, readOpening, repeatVersions, splitMessage, versionsRepeated, writeOpening
 } = loadTs('src/shared/phone/channel.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
-const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL, signedText } = loadTs('src/shared/phone/protocol.ts');
+const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL } = loadTs('src/shared/phone/protocol.ts');
 const noise = loadTs('src/shared/phone/noise.ts');
 const relayProto = loadTs('src/shared/phone/relayProtocol.ts');
 
@@ -124,12 +128,17 @@ function memoryStorage(pairing = null) {
   let view = null;
   return {
     pairing: () => pairing,
+    view: () => view,
     async load() { return pairing && structuredClone({ pairing, ...(view ? { view } : {}) }); },
     async save(next) { pairing = structuredClone(next); view = null; },
-    async keep(_, next) { view = structuredClone(next); },
-    async spendTicket() { delete pairing.channelTicket; },
+    async keep(pairingId, next) { if (pairing?.pairingId === pairingId) view = structuredClone(next); },
+    async spendTicket(pairingId) { if (pairing?.pairingId === pairingId) { delete pairing.channelTicket; delete pairing.channelTicketExpiresAt; } },
     async keepOpen() {},
-    async forget() { pairing = null; view = null; return true; },
+    async forget(pairingId) {
+      if (pairingId !== undefined && pairing && pairing.pairingId !== pairingId) return false;
+      pairing = null; view = null;
+      return true;
+    },
     async loadPrefs() { return {}; },
     async savePrefs() {}
   };
@@ -165,7 +174,7 @@ function desktopEnd(t, { clock, fetch: fetchFn, connectSocket, snapshotFor }) {
 async function desktop(t) {
   await noise.readyNoise();
   const clock = fakeClock();
-  const d = { clock, sent: [], heard: [], snapshot: snapshot(), failAt: 0 };
+  const d = { clock, sent: [], heard: [], asked: [], snapshot: snapshot(), failAt: 0 };
   const ws = Object.assign(new EventEmitter(), {
     readyState: 1,
     bufferedAmount: 0,
@@ -176,12 +185,18 @@ async function desktop(t) {
     close() {},
     terminate() {}
   });
+  d.ws = ws;
   Object.assign(d, desktopEnd(t, {
     clock,
-    fetch: async (url) => (url.endsWith('/v1/register')
-      ? answer({ routeId: 'route_test_01', desktopToken: 'desktop_token_01' }, 201)
-      : answer({ ticket: 'ticket_test_02', expiresAt: START + 60_000, renewalToken: 'renewal_token_01' })),
-    connectSocket: () => ws,
+    fetch: async (url) => {
+      // What the relay was asked, and how many frames it had been sent by then.
+      d.asked.push({ path: new URL(url).pathname, sent: d.sent.length });
+      return url.endsWith('/v1/register')
+        ? answer({ routeId: 'route_test_01', desktopToken: 'desktop_token_01' }, 201)
+        : answer({ ticket: 'ticket_test_02', expiresAt: START + 60_000, renewalToken: 'renewal_token_01' });
+    },
+    // A test may put another one here for the next connection.
+    connectSocket: () => d.ws,
     snapshotFor: () => ({ n: 0, snapshot: d.snapshot })
   }));
   d.sessions.onMessage((s, m) => d.heard.push([s.device, m]));
@@ -210,15 +225,38 @@ async function desktop(t) {
     });
     d.arrives({ channelId: 'pair', connection, kind: 'open' });
     d.arrives({ channelId: 'pair', connection, kind: 'data', payload: forge(hs.writeMessage(textEncoder.encode('{"type":"pair-hello","platform":"ios"}'))) });
-    return { url, hs, frames: () => d.sent.slice(from).filter((f) => f.channelId === 'pair' && f.connection === connection) };
+    const frames = () => d.sent.slice(from).filter((f) => f.channelId === 'pair' && f.connection === connection);
+    let session = null;
+    const shake = () => {
+      if (!session) {
+        hs.readMessage(frames()[0].payload);
+        session = hs.split();
+      }
+      return session;
+    };
+    return {
+      url, hs, frames, shake,
+      say: (message) => { for (const part of sealed(shake(), message)) d.arrives({ channelId: 'pair', connection, kind: 'data', payload: part }); },
+      /** Its first message: new keys, signed as `edit` leaves them. */
+      async keys(edit = (x) => x) {
+        const hardware = softwareKeys();
+        const keys = await hardware.create('p');
+        const sig = b64u(await hardware.signIdentity('p', statement('pair', shake().handshakeHash, keysText(keys))));
+        return edit({ t: 'keys', ...keys, sig });
+      },
+      closed: () => frames().some((f) => f.kind === 'close')
+    };
   };
 
   /** A phone that was let in. `connect` gives it a new connection, signed in as far as `auth`. */
   d.phone = (name) => {
     const keys = noise.generateStaticKeyPair();
-    const { id, channelId } = pairPhone(d.store, name, { publicKey: b64u(keys.publicKey) });
+    const { keys: pinned, identity } = pairingKeys(HARDWARE);
+    const { id, channelId } = pairPhone(d.store, name, { publicKey: b64u(keys.publicKey), keys: pinned });
     return {
       id,
+      /** The private half of its identity key. */
+      identity,
       /**
        * With `forge`, which is what the relay makes of the handshake message, it goes no further than that.
        * `first` is what it says in that message, encrypted.
@@ -252,9 +290,8 @@ async function desktop(t) {
           kinds: () => frames().map((f) => f.kind),
           closed: () => frames().some((f) => f.kind === 'close')
         };
-        const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: id });
         c.auth = {
-          t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: id, sig: b64u(noise.computeHandshakeProof(session.handshakeHash, text))
+          t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: id, sig: signedIn(identity, session.handshakeHash, { ...hello, device: id })
         };
         if (signIn) {
           c.say(c.auth);
@@ -273,21 +310,25 @@ const large = (message) => padded(message, PHONE_LIMITS.fromPhoneBytes);
 
 // ── The phone, with the test as its desktop ──────────────────────────────────
 
-/** `paired: false`: the phone hasn't been let in yet, and starts with a QR code. */
-async function phone(t, { paired = true, protocolVersion } = {}) {
+/**
+ * `paired: false`: the phone hasn't been let in yet, and starts with a QR code. `ports` is what the app gets for
+ * `{ storage, keys }`, for a test that breaks them or ends the app at one of their calls.
+ */
+async function phone(t, { paired = true, protocolVersion = 2, hardware = HARDWARE, ports = (x) => x } = {}) {
   await noise.readyNoise();
   const clock = fakeClock();
   const desktopKeys = noise.generateStaticKeyPair();
   const phoneKeys = noise.generateStaticKeyPair();
   const routeId = 'route_test_01';
   const storage = memoryStorage(paired ? {
-    schemaVersion: 2, ...(protocolVersion ? { protocolVersion } : {}), routeId, desktopPublicKey: b64u(desktopKeys.publicKey), deviceId: 'device-1', channelId: 'channel_test_01',
+    schemaVersion: 3, ...pairingKeys(hardware).saved, protocolVersion, routeId, desktopPublicKey: b64u(desktopKeys.publicKey), deviceId: 'device-1', channelId: 'channel_test_01',
     devicePublicKey: b64u(phoneKeys.publicKey), deviceSecretKey: b64u(phoneKeys.secretKey),
     renewalToken: 'renewal_token_01', pairedAt: START, relayOrigin: RELAY, name: 'Office'
   } : null);
   const sockets = [];
   const p = { clock, storage, sockets, noSocket: false, fetch: async () => answer({ ticket: 'ticket_test_02', expiresAt: START + 3_600_000 }) };
-  const connection = new PhoneConnection({
+  /** The app, started again each time with what the phone has kept. */
+  const launch = () => new PhoneConnection({
     socket: (_url, protocols) => {
       // As a browser does: a subprotocol has to be a token.
       if (p.noSocket || protocols.some((x) => !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(x))) throw new SyntaxError('invalid subprotocol');
@@ -308,12 +349,17 @@ async function phone(t, { paired = true, protocolVersion } = {}) {
     },
     // What the relay answers. A test may put another one here.
     fetch: (...args) => p.fetch(...args),
-    clock, storage, relayOrigin: RELAY, kind: 'ios',
+    clock, ...ports({ storage, keys: hardware }), relayOrigin: RELAY, kind: 'ios',
     defaultLang: 'en', random: () => 0.5, isOnline: () => true
   });
-  t.after(() => connection.stop());
-
-  Object.assign(p, { connection, view: () => connection.view() });
+  const launched = [];
+  t.after(() => { for (const one of launched) one.stop(); });
+  Object.assign(p, { hardware, view: () => p.connection.view() });
+  p.launch = async () => {
+    launched.push(p.connection = launch());
+    await p.connection.start();
+    await settled();
+  };
 
   /** The handshake on the phone's newest socket, answered by the desktop. `forge` is what the relay makes of the answer. */
   async function answered(hs, forge = (bytes) => bytes) {
@@ -338,11 +384,13 @@ async function phone(t, { paired = true, protocolVersion } = {}) {
     };
   }
 
-  /** The desktop's side of the connection the phone has just asked for, as far as the handshake. */
-  p.answer = (forge) => answered(sessionHandshake({
-    role: 'desktop', routeId, channelId: 'channel_test_01',
-    localStatic: desktopKeys, remoteStaticPublicKey: phoneKeys.publicKey
-  }), forge);
+  /** The desktop's side of the connection the phone has just asked for, as far as the handshake, with the pairing it has saved. */
+  p.answer = (forge) => {
+    const { channelId, devicePublicKey } = storage.pairing();
+    return answered(sessionHandshake({
+      role: 'desktop', routeId, channelId, localStatic: desktopKeys, remoteStaticPublicKey: new Uint8Array(Buffer.from(devicePublicKey, 'base64url'))
+    }), forge);
+  };
 
   p.connected = async () => {
     const desk = await p.answer();
@@ -360,8 +408,8 @@ async function phone(t, { paired = true, protocolVersion } = {}) {
       tag: 'd', routeId, pairingTicket: 'ticket_test_01',
       desktopPublicKey: relayProto.encodeBase64Url(desktopKeys.publicKey), pairingSecret, lang: 'en'
     }));
-    connection.stageInvitation(invitation);
-    connection.confirmConnect();
+    p.connection.stageInvitation(invitation);
+    p.connection.confirmConnect();
     const desk = await answered(pairingHandshake({
       role: 'desktop', routeId, localStatic: desktopKeys, pairingSecret
     }), forge);
@@ -370,7 +418,7 @@ async function phone(t, { paired = true, protocolVersion } = {}) {
     return desk;
   };
 
-  await connection.start();
+  await p.launch();
   return p;
 }
 

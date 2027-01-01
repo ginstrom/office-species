@@ -13,6 +13,9 @@ const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 const WebSocket = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const HARDWARE = softwareKeys();
 const { scan } = require('./phone-pairing.cjs');
 const { createPushService, toStandIn } = require('../tools/phone-fixture/push.cjs');
 
@@ -460,19 +463,19 @@ function memoryStorage() {
       open = null;
       delete prefs.alertsOptIn;
     },
-    async keep(deviceId, nextView) {
-      if (pairing?.deviceId === deviceId) view = structuredClone(nextView);
+    async keep(pairingId, nextView) {
+      if (pairing?.pairingId === pairingId) view = structuredClone(nextView);
     },
-    async spendTicket(deviceId) {
-      if (pairing?.deviceId !== deviceId) return;
+    async spendTicket(pairingId) {
+      if (pairing?.pairingId !== pairingId) return;
       delete pairing.channelTicket;
       delete pairing.channelTicketExpiresAt;
     },
-    async keepOpen(deviceId, nextOpen) {
-      if (pairing?.deviceId === deviceId) open = structuredClone(nextOpen);
+    async keepOpen(pairingId, nextOpen) {
+      if (pairing?.pairingId === pairingId) open = structuredClone(nextOpen);
     },
-    async forget(deviceId) {
-      if (deviceId !== undefined && pairing && pairing.deviceId !== deviceId) return false;
+    async forget(pairingId) {
+      if (pairingId !== undefined && pairing && pairing.pairingId !== pairingId) return false;
       pairing = null;
       view = null;
       open = null;
@@ -527,6 +530,7 @@ function relayPhoneHarness(t, relayOrigin, { pushService, kind = 'android', plat
     return link;
   };
   const connection = new PhoneConnection({
+    keys: HARDWARE,
     socket,
     fetch: trackedFetch,
     clock: { now: Date.now, setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; }, clearTimeout },

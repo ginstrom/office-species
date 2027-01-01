@@ -10,6 +10,9 @@ const { setTimeout: wait } = require('node:timers/promises');
 const WebSocket = require('ws');
 const QRCode = require('qrcode');
 const loadTs = require('./load-ts.cjs');
+const { pairingKeys, softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const HARDWARE = softwareKeys();
 const { scan } = require('./phone-pairing.cjs');
 const { opener, pairingHandshake, sealed, sessionHandshake } = require('./phone-parts.cjs');
 
@@ -85,9 +88,9 @@ function memoryStorage() {
       view = null;
       open = null;
     },
-    async keep(deviceId, nextView) {
+    async keep(pairingId, nextView) {
       if (this.refuse) throw new Error('refused');
-      if (pairing?.deviceId === deviceId) {
+      if (pairing?.pairingId === pairingId) {
         const sanitized = {
           ...nextView,
           snapshot: { ...nextView.snapshot, approvals: nextView.snapshot.approvals.map(({ action: _, ...rest }) => rest) }
@@ -95,19 +98,19 @@ function memoryStorage() {
         view = structuredClone(sanitized);
       }
     },
-    async spendTicket(deviceId) {
+    async spendTicket(pairingId) {
       if (this.refuse) throw new Error('refused');
-      if (pairing?.deviceId !== deviceId) return;
+      if (pairing?.pairingId !== pairingId) return;
       delete pairing.channelTicket;
       delete pairing.channelTicketExpiresAt;
     },
-    async keepOpen(deviceId, nextOpen) {
+    async keepOpen(pairingId, nextOpen) {
       if (this.refuse) throw new Error('refused');
-      if (pairing?.deviceId === deviceId) open = structuredClone(nextOpen);
+      if (pairing?.pairingId === pairingId) open = structuredClone(nextOpen);
     },
-    async forget(deviceId) {
+    async forget(pairingId) {
       if (this.refuseForget) throw new Error('refused');
-      if (deviceId !== undefined && pairing && pairing.deviceId !== deviceId) return false;
+      if (pairingId !== undefined && pairing && pairing.pairingId !== pairingId) return false;
       pairing = null;
       view = null;
       open = null;
@@ -237,6 +240,8 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
       for (const payload of sealed(pairSession, msg)) peer.sendFrame({ channelId: relayProto.PAIR_CHANNEL_ID, kind: 'data', payload });
     },
     async confirmPending(deviceName = 'Test Phone') {
+      // The phone shows the digits as soon as it has sent its keys, which may still be on their way.
+      for (let i = 0; i < 200 && !peer.pendingConfirm; i++) await new Promise((resolve) => setTimeout(resolve, 5));
       assert.ok(peer.pendingConfirm, 'no pending pairing candidate');
       const { pairSession, phonePub } = peer.pendingConfirm;
       peer.pendingConfirm = null;
@@ -272,6 +277,8 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
       if (frame.channelId === relayProto.PAIR_CHANNEL_ID) {
         if (frame.kind === 'open') {
           peer.pairHs?.destroy();
+          peer.pendingConfirm = null;
+          peer.keysArrive = null;
           if (!peer.pairingSecret) return peer.sendFrame({ channelId: 'pair', kind: 'close' });
           peer.pairHs = pairingHandshake({
             role: 'desktop',
@@ -288,6 +295,11 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
         }
         if (frame.kind === 'data' && frame.payload) {
           const hs = peer.pairHs;
+          if (peer.keysArrive) {
+            peer.keysArrive(frame.payload);
+            peer.keysArrive = null;
+            return;
+          }
           if (!hs || !peer.pairingSecret) return peer.sendFrame({ channelId: 'pair', kind: 'close' });
           peer.pairHs = null;
           hs.readMessage(frame.payload);
@@ -302,6 +314,9 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
             pairSession.destroy();
             return;
           }
+          // The phone's keys come first: what it's asked about is only known after them.
+          const message = await new Promise((resolve) => { peer.keysArrive = resolve; });
+          peer.pairKeys = JSON.parse(Buffer.from(pairSession.decrypt(message).subarray(1)).toString());
           peer.pendingConfirm = { pairSession, phonePub: pairSession.remoteStaticPublicKey };
           if (peer.declineNext) {
             peer.declineNext = false;
@@ -445,6 +460,7 @@ function createPhoneHarness(t, relay, { clock = fakeClock(), storage = memorySto
   };
 
   const connection = new PhoneConnection({
+    keys: HARDWARE,
     socket,
     fetch: trackedFetch,
     clock,
@@ -496,7 +512,7 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
 
 // ── Noise IKpsk1 Pairing, Verification Code, KK Session & SavedView ──────────
 
-test('tapping Connect pairs via Noise IKpsk1, shows verification code, switches to Noise KK, and stores v2 record + sanitized SavedView', async (t) => {
+test('tapping Connect pairs via Noise IKpsk1, shows verification code, switches to Noise KK, and stores v3 record + sanitized SavedView', async (t) => {
 const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   const peer = await startDesktopPeer(t, relay, { lang: 'en', autoConfirm: false });
   const { parsed } = await peer.createInvitation('en');
@@ -518,7 +534,7 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   assert.deepEqual(p.view().can, [], 'read-only in Stage 2');
 
   const peek = p.storage.peek();
-  assert.equal(peek.pairing.schemaVersion, 2);
+  assert.equal(peek.pairing.schemaVersion, 3);
   assert.equal(peek.pairing.routeId, peer.routeId);
   assert.ok(peek.pairing.deviceSecretKey);
   assert.ok(peek.pairing.renewalToken);
@@ -1092,6 +1108,7 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   const origFetch = globalThis.fetch;
   pErr.connection.stop();
   const pMock = new PhoneConnection({
+    keys: HARDWARE,
     socket: () => { throw new Error('should not open WS when /v1/tickets fails'); },
     fetch: async () => new Response(JSON.stringify({ error: 'busy' }), { status: mockStatus }),
     clock: fakeClock(),
@@ -1216,13 +1233,14 @@ test('the admission ticket from pairing is used once, across restarts and when s
   const b64u = (n) => Buffer.alloc(32, n).toString('base64url');
   const clock = { now: () => 1_000_000, setTimeout: () => 0, clearTimeout() {} };
   const pairing = {
-    schemaVersion: 2, routeId: 'route_test_1234', desktopPublicKey: b64u(9), deviceId: 'd1', channelId: 'ch-d1',
+    schemaVersion: 3, protocolVersion: 2, relayOrigin: 'https://relay.example.test', name: 'Office', ...pairingKeys(HARDWARE).saved, routeId: 'route_test_1234', desktopPublicKey: b64u(9), deviceId: 'd1', channelId: 'ch-d1',
     devicePublicKey: b64u(8), deviceSecretKey: b64u(7), renewalToken: 'renewal-token-1', pairedAt: 1,
     channelTicket: 'cached-ticket', channelTicketExpiresAt: 1_060_000
   };
   const open = (storage) => {
     const tickets = [];
     const connection = new PhoneConnection({
+      keys: HARDWARE,
       socket: (_url, protocols) => {
         tickets.push(protocols[1]);
         return { send() {}, close() {}, onopen: null, onmessage: null, onclose: null, onerror: null };

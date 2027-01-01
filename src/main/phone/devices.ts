@@ -28,6 +28,7 @@ import type { SecretCipher } from '../../core/secrets';
 import type { SecretUse } from '../../core/sealedSecrets';
 import { PHONE_LIMITS } from '../../shared/phone/limits';
 import type { AlertKind, Permission, PhoneKind } from '../../shared/phone/protocol';
+import { readKeySet, type PhoneKeySet } from '../../shared/phone/phoneKeys';
 import { decodeBase64UrlExact, writeInvitation } from '../../shared/phone/relayProtocol';
 import { relayTag } from './origins';
 import { createSealedStore } from '../sealedStore';
@@ -37,10 +38,12 @@ export interface PhoneDevice {
   id: string; name: string; kind: PhoneKind; publicKey: string; can: Permission[]; pairedAt: number; lastSeen?: number;
   alerts: { kinds: AlertKind[]; subscription: PushSubscriptionJSON | null; stopped: boolean };
   channelId: string;
+  /** The phone's hardware keys, pinned when the person confirmed it. */
+  keys: PhoneKeySet;
   renewalTokenHash?: string;
 }
 export interface PhoneRelayConfig {
-  version: 2;
+  version: 3;
   routeId: string;
   desktopPublicKey: string;
   desktopSecretKey: string;
@@ -72,7 +75,8 @@ export interface DeviceStore {
   newInvitation(pairingTicket: string, lang: string): { url: string; secret: Uint8Array; until: number };
   /** No invitation works and no request waits. */
   endCode(): void;
-  beginCandidate(phone: { publicKey: string; kind: PhoneKind; verificationCode: string }): { request: string; check: string } | null;
+  /** For a phone that has proved it holds its identity key: `confirm` pins exactly these keys. */
+  beginCandidate(phone: { publicKey: string; kind: PhoneKind; verificationCode: string; keys: PhoneKeySet }): { request: string; check: string } | null;
   waiting(): { request: string; check: string; kind: PhoneKind } | null;
   confirm(request: string, name: string, options?: { replaceId?: string }): PhoneDevice | null;
   decline(request: string): void;
@@ -158,9 +162,10 @@ const isDevice = (v: unknown): v is PhoneDevice =>
   && isRecord(v.alerts)
   && (v.channelId === undefined || typeof v.channelId === 'string')
   && (v.renewalTokenHash === undefined || typeof v.renewalTokenHash === 'string');
-const isRelayConfig = (v: unknown): v is PhoneRelayConfig =>
+/** Version 2 is from before phones had hardware keys. It is read only to give its route back. */
+const isRelayConfig = (v: unknown): v is Omit<PhoneRelayConfig, 'version'> & { version: 2 | 3 } =>
   isRecord(v)
-  && v.version === 2
+  && (v.version === 2 || v.version === 3)
   && isNonEmptyString(v.routeId)
   && isNonEmptyString(v.desktopPublicKey)
   && isNonEmptyString(v.desktopSecretKey)
@@ -216,7 +221,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   let wipeRelay = false;
   let failureLoggedAt = -Infinity;
   let invitation: { until: number } | null = null;
-  let pending: { request: string; check: string; kind: PhoneKind; publicKey: string; until: number } | null = null;
+  let pending: { request: string; check: string; kind: PhoneKind; publicKey: string; keys: PhoneKeySet; until: number } | null = null;
   let seenSavedAt = -Infinity;
   const listeners = new Set<(e: DeviceChange) => void>();
 
@@ -285,7 +290,8 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       if (owed.length < onFile.length) unsaved = true;
       const { push, relay, chain } = office.keys as PhoneKeys & { chain?: unknown };
       // 0.1.x served phones itself: it kept its certificate keys here (`chain`), and its phones have no channel.
-      const phonesHere = list.filter((d) => d.channelId);
+      const withChannel = list.filter((d) => d.channelId);
+      const phonesHere = withChannel.filter((d) => readKeySet(d.keys));
       const old = chain !== undefined || phonesHere.length < list.length;
       if (old) unsaved = true;
       if (old && !relay) {
@@ -298,7 +304,14 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
         log('[phone] a registration at another relay was removed with its phones');
         return { devices: [], keys: {}, resets: owed };
       }
-      return { devices: phonesHere, keys: { ...(push ? { push } : {}), ...(relay ? { relay } : {}) }, resets: owed };
+      if (relay && (relay as { version: number }).version !== 3) {
+        unsaved = true;
+        log('[phone] the registration and phones of an older version were removed');
+        return { devices: [], keys: {}, resets: [...owed, { relayOrigin: relay.relayOrigin, routeId: relay.routeId, desktopToken: relay.desktopToken }] };
+      }
+      const registered: PhoneKeys = { ...(push ? { push } : {}), ...(relay ? { relay } : {}) };
+      const keyless = withChannel.filter((d) => !phonesHere.includes(d)).map((d) => d.channelId);
+      return { devices: phonesHere, keys: owing(keyless, registered), resets: owed };
     } catch {
       return null;
     }
@@ -373,9 +386,9 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
   }
 
   /** The keys, with these channels to be revoked at the relay. */
-  function owing(channels: string[]): PhoneKeys {
-    if (!keys.relay || channels.length === 0) return keys;
-    return { ...keys, relay: { ...keys.relay, pendingRevokes: [...new Set([...(keys.relay.pendingRevokes ?? []), ...channels])] } };
+  function owing(channels: string[], of: PhoneKeys = keys): PhoneKeys {
+    if (!of.relay || channels.length === 0) return of;
+    return { ...of, relay: { ...of.relay, pendingRevokes: [...new Set([...(of.relay.pendingRevokes ?? []), ...channels])] } };
   }
 
   /** For what takes away: it holds now, and is saved now or at the next chance. */
@@ -452,11 +465,14 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       if (!isRecord(phone) || !isNonEmptyString(phone.publicKey) || !decodeBase64UrlExact(phone.publicKey)) return null;
       if (phone.kind !== 'ios' && phone.kind !== 'android' && phone.kind !== 'other') return null;
       if (typeof phone.verificationCode !== 'string' || !/^\d{4,8}$/.test(phone.verificationCode)) return null;
+      const keys = readKeySet(phone.keys);
+      if (!keys) return null;
       pending = {
         request: randomBytes(16).toString('base64url'),
         check: phone.verificationCode,
         kind: phone.kind,
         publicKey: phone.publicKey,
+        keys,
         until: invitation.until
       };
       return { request: pending.request, check: pending.check };
@@ -481,7 +497,7 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
       const device: PhoneDevice = {
         id: randomBytes(12).toString('base64url'), name: clean, kind: pending.kind, publicKey: pending.publicKey,
         can: [], pairedAt: now(), alerts: { kinds: [], subscription: null, stopped: false },
-        channelId: randomBytes(12).toString('base64url')
+        channelId: randomBytes(12).toString('base64url'), keys: pending.keys
       };
       const next = [...others, device];
       const nextKeys = owing(old.map((d) => d.channelId));

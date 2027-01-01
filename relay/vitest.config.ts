@@ -11,7 +11,6 @@ export default defineConfig({
       wrangler: { configPath: './wrangler.toml' },
       miniflare: {
         bindings: {
-          ALLOWED_PWA_ORIGIN: 'https://phone.example.test',
           PAIRING_KILL_SWITCH: 'false',
           TICKET_SIGNING_KEY: 'test-only-relay-ticket-hmac-signing-key-32bytes-minimum'
         }

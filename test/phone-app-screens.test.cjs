@@ -401,13 +401,19 @@ test('a need finds its own agent\'s question', () => {
 // ── Storage ──────────────────────────────────────────────────────────────────
 
 const fakeIndexedDB = require('./fake-indexeddb.cjs');
+const { pairingKeys, softwareKeys } = require('./phone-keys.cjs');
 
-const samplePairing = (deviceId = 'd1') => ({
-  schemaVersion: 2,
+/** Another computer may give the same device ID, so here they all do. */
+const samplePairing = (pairingId = 'd1') => ({
+  schemaVersion: 3,
+  ...pairingKeys(softwareKeys(), pairingId).saved,
+  protocolVersion: 2,
+  relayOrigin: 'https://relay.example.test',
+  name: 'Office',
   routeId: 'route_12345678',
   desktopPublicKey: 'A'.repeat(43),
-  deviceId,
-  channelId: `ch-${deviceId}`,
+  deviceId: 'device-1',
+  channelId: `ch-${pairingId}`,
   devicePublicKey: 'B'.repeat(43),
   deviceSecretKey: 'C'.repeat(43),
   renewalToken: 'renew-token-123',
@@ -454,7 +460,7 @@ test('a spent admission ticket is cleared from its own pairing only, and nothing
   assert.deepEqual((await storage.load()).open, [{ id: 'mine' }]);
 });
 
-test('open commands and sanitized view are kept with their own device only', async (t) => {
+test('open commands and sanitized view are kept with their own pairing only', async (t) => {
   const indexed = fakeIndexedDB();
   globalThis.indexedDB = indexed;
   t.after(() => { delete globalThis.indexedDB; });
@@ -475,7 +481,7 @@ test('open commands and sanitized view are kept with their own device only', asy
   // Replacing pairing clears previous view and open commands.
   await storage.save(samplePairing('d2'));
   const replaced = await storage.load();
-  assert.equal(replaced.pairing.deviceId, 'd2');
+  assert.equal(replaced.pairing.pairingId, 'd2');
   assert.equal(replaced.view, undefined);
   assert.equal(replaced.open, undefined);
 });

@@ -22,7 +22,8 @@ import {
   type NoiseKeyPair,
   type NoiseSession
 } from '../../shared/phone/noise';
-import { olderEnd, SUPPORTED_PHONE_PROTOCOL, type ProtocolRange } from '../../shared/phone/protocol';
+import { keysText, readKeysMessage, statement, type PhoneKeySet } from '../../shared/phone/phoneKeys';
+import { olderEnd, SUPPORTED_PHONE_PROTOCOL, type PhoneKind, type ProtocolRange } from '../../shared/phone/protocol';
 import {
   decodeBase64UrlExact,
   decodeRelayFrame,
@@ -35,6 +36,7 @@ import {
   type RelayFrame
 } from '../../shared/phone/relayProtocol';
 import { samePublicKey, type DeviceChange, type DeviceStore, type OwedReset, PhoneRelayConfig } from './devices';
+import { isP256, signedBy } from './signatures';
 import type { ByeWhy, Connection, Link, Sessions } from './sessions';
 
 export type RelayStatus =
@@ -95,6 +97,7 @@ export interface RelayClient {
     relayOrigin: string;
   }): Promise<{ ok: true; config: PhoneRelayConfig } | { ok: false; error: RelayClientError }>;
   start(): Promise<void>;
+  /** Serves nobody any more when it returns its promise. With `removed`, the phones' goodbyes can take up to 5 s after that. */
   stop(why?: ByeWhy): Promise<void>;
   tick(): void;
   reconnectNow(): void;
@@ -115,10 +118,28 @@ const DESKTOP_CHANNEL_ID = 'desktop';
 const DEFAULT_PING_INTERVAL_MS = 240_000;
 const DEFAULT_PONG_TIMEOUT_MS = 10_000;
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
-const BUFFER_LIMIT = 8 * 1024 * 1024;
+/**
+ * The relay ends this socket, and so every phone's connection, over 240 frames in a second. At most 32 in 200 ms is
+ * at most 192 in any second, and 224 when the network squeezes 1.2 seconds into one. A whole office is 17 frames.
+ */
+const PACE_FRAMES = 32;
+const PACE_MS = 200;
+/** What may wait for one phone: two whole offices and some room. Over it, only that phone is closed. */
+const CHANNEL_LIMIT = 2.5 * 1024 * 1024;
+/** The last guard, for the whole socket. Five phones at their own limits stay below it. */
+const BUFFER_LIMIT = 16 * 1024 * 1024;
+/** How long a removed phone's `bye` may take to leave here. The phone, or a slow network, can't hold up its removal for longer. */
+const FAREWELL_MS = 5_000;
 const REVOKE_RETRY_MS = 60_000;
 /** How long the relay has for an HTTP call, its body included, and to take up the desktop's connection. */
 const RELAY_DEADLINE_MS = 15_000;
+
+/** One encoded frame for the relay, and whose it is. */
+interface OuterFrame {
+  channelId: string;
+  connection: number;
+  bytes: Uint8Array;
+}
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8', { fatal: true });
@@ -224,6 +245,14 @@ interface PhoneChannelState {
   closed: boolean;
 }
 
+/** A phone whose handshake is done. The keys it's pinned by haven't come yet, so nobody is asked about it. */
+interface KeylessPair {
+  connection: number;
+  kind: PhoneKind;
+  pairSession: NoiseSession;
+  joiner: Joiner;
+}
+
 interface PendingPair {
   request: string;
   connection: number;
@@ -259,6 +288,13 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   let attempts = 0;
   let hasOpenedOnce = false;
   let socket: RelaySocketLike | null = null;
+  /** First in, first out, for all phones together. Encrypted already, so none may be left out or overtaken on its connection. */
+  let waiting: OuterFrame[] = [];
+  /** The frames the socket may not have sent yet. */
+  let handed: OuterFrame[] = [];
+  /** How many were handed to the socket since `paceTimer` started. */
+  let paced = 0;
+  let paceTimer: unknown = null;
   let retryTimer: unknown = null;
   let pingTimer: unknown = null;
   let pongTimer: unknown = null;
@@ -269,6 +305,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   let pairConnection: number | null = null; // the pairing slot's current connection, if any
   let pairAwaitsHandshake = false;
   let pairHsTimer: unknown = null;
+  let keylessPair: KeylessPair | null = null;
   let pendingPair: PendingPair | null = null;
   const unfinished = new Set<UnfinishedPairing>();
 
@@ -358,16 +395,115 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     return { publicKey, secretKey };
   }
 
-  function sendOuterFrame(frame: RelayFrame): boolean {
-    if (!socket || socket.readyState !== WS_OPEN) return false;
+  /** Hands it to the socket. */
+  function transmit(frame: OuterFrame): boolean {
+    paced++;
+    paceTimer ??= scheduleTimer(nextPace, PACE_MS);
     try {
-      const encoded = encodeRelayFrame(frame);
-      socket.send(encoded);
+      if (!socket || socket.readyState !== WS_OPEN) return false;
+      socket.send(frame.bytes);
+      handed.push(frame);
+      trimHanded();
       return true;
     } catch {
       log('[phone] relay frame could not be sent');
       return false;
     }
+  }
+
+  function nextPace(): void {
+    paceTimer = null;
+    paced = 0;
+    while (paced < PACE_FRAMES) {
+      const frame = waiting.shift();
+      if (!frame) return;
+      if (transmit(frame)) continue;
+      // Without this one the rest are useless.
+      const ch = channels.get(frame.channelId);
+      if (ch?.connection === frame.connection) {
+        closePhoneChannel(ch, true, true);
+      } else {
+        dropWaiting((w) => w.channelId === frame.channelId && w.connection === frame.connection);
+        if (frame.channelId === PAIR_CHANNEL_ID && frame.connection === pairConnection) closePairState(true);
+        else closeConnection(frame.channelId, frame.connection);
+      }
+    }
+  }
+
+  /** In order, and no faster than the relay allows. True: it was sent, or waits for its turn. */
+  function sendOuterFrame(frame: RelayFrame): boolean {
+    if (!socket || socket.readyState !== WS_OPEN) return false;
+    let bytes: Uint8Array;
+    try {
+      bytes = encodeRelayFrame(frame);
+    } catch {
+      log('[phone] relay frame could not be sent');
+      return false;
+    }
+    const outer: OuterFrame = { channelId: frame.channelId, connection: frame.connection, bytes };
+    if (waiting.length === 0 && paced < PACE_FRAMES) return transmit(outer);
+    waiting.push(outer);
+    return true;
+  }
+
+  function dropWaiting(which: (frame: OuterFrame) => boolean): void {
+    waiting = waiting.filter((frame) => !which(frame));
+  }
+
+  /** For when the socket ends. The next one starts with nothing. */
+  function clearWaiting(): void {
+    dropWaiting(() => true);
+    handed = [];
+    paced = 0;
+    if (paceTimer !== null) {
+      cancelTimer(paceTimer);
+      paceTimer = null;
+    }
+  }
+
+  /**
+   * Sends all that waits at once, because the socket is about to be closed here: each phone's `bye` is in it. The
+   * phones with the least go first, so that theirs arrive even if the relay finds the rest too much. True: some waited,
+   * or the socket still has some.
+   */
+  function sendAllWaiting(): boolean {
+    const all = waiting;
+    waiting = [];
+    const counts = new Map<string, number>();
+    for (const { channelId } of all) counts.set(channelId, (counts.get(channelId) ?? 0) + 1);
+    all.sort((a, b) => counts.get(a.channelId)! - counts.get(b.channelId)!);
+    for (const frame of all) transmit(frame);
+    trimHanded();
+    return all.length > 0 || handed.length > 0;
+  }
+
+  const bytesIn = (frames: OuterFrame[]): number => frames.reduce((sum, frame) => sum + frame.bytes.byteLength, 0);
+
+  /** The socket sends in order, so what it still has is the last that it was handed. */
+  function trimHanded(): void {
+    const buffered = socket?.bufferedAmount ?? 0;
+    let has = 0;
+    let from = handed.length;
+    while (from > 0 && has < buffered) has += handed[--from].bytes.byteLength;
+    if (from > 0) handed = handed.slice(from);
+  }
+
+  /** Until the last of `which`, as of now, has left the socket or was dropped, but for no longer than `FAREWELL_MS`. */
+  async function untilSent(which: (frame: OuterFrame) => boolean): Promise<void> {
+    const ws = socket;
+    const last = [...handed, ...waiting].filter(which).at(-1);
+    if (!last) return;
+    for (let waited = 0; waited < FAREWELL_MS; waited += PACE_MS) {
+      trimHanded();
+      if (socket !== ws || ws?.readyState !== WS_OPEN || (!handed.includes(last) && !waiting.includes(last))) return;
+      await new Promise<void>((resolve) => { scheduleTimer(resolve, PACE_MS); });
+    }
+  }
+
+  /** What was not sent yet to this connection, here and in the socket. */
+  function bytesFor(channelId: string, connection: number): number {
+    trimHanded();
+    return bytesIn([...handed, ...waiting].filter((frame) => frame.channelId === channelId && frame.connection === connection));
   }
 
   /** All parts of a message in one go. False: without one of them the rest are useless, so the caller has to close the connection. */
@@ -394,6 +530,12 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       pairHsTimer = null;
     }
     pairAwaitsHandshake = false;
+    if (keylessPair) {
+      const { pairSession, connection } = keylessPair;
+      keylessPair = null;
+      if (!sendMessage(pairSession, PAIR_CHANNEL_ID, connection, JSON.stringify({ t: 'no', why: 'declined' }))) sendCloseFrame = true;
+      pairSession.destroy();
+    }
     if (pendingPair) {
       const told = sendMessage(pendingPair.pairSession, PAIR_CHANNEL_ID, pendingPair.connection, JSON.stringify({ t: 'no', why: 'declined' }));
       if (!told) sendCloseFrame = true;
@@ -410,10 +552,14 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     }
   }
 
-  /** Closes this one connection, and never a newer one on the same channel. */
-  function closePhoneChannel(ch: PhoneChannelState, sendCloseFrame: boolean, notifyClosed = false): void {
+  /**
+   * Closes this one connection, and never a newer one on the same channel. What waits for it is dropped, unless
+   * `sendWaiting`: its last message is in there, and can't be read without the ones before it.
+   */
+  function closePhoneChannel(ch: PhoneChannelState, sendCloseFrame: boolean, notifyClosed = false, sendWaiting = false): void {
     if (ch.closed) return;
     ch.closed = true;
+    if (!sendWaiting) dropWaiting((frame) => frame.channelId === ch.channelId && frame.connection === ch.connection);
     if (channels.get(ch.channelId) === ch) channels.delete(ch.channelId);
     if (ch.hsTimer !== null) {
       cancelTimer(ch.hsTimer);
@@ -469,12 +615,14 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     }, pingIntervalMs);
   }
 
-  function forceCloseSocket(): void {
+  /** `sendFirst`: what the socket was handed still goes out. If the relay never answers the close, `ws` ends the socket after 30 s. */
+  function forceCloseSocket(sendFirst = false): void {
     const ws = socket;
     socket = null;
+    clearWaiting();
     if (!ws) return;
     try {
-      if (ws.terminate) ws.terminate();
+      if (ws.terminate && !sendFirst) ws.terminate();
       else ws.close(1000, 'reconnect');
     } catch { /* ignore */ }
   }
@@ -570,7 +718,11 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       flushQueued = false;
       const config = store.state() === 'ready' ? store.keys().relay : undefined;
       if (!config?.pendingRevokes) return;
-      const sent = await Promise.all(config.pendingRevokes.map((channelId) => postRevoke(config, channelId)));
+      const sent = await Promise.all(config.pendingRevokes.map(async (channelId) => {
+        // The relay cuts the phone off at once, and its `bye` may still wait.
+        await untilSent((frame) => frame.channelId === channelId);
+        return postRevoke(config, channelId);
+      }));
       revokeRetryAt = sent.includes(false) ? now() + REVOKE_RETRY_MS : null;
     });
   }
@@ -714,6 +866,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     ws.on('close', (code) => {
       if (mine !== generation) return;
       socket = null;
+      clearWaiting();
       clearTimers();
       closeAllChannels(true);
       if (!running) return;
@@ -760,6 +913,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
     if (frame.kind === 'close' || frame.kind === 'error') {
       pairConnection = null;
+      keylessPair?.pairSession.destroy();
+      keylessPair = null;
       if (pendingPair) {
         const req = pendingPair.request;
         pendingPair.pairSession.destroy();
@@ -776,6 +931,11 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     }
 
     if (frame.kind !== 'data' || !frame.payload) return;
+    if (keylessPair) {
+      takePairKeys(keylessPair, frame.payload);
+      return;
+    }
+    // Nothing comes after the keys: a second message ends the pairing too.
     if (!pairAwaitsHandshake || !activeInvitation || now() >= activeInvitation.until) {
       closePairState(false);
       closeConnection(PAIR_CHANNEL_ID, connection);
@@ -858,33 +1018,50 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       return;
     }
 
+    keylessPair = { connection, kind: hello.platform, pairSession, joiner: createJoiner(PHONE_LIMITS.fromPhoneBytes) };
+    const mine = generation;
+    pairHsTimer = scheduleTimer(() => {
+      pairHsTimer = null;
+      if (mine === generation && keylessPair?.pairSession === pairSession) closePairState(true);
+    }, handshakeTimeoutMs);
+  }
+
+  /** The phone's keys, if this is them and it holds the identity key: signed over this very handshake. */
+  function readPairKeys(pairSession: NoiseSession, message: Uint8Array): PhoneKeySet | null {
+    const read = readKeysMessage(JSON.parse(textDecoder.decode(message)));
+    if (!read) return null;
+    const { t: _, sig, ...keys } = read;
+    if (!signedBy(keys.identity, statement('pair', pairSession.handshakeHash, keysText(keys)), sig)) return null;
+    // It signs nothing yet, but one that never can isn't pinned.
+    return !keys.authorize || isP256(keys.authorize.key) ? keys : null;
+  }
+
+  function takePairKeys(pair: KeylessPair, payload: Uint8Array): void {
+    const { pairSession, connection, kind } = pair;
     const phonePub = pairSession.remoteStaticPublicKey;
-    if (!phonePub) {
-      pairSession.destroy();
-      closeConnection(PAIR_CHANNEL_ID, connection);
+    let keys: PhoneKeySet | null = null;
+    try {
+      const message = pair.joiner.push(pairSession.decrypt(payload));
+      // The timer runs on.
+      if (!message) return;
+      keys = readPairKeys(pairSession, message);
+    } catch { /* refused below */ }
+    const publicKeyB64u = phonePub && encodeBase64Url(phonePub);
+    const cand = keys && publicKeyB64u
+      ? store.beginCandidate({ publicKey: publicKeyB64u, kind, verificationCode: pairSession.verificationCode(), keys })
+      : null;
+    if (!cand || !publicKeyB64u) {
+      log('[phone] a phone that asked to pair was refused');
+      closePairState(true);
       return;
     }
 
-    const publicKeyB64u = encodeBase64Url(phonePub);
-    const verificationCode = pairSession.verificationCode();
-    const cand = store.beginCandidate({
-      publicKey: publicKeyB64u,
-      kind: hello.platform,
-      verificationCode
-    });
-    if (!cand) {
-      sendMessage(pairSession, PAIR_CHANNEL_ID, connection, JSON.stringify({ t: 'no', why: 'declined' }));
-      pairSession.destroy();
-      closeConnection(PAIR_CHANNEL_ID, connection);
-      return;
+    keylessPair = null;
+    if (pairHsTimer !== null) {
+      cancelTimer(pairHsTimer);
+      pairHsTimer = null;
     }
-
-    pendingPair = {
-      request: cand.request,
-      connection,
-      publicKeyB64u,
-      pairSession
-    };
+    pendingPair = { request: cand.request, connection, publicKeyB64u, pairSession };
     emitPairing();
   }
 
@@ -1032,7 +1209,10 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     const link: Link = {
       send(text) {
         if (state.closed || !state.session || !socket || socket.readyState !== WS_OPEN) return;
-        if (socket.bufferedAmount > BUFFER_LIMIT) {
+        if (
+          bytesFor(state.channelId, state.connection) + textEncoder.encode(text).byteLength > CHANNEL_LIMIT
+          || socket.bufferedAmount + bytesIn(waiting) > BUFFER_LIMIT
+        ) {
           log('[phone] dropped a phone that was not reading');
           closePhoneChannel(state, true, true);
           return;
@@ -1040,13 +1220,13 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         if (!sendMessage(state.session, state.channelId, state.connection, text)) closePhoneChannel(state, true, true);
       },
       end() {
-        closePhoneChannel(state, true, false);
+        closePhoneChannel(state, true, false, true);
       },
       drop() {
         closePhoneChannel(state, true, false);
       },
       buffered() {
-        return socket && socket.readyState === WS_OPEN ? socket.bufferedAmount : 0;
+        return bytesFor(state.channelId, state.connection);
       }
     };
 
@@ -1104,6 +1284,10 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   }
 
   function handleIncomingFrame(config: PhoneRelayConfig, frame: RelayFrame): void {
+    if (frame.kind !== 'data') {
+      // Nobody is there any more to get what waits: that connection is gone, or a newer one took its place.
+      dropWaiting((w) => w.channelId === frame.channelId && (w.connection === frame.connection) !== (frame.kind === 'open'));
+    }
     if (frame.channelId === PAIR_CHANNEL_ID) {
       handlePairFrame(config, frame);
       return;
@@ -1266,7 +1450,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       if ('error' in answer) return { ok: false, error: answer.error };
 
       const config: PhoneRelayConfig = {
-        version: 2,
+        version: 3,
         routeId: answer.routeId,
         desktopPublicKey: encodeBase64Url(desktopKeys.publicKey),
         desktopSecretKey: encodeBase64Url(desktopKeys.secretKey),
@@ -1300,7 +1484,11 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       clearActiveInvitation();
       if (why) sessions.end(why);
       closeAllChannels(false);
-      forceCloseSocket();
+      const ws = socket;
+      // At the pace, or the relay could cut all phones off first. One that misses this keeps a pairing that is no good,
+      // where one that misses another `bye` only connects again.
+      const farewell = why === 'removed' && ws !== null;
+      if (!farewell) forceCloseSocket(sendAllWaiting());
       detachStore?.();
       detachStore = null;
       for (const pairing of [...unfinished]) {
@@ -1308,6 +1496,12 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         failPairing(pairing);
       }
       emitStatus('off');
+      if (!farewell) return;
+      await untilSent(() => true);
+      // Stopped for another reason or started again meanwhile.
+      if (socket !== ws) return;
+      sendAllWaiting();
+      forceCloseSocket(true);
     },
 
     tick() {

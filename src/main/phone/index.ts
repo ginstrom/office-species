@@ -110,6 +110,8 @@ const TICK_MS = 1000;
 const REFRESH_TICKS = 2;
 /** How long after a failure the relay is told of a full reset again. */
 const RESET_RETRY_MS = 60_000;
+/** How long the person waits at a full reset for the phones to hear of it. It goes on without them after that. */
+const GOODBYES_SHOWN_MS = 1_000;
 /** How long after a failure a removed phone, a permission taken away or a full reset is saved again. */
 const SAVE_RETRY_MS = 60_000;
 /** An empty file: the sealed store holds a reset to send, so the next start opens it though phone access is off. */
@@ -155,6 +157,8 @@ export function createPhone(host: PhoneHost): Phone {
   let store: DeviceStore | null = null;
   let sessions: Sessions | null = null;
   let relay: RelayClient | null = null;
+  /** Stopped for a full reset, while they still tell the phones, and when each is done. */
+  const leaving = new Map<RelayClient, Promise<void>>();
   let detachSessions: (() => void) | null = null;
   let view: OfficeView | null = null;
   let outbox: AlertOutbox | null = null;
@@ -553,6 +557,8 @@ export function createPhone(host: PhoneHost): Phone {
 
   /** Changes nothing here once it has waited: phone access may be on again by then. */
   async function halt(why: 'quit' | 'sleep' | 'off'): Promise<void> {
+    // There is no time left for them.
+    if (why !== 'off') for (const old of leaving.keys()) void old.stop(why);
     if (why !== 'sleep') {
       if (timer) clearInterval(timer);
       timer = null;
@@ -681,6 +687,11 @@ export function createPhone(host: PhoneHost): Phone {
     }
   }
 
+  /** Until no phone is still being told of a full reset, also of one that came meanwhile. */
+  async function goodbyes(): Promise<void> {
+    while (leaving.size > 0) await Promise.all(leaving.values());
+  }
+
   /** Sends the relay the resets it is owed, and tries those that fail again later. */
   async function tellResets(): Promise<void> {
     if (telling || closed) return;
@@ -692,6 +703,9 @@ export function createPhone(host: PhoneHost): Phone {
     try {
       // The app can quit before the relay answers.
       noteOwed(phones);
+      // The relay cuts the phones off at once, and they have to hear first that they are removed.
+      await goodbyes();
+      if (store !== phones || closed) return;
       await Promise.all(phones.pendingResets().map(async (owed) => {
         const told = await postReset(host.fetch ?? fetch, owed);
         if (told.done) phones.resetSent(owed.routeId);
@@ -761,7 +775,15 @@ export function createPhone(host: PhoneHost): Phone {
     lastReset = 'not-saved';
     closePairing();
     // Said before the phones are gone: a session of a phone nobody knows can't be told anything.
-    await relay?.stop('removed');
+    // That can take seconds, and nothing here waits for it. Phone access can be on again before it is over, with another relay client.
+    if (relay) {
+      const parting = relay;
+      leaving.set(parting, parting.stop('removed')
+        .catch(() => log('[phone] the phones could not be told of a reset'))
+        .finally(() => { leaving.delete(parting); }));
+      // Turning off below would cut it short.
+      relay = null;
+    }
     pairingFailed = undefined;
     const savedAll = resetStore(asked);
     unsavedReset = asked && !savedAll;
@@ -786,6 +808,8 @@ export function createPhone(host: PhoneHost): Phone {
     } catch {
       log('[phone] phone access could not be turned off');
     }
+    // While the folder still says what the relay is owed: the app can quit meanwhile.
+    await goodbyes();
     if (timer) clearInterval(timer);
     timer = null;
     if (resetTimer) clearTimeout(resetTimer);
@@ -854,7 +878,8 @@ export function createPhone(host: PhoneHost): Phone {
         return;
       }
       await open();
-      if (!error && devices().pendingResets().length > 0) void tellAgain();
+      // `not-registered` is also what an older version's registration, dropped just now, leaves.
+      if ((!error || error === 'not-registered') && devices().pendingResets().length > 0) void tellAgain();
     } catch {
       log('[phone] phone access could not be started');
       error = 'failed';
@@ -990,7 +1015,13 @@ export function createPhone(host: PhoneHost): Phone {
     try {
       return await resetAll(true);
     } finally {
-      await tellResets();
+      const told = tellResets();
+      // With a slow network the person goes on, and the windows hear later that the relay was told.
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([goodbyes(), new Promise<void>((resolve) => { timer = setTimeout(resolve, GOODBYES_SHOWN_MS); })]);
+      clearTimeout(timer);
+      if (leaving.size > 0) void told.then(push);
+      else await told;
     }
   });
   action('phone:newCode', async (_arg, window) => {

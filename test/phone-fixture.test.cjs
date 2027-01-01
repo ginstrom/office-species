@@ -13,6 +13,9 @@ const { spawn } = require('node:child_process');
 const { setTimeout: wait } = require('node:timers/promises');
 const { WebSocket } = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const HARDWARE = softwareKeys();
 const { scan } = require('./phone-pairing.cjs');
 const { createPushService } = require('../tools/phone-fixture/push.cjs');
 
@@ -135,6 +138,7 @@ function newPhone(t, f, storage = memoryStorage()) {
   const sockets = [];
   const phone = { storage, sockets, heard: 0, links: [], outcomes: [] };
   phone.connection = new PhoneConnection({
+    keys: HARDWARE,
     socket: (url, protocols) => {
       const ws = new WebSocket(url, protocols, { origin });
       ws.binaryType = 'arraybuffer';
@@ -177,7 +181,7 @@ async function pair(t, f, { pairingUrl = f.ready.pairingUrl, confirm = true } = 
   phone.connection.confirmConnect();
   if (confirm) {
     const { check } = await until('the digits', () => phone.view.pairing?.step === 'check' && phone.view.pairing);
-    assert.equal((await f.do('state')).waiting.check, check);
+    await until('the same digits in the office', async () => (await f.do('state')).waiting?.check === check);
     await f.do('confirm', { name: 'Test phone' });
   }
   return connected(phone);

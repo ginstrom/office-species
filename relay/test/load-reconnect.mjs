@@ -4,7 +4,7 @@
  * decides by the Worker's policy but is not the Worker. Exits 1 if a check fails.
  *
  *   node test/load-reconnect.mjs [--desktops 40] [--phones 2] [--deadline 45]
- *   node test/load-reconnect.mjs --origin https://relay-staging.officespecies.com [--pwa-origin https://...]
+ *   node test/load-reconnect.mjs --origin https://relay-staging.officespecies.com
  */
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
@@ -28,7 +28,6 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const { values } = parseArgs({
   options: {
     origin: { type: 'string' },
-    'pwa-origin': { type: 'string', default: 'https://phone-staging.officespecies.com' },
     desktops: { type: 'string' },
     phones: { type: 'string', default: '2' },
     deadline: { type: 'string', default: '45' }
@@ -68,7 +67,7 @@ const listed = (counts) => [...counts].map(([code, n]) => `${code} x${n}`).join(
 /** Every socket opened, so that the end can drop whatever a phase left behind. */
 const sockets = new Set();
 
-function relayAt(origin, pwaOrigin, spoofAddresses) {
+function relayAt(origin, spoofAddresses) {
   let addresses = 0;
   /** An address of its own each time, which only the stand-in believes. */
   const nextAddress = () => `10.${(addresses >> 16) & 255}.${(addresses >> 8) & 255}.${addresses++ & 255}`;
@@ -99,8 +98,7 @@ function relayAt(origin, pwaOrigin, spoofAddresses) {
       '/v1/tickets',
       {
         Authorization: `Bearer ${as.token}`,
-        'Content-Type': 'application/json',
-        ...(as.phone ? { Origin: pwaOrigin } : {})
+        'Content-Type': 'application/json'
       },
       { routeId: route.routeId, role, channelId }
     );
@@ -111,7 +109,7 @@ function relayAt(origin, pwaOrigin, spoofAddresses) {
     const options = { handshakeTimeout: REQUEST_TIMEOUT_MS };
     const ws = role === 'desktop'
       ? new WebSocket(base, { ...options, headers: { Authorization: `Bearer ${ticket}` } })
-      : new WebSocket(base, [RELAY_SUBPROTOCOL, `ticket.${ticket}`], { ...options, headers: { Origin: pwaOrigin } });
+      : new WebSocket(base, [RELAY_SUBPROTOCOL, `ticket.${ticket}`], options);
     return new Promise((resolve) => {
       ws.on('open', () => {
         sockets.add(ws);
@@ -362,7 +360,6 @@ if (local) {
 try {
   const relay = relayAt(
     local ? standin.relayOrigin : new URL(values.origin).origin,
-    local ? 'http://127.0.0.1:8788' : values['pwa-origin'],
     local
   );
   const clients = await storm(relay, standin);

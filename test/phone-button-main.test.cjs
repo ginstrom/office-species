@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 const loadTs = require('./load-ts.cjs');
+const { keySet } = require('./phone-keys.cjs');
 
 const { createPhone } = loadTs('src/main/phone/index.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
@@ -55,7 +56,7 @@ async function paired(t, over) {
   assert.equal((await env.call('phone:enable')).error, undefined);
   const store = env.phone.store();
   store.newInvitation(randomBytes(32).toString('base64url'), 'en');
-  const got = store.beginCandidate({ publicKey: randomBytes(32).toString('base64url'), kind: 'ios', verificationCode: '123456' });
+  const got = store.beginCandidate({ publicKey: randomBytes(32).toString('base64url'), kind: 'ios', verificationCode: '123456', keys: keySet() });
   env.id = store.confirm(got.request, 'Phone').id;
   env.alerts = (kinds) => store.setAlerts(env.id, { kinds, stopped: false, subscription: kinds.length ? { endpoint: 'https://web.push.apple.com/x', keys: { p256dh: 'a', auth: 'b' } } : null });
   return env;

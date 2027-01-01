@@ -2,10 +2,12 @@
 
 A Cloudflare Worker with two SQLite Durable Object classes. It passes encrypted frames between a desktop and its phones.
 
-| Environment | Worker | Relay host | Phone web app origin |
-| --- | --- | --- | --- |
-| staging | `office-species-relay-staging` | `relay-staging.officespecies.com` | `https://phone-staging.officespecies.com` |
-| production | `office-species-relay` | `relay.officespecies.com` | `https://phone.officespecies.com` |
+| Environment | Worker | Relay host |
+| --- | --- | --- |
+| staging | `office-species-relay-staging` | `relay-staging.officespecies.com` |
+| production | `office-species-relay` | `relay.officespecies.com` |
+
+Only its ticket lets a phone in. The relay doesn't look at a phone's `Origin` or `Cookie`: native apps send both by themselves, and any client can claim them. It sends no CORS headers, so a web page on another origin can't get a ticket.
 
 ## Deploy
 
@@ -67,7 +69,6 @@ The vars are in `wrangler.toml`. Change them under `[env.<name>.vars]`, then dep
 | `DAILY_REQUEST_ALLOWANCE` | 100000 | The day's requests the warnings are measured against. |
 | `DAILY_ROWS_WRITTEN_ALLOWANCE` | 100000 | The day's rows written the warnings are measured against. |
 | `PAIRING_KILL_SWITCH` | `false` | See [Kill switch](#kill-switch). |
-| `ALLOWED_PWA_ORIGIN` | the environment's phone web app | The one web origin phones may connect from. |
 
 For a launch, raise `REGISTRATION_DAILY_LIMIT`.
 
@@ -79,7 +80,7 @@ The other limits are in `src/admission.ts`:
 
 - Handshakes: 20 a minute for the desktop, for pairing and for each phone. A day (UTC): 1440 for the desktop, 200 for pairing, 500 for each phone and 2500 for all phones of a route.
 - 6 open sockets for pairing and for each phone. A new one replaces the last, so this is only a backstop. The desktop has no socket cap, so it can always replace its own.
-- A client that never answers the relay's close keeps that socket. Such sockets don't count as open, so they keep nobody out. Only the handshakes limit them: per route and UTC day at most 200 new ones for pairing and 2500 for all phones. They stay until the client lets go or a deploy drops them, so over several days they can add up.
+- A client that never answers the relay's close keeps that socket. Such sockets don't count as open, so they keep nobody out. Only the handshakes limit them: per route and UTC day at most 200 new ones for pairing and 2500 for all phones. They stay until the client lets go or a deploy drops them, so over several days they can add up. Measured on staging for 5 minutes: such a client was still connected.
 - A registration lasts 180 days from the last time its desktop asked for a ticket, which it does each time it connects. The relay writes that down at most once a day. A paired phone has no expiry of its own. A day after a registration expires, the relay deletes all it stored for it. While a socket is open it waits, and looks again each week.
 - Frames are counted 500 at a time from a random start, so the limit is approximate. At the limit, that desktop's and its phones' sockets close with code 4029. Until 00:00 UTC, new connections and phone tickets get `route_frame_limit` (429). Revoking a phone and resetting still work. Other desktops are not affected.
 - Frames of each phone and of pairing are counted too, 100 at a time. At its limit, only that phone's or pairing's socket closes with code 4029. Only its connections and tickets get `route_frame_limit`, until 00:00 UTC. The desktop and the others stay connected.
@@ -88,7 +89,7 @@ The other limits are in `src/admission.ts`:
 - Removing a phone or resetting does not give its channel new frames. A phone paired anew is a new channel with its own 3500. Only the desktop can make one, at most 50 a day, so a phone can't do it alone. Someone who keeps pairing an abusive phone again can still reach the route's limit.
 - Anyone with a valid invitation can use up pairing's 500. Then nobody can pair until 00:00 UTC. Paired phones keep working.
 - When a desktop's socket goes, its phones' and pairing sockets close with code 4005. Phones then show that they can't reach the computer, and try again after a wait. A desktop that replaces its own socket keeps its phones.
-- Frames of at most 256 KiB, and per second 30 from a phone or pairing and 120 from the desktop. The relay closes a socket that goes over. These caps and the handshake caps are what limit memory. The relay also looks at a socket's `bufferedAmount`, but don't rely on that: it only works where the runtime reports it, and in local `workerd` it does nothing today.
+- Frames of at most 65,608 bytes, and per second 30 from a phone or pairing and 240 from the desktop. A whole office of 1 MiB is 17 frames. The relay closes a socket that goes over. The relay also looks at a socket's `bufferedAmount`, but on Cloudflare that does nothing, so `relayPendingBytes` protects nothing in production. On staging, a phone that read nothing was sent 48.0 MB and stayed connected. What limits a phone that doesn't read is the desktop's own limits, these frame rates and the phone's 3,500 frames a day.
 - 50 changes a day per route: new phones and new renewal hashes. Resets have their own limit, `ROUTE_DAILY_RESET_LIMIT`, so a route that used up its changes can still reset. Revoking a phone always works.
 
 As the day's use goes up, by whichever allowance is nearest its limit:
@@ -173,3 +174,21 @@ The stand-in decides who gets in the same way the Worker does. It is not the Wor
 `load:reconnect` drops every desktop and phone at once and times their return. It also checks the caps, the warnings and the throttling. It exits non-zero if a check fails. Options: `--desktops`, `--phones`, `--deadline` (seconds).
 
 With `--origin` it runs against a deployed relay. That relay allows **5 registrations an hour per address**, so it uses 5 desktops and can run about once an hour. It counts against that day's limits. Use staging. It can't check the warnings there.
+
+### Measurements
+
+```sh
+npm run measure:sockets   # bufferedAmount, and a client that never answers Close: about 30 seconds
+npm run measure:day       # what one phone uses in a day: about 10 seconds
+```
+
+`measure:sockets` takes `--origin` for a deployed relay. It uses one of the 5 registrations an hour, and resets its route at the end. Give it `--wait 300` there: Cloudflare may also drop a silent connection, so 45 seconds would not tell why one was dropped.
+
+| | Stand-in | Staging |
+|---|---|---|
+| `bufferedAmount` | works: a phone with over 2 MiB unread is closed with 1008 | does nothing: a phone that read nothing was sent 48.0 MB and stayed connected |
+| A socket whose client never answers Close | dropped 30 seconds after the Close | still connected after 300 seconds; one that answers is closed with 4003 |
+
+The stand-in's answers come from its WebSocket library and say nothing about Cloudflare. On staging, a phone that did read got all 48.0 MB, and a silent socket that got no Close also stayed connected for the 300 seconds. Where Cloudflare keeps the unread bytes was not measured.
+
+One phone that opens the app 50 times a day on a 700 KB office, with 200 changes of 8 KB, uses 1,050 frames and 37 MB. That is 30% of its 3,500 frames. One opening is 16 frames.

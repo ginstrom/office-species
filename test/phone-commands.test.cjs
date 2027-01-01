@@ -10,6 +10,9 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { setImmediate: settled } = require('node:timers/promises');
 const loadTs = require('./load-ts.cjs');
+const { pairingKeys, signIn, softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const HARDWARE = softwareKeys();
 const { opener, sealed, sessionHandshake } = require('./phone-parts.cjs');
 const { pairPhone, scan } = require('./phone-pairing.cjs');
 const { removeHive } = require('./hive-cleanup.cjs');
@@ -1283,7 +1286,7 @@ const { randomBytes } = require('node:crypto');
 const { setTimeout: wait } = require('node:timers/promises');
 const { createPhone } = loadTs('src/main/phone/index.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
-const { signedText, PHONE_PROTOCOL, MIN_PHONE_PROTOCOL } = loadTs('src/shared/phone/protocol.ts');
+const { PHONE_PROTOCOL, MIN_PHONE_PROTOCOL } = loadTs('src/shared/phone/protocol.ts');
 const noise = loadTs('src/shared/phone/noise.ts');
 const relayProto = loadTs('src/shared/phone/relayProtocol.ts');
 
@@ -1384,10 +1387,13 @@ async function app(t, can = ['command'], over = {}) {
   const phoneKeys = noise.generateStaticKeyPair();
   const store = o.phone.store();
   await o.call('phone:newCode');
+  const { keys, identity } = pairingKeys(softwareKeys());
+  o.identity = identity;
   const got = store.beginCandidate({
     publicKey: relayProto.encodeBase64Url(phoneKeys.publicKey),
     kind: 'ios',
-    verificationCode: '123456'
+    verificationCode: '123456',
+    keys
   });
   const paired = store.confirm(got.request, 'My phone');
   o.device = paired.id;
@@ -1445,8 +1451,7 @@ async function app(t, can = ['command'], over = {}) {
       for (const frame of sealed(session, obj)) socket.send(frame, { binary: true });
     };
     const hello = await until('hello', () => heard.find((m) => m.t === 'hello'));
-    const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: o.device });
-    const sig = relayProto.encodeBase64Url(noise.computeHandshakeProof(session.handshakeHash, text));
+    const sig = signIn(o.identity, session.handshakeHash, { ...hello, device: o.device });
     sendEncrypted({ t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: o.device, sig });
     const welcome = await until('welcome', () => heard.find((m) => m.t === 'welcome'));
     let made = 0;
@@ -1873,6 +1878,7 @@ test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero dupli
   const sockets = [];
   let dropOnNextSend = false;
   const conn = new PhoneConnection({
+    keys: HARDWARE,
     socket: (url, protocols) => {
       const ws = new WebSocket(url, protocols, { headers: { Origin: PWA_ORIGIN } });
       const link = {
@@ -1982,7 +1988,8 @@ test('relay-09 review: initial welcome snapshot includes approval.action when pe
   t.after(() => removeHive(sDir));
   const key = createKeyCipher(randomBytes(32));
   const store = createDeviceStore({ dir: sDir, cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }), log: () => {}, remoteApprovals: true });
-  const dev = pairPhone(store, 'Approver');
+  const { keys, identity } = pairingKeys(softwareKeys());
+  const dev = pairPhone(store, 'Approver', { keys });
   store.permit(dev.id, ['command', 'approve']);
 
   let readyDuringSnapshot = null;
@@ -1999,13 +2006,11 @@ test('relay-09 review: initial welcome snapshot includes approval.action when pe
     },
     log: () => {}
   });
-  const { computeHandshakeProof, readyNoise } = loadTs('src/shared/phone/noise.ts');
-  await readyNoise();
   const handshakeHash = new Uint8Array(randomBytes(64));
   const out = [];
   const conn = sessions.connect('127.0.0.1', { send: (txt) => out.push(JSON.parse(txt)), end() {}, drop() {}, buffered: () => 0 }, { handshakeHash, expectedDeviceId: dev.id });
   const hello = out[0];
-  const sig = Buffer.from(computeHandshakeProof(handshakeHash, signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: dev.id, origin: 'https://phone.example' }))).toString('base64url');
+  const sig = signIn(identity, handshakeHash, { ...hello, device: dev.id });
   conn.receive(JSON.stringify({ t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: dev.id, sig }));
   assert.equal(readyDuringSnapshot, false, 'session must not be ready before welcome finishes');
   assert.deepEqual(canDuringSnapshot, ['command', 'approve'], 'welcome snapshot receives stored device grants');
@@ -2195,6 +2200,7 @@ test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, cha
     const frames = [];
     const sockets = [];
     const conn = new PhoneConnection({
+      keys: HARDWARE,
       socket: (url, protocols) => {
         const ws = new WebSocket(url, protocols, { headers: { Origin: PWA_ORIGIN } });
         const link = {

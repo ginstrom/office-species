@@ -59,7 +59,7 @@ const DESKTOP_GONE_CODE = 4005;
 const DEFAULT_TICKET_TTL_MS = 120_000;
 const MAX_TICKET_TTL_MS = 900_000;
 const PHONE_MAX_FRAMES_PER_SEC = 30;
-const DESKTOP_MAX_FRAMES_PER_SEC = 120;
+const DESKTOP_MAX_FRAMES_PER_SEC = 240;
 
 /** Rows the Worker writes for each. A registration's are in both of its objects, a change's its count and what changed. */
 const ROWS = { registration: 5, networkCount: 2, handshake: 1, change: 2, extension: 1 };
@@ -197,7 +197,6 @@ async function readJsonBody(req) {
 export async function startStandinRelay(options = {}) {
   const host = options.host ?? '127.0.0.1';
   const port = options.port ?? 0;
-  const allowedPwaOrigin = options.allowedPwaOrigin ?? 'http://127.0.0.1:8788';
   const signingKey = options.signingKey ?? randomBytes(32).toString('hex');
   const onLog = options.onLog ?? null;
   const limits = { ...readLimits({}), ...options.limits };
@@ -399,21 +398,9 @@ export async function startStandinRelay(options = {}) {
     if (obj.exp - nowMs > MAX_TICKET_TTL_MS) {
       return { ok: false, reason: 'invalid_claims' };
     }
-    const inst = findInstallation(obj.r);
-    if (!inst || inst.epoch !== obj.ep) {
-      return { ok: false, reason: 'ticket_invalidated' };
-    }
     return {
       ok: true,
-      claims: { routeId: obj.r, role: obj.role, channelId: obj.c, exp: obj.exp }
-    };
-  }
-
-  function corsHeadersForOrigin(origin) {
-    if (!origin || origin !== allowedPwaOrigin) return undefined;
-    return {
-      'Access-Control-Allow-Origin': allowedPwaOrigin,
-      Vary: 'Origin'
+      claims: { routeId: obj.r, role: obj.role, channelId: obj.c, exp: obj.exp, epoch: obj.ep }
     };
   }
 
@@ -601,43 +588,13 @@ export async function startStandinRelay(options = {}) {
     sendJson(res, 201, { routeId, desktopToken, expiresAt });
   }
 
-  function handleTicketsOptions(req, res) {
-    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : null;
-    if (!origin || origin !== allowedPwaOrigin) {
-      res.writeHead(403);
-      res.end();
-      return;
-    }
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': allowedPwaOrigin,
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-      Vary: 'Origin'
-    });
-    res.end();
-  }
-
   async function handleMintTicket(req, res, url) {
-    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : null;
-    if (origin !== null && origin !== allowedPwaOrigin) {
-      emitMetric('ticket_mint', { outcome: 'rejected', reason: 'invalid_origin', status: 403 });
-      sendJson(res, 403, { error: 'invalid_origin' });
-      return;
-    }
-    const cors = corsHeadersForOrigin(origin) ?? {};
-
-    if (req.headers.cookie !== undefined) {
-      emitMetric('ticket_mint', { outcome: 'rejected', reason: 'cookies_forbidden', status: 403 });
-      sendJson(res, 403, { error: 'cookies_forbidden' }, cors);
-      return;
-    }
-
     const token = parseBearerToken(
       typeof req.headers.authorization === 'string' ? req.headers.authorization : null
     );
     if (!token) {
       emitMetric('ticket_mint', { outcome: 'rejected', reason: 'missing_auth', status: 401 });
-      sendJson(res, 401, { error: 'unauthorized' }, cors);
+      sendJson(res, 401, { error: 'unauthorized' });
       return;
     }
 
@@ -645,50 +602,47 @@ export async function startStandinRelay(options = {}) {
     try {
       body = await readJsonBody(req);
     } catch {
-      sendJson(res, 400, { error: 'invalid_json' }, cors);
+      sendJson(res, 400, { error: 'invalid_json' });
       return;
     }
     if (!body || typeof body !== 'object') {
-      sendJson(res, 400, { error: 'invalid_json' }, cors);
+      sendJson(res, 400, { error: 'invalid_json' });
       return;
     }
 
     const queryRoute = url.searchParams.get('route');
     const bodyRoute = typeof body.routeId === 'string' ? body.routeId : null;
     if (queryRoute && bodyRoute && queryRoute !== bodyRoute) {
-      sendJson(res, 400, { error: 'route_mismatch' }, cors);
+      sendJson(res, 400, { error: 'route_mismatch' });
       return;
     }
     const routeId = bodyRoute ?? queryRoute;
     if (!routeId || !ROUTE_ID_RE.test(routeId)) {
-      sendJson(res, 400, { error: 'invalid_route' }, cors);
+      sendJson(res, 400, { error: 'invalid_route' });
       return;
     }
 
     const role = body.role;
     if (role !== 'desktop' && role !== 'pair' && role !== 'phone') {
-      sendJson(res, 400, { error: 'invalid_role' }, cors);
+      sendJson(res, 400, { error: 'invalid_role' });
       return;
     }
     if (role === 'pair' && pairingKillSwitch) {
       emitMetric('kill_switch_blocked', { role: 'pair', outcome: 'rejected', reason: 'kill_switch', status: 503 });
-      sendJson(res, 503, { error: 'pairing_disabled' }, cors);
+      sendJson(res, 503, { error: 'pairing_disabled' });
       return;
     }
 
     const inst = findInstallation(routeId);
     if (!inst) {
       emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unknown_route', status: 401 });
-      sendJson(res, 401, { error: 'unauthorized' }, cors);
+      sendJson(res, 401, { error: 'unauthorized' });
       return;
     }
 
     const now = Date.now();
     const tokenHash = sha256Hex(token);
-    const isDesktop =
-      origin === null &&
-      inst.expiresAt > now &&
-      constantTimeEqual(tokenHash, inst.desktopTokenHash);
+    const isDesktop = inst.expiresAt > now && constantTimeEqual(tokenHash, inst.desktopTokenHash);
 
     if (isDesktop) {
       if (role === 'desktop') {
@@ -705,7 +659,7 @@ export async function startStandinRelay(options = {}) {
         });
         counters.ticketsMinted += 1;
         emitMetric('ticket_mint', { role: 'desktop', outcome: 'ok' });
-        sendJson(res, 200, { ...signed, role: 'desktop', channelId: DESKTOP_CHANNEL_ID }, cors);
+        sendJson(res, 200, { ...signed, role: 'desktop', channelId: DESKTOP_CHANNEL_ID });
         return;
       }
 
@@ -713,7 +667,7 @@ export async function startStandinRelay(options = {}) {
         const capped = channelFrameRefusal(inst.counts, limits, 'pair', PAIR_CHANNEL_ID, now);
         if (capped) {
           emitMetric('ticket_mint', { role: 'pair', outcome: 'rejected', reason: capped.error });
-          sendRefusal(res, capped, cors);
+          sendRefusal(res, capped);
           return;
         }
         const signed = signTicket({
@@ -724,17 +678,17 @@ export async function startStandinRelay(options = {}) {
         });
         counters.ticketsMinted += 1;
         emitMetric('ticket_mint', { role: 'pair', outcome: 'ok' });
-        sendJson(res, 200, { ...signed, role: 'pair', channelId: PAIR_CHANNEL_ID }, cors);
+        sendJson(res, 200, { ...signed, role: 'pair', channelId: PAIR_CHANNEL_ID });
         return;
       }
 
       const channelId = typeof body.channelId === 'string' ? body.channelId : randomBase64Url(12);
       if (!isValidChannelForRole('phone', channelId)) {
-        sendJson(res, 400, { error: 'invalid_channel' }, cors);
+        sendJson(res, 400, { error: 'invalid_channel' });
         return;
       }
       if (body.renewalTokenHash !== undefined && !SHA256_HEX_RE.test(String(body.renewalTokenHash))) {
-        sendJson(res, 400, { error: 'invalid_renewal_hash' }, cors);
+        sendJson(res, 400, { error: 'invalid_renewal_hash' });
         return;
       }
 
@@ -743,20 +697,20 @@ export async function startStandinRelay(options = {}) {
       if (existing) {
         if (existing.revoked) {
           emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_revoked' });
-          sendJson(res, 403, { error: 'channel_revoked' }, cors);
+          sendJson(res, 403, { error: 'channel_revoked' });
           return;
         }
         const capped = channelFrameRefusal(inst.counts, limits, 'phone', channelId, now);
         if (capped) {
           emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: capped.error });
-          sendRefusal(res, capped, cors);
+          sendRefusal(res, capped);
           return;
         }
         if (typeof body.renewalTokenHash === 'string' && body.renewalTokenHash !== existing.renewalTokenHash) {
           const refusal = refuseChange(inst);
           if (refusal) {
             emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
-            sendRefusal(res, refusal, cors);
+            sendRefusal(res, refusal);
             return;
           }
           existing.renewalTokenHash = body.renewalTokenHash;
@@ -768,13 +722,13 @@ export async function startStandinRelay(options = {}) {
         }
         if (activeCount >= PHONE_LIMITS.phones) {
           emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_limit_reached' });
-          sendJson(res, 409, { error: 'channel_limit_reached' }, cors);
+          sendJson(res, 409, { error: 'channel_limit_reached' });
           return;
         }
         const refusal = refuseChange(inst);
         if (refusal) {
           emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
-          sendRefusal(res, refusal, cors);
+          sendRefusal(res, refusal);
           return;
         }
         let storedHash;
@@ -803,8 +757,7 @@ export async function startStandinRelay(options = {}) {
           role: 'phone',
           channelId,
           ...(issuedRenewalToken ? { renewalToken: issuedRenewalToken } : {})
-        },
-        cors
+        }
       );
       return;
     }
@@ -812,29 +765,29 @@ export async function startStandinRelay(options = {}) {
     // Phone renewal flow. Refusals look the same until the token is checked, like the Worker's
     if (role !== 'phone') {
       emitMetric('ticket_mint', { role, outcome: 'rejected', reason: 'unauthorized' });
-      sendJson(res, 401, { error: 'unauthorized' }, cors);
+      sendJson(res, 401, { error: 'unauthorized' });
       return;
     }
     const channelId = typeof body.channelId === 'string' ? body.channelId : null;
     if (!channelId || !isValidChannelForRole('phone', channelId)) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'invalid_channel' });
-      sendJson(res, 401, { error: 'unauthorized' }, cors);
+      sendJson(res, 401, { error: 'unauthorized' });
       return;
     }
     const ch = inst.channels.get(channelId);
     if (!ch) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'unknown_channel' });
-      sendJson(res, 401, { error: 'unauthorized' }, cors);
+      sendJson(res, 401, { error: 'unauthorized' });
       return;
     }
     if (ch.revoked) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'channel_revoked' });
-      sendJson(res, 401, { error: 'unauthorized' }, cors);
+      sendJson(res, 401, { error: 'unauthorized' });
       return;
     }
     if (!ch.renewalTokenHash || !constantTimeEqual(tokenHash, ch.renewalTokenHash)) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: 'invalid_renewal_token' });
-      sendJson(res, 401, { error: 'unauthorized' }, cors);
+      sendJson(res, 401, { error: 'unauthorized' });
       return;
     }
 
@@ -842,7 +795,7 @@ export async function startStandinRelay(options = {}) {
       frameRefusal(inst.counts, limits, now) ?? channelFrameRefusal(inst.counts, limits, 'phone', channelId, now);
     if (refusal) {
       emitMetric('ticket_mint', { role: 'phone', outcome: 'rejected', reason: refusal.error });
-      sendRefusal(res, refusal, cors);
+      sendRefusal(res, refusal);
       return;
     }
 
@@ -854,7 +807,7 @@ export async function startStandinRelay(options = {}) {
     });
     counters.ticketsMinted += 1;
     emitMetric('ticket_mint', { role: 'phone', outcome: 'ok' });
-    sendJson(res, 200, { ...signed, role: 'phone', channelId }, cors);
+    sendJson(res, 200, { ...signed, role: 'phone', channelId });
   }
 
   async function resolveRouteAndVerifyDesktop(req, res, url) {
@@ -1103,10 +1056,6 @@ export async function startStandinRelay(options = {}) {
       void handleRegister(req, res);
       return;
     }
-    if (req.method === 'OPTIONS' && url.pathname === '/v1/tickets') {
-      handleTicketsOptions(req, res);
-      return;
-    }
     if (req.method === 'POST' && url.pathname === '/v1/tickets') {
       void handleMintTicket(req, res, url);
       return;
@@ -1174,6 +1123,11 @@ export async function startStandinRelay(options = {}) {
         rejectUpgrade(socket, 404, 'unknown_route');
         return;
       }
+      if (verified.claims.epoch !== inst.epoch) {
+        emitMetric('ws_connect_rejected', { role: 'desktop', outcome: 'rejected', reason: 'ticket_invalidated', status: 401 });
+        rejectUpgrade(socket, 401, 'ticket_invalidated');
+        return;
+      }
       const refusal = refuseConnection(inst, 'desktop', DESKTOP_CHANNEL_ID);
       if (refusal) {
         rejectConnection(socket, 'desktop', refusal);
@@ -1188,17 +1142,6 @@ export async function startStandinRelay(options = {}) {
 
     if (url.pathname === '/v1/ws/phone') {
       emitMetric('ws_connect_attempt', { role: 'phone' });
-      if (req.headers.cookie !== undefined) {
-        emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: 'cookies_forbidden', status: 403 });
-        rejectUpgrade(socket, 403, 'cookies_forbidden');
-        return;
-      }
-      const origin = typeof req.headers.origin === 'string' ? req.headers.origin : null;
-      if (!origin || origin !== allowedPwaOrigin) {
-        emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: 'invalid_origin', status: 403 });
-        rejectUpgrade(socket, 403, 'invalid_origin');
-        return;
-      }
       const routeId = url.searchParams.get('route');
       if (!routeId || !ROUTE_ID_RE.test(routeId)) {
         emitMetric('ws_connect_rejected', { role: 'phone', outcome: 'rejected', reason: 'invalid_route', status: 400 });
@@ -1219,7 +1162,7 @@ export async function startStandinRelay(options = {}) {
         rejectUpgrade(socket, 401, verified.reason);
         return;
       }
-      const { role, channelId, routeId: claimRoute } = verified.claims;
+      const { role, channelId, routeId: claimRoute, epoch } = verified.claims;
       if (role !== 'pair' && role !== 'phone') {
         rejectUpgrade(socket, 403, 'wrong_role');
         return;
@@ -1236,6 +1179,11 @@ export async function startStandinRelay(options = {}) {
       const inst = findInstallation(routeId);
       if (!inst) {
         rejectUpgrade(socket, 404, 'unknown_route');
+        return;
+      }
+      if (epoch !== inst.epoch) {
+        emitMetric('ws_connect_rejected', { role, outcome: 'rejected', reason: 'ticket_invalidated', status: 401 });
+        rejectUpgrade(socket, 401, 'ticket_invalidated');
         return;
       }
       if (role === 'phone') {
@@ -1358,17 +1306,15 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   const { values } = parseArgs({
     options: {
       host: { type: 'string', default: '127.0.0.1' },
-      port: { type: 'string', default: '8787' },
-      'pwa-origin': { type: 'string', default: 'http://127.0.0.1:8788' }
+      port: { type: 'string', default: '8787' }
     }
   });
   startStandinRelay({
     host: values.host,
-    port: Number(values.port),
-    allowedPwaOrigin: values['pwa-origin']
+    port: Number(values.port)
   })
     .then((relay) => {
-      console.log(`[standin] Listening at ${relay.relayOrigin} (allowed PWA origin: ${values['pwa-origin']})`);
+      console.log(`[standin] Listening at ${relay.relayOrigin}`);
       const stop = () => {
         void relay.close().then(() => process.exit(0));
       };

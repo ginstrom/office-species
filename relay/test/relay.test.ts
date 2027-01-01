@@ -14,7 +14,6 @@ import { PHONE_MAX_FRAMES_PER_SEC } from '../src/installationDo';
 import { sha256Hex, signTicket } from '../src/tickets';
 import worker from '../src/worker';
 
-const ALLOWED_ORIGIN = 'https://phone.example.test';
 
 class WsClient {
   readonly ws: WebSocket;
@@ -162,13 +161,11 @@ async function connectDesktopWs(routeId: string, ticket: string, customEnv?: Rel
 async function connectPhoneWs(
   routeId: string,
   ticket: string,
-  origin = ALLOWED_ORIGIN,
   customEnv?: RelayEnv
 ): Promise<{ res: Response; client: WsClient | null }> {
   const req = new Request(`https://relay.example.test/v1/ws/phone?route=${routeId}`, {
     headers: {
       Upgrade: 'websocket',
-      Origin: origin,
       'Sec-WebSocket-Protocol': `${RELAY_SUBPROTOCOL}, ticket.${ticket}`
     }
   });
@@ -199,7 +196,7 @@ describe('Office Species Relay', () => {
     }
   });
 
-  it('rejects missing/wrong Origin, cookies, expired tickets, wrong role, and wrong routeId at Worker before reaching DO', async () => {
+  it('rejects expired tickets, wrong role, and wrong routeId at Worker before reaching DO', async () => {
     const { routeId, desktopToken } = await registerInstallation();
     const other = await registerInstallation();
 
@@ -214,46 +211,7 @@ describe('Office Species Relay', () => {
     // Spy on env.INSTALLATION.get to prove Worker edge rejections never call the DO.
     const doGetSpy = vi.spyOn(env.INSTALLATION, 'get');
 
-    // 1. Missing Origin on phone upgrade
-    const noOrigin = await worker.fetch(
-      new Request(`https://relay.example.test/v1/ws/phone?route=${routeId}`, {
-        headers: {
-          Upgrade: 'websocket',
-          'Sec-WebSocket-Protocol': `${RELAY_SUBPROTOCOL}, ticket.${pairTicketJson.ticket}`
-        }
-      }),
-      env
-    );
-    expect(noOrigin.status).toBe(403);
-
-    // 2. Wrong Origin on phone upgrade
-    const wrongOrigin = await worker.fetch(
-      new Request(`https://relay.example.test/v1/ws/phone?route=${routeId}`, {
-        headers: {
-          Upgrade: 'websocket',
-          Origin: 'https://evil.example.test',
-          'Sec-WebSocket-Protocol': `${RELAY_SUBPROTOCOL}, ticket.${pairTicketJson.ticket}`
-        }
-      }),
-      env
-    );
-    expect(wrongOrigin.status).toBe(403);
-
-    // 3. Cross-origin Cookie rejected
-    const withCookie = await worker.fetch(
-      new Request(`https://relay.example.test/v1/ws/phone?route=${routeId}`, {
-        headers: {
-          Upgrade: 'websocket',
-          Origin: ALLOWED_ORIGIN,
-          Cookie: 'session=abc',
-          'Sec-WebSocket-Protocol': `${RELAY_SUBPROTOCOL}, ticket.${pairTicketJson.ticket}`
-        }
-      }),
-      env
-    );
-    expect(withCookie.status).toBe(403);
-
-    // 4. Expired ticket rejected
+    // 1. Expired ticket rejected
     const expired = await signTicket(env.TICKET_SIGNING_KEY, {
       routeId,
       role: 'pair',
@@ -266,7 +224,6 @@ describe('Office Species Relay', () => {
       new Request(`https://relay.example.test/v1/ws/phone?route=${routeId}`, {
         headers: {
           Upgrade: 'websocket',
-          Origin: ALLOWED_ORIGIN,
           'Sec-WebSocket-Protocol': `${RELAY_SUBPROTOCOL}, ticket.${expired.ticket}`
         }
       }),
@@ -274,12 +231,11 @@ describe('Office Species Relay', () => {
     );
     expect(expiredRes.status).toBe(401);
 
-    // 5. Wrong role (desktop ticket used on phone upgrade; pair ticket used on desktop upgrade)
+    // 2. Wrong role (desktop ticket used on phone upgrade; pair ticket used on desktop upgrade)
     const desktopOnPhone = await worker.fetch(
       new Request(`https://relay.example.test/v1/ws/phone?route=${routeId}`, {
         headers: {
           Upgrade: 'websocket',
-          Origin: ALLOWED_ORIGIN,
           'Sec-WebSocket-Protocol': `${RELAY_SUBPROTOCOL}, ticket.${desktopTicketJson.ticket}`
         }
       }),
@@ -298,12 +254,11 @@ describe('Office Species Relay', () => {
     );
     expect(pairOnDesktop.status).toBe(403);
 
-    // 6. Wrong routeId (ticket minted for routeId used on other.routeId)
+    // 3. Wrong routeId (ticket minted for routeId used on other.routeId)
     const wrongRoutePhone = await worker.fetch(
       new Request(`https://relay.example.test/v1/ws/phone?route=${other.routeId}`, {
         headers: {
           Upgrade: 'websocket',
-          Origin: ALLOWED_ORIGIN,
           'Sec-WebSocket-Protocol': `${RELAY_SUBPROTOCOL}, ticket.${pairTicketJson.ticket}`
         }
       }),
@@ -324,21 +279,6 @@ describe('Office Species Relay', () => {
 
     // None of the rejected requests reached the Durable Object.
     expect(doGetSpy).not.toHaveBeenCalled();
-
-    // Verify strict CORS preflight and origin checks on /v1/tickets
-    const badCors = await SELF.fetch('https://relay.example.test/v1/tickets', {
-      method: 'OPTIONS',
-      headers: { Origin: 'https://evil.example.test' }
-    });
-    expect(badCors.status).toBe(403);
-
-    const goodCors = await SELF.fetch('https://relay.example.test/v1/tickets', {
-      method: 'OPTIONS',
-      headers: { Origin: ALLOWED_ORIGIN }
-    });
-    expect(goodCors.status).toBe(204);
-    expect(goodCors.headers.get('Access-Control-Allow-Origin')).toBe(ALLOWED_ORIGIN);
-    expect(goodCors.headers.get('Access-Control-Allow-Credentials')).toBeNull();
   });
 
   it('multiplexes desktop <-> pair & phones, isolates channels (never broadcasts between phones), and echoes subprotocol', async () => {
@@ -396,12 +336,9 @@ describe('Office Species Relay', () => {
     desktopWs.send(encodeRelayFrame({ channelId: 'phoneA', connection: openA!.connection, kind: 'data', payload: new Uint8Array([1, 2, 3]) }));
     await phoneBWs.expectNoMessage(50);
 
-    // Phone A can renew its ticket using its renewalToken (with Origin header)
-    const renewRes = await mintTicket(routeId, phoneAData.renewalToken, 'phone', 'phoneA', {
-      Origin: ALLOWED_ORIGIN
-    });
+    // Phone A can renew its ticket using its renewalToken
+    const renewRes = await mintTicket(routeId, phoneAData.renewalToken, 'phone', 'phoneA');
     expect(renewRes.status).toBe(200);
-    expect(renewRes.headers.get('Access-Control-Allow-Origin')).toBe(ALLOWED_ORIGIN);
 
     desktopWs.close(1000);
     phoneBWs.close(1000);
@@ -439,9 +376,7 @@ describe('Office Species Relay', () => {
     expect((await revokeRes.json()) as { closedCount: number }).toMatchObject({ closedCount: 1 });
     expect((await p1Close).code).toBe(4003);
 
-    const renewRevoked = await mintTicket(routeId, renewals[0].renewalToken, 'phone', 'ch-1', {
-      Origin: ALLOWED_ORIGIN
-    });
+    const renewRevoked = await mintTicket(routeId, renewals[0].renewalToken, 'phone', 'ch-1');
     expect(renewRevoked.status).toBe(401);
 
     const reconnectRevoked = await connectPhoneWs(routeId, renewals[0].ticket);
@@ -463,9 +398,7 @@ describe('Office Species Relay', () => {
     // Old desktopToken and old phone renewalToken both fail after reset
     const oldDesktopMint = await mintTicket(routeId, desktopToken, 'desktop');
     expect(oldDesktopMint.status).toBe(401);
-    const oldPhoneRenew = await mintTicket(routeId, renewals[1].renewalToken, 'phone', 'ch-2', {
-      Origin: ALLOWED_ORIGIN
-    });
+    const oldPhoneRenew = await mintTicket(routeId, renewals[1].renewalToken, 'phone', 'ch-2');
     expect(oldPhoneRenew.status).toBe(401);
 
     // New desktopToken works
@@ -486,22 +419,20 @@ describe('Office Species Relay', () => {
     expect(revoked.status).toBe(200);
 
     const wrong = 'x'.repeat(43);
-    for (const headers of [{}, { Origin: ALLOWED_ORIGIN }] as Array<Record<string, string>>) {
-      const refused = [
-        await mintTicket(routeId, made[1], 'phone', 'revoked', headers),
-        await mintTicket(routeId, made[0], 'phone', 'revoked', headers)
-      ];
-      for (const route of [routeId, 'unknownRoute12345']) {
-        for (const role of ['desktop', 'pair'] as const) refused.push(await mintTicket(route, wrong, role, undefined, headers));
-        for (const channelId of ['live', 'revoked', 'unknown', 'not valid', 'desktop', undefined]) {
-          refused.push(await mintTicket(route, wrong, 'phone', channelId, headers));
-        }
+    const refused = [
+      await mintTicket(routeId, made[1], 'phone', 'revoked'),
+      await mintTicket(routeId, made[0], 'phone', 'revoked')
+    ];
+    for (const route of [routeId, 'unknownRoute12345']) {
+      for (const role of ['desktop', 'pair'] as const) refused.push(await mintTicket(route, wrong, role));
+      for (const channelId of ['live', 'revoked', 'unknown', 'not valid', 'desktop', undefined]) {
+        refused.push(await mintTicket(route, wrong, 'phone', channelId));
       }
-      const answers = await Promise.all(refused.map(async (res) =>
-        JSON.stringify([res.status, await res.text(), [...res.headers]])));
-      expect(new Set(answers).size).toBe(1);
-      expect(JSON.parse(answers[0]).slice(0, 2)).toEqual([401, '{"error":"unauthorized"}']);
     }
+    const answers = await Promise.all(refused.map(async (res) =>
+      JSON.stringify([res.status, await res.text(), [...res.headers]])));
+    expect(new Set(answers).size).toBe(1);
+    expect(JSON.parse(answers[0]).slice(0, 2)).toEqual([401, '{"error":"unauthorized"}']);
   });
 
   it('disconnects sockets exceeding frame size or send rate', async () => {
@@ -595,7 +526,7 @@ describe('Office Species Relay', () => {
 
     // Pre-minted pairing ticket upgrade blocked at Worker before reaching DO
     const doGetSpy = vi.spyOn(killEnv.INSTALLATION, 'get');
-    const pairWsBlocked = await connectPhoneWs(routeId, preMintedPairTicket, ALLOWED_ORIGIN, killEnv);
+    const pairWsBlocked = await connectPhoneWs(routeId, preMintedPairTicket, killEnv);
     expect(pairWsBlocked.res.status).toBe(503);
     expect(doGetSpy).not.toHaveBeenCalled();
 
@@ -605,7 +536,6 @@ describe('Office Species Relay', () => {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${phoneData.renewalToken}`,
-          Origin: ALLOWED_ORIGIN,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({ routeId, role: 'phone', channelId: 'existing1' })
@@ -616,7 +546,7 @@ describe('Office Species Relay', () => {
     const renewedPhoneTicket = ((await renewOk.json()) as { ticket: string }).ticket;
 
     const desktopWs = await connectDesktopWs(routeId, desktopTicket, killEnv);
-    const phoneWs = (await connectPhoneWs(routeId, renewedPhoneTicket, ALLOWED_ORIGIN, killEnv)).client!;
+    const phoneWs = (await connectPhoneWs(routeId, renewedPhoneTicket, killEnv)).client!;
     expect(decodeRelayFrame(toBytes(await desktopWs.nextMessage()))).toEqual({
       channelId: 'existing1',
       connection: expect.any(Number),
@@ -765,7 +695,7 @@ describe('Office Species Relay', () => {
     next.close(1000);
   });
 
-  it('never logs tokens, routeIds, channelIds, origins, or binary payloads', async () => {
+  it('never logs tokens, routeIds, channelIds or binary payloads', async () => {
     const loggedLines: string[] = [];
     const origLog = console.log;
     vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
@@ -809,8 +739,7 @@ describe('Office Species Relay', () => {
       phoneData.ticket,
       phoneData.renewalToken,
       secretChannelId,
-      secretPayloadText,
-      ALLOWED_ORIGIN
+      secretPayloadText
     ];
     for (const secret of forbidden) {
       expect(combined).not.toContain(secret);
@@ -845,9 +774,7 @@ describe('Office Species Relay', () => {
     expect(phoneMintJson.renewalToken).toBeUndefined();
 
     // Phone renews using clientRenewalToken matching stored renewalTokenHash.
-    const renewed = await mintTicket(routeId, clientRenewalToken, 'phone', 'preconn1', {
-      Origin: ALLOWED_ORIGIN
-    });
+    const renewed = await mintTicket(routeId, clientRenewalToken, 'phone', 'preconn1');
     expect(renewed.status).toBe(200);
     const renewedTicket = ((await renewed.json()) as { ticket: string }).ticket;
 

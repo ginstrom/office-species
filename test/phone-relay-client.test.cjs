@@ -12,6 +12,9 @@ const { randomBytes } = require('node:crypto');
 const { setTimeout: wait } = require('node:timers/promises');
 const { WebSocket, WebSocketServer } = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { signIn, softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const HARDWARE = softwareKeys();
 const { scan } = require('./phone-pairing.cjs');
 const { opener, pairingHandshake, sealed, sessionHandshake } = require('./phone-parts.cjs');
 
@@ -226,6 +229,7 @@ function createPhoneHarness(t, relayOrigin, { clock = fakeClock(), storage = mem
     return link;
   };
   const connection = new PhoneConnection({
+    keys: HARDWARE,
     socket,
     fetch: trackedFetch,
     clock,
@@ -472,7 +476,7 @@ test('register, outbound WS auth without Origin/Cookie, status transitions, and 
   // Registering takes no code, and saves PhoneRelayConfig v2
   const ok = await env.client.register({ relayOrigin: relay.relayOrigin });
   assert.equal(ok.ok, true);
-  assert.equal(ok.config.version, 2);
+  assert.equal(ok.config.version, 3);
   assert.equal(env.store.keys().relay.routeId, ok.config.routeId);
 
   // Connect outbound WebSocket and send a paired phone message
@@ -592,7 +596,7 @@ for (const where of ['the ticket', 'the socket']) {
 
     const env = createDesktopEnv(t, { relayOrigin }, { random: () => 1 });
     env.store.setKeys({ relay: {
-      version: 2, routeId: randomBytes(16).toString('base64url'), desktopPublicKey: randomBytes(32).toString('base64url'),
+      version: 3, routeId: randomBytes(16).toString('base64url'), desktopPublicKey: randomBytes(32).toString('base64url'),
       desktopSecretKey: randomBytes(32).toString('base64url'), desktopToken: 'token', relayOrigin
     } });
     t.after(() => env.client.stop());
@@ -1109,6 +1113,7 @@ test('a desktop that keeps closing the phone\'s channel gets one immediate retry
   const clock = fakeClock();
   let opened = 0;
   const refused = new PhoneConnection({
+    keys: HARDWARE,
     socket: () => {
       opened++;
       const link = { send() {}, close() {}, onopen: null, onmessage: null, onclose: null, onerror: null };
@@ -1274,6 +1279,8 @@ test('competing phones: 5 concurrent phones stay isolated and replaceId works at
   const paired = [];
   for (let i = 0; i < PHONE_LIMITS.phones; i++) {
     paired.push(await pairPhoneEndToEnd(t, relay, env, `Phone ${i}`));
+    // The desktop sends at most 32 frames in this time.
+    env.clock.advance(200);
   }
   assert.equal(env.sessions.list().length, PHONE_LIMITS.phones);
 
@@ -1454,7 +1461,7 @@ test('pairing decline, cancelInvitation, stop(sleep), pong timeout, and BUFFER_L
   phone.connection.front(true);
   await until('phone reconnected after sleep', () => phone.view().link === 'connected' && env.sessions.list().length === 1);
 
-  // 4. Slow-consumer drop when virtual Link buffered() exceeds BUFFER_LIMIT (8 MB) & pong timeout reconnect
+  // 4. Slow-consumer drop when virtual Link buffered() exceeds BUFFER_LIMIT (16 MB) & pong timeout reconnect
   let fakeBuffered = 0;
   let suppressPong = false;
   const mockEnv = createDesktopEnv(t, relay, {
@@ -1487,7 +1494,7 @@ test('pairing decline, cancelInvitation, stop(sleep), pong timeout, and BUFFER_L
   await mockEnv.client.start();
   await until('mockEnv connected', () => mockEnv.client.status() === 'connected');
   const slow = await pairPhoneEndToEnd(t, relay, mockEnv, 'Slow Phone');
-  fakeBuffered = 9 * 1024 * 1024;
+  fakeBuffered = 17 * 1024 * 1024;
   mockEnv.sessions.list()[0].send({ t: 'update', n: 2, change: { office: { name: 'Drop', lang: 'en' } } });
   await until('slow consumer dropped', () => mockEnv.sessions.list().length === 0);
   void slow;
@@ -1706,12 +1713,9 @@ test('a message of 64 KB + 1 that is fine but for its size drops the channel bef
     const msg = open(bytes);
     if (!msg) return;
     if (msg.t === 'hello') {
-      const signed = loadTs('src/shared/phone/protocol.ts').signedText({
-        office: msg.office, run: msg.run, nonce: msg.nonce, device: saved.deviceId
-      });
-      const proof = noise.computeHandshakeProof(session.handshakeHash, signed);
+      const sig = signIn(HARDWARE.made.get(saved.pairingId).identity, session.handshakeHash, { ...msg, device: saved.deviceId });
       for (const frame of sealed(session, {
-        t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: saved.deviceId, sig: relayProto.encodeBase64Url(proof)
+        t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: saved.deviceId, sig
       })) ws.send(frame, { binary: true });
     } else if (msg.t === 'welcome') {
       welcomed = true;
@@ -1788,12 +1792,9 @@ test('inner deviceId spoofing across valid KK channels is rejected by sessions.t
     if (!msg) return;
     if (msg.t === 'hello') {
       // Spoof Phone B's deviceId on Phone A's Noise KK channel
-      const signed = loadTs('src/shared/phone/protocol.ts').signedText({
-        office: msg.office, run: msg.run, nonce: msg.nonce, device: savedB.deviceId
-      });
-      const proof = noise.computeHandshakeProof(session.handshakeHash, signed);
+      const sig = signIn(HARDWARE.made.get(savedB.pairingId).identity, session.handshakeHash, { ...msg, device: savedB.deviceId });
       for (const frame of sealed(session, {
-        t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: savedB.deviceId, sig: relayProto.encodeBase64Url(proof)
+        t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: savedB.deviceId, sig
       })) ws.send(frame, { binary: true });
     } else if (msg.t === 'no' && msg.why === 'auth') {
       refusedAuth = true;
@@ -1866,11 +1867,8 @@ test('relay mode rejects inner auth missing or downgraded protocol version with 
       const msg = open(bytes);
       if (!msg) return;
       if (msg.t === 'hello') {
-        const signed = loadTs('src/shared/phone/protocol.ts').signedText({
-          office: msg.office, run: msg.run, nonce: msg.nonce, device: saved.deviceId
-        });
-        const proof = noise.computeHandshakeProof(session.handshakeHash, signed);
-        for (const frame of sealed(session, badAuth(saved.deviceId, relayProto.encodeBase64Url(proof)))) ws.send(frame, { binary: true });
+        const sig = signIn(HARDWARE.made.get(saved.pairingId).identity, session.handshakeHash, { ...msg, device: saved.deviceId });
+        for (const frame of sealed(session, badAuth(saved.deviceId, sig))) ws.send(frame, { binary: true });
       } else if (msg.t === 'bye' && msg.why === 'version') {
         gotByeVersion = true;
       }
