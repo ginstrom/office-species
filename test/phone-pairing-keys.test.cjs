@@ -137,12 +137,17 @@ for (const [what, ends] of [
   });
 }
 
-test('a handshake that fails on a wrong secret uses the code up too, and that is said', async (t) => {
-  const d = await desktop(t);
-  const heard = losses(d);
-  await d.pairs({ forge: (bytes) => { const out = bytes.slice(); out[out.length - 1] ^= 1; return out; } });
-  assert.deepEqual(heard, [[[], true]]);
-});
+for (const [what, forge] of [
+  ['fails on a wrong secret', (bytes) => { const out = bytes.slice(); out[out.length - 1] ^= 1; return out; }],
+  ['is nothing of the kind', () => new Uint8Array([1])]
+]) {
+  test(`a handshake that ${what} uses the code up too, and that is said`, async (t) => {
+    const d = await desktop(t);
+    const heard = losses(d);
+    await d.pairs({ forge });
+    assert.deepEqual(heard, [[[], true]]);
+  });
+}
 
 test('an answer that can\'t be sent uses the code up too, and that is said', async (t) => {
   const d = await desktop(t);
