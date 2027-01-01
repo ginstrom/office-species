@@ -86,6 +86,9 @@ const ALERTS_MS = 1000;
 const WELCOMES = 4;
 const WELCOMES_MS = 2000;
 
+/** A visible phone asks every 90 seconds whether this computer is there. One that is silent for longer has gone without a word. */
+const FRONT_MS = 120_000;
+
 interface Conn {
   address: string;
   link: Link;
@@ -98,6 +101,8 @@ interface Conn {
   publicKey?: string;
   session?: PhoneSession;
   front: boolean;
+  /** When it last said anything. */
+  heardAt: number;
   /** It said more than it may. Only its stops are still heard, until the next tick closes it. */
   over: boolean;
   /** When it was last told of a change to its alert settings, and whether the next tick has to. */
@@ -253,8 +258,8 @@ export function createSessions(deps: SessionsDeps): Sessions {
     const session: PhoneSession = {
       device,
       can: () => (welcomed ? (store.get(device)?.can ?? []) : []),
-      // Visibility is updated on actual phone transitions; edge ping/pong handles socket liveness.
-      front: () => c.front,
+      // What it said last, for as long as it's heard: a phone without a network can't say that it was put away.
+      front: () => c.front && now() - c.heardAt < FRONT_MS,
       send: (m) => send(c, m),
       office: () => c.office,
       ready: () => welcomed && c.state === 'session'
@@ -335,6 +340,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     if (!m || m.t === 'auth') return end(c);
     const { session } = c;
     if (session && !allowed(c, session.device, m)) return;
+    c.heardAt = now();
     // Visibility is updated only when the phone sends `front` on transitions.
     if (m.t === 'front') {
       if (c.front === m.visible) return;
@@ -394,7 +400,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       const office = deps.office();
       const c: Conn = {
         address, link, state: 'hello', nonce: randomBytes(32).toString('base64url'), office,
-        openedAt: now(), version: PHONE_PROTOCOL, authContext, front: false, over: false,
+        openedAt: now(), version: PHONE_PROTOCOL, authContext, front: false, heardAt: now(), over: false,
         alertsAt: -Infinity, alertsDue: false, alertsN: 0
       };
       conns.add(c);

@@ -282,7 +282,8 @@ async function main() {
     await click('[data-phone-confirm] button');
     await phone.until('word that it was removed', (v) => v.link === 'removed');
     await phone.until('its pairing deleted', () => storage.pairing() === null);
-    assert.equal(await ui.run(`document.querySelectorAll('[data-phone-row]').length`), 0);
+    // The phone can hear of it before the window has drawn it.
+    await ui.until('the phone gone from the list', () => ui.run(`document.querySelectorAll('[data-phone-row]').length === 0`));
 
     // Turning it off.
     await click('[data-phone-switch] button');

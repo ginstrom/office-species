@@ -48,6 +48,8 @@ Phase 2 shows and changes nothing in the office. The app sends only `auth`, `fro
 
 Use an existing library where a sound one exists: maintained, permissive license, exact version, native code read before it goes in. Never install `expo-updates`, `expo-dev-client` in a release build, analytics or crash reporting services. No Expo account and no EAS.
 
+**Exception, decided by the maintainer on 1 January 2027:** Google's ML Kit, which `expo-camera` brings on Android to read QR codes, may stay as long as it doesn't block the store listing. Our texts and the store's forms say plainly that any data it collects goes to Google and not to us. Its reporting stays blocked where that works.
+
 ## C-TEXT
 
 All text is in `src/locales`, English and Japanese first, in plain words for people who don't program. Office text is always plain text: no WebView, no HTML, no links made from it. Hidden and direction-changing characters are marked as `src/phone/text.tsx` does.
