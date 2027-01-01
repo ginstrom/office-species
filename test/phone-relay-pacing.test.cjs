@@ -1,0 +1,168 @@
+// What the desktop sends the relay: never too much in a second, and never too much waiting for one phone.
+// The test is the phones and the relay, and the clock is its own.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const loadTs = require('./load-ts.cjs');
+const { desktop, renamed } = require('./phone-parts.cjs');
+
+const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
+
+const MB = 1_000_000;
+const WINDOW_MS = 200;
+const office = (bytes = MB) => 'x'.repeat(bytes);
+const kinds = (c) => c.messages().map((m) => m.t);
+
+/** The desktop with its phones, all connected and about to sign in, and a fresh 200 ms. */
+async function phones(t, count = PHONE_LIMITS.phones) {
+  const d = await desktop(t);
+  const all = Array.from({ length: count }, (_, i) => {
+    const phone = d.phone(`Phone ${i}`);
+    return Object.assign(phone.connect({ signIn: false }), { id: phone.id });
+  });
+  await d.clock.advance(WINDOW_MS);
+  d.sessionOf = (c) => d.sessions.list().find((s) => s.device === c.id);
+  return { d, all };
+}
+
+/** They sign in, and get a small office. */
+async function signedIn(t, count) {
+  const { d, all } = await phones(t, count);
+  for (const c of all) {
+    c.say(c.auth);
+    assert.deepEqual(kinds(c), ['welcome']);
+  }
+  await d.clock.advance(WINDOW_MS);
+  return { d, all };
+}
+
+async function drain(d) {
+  for (let i = 0; i < 20; i++) await d.clock.advance(WINDOW_MS);
+}
+
+test('five phones that sign in at once to a 1 MB office all get it, and three changes as large, within the relay\'s 240 frames a second', async (t) => {
+  const { d, all } = await phones(t);
+  d.snapshot.office.name = office();
+  const windows = [];
+  let before = d.sent.length;
+  const step = async () => {
+    windows.push(d.sent.length - before);
+    before = d.sent.length;
+    await d.clock.advance(WINDOW_MS);
+  };
+
+  for (const c of all) c.say(c.auth);
+  for (let n = 1; n <= 3; n++) {
+    for (let i = 0; i < 3; i++) await step();
+    for (const c of all) d.sessionOf(c).send(renamed(n, office()));
+  }
+  for (let i = 0; i < 12; i++) await step();
+
+  for (const c of all) assert.deepEqual(kinds(c), ['welcome', 'update', 'update', 'update']);
+  const sent = windows.reduce((sum, n) => sum + n, 0);
+  assert.ok(sent > 240, `only ${sent} frames`);
+  assert.ok(Math.max(...windows) <= 32, `in 200 ms: ${windows}`);
+  const seconds = windows.map((_, i) => windows.slice(i, i + 6).reduce((sum, n) => sum + n, 0));
+  assert.ok(Math.max(...seconds) <= 240, `in a second: ${seconds}`);
+});
+
+test('a phone with more than two whole offices waiting is closed alone, and the other four carry on', async (t) => {
+  const { d, all: [greedy, ...others] } = await signedIn(t);
+  // Two go at once, two wait, and the fifth is too much.
+  for (let n = 1; n <= 5; n++) d.sessionOf(greedy).send(renamed(n, office()));
+  for (const c of others) d.sessionOf(c).send(renamed(1, office()));
+  assert.equal(d.sessions.list().length, 4);
+  const sent = d.sent.length;
+  await drain(d);
+
+  assert.equal(greedy.closed(), true);
+  // What waited for it is not sent any more: four offices of 16 frames, and its close.
+  assert.equal(d.sent.length - sent, 4 * 16 + 1);
+  for (const c of others) {
+    assert.deepEqual(kinds(c), ['update']);
+    assert.equal(c.closed(), false);
+    d.sessionOf(c).send(renamed(2, 'later'));
+    assert.deepEqual(kinds(c), ['update']);
+  }
+});
+
+test('five phones may each have two whole offices waiting, of the largest size', async (t) => {
+  const { d, all } = await signedIn(t);
+  const largest = office(PHONE_LIMITS.officeMessageBytes - 100);
+  for (const c of all) for (let n = 1; n <= 2; n++) d.sessionOf(c).send(renamed(n, largest));
+  await drain(d);
+  for (const c of all) assert.deepEqual([kinds(c), c.closed()], [['update', 'update'], false]);
+});
+
+test('what the socket has not sent yet counts for the phone it is meant for, and only for that one', async (t) => {
+  const { d, all: [slow, other] } = await signedIn(t, 2);
+  // The network takes nothing: all of it goes to the socket, and stays there.
+  d.ws.bufferedAmount = 4 * MB;
+  for (let n = 1; n <= 2; n++) d.sessionOf(slow).send(renamed(n, office()));
+  await drain(d);
+  d.sessionOf(other).send(renamed(1, office()));
+  d.sessionOf(slow).send(renamed(3, office()));
+  await drain(d);
+  assert.deepEqual([slow.closed(), other.closed()], [true, false]);
+  assert.deepEqual(kinds(other), ['update']);
+});
+
+test('what waits for a phone that went away is not sent', async (t) => {
+  const { d, all: [gone, other] } = await signedIn(t, 2);
+  d.sessionOf(other).send(renamed(1, office()));
+  d.sessionOf(gone).send(renamed(1, office()));
+  d.sessionOf(gone).send(renamed(2, office()));
+  const { channelId, connection } = d.sent.at(-1);
+  const sent = d.sent.length;
+  // 32 went at once: all 16 for the other phone, and the first 16 of 32 for this one.
+  d.arrives({ channelId, connection, kind: 'close' });
+  await drain(d);
+  assert.equal(d.sent.length, sent);
+  assert.deepEqual(kinds(other), ['update']);
+});
+
+test('a phone that is removed while an office waits still gets its bye, before its close and before the relay cuts it off', async (t) => {
+  const { d, all: [removed, other] } = await signedIn(t, 2);
+  for (const c of [other, removed]) for (let n = 1; n <= 2; n++) d.sessionOf(c).send(renamed(n, office()));
+  d.store.remove(removed.id);
+  await d.clock.advance(0);
+  const revoked = () => d.asked.find((a) => a.path.endsWith('/revoke'));
+  assert.equal(revoked(), undefined);
+  await drain(d);
+  const messages = removed.messages();
+  assert.deepEqual(messages.map((m) => m.t), ['update', 'update', 'bye']);
+  assert.equal(messages.at(-1).why, 'removed');
+  assert.equal(removed.kinds().at(-1), 'close');
+  assert.equal(revoked().sent, d.sent.length);
+  assert.deepEqual(kinds(other), ['update', 'update']);
+});
+
+test('what waits when the connection to the relay drops is not sent over the next one', async (t) => {
+  const { d, all } = await signedIn(t, 2);
+  for (const c of all) for (let n = 1; n <= 2; n++) d.sessionOf(c).send(renamed(n, office()));
+  const sent = d.sent.length;
+  d.ws.emit('close', 1006);
+  await d.clock.advance(60_000);
+  d.ws.emit('open');
+  assert.equal(d.client.status(), 'connected');
+  await drain(d);
+  assert.equal(d.sent.length, sent);
+});
+
+for (const why of ['sleep', 'quit']) {
+  test(`at ${why}, each phone gets its bye even while offices wait, those with the least waiting first, and nothing comes after`, async (t) => {
+    const { d, all: [busy, idle] } = await signedIn(t, 2);
+    for (let n = 1; n <= 2; n++) d.sessionOf(busy).send(renamed(n, office()));
+    d.sessionOf(busy).send(renamed(3, 'small'));
+    const from = d.sent.length;
+    await d.client.stop(why);
+    assert.deepEqual(busy.messages().map((m) => m.why ?? m.t), ['update', 'update', 'update', why]);
+    assert.deepEqual(idle.messages().map((m) => m.why), [why]);
+    assert.deepEqual([busy.kinds().at(-1), idle.kinds().at(-1)], ['close', 'close']);
+    // The idle phone's bye and close.
+    assert.deepEqual(d.sent.slice(from, from + 2).map((f) => f.kind), ['data', 'close']);
+    assert.equal(d.clock.running(), 0);
+    const sent = d.sent.length;
+    await drain(d);
+    assert.equal(d.sent.length, sent);
+  });
+}
