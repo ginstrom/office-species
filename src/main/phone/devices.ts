@@ -28,7 +28,8 @@ import type { SecretCipher } from '../../core/secrets';
 import type { SecretUse } from '../../core/sealedSecrets';
 import { PHONE_LIMITS } from '../../shared/phone/limits';
 import type { AlertKind, Permission, PhoneKind } from '../../shared/phone/protocol';
-import { decodeBase64UrlExact, encodeRelayInvitation } from '../../shared/phone/relayProtocol';
+import { decodeBase64UrlExact, writeInvitation } from '../../shared/phone/relayProtocol';
+import { relayTag } from './origins';
 import { createSealedStore } from '../sealedStore';
 import { REMOTE_APPROVALS } from './remoteApprovals';
 
@@ -45,7 +46,6 @@ export interface PhoneRelayConfig {
   desktopSecretKey: string;
   desktopToken: string;
   relayOrigin: string;
-  pwaOrigin: string;
   /** Channels of phones that are gone here, which the relay still counts because it hasn't been told. */
   pendingRevokes?: string[];
 }
@@ -68,6 +68,7 @@ export interface DeviceStore {
   list(): PhoneDevice[];
   get(id: string): PhoneDevice | undefined;
   /** Replaces any active invitation, and drops a pending candidate. */
+  /** `url` is the QR code's text (`writeInvitation`). */
   newInvitation(pairingTicket: string, lang: string): { url: string; secret: Uint8Array; until: number };
   /** No invitation works and no request waits. */
   endCode(): void;
@@ -116,8 +117,8 @@ export interface DeviceStoreDeps {
   backend?: () => string | undefined;
   /** False: 'approve' can't be given, and one on file isn't shown to anything that asks. */
   remoteApprovals?: boolean;
-  /** Nothing on file about another relay or phone app is taken: not its registration, its phones or a reset it is owed. */
-  only?: { relayOrigin: string; pwaOrigin: string };
+  /** Nothing on file about another relay is taken: not its registration, its phones or a reset it is owed. */
+  only?: { relayOrigin: string };
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -165,7 +166,6 @@ const isRelayConfig = (v: unknown): v is PhoneRelayConfig =>
   && isNonEmptyString(v.desktopSecretKey)
   && isNonEmptyString(v.desktopToken)
   && isNonEmptyString(v.relayOrigin)
-  && isNonEmptyString(v.pwaOrigin)
   && (v.pendingRevokes === undefined || (Array.isArray(v.pendingRevokes) && v.pendingRevokes.every(isNonEmptyString)));
 
 const isOwedReset = (v: unknown): v is OwedReset =>
@@ -292,10 +292,10 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
         log('[phone] the phones and keys of an older version were removed');
         return { devices: [], keys: {}, resets: owed };
       }
-      if (only && relay && (relay.relayOrigin !== only.relayOrigin || relay.pwaOrigin !== only.pwaOrigin)) {
+      if (only && relay && relay.relayOrigin !== only.relayOrigin) {
         elsewhere = true;
         unsaved = true;
-        log('[phone] a registration at other addresses was removed with its phones');
+        log('[phone] a registration at another relay was removed with its phones');
         return { devices: [], keys: {}, resets: owed };
       }
       return { devices: phonesHere, keys: { ...(push ? { push } : {}), ...(relay ? { relay } : {}) }, resets: owed };
@@ -426,19 +426,20 @@ export function createDeviceStore(deps: DeviceStoreDeps): DeviceStore {
 
     endCode,
 
-    newInvitation(pairingTicket, lang) {
+    /** `url` is the QR code's text (`writeInvitation`). */
+  newInvitation(pairingTicket, lang) {
       endCode();
       const secret = generatePairingSecretBytes();
       if (!ready()) return { url: '', secret, until: now() };
       if (!keys.relay) throw new Error('Relay config is required to create an invitation');
-      const url = encodeRelayInvitation({
-        origin: keys.relay.pwaOrigin,
+      const url = writeInvitation({
+        tag: relayTag(keys.relay.relayOrigin),
         routeId: keys.relay.routeId,
         pairingTicket,
         desktopPublicKey: keys.relay.desktopPublicKey,
         pairingSecret: secret,
         lang
-      }, { allowInsecureLocalhost: true });
+      });
       const until = now() + PHONE_LIMITS.codeMs;
       invitation = { until };
       return { url, secret, until };

@@ -86,7 +86,7 @@ function office({ data, extra = {} } = {}) {
 /** The welcome the server would send, read back as the phone reads it. */
 function welcome(o, can = [], device = PHONE) {
   const { n, snapshot } = o.view.snapshotFor(device, can);
-  const message = { t: 'welcome', time: 1, can, n, snapshot, alerts: { key: 'k', kinds: [], stopped: false } };
+  const message = { t: 'welcome', time: 1, can, n, snapshot, alerts: { key: 'k', kinds: [], stopped: false, n } };
   const sent = JSON.parse(JSON.stringify(message));
   assert.deepEqual(readFromOffice(sent), sent, 'the phone reads every field, and there is nothing else');
   return { n, snapshot: sent.snapshot };
@@ -859,7 +859,7 @@ test('the largest welcome and update are whole messages a phone takes, and no mo
   const n = Number.MAX_SAFE_INTEGER;
   const snapshot = welcomeRaw(o);
   const messages = [
-    { t: 'welcome', v: n, time: n, can: ['command', 'approve'], n, snapshot, alerts: { key: 'k'.repeat(87), kinds: ['decision', 'failure', 'delivery'], stopped: false } },
+    { t: 'welcome', v: n, time: n, can: ['command', 'approve'], n, snapshot, alerts: { key: 'k'.repeat(87), kinds: ['decision', 'failure', 'delivery'], stopped: false, n } },
     { t: 'update', n, change: { agents: 'x'.repeat(VIEW_BYTES - 2) } }
   ];
   for (const message of messages) {

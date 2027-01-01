@@ -48,8 +48,7 @@ const isValidPairing = (v: unknown): v is SavedPairing => {
     typeof r.channelId === 'string' && r.channelId.length > 0 &&
     typeof r.devicePublicKey === 'string' && r.devicePublicKey.length > 0 &&
     typeof r.deviceSecretKey === 'string' && r.deviceSecretKey.length > 0 &&
-    typeof r.pairedAt === 'number' &&
-    typeof r.pwaOrigin === 'string'
+    typeof r.pairedAt === 'number'
   );
 };
 

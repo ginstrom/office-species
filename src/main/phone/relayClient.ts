@@ -93,7 +93,6 @@ export interface RelayClientDeps {
 export interface RelayClient {
   register(opts: {
     relayOrigin: string;
-    pwaOrigin: string;
   }): Promise<{ ok: true; config: PhoneRelayConfig } | { ok: false; error: RelayClientError }>;
   start(): Promise<void>;
   stop(why?: ByeWhy): Promise<void>;
@@ -911,7 +910,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       closeConnection(channelId, connection);
       return;
     }
-    if (!sessions.admit(channelId)) {
+    if (!sessions.admit(channelId, device.id)) {
       closeConnection(channelId, connection);
       return;
     }
@@ -1237,16 +1236,14 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   }
 
   return {
-    async register({ relayOrigin, pwaOrigin }) {
+    async register({ relayOrigin }) {
       const sealedState = store.state();
       if (sealedState === 'no-sealing') return { ok: false, error: 'no-sealing' };
       if (sealedState !== 'ready') return { ok: false, error: 'not-saved' };
 
       let normalizedRelay: string;
-      let normalizedPwa: string;
       try {
         normalizedRelay = new URL(relayOrigin).origin;
-        normalizedPwa = new URL(pwaOrigin).origin;
       } catch {
         return { ok: false, error: 'error' };
       }
@@ -1274,8 +1271,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
         desktopPublicKey: encodeBase64Url(desktopKeys.publicKey),
         desktopSecretKey: encodeBase64Url(desktopKeys.secretKey),
         desktopToken: answer.desktopToken,
-        relayOrigin: normalizedRelay,
-        pwaOrigin: normalizedPwa
+        relayOrigin: normalizedRelay
       };
       store.setKeys({ ...store.keys(), relay: config });
       if (store.keys().relay?.routeId !== config.routeId) {

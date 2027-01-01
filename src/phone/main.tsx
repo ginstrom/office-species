@@ -1,39 +1,21 @@
-/** Starts the hosted phone PWA: strips any QR fragment first, then starts connection, UI, and static SW. */
+/**
+ * Starts the old phone web page: its connection, UI, and static SW. THIS PAGE CAN NO LONGER PAIR. A computer takes only
+ * phones with hardware keys, which a page hasn't got, so it reads no code and opens no link. It stays as the model for
+ * the native app's screens until native-18 deletes it.
+ */
 import { createRoot } from 'react-dom/client';
 import { PhoneAlerts } from './alerts';
 import { App } from './App';
 import { PhoneCommands } from '../shared/phoneClient/commands';
-import {
-  captureAndStripInvitation,
-  deriveRelayOrigin,
-  PhoneConnection,
-  type SocketLike
-} from '../shared/phoneClient/connection';
+import { PhoneConnection, type SocketLike } from '../shared/phoneClient/connection';
 import { speak, startI18n } from './i18n';
 import { platform } from './platform';
 import { dropSubscription } from './platform/browser';
-import { mayPair } from './mayPair';
 import { badgeFor } from '../shared/phoneClient/model';
 import { createStorage } from './storage';
 import './phone.css';
 
-declare const __RELAY_ORIGIN__: string | undefined;
-
-const isLocalhost =
-  location.protocol === 'http:' &&
-  (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
-
-// Strip any QR invitation fragment from browser history BEFORE any network request (`X1`, `C-LOGGING`).
-const captured = captureAndStripInvitation(
-  location.href,
-  (cleanPath) => history.replaceState(null, '', cleanPath),
-  { allowInsecureLocalhost: isLocalhost }
-);
-
-const relayOrigin = deriveRelayOrigin(
-  location.origin,
-  typeof __RELAY_ORIGIN__ === 'string' ? __RELAY_ORIGIN__ : undefined
-);
+declare const __RELAY_ORIGIN__: string;
 
 const storage = createStorage();
 
@@ -42,11 +24,9 @@ const connection = new PhoneConnection({
   fetch: (input, init) => fetch(input, init),
   clock: { now: Date.now, setTimeout: (cb, ms) => window.setTimeout(cb, ms), clearTimeout: (id) => window.clearTimeout(id as number) },
   storage,
-  origin: location.origin,
-  relayOrigin,
+  relayOrigin: __RELAY_ORIGIN__ || 'https://relay.officespecies.com',
   kind: platform.kind,
   defaultLang: navigator.language,
-  allowInsecureLocalhost: isLocalhost,
   isOnline: () => navigator.onLine
 });
 
@@ -91,27 +71,14 @@ async function start(): Promise<void> {
   const prefs = await storage.loadPrefs().catch(() => ({} as { alertsOptIn?: boolean }));
   alertsOptInPref = prefs.alertsOptIn;
   alerts.syncOfferPref(prefs.alertsOptIn);
-  const canPair = mayPair(platform.install());
   // Before it connects, so that the first thing the office hears is right.
   connection.front(document.visibilityState === 'visible');
-  await connection.start({
-    invitation: canPair ? captured.invitation : null,
-    invitationError: canPair ? captured.error : null
-  });
+  await connection.start();
   await speak(connection.view().lang);
   createRoot(document.getElementById('root')!).render(<App connection={connection} commands={commands} alerts={alerts} />);
   platform.onFront((visible) => { connection.front(visible); alerts.front(visible); });
   window.addEventListener('online', () => connection.online());
   window.addEventListener('offline', () => connection.offline());
-  window.addEventListener('hashchange', () => {
-    const next = captureAndStripInvitation(
-      location.href,
-      (cleanPath) => history.replaceState(null, '', cleanPath),
-      { allowInsecureLocalhost: isLocalhost }
-    );
-    if (!next.hadFragment || !mayPair(platform.install())) return;
-    connection.stageInvitation(next.invitation, next.error);
-  });
   connection.subscribe(() => {
     const count = badgeFor(connection.view());
     if (count !== null) platform.setBadge(count);

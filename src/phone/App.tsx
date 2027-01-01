@@ -117,8 +117,6 @@ export function App({ connection, commands, alerts }: { connection: PhoneConnect
             paired={view.device !== null}
             platform={platform}
             connect={() => connection.confirmConnect()}
-            scanned={(inv) => connection.stageInvitation(inv)}
-            scanError={() => connection.stageInvitation(null, 'invalid-qr')}
             cancel={() => connection.cancelPairing()}
           />
         ) : (

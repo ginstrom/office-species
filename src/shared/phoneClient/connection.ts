@@ -29,7 +29,9 @@ import {
   SUPPORTED_PHONE_PROTOCOL,
   verifyNegotiatedWelcome,
   type AlertKind,
+  type AlertSettings,
   type Change,
+  type CommandOutcome,
   type FromOffice,
   type FromPhone,
   type Permission,
@@ -40,9 +42,9 @@ import {
 import {
   decodeBase64UrlExact,
   encodeBase64Url,
-  parseRelayInvitation,
   RELAY_HEARTBEAT_PONG,
   RELAY_SUBPROTOCOL,
+  TICKET_RE,
   type RelayInvitation
 } from '../phone/relayProtocol';
 import type { SentCommand } from './commands';
@@ -162,7 +164,7 @@ export interface PhoneView {
   offset: number;
   pairing: Pairing | null;
   /** What the office will alert this phone about, and the key to subscribe with. From `welcome`. */
-  alerts: Extract<FromOffice, { t: 'welcome' }>['alerts'] | null;
+  alerts: AlertSettings | null;
   /** Where the alert that was tapped leads, once the office has said. */
   opened: Opened | null;
 }
@@ -174,69 +176,16 @@ export interface ConnectionDeps {
   fetch: typeof fetch;
   clock: Clock;
   storage: PhoneStorage;
-  /** The PWA's own origin. */
-  origin: string;
   /** The relay origin (`https://relay.<domain>`). */
   relayOrigin: string;
   kind: PhoneKind;
   defaultLang?: string;
   random?: () => number;
-  allowInsecureLocalhost?: boolean;
   isOnline?: () => boolean;
 }
 
 export interface StartOptions {
   invitation?: RelayInvitation | null;
-  invitationError?: string | null;
-}
-
-/**
- * Capture a QR invitation from `href` and strip `#...` from browser history immediately
- * before any network request (`X1`, `C-LOGGING`). Leaves `#/...` in-app routes untouched.
- */
-export function captureAndStripInvitation(
-  href: string,
-  replaceState: (cleanUrl: string) => void,
-  options: { allowInsecureLocalhost?: boolean } = {}
-): { invitation: RelayInvitation | null; error: string | null; hadFragment: boolean } {
-  let url: URL;
-  try {
-    url = new URL(href);
-  } catch {
-    return { invitation: null, error: 'Malformed page URL', hadFragment: false };
-  }
-  if (!url.hash || url.hash.length <= 1 || url.hash.startsWith('#/')) {
-    return { invitation: null, error: null, hadFragment: false };
-  }
-  replaceState(url.pathname);
-  const parsed = parseRelayInvitation(href, options);
-  if (!parsed.ok) {
-    return { invitation: null, error: parsed.error, hadFragment: true };
-  }
-  return { invitation: parsed.value, error: null, hadFragment: true };
-}
-
-/** Derive the relay origin from the hosted PWA origin or an explicit build-time override. */
-export function deriveRelayOrigin(pageOrigin: string, buildRelayOrigin?: string): string {
-  const configured = (buildRelayOrigin ?? '').trim();
-  if (configured.length > 0) {
-    return new URL(configured).origin;
-  }
-  try {
-    const url = new URL(pageOrigin);
-    if (url.hostname.startsWith('phone-staging.')) {
-      return `${url.protocol}//relay-staging.${url.hostname.slice('phone-staging.'.length)}`;
-    }
-    if (url.hostname.startsWith('phone.')) {
-      return `${url.protocol}//relay.${url.hostname.slice('phone.'.length)}`;
-    }
-    if (url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost')) {
-      return `http://${url.hostname}:8787`;
-    }
-  } catch {
-    // fallback below
-  }
-  return 'https://relay.officespecies.com';
 }
 
 /**
@@ -290,11 +239,13 @@ export class PhoneConnection {
   private state: PhoneView = { ...nothing(), ready: false };
   private listeners = new Set<() => void>();
   private replacements = new Set<() => void>();
-  private outcomes = new Set<(m: Extract<FromOffice, { t: 'outcome' }>) => void>();
+  private outcomes = new Set<(m: CommandOutcome) => void>();
   private socket: SocketLike | null = null;
   private session: NoiseSession | null = null;
   /** Rises when a connection is given up, so that stale socket events are ignored. */
   private generation = 0;
+  /** How many alert settings were sent. It goes on over a new connection, where the computer begins at 0. */
+  private alertsSent = 0;
   private ticketRequest: AbortController | null = null;
   private ticketTimer: unknown = null;
   private saved: SavedPhone | null = null;
@@ -369,10 +320,6 @@ export class PhoneConnection {
       });
     }
 
-    if (initial?.invitationError) {
-      this.stageInvitation(null, initial.invitationError);
-      return;
-    }
     if (initial?.invitation) {
       this.stageInvitation(initial.invitation);
       return;
@@ -383,7 +330,7 @@ export class PhoneConnection {
   }
 
   /**
-   * Stage a scanned or opened QR invitation without making any network requests.
+   * Stage a scanned QR invitation without making any network requests.
    * Waits for explicit user confirmation (**Connect** or **Replace and connect**).
    */
   stageInvitation(invitation: RelayInvitation | null, error?: string | null): void {
@@ -678,11 +625,10 @@ export class PhoneConnection {
             channelId: msg.channelId,
             devicePublicKey: encodeBase64Url(deviceKeys.publicKey),
             deviceSecretKey: encodeBase64Url(deviceKeys.secretKey),
-            channelTicket: msg.phoneTicket,
-            channelTicketExpiresAt: msg.expiresAt,
+            // The relay made it. Without a good one the phone asks for another.
+            ...(TICKET_RE.test(msg.phoneTicket) ? { channelTicket: msg.phoneTicket, channelTicketExpiresAt: msg.expiresAt } : {}),
             renewalToken: msg.renewalToken,
             pairedAt: this.deps.clock.now(),
-            pwaOrigin: this.deps.origin,
             relayOrigin,
             name: deviceName
           };
@@ -739,6 +685,7 @@ export class PhoneConnection {
   private async obtainPhoneTicket(pairing: SavedPairing, relayOrigin: string): Promise<TicketAnswer> {
     if (
       pairing.channelTicket &&
+      TICKET_RE.test(pairing.channelTicket) &&
       !this.spentTickets.has(pairing.channelTicket) &&
       pairing.channelTicketExpiresAt &&
       pairing.channelTicketExpiresAt - this.deps.clock.now() >= 10_000
@@ -813,7 +760,7 @@ export class PhoneConnection {
 
     try {
       const json = (await res.json()) as { ticket?: string; expiresAt?: number };
-      if (typeof json.ticket !== 'string' || typeof json.expiresAt !== 'number') {
+      if (typeof json.ticket !== 'string' || !TICKET_RE.test(json.ticket) || typeof json.expiresAt !== 'number') {
         return { ok: false, outcome: 'relay-unavailable' };
       }
       return { ok: true, ticket: json.ticket };
@@ -877,8 +824,16 @@ export class PhoneConnection {
       remoteStaticPublicKey: desktopPub
     });
 
-    const wsUrl = `${toWsOrigin(relayOrigin)}/v1/ws/phone?route=${encodeURIComponent(pairing.routeId)}`;
-    const socket = this.deps.socket(wsUrl, [RELAY_SUBPROTOCOL, `ticket.${ticketRes.ticket}`]);
+    let socket: ReturnType<ConnectionDeps['socket']>;
+    try {
+      const wsUrl = `${toWsOrigin(relayOrigin)}/v1/ws/phone?route=${encodeURIComponent(pairing.routeId)}`;
+      socket = this.deps.socket(wsUrl, [RELAY_SUBPROTOCOL, `ticket.${ticketRes.ticket}`]);
+    } catch {
+      hs.destroy();
+      hs = null;
+      this.lost('relay-unavailable');
+      return;
+    }
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
 
@@ -1106,7 +1061,7 @@ export class PhoneConnection {
         this.negotiatedVersion = negotiated;
         this.set({ lang: m.lang });
         const pairing = this.saved!.pairing;
-        const text = signedText({ office: m.office, run: m.run, nonce: m.nonce, device: pairing.deviceId, origin: this.deps.origin });
+        const text = signedText({ office: m.office, run: m.run, nonce: m.nonce, device: pairing.deviceId });
         const proof = computeHandshakeProof(this.session!.handshakeHash, text);
         this.say({
           t: 'auth',
@@ -1160,6 +1115,9 @@ export class PhoneConnection {
         this.keep();
         return false;
       }
+      case 'alerts':
+        this.set({ alerts: m.alerts });
+        return false;
       case 'beat':
         // Application-level beat loop removed for DO hibernation (`C-HIBERNATION`).
         return false;
@@ -1183,6 +1141,9 @@ export class PhoneConnection {
         return false;
       case 'outcome':
         for (const cb of [...this.outcomes]) cb(m);
+        return false;
+      case 'outcomes':
+        for (const one of m.outcomes) for (const cb of [...this.outcomes]) cb(one);
         return false;
       case 'open':
         if (m.alert !== this.tapped) return false;
@@ -1296,7 +1257,7 @@ export class PhoneConnection {
     return this.say(m);
   }
 
-  onOutcome(cb: (m: Extract<FromOffice, { t: 'outcome' }>) => void): () => void {
+  onOutcome(cb: (m: CommandOutcome) => void): () => void {
     this.outcomes.add(cb);
     return () => { this.outcomes.delete(cb); };
   }
@@ -1322,8 +1283,11 @@ export class PhoneConnection {
     await this.deps.storage.keepOpen(this.saved.pairing.deviceId, open);
   }
 
-  setAlerts(kinds: AlertKind[], subscription: PushSubscriptionJSON | null): void {
-    if (this.state.link === 'connected') this.say({ t: 'alerts', kinds, subscription });
+  /** Returns the number it's sent with. `alerts.n` in the view is that number once the computer has taken it. */
+  setAlerts(kinds: AlertKind[], subscription: PushSubscriptionJSON | null): number {
+    const n = ++this.alertsSent;
+    if (this.state.link === 'connected') this.say({ t: 'alerts', n, kinds, subscription });
+    return n;
   }
 
   online(): void {

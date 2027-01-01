@@ -384,10 +384,6 @@ test('nothing sends on Enter, so the Enter that picks a kanji never does', () =>
 
 const model = loadTs('src/shared/phoneClient/model.ts');
 
-test('a code is used wherever a browser can pair, including iOS Safari before Add to Home Screen', () => {
-  assert.deepEqual(['ready', 'optional', 'needs-install', 'unsupported'].map((state) => loadTs('src/phone/mayPair.ts').mayPair({ state, steps: [] })), [true, true, true, false]);
-});
-
 test('the badge follows the office, and goes with it', () => {
   assert.equal(model.badgeFor({ ready: true, device: 'd', link: 'connected', snapshot: { people: 3 } }), 3);
   assert.equal(model.badgeFor({ ready: true, device: null, link: 'idle', snapshot: null }), 0);
@@ -415,8 +411,7 @@ const samplePairing = (deviceId = 'd1') => ({
   devicePublicKey: 'B'.repeat(43),
   deviceSecretKey: 'C'.repeat(43),
   renewalToken: 'renew-token-123',
-  pairedAt: 1000,
-  pwaOrigin: 'https://phone.officespecies.com'
+  pairedAt: 1000
 });
 
 test('a database the browser closed is opened again and uses v2 schema', async (t) => {

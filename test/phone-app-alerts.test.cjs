@@ -13,10 +13,11 @@ const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 const WebSocket = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { scan } = require('./phone-pairing.cjs');
 const { createPushService, toStandIn } = require('../tools/phone-fixture/push.cjs');
 
 const { PhoneAlerts } = loadTs('src/phone/alerts.ts');
-const { PhoneConnection, captureAndStripInvitation } = loadTs('src/shared/phoneClient/connection.ts');
+const { PhoneConnection } = loadTs('src/shared/phoneClient/connection.ts');
 const { openTarget } = loadTs('src/shared/phoneClient/model.ts');
 const { routeOf } = loadTs('src/shared/phoneClient/routes.ts');
 const { createAlertOutbox, makePushKeys, takeAlertMessage } = loadTs('src/main/phone/alerts.ts');
@@ -37,7 +38,7 @@ function switches(over = {}) {
   const timers = new Map();
   let next = 0;
   const env = {
-    sent: [], asked: [], cleared: 0, dropped: 0, subscription: null, visible: true,
+    sent: [], n: 0, asked: [], cleared: 0, dropped: 0, subscription: null, visible: true,
     platform: {
       askForAlerts: async (key) => { env.asked.push(key); return { ok: true, subscription: SUB }; },
       currentSubscription: async () => env.subscription,
@@ -49,8 +50,8 @@ function switches(over = {}) {
     },
     /** Paired with another computer in place of this one. */
     replaced() { env.set({ link: 'connecting', alerts: null }); for (const cb of [...replaced]) cb(); },
-    /** The office's `welcome`. */
-    welcome(kinds = [], stopped = false) { env.set({ link: 'connected', alerts: { key: 'office-key', kinds, stopped } }); },
+    /** What the office has, having taken all that was sent, or as far as `n`. */
+    welcome(kinds = [], stopped = false, n = env.n) { env.set({ link: 'connected', alerts: { key: 'office-key', kinds, stopped, n } }); },
     timePasses() { for (const [id, cb] of [...timers]) if (timers.delete(id)) cb(); }
   };
   env.alerts = new PhoneAlerts({
@@ -58,7 +59,7 @@ function switches(over = {}) {
       view: () => view,
       subscribe: (cb) => { listeners.add(cb); return () => listeners.delete(cb); },
       onReplaced: (cb) => { replaced.add(cb); return () => replaced.delete(cb); },
-      setAlerts: (kinds, subscription) => env.sent.push([kinds, subscription])
+      setAlerts: (kinds, subscription) => { env.sent.push([kinds, subscription]); return ++env.n; }
     },
     platform: env.platform,
     clock: { setTimeout: (cb) => { timers.set(++next, cb); return next; }, clearTimeout: (id) => timers.delete(id) },
@@ -254,6 +255,41 @@ test('two kinds turned off before the office has answered both stay off', async 
   env.alerts.set('failure', false);
   await tick();
   assert.deepEqual(env.sent.at(-1), [['delivery'], SUB]);
+});
+
+test('an answer to an earlier change, or a new welcome without the last one, doesn\'t end the wait for it', async () => {
+  const env = switches();
+  env.welcome();
+  env.alerts.set('decision', true);
+  await tick();
+  env.alerts.set('failure', true);
+  await tick();
+  env.welcome(['decision'], false, 1);
+  env.welcome(['decision'], false, 1);
+  assert.equal(env.state().problem, null, 'the second has not failed');
+  env.alerts.set('delivery', true);
+  await tick();
+  assert.deepEqual(env.sent.at(-1)[0], ['decision', 'failure', 'delivery']);
+  // The answer to the last one, and it has less: now something did fail, and the next change goes on from there.
+  env.welcome(['decision'], false, 3);
+  assert.deepEqual(env.state().problem, { why: 'failed', steps: [] });
+  env.alerts.set('delivery', true);
+  await tick();
+  assert.deepEqual(env.sent.at(-1)[0], ['decision', 'delivery']);
+});
+
+test('the first welcome of a new connection ends the wait, whatever number it has', async () => {
+  const env = switches();
+  env.welcome(['decision']);
+  await tick();
+  env.alerts.set('failure', true);
+  await tick();
+  env.set({ link: 'connecting' });
+  env.subscription = SUB;
+  env.welcome(['decision'], false, 0);
+  assert.deepEqual([env.state().on, env.state().problem], [['decision'], { why: 'failed', steps: [] }]);
+  await tick();
+  assert.deepEqual(env.sent.at(-1)[0], ['decision'], 'what was lost is not sent again');
 });
 
 test('forgetting the office drops the subscription, and a phone that can\'t still forgets', async () => {
@@ -495,7 +531,6 @@ function relayPhoneHarness(t, relayOrigin, { pushService, kind = 'android', plat
     fetch: trackedFetch,
     clock: { now: Date.now, setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; }, clearTimeout },
     storage,
-    origin: PWA_ORIGIN,
     relayOrigin,
     kind,
     defaultLang: 'en',
@@ -529,9 +564,8 @@ function relayPhoneHarness(t, relayOrigin, { pushService, kind = 'android', plat
     sub: () => sub,
     dropped: () => dropped,
     async pairFromUrl(url) {
-      const cap = captureAndStripInvitation(url, () => {});
-      assert.equal(cap.error, null);
-      await connection.start({ invitation: cap.invitation, invitationError: null });
+      const invitation = scan(url);
+      await connection.start({ invitation });
       connection.confirmConnect();
       return until('phone check code', () => (connection.view().pairing?.step === 'check' ? connection.view().pairing.check : null));
     }
@@ -552,14 +586,14 @@ test('pairing with another computer unsubscribes from the first one\'s alerts, a
     const store = createDeviceStore({ dir, cipher: () => key, now: Date.now, log: () => {} });
     store.setKeys({ push: makePushKeys() });
     const sessions = createSessions({
-      store, office: () => name, run: 'run-1', origin: () => PWA_ORIGIN, lang: () => 'en',
+      store, office: () => name, run: 'run-1', lang: () => 'en',
       snapshotFor: () => ({ n: 1, snapshot: { office: { name, lang: 'en' }, people: 0, needs: [], questions: [], approvals: [], jobs: [], agents: [], controls: [], features: { claude: null, codex: null } } }),
       now: Date.now, log: () => {}
     });
     t.after(sessions.attach());
     const client = createRelayClient({ store, sessions, pingIntervalMs: 0, now: Date.now, log: () => {} });
     t.after(() => client.stop('quit'));
-    assert.equal((await client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN })).ok, true);
+    assert.equal((await client.register({ relayOrigin: relay.relayOrigin })).ok, true);
     await client.start();
     await until('desktop connected', () => client.status() === 'connected');
     return {
@@ -647,7 +681,7 @@ test('relay Web Push flow: encrypted subscription exchange, fixed PWA origin, st
 
   const client = createRelayClient({ store, sessions, pingIntervalMs: 0, now: () => nowMs, log: () => {} });
   t.after(() => client.stop('quit'));
-  const reg = await client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  const reg = await client.register({ relayOrigin: relay.relayOrigin });
   assert.equal(reg.ok, true);
   await client.start();
   await until('desktop connected to relay', () => client.status() === 'connected');

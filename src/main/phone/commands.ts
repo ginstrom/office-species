@@ -22,9 +22,10 @@ import { askLabels, askRef } from '../../shared/askOptions';
 import { askClosed, isDoneCard, type HumanAskLike, type HumanQARef } from '../../shared/humanAsk';
 import { rawChosen, type HumanQA } from '../../shared/humanQuestion';
 import type { GoOnAnswer, GoOnHow, GoOnProblem, Job } from '../../shared/jobs';
+import { PART_BYTES } from '../../shared/phone/channel';
 import { PHONE_LIMITS } from '../../shared/phone/limits';
 import {
-  readFromPhone, type Command, type FromOffice, type FromPhone, type OutcomeDetail, type Permission, type RefusedWhy, type Stage
+  ASK_IDS, readFromPhone, type Command, type CommandOutcome, type FromOffice, type FromPhone, type OutcomeDetail, type Permission, type RefusedWhy, type Stage
 } from '../../shared/phone/protocol';
 import { redactSecrets as clean } from '../../shared/redactSecrets';
 import { resolveTask } from '../../shared/ticketKeys';
@@ -191,17 +192,56 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     return run && startOf(run.id, run.startedAt);
   }
 
-  function message(row: CommandRow): FromOffice {
-    const list = problems.get(keyOf(row));
-    const detail: OutcomeDetail = { ...(row.handed ? { handed: true } : {}), ...(row.by ? { by: row.by } : {}), ...(row.byAt ? { at: row.byAt } : {}), ...(list ? { problems: list } : {}) };
-    return {
-      t: 'outcome', id: row.id, stage: row.stage, ...(row.reason ? { reason: row.reason } : {}), ...(Object.keys(detail).length ? { detail } : {})
-    };
+  /**
+   * How far these got, in one frame of the relay: 100 of them take about a third of it. What a go-on found wrong
+   * goes along as far as it fits, the last ones first. Going on again says what is still wrong.
+   */
+  function outcomesOf(rows: readonly CommandRow[]): CommandOutcome[] {
+    const outcomes = rows.map((row): CommandOutcome => {
+      const detail: OutcomeDetail = { ...(row.handed ? { handed: true } : {}), ...(row.by ? { by: row.by } : {}), ...(row.byAt ? { at: row.byAt } : {}) };
+      return { id: row.id, stage: row.stage, ...(row.reason ? { reason: row.reason } : {}), ...(Object.keys(detail).length ? { detail } : {}) };
+    });
+    const bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v));
+    let left = PART_BYTES - bytes({ t: 'outcomes', outcomes });
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const list = problems.get(keyOf(rows[i]));
+      if (!list) continue;
+      const fits: GoOnProblem[] = [];
+      left -= bytes({ detail: { problems: [] } });
+      for (const problem of list) {
+        left -= bytes(problem) + 1;
+        if (left < 0) break;
+        fits.push(problem);
+      }
+      if (fits.length) outcomes[i].detail = { ...outcomes[i].detail, problems: fits };
+      if (left < 0) break;
+    }
+    return outcomes;
   }
+
+  const message = (row: CommandRow): FromOffice => ({ t: 'outcome', ...outcomesOf([row])[0] });
 
   /** A connection that is gone must not undo what was done. */
   function tell(device: string, m: FromOffice): void {
     try { deps.send(device, m); } catch { log('[phone] a phone could not be told how its command went'); }
+  }
+
+  /** What one event settled, by phone, until all of it is said. */
+  let ended: Map<string, CommandRow[]> | undefined;
+
+  /** One event can end every command that waits, and there can be hundreds: they're said together. */
+  function together(run: () => void): void {
+    if (ended) return run();
+    const all = (ended = new Map<string, CommandRow[]>());
+    try {
+      run();
+    } finally {
+      ended = undefined;
+      for (const [device, rows] of all) {
+        if (rows.length === 1) tell(device, message(rows[0]));
+        else for (let i = 0; i < rows.length; i += ASK_IDS) tell(device, { t: 'outcomes', outcomes: outcomesOf(rows.slice(i, i + ASK_IDS)) });
+      }
+    }
   }
 
   function settle(row: CommandRow, { problems: list, ...outcome }: Outcome, quietly = false): void {
@@ -209,7 +249,10 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     Object.assign(row, outcome);
     if (list) problems.set(keyOf(row), list);
     if (!record.put([row])) record.hold(row);
-    if (!quietly) tell(row.device, message(row));
+    if (quietly) return;
+    if (!ended) return tell(row.device, message(row));
+    const rows = ended.get(row.device);
+    if (rows) rows.push(row); else ended.set(row.device, [row]);
   }
 
   // ── Stops and steers on their way ──────────────────────────────────────────
@@ -258,7 +301,7 @@ export function createCommandGate(deps: GateDeps): CommandGate {
   }
 
   const stops = [
-    office.onLanded(({ agentId, what, note, unsure }) => {
+    office.onLanded(({ agentId, what, note, unsure }) => together(() => {
       for (const [key, w] of [...waiting]) {
         if (w.agent !== agentId || w.what !== what) continue;
         if (w.what === 'steer') {
@@ -270,7 +313,7 @@ export function createCommandGate(deps: GateDeps): CommandGate {
         if (waitingInvalidated(key, w)) continue;
         if (w.what === 'stop') finish(key, w.start === session(agentId) ? applied : over(w, 'changed'));
       }
-    }),
+    })),
     office.control.onDropped((note) => {
       for (const [key, w] of [...waiting]) {
         if (w.what === 'steer' && w.queued.note === note) finish(key, refused(steerOff(w) ?? 'not-available'), w.quiet);
@@ -284,10 +327,10 @@ export function createCommandGate(deps: GateDeps): CommandGate {
       }
     })] : []),
     // A resume, or the desktop's second thoughts, takes a stop back before it lands.
-    office.control.onChange((agentId) => {
+    office.control.onChange((agentId) => together(() => {
       if (office.control.snapshot(agentId).halted) return;
       for (const [key, w] of [...waiting]) if (w.agent === agentId && w.what === 'stop' && !waitingInvalidated(key, w)) finish(key, over(w, 'changed'));
-    })
+    }))
   ];
 
   // ── Steps 2 and 3 ──────────────────────────────────────────────────────────
@@ -567,16 +610,18 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     ask(s, ids) {
       if (closed) return;
       const { device } = s;
+      const rows: CommandRow[] = [];
       const unseen: CommandRow[] = [];
       for (const id of new Set(ids)) {
         const row = record.get(device, id);
-        if (row) s.send(message(row));
+        if (row) rows.push(row);
         else if (!flight.has(keyOf({ device, id })) && !record.full(device)) {
           unseen.push({ device, id, at: now(), name: deps.phone(device)?.name ?? '', stage: 'refused', reason: 'never-arrived' });
         }
       }
       // Said only once it's written down, so a late copy is refused after a restart too.
-      if (unseen.length && record.put(unseen)) for (const row of unseen) s.send(message(row));
+      if (unseen.length && record.put(unseen)) rows.push(...unseen);
+      if (rows.length) s.send({ t: 'outcomes', outcomes: outcomesOf(rows) });
     },
 
     sentBy(mail) {
@@ -609,19 +654,20 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     },
 
     recheckPermissions(id) {
-      for (const [key, w] of [...waiting]) {
-        if (w.row.device !== id) continue;
-        waitingInvalidated(key, w);
-      }
+      together(() => {
+        for (const [key, w] of [...waiting]) if (w.row.device === id) waitingInvalidated(key, w);
+      });
     },
 
     tick() {
-      for (const [key, w] of [...waiting]) {
-        if (waitingInvalidated(key, w)) continue;
-        if (w.what !== 'stop' || w.start === session(w.agent)) continue;
-        // Drops the halt, unless the desktop asked for one too.
-        finish(key, over(w, 'changed'));
-      }
+      together(() => {
+        for (const [key, w] of [...waiting]) {
+          if (waitingInvalidated(key, w)) continue;
+          if (w.what !== 'stop' || w.start === session(w.agent)) continue;
+          // Drops the halt, unless the desktop asked for one too.
+          finish(key, over(w, 'changed'));
+        }
+      });
     },
 
     close() {

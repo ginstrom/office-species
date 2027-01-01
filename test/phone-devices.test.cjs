@@ -10,7 +10,8 @@ const loadTs = require('./load-ts.cjs');
 
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
-const { parseRelayInvitation } = loadTs('src/shared/phone/relayProtocol.ts');
+const { readInvitation } = loadTs('src/shared/phone/relayProtocol.ts');
+const { relayTag } = loadTs('src/main/phone/origins.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
 const { askToPair, pairPhone: pair, newPhoneKey } = require('./phone-pairing.cjs');
 
@@ -552,7 +553,6 @@ function relayConfig(over = {}) {
     desktopSecretKey: randomBytes(32).toString('base64url'),
     desktopToken: 'dtok_secret_token_12345',
     relayOrigin: 'https://relay.officespecies.com',
-    pwaOrigin: 'https://phone.officespecies.com',
     ...over
   };
 }
@@ -592,9 +592,8 @@ test('newInvitation builds a 2-minute X1 QR invitation and invalidates prior sta
   assert.equal(inv1.secret.byteLength, 32);
   assert.equal(inv1.secret.some((b) => b !== 0), true);
 
-  const parsed = parseRelayInvitation(inv1.url, { allowInsecureLocalhost: true });
+  const parsed = readInvitation(inv1.url, relayTag(relay.relayOrigin));
   assert.equal(parsed.ok, true);
-  assert.equal(parsed.value.origin, relay.pwaOrigin);
   assert.equal(parsed.value.routeId, relay.routeId);
   assert.equal(parsed.value.pairingTicket, 'ticket_pair_001');
   assert.equal(parsed.value.desktopPublicKeyB64u, relay.desktopPublicKey);

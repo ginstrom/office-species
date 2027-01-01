@@ -115,12 +115,67 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 | Last code commit: relay types; relay tests (99) | 3072; 3073 | pass |
 | Last code commit: build; web app build | 3074; 3075 | pass |
 | Last code commit: all desktop tests, the Noise vectors included (3,232; 7 skipped) | 3076 | pass |
+| Review 1: malformed tickets, before the fix; after | 3104; 3106 | 16 fail; 16 pass |
+| Review 1: the tests of the silent pairing slot and the quiet minute, with each guard removed; as the code is | 3119; 3120 | both fail; both pass |
+| Review 1: alert settings and repeated connections, before the fix | 3121 | 7 fail, as they should (480 frames) |
+| Review 1: no limit on whole offices | 3145 | 2 fail, as they should |
+| Review 1, last code commit: all desktop tests (3,262; 7 skipped) | 3130 | pass |
+| Review 1, last code commit: types, text, phone app types | 3131, 3133, 3135 | pass |
+| Review 1, last code commit: build; web app build | 3132; 3136 | pass |
+| Review 1, last code commit: relay types; relay tests (99) | 3138; 3140 | pass |
+| Several outcomes: the new tests before the code | 3148 | 6 of 6 fail. The one over the relay may have failed for the phone's own limit; with 20 questions, on a copy of 0f877ec outside the repository, the phone is closed with 4005, "desktop gone" |
+| Several outcomes: touched tests (232), before the commit | 3156 | pass |
+| Several outcomes: types; web app build; phone app types | 3160; 3168; 3169 | pass |
+| Several outcomes: all desktop tests | 3159 | 1 fails: the new test sent more than the 30 frames a second the relay allows a phone |
+| Several outcomes: `phone-commands` with that test corrected (115) | 3179 | pass |
+| Several outcomes, last code commit: all desktop tests (3,268; 7 skipped) | 3197 | pass |
+| Review 2: both real ends, before the fix | 3222 | 2 of 4 fail, as they should: three quick changes end without the second, and settings that change nothing leave the phone waiting. The two about a lost connection passed before as well |
+| Review 2, code commit: types; phone app types; relay types; text | 3235; 3240; 3241; 3245 | pass |
+| Review 2, code commit: build; web app build; relay tests (99) | 3234; 3243; 3249 | pass |
+| Review 2, code commit: all desktop tests (3,275; 7 skipped) | 3247 | 1 fails, on a busy machine: `agent-commands`, "a command is stopped with everything it would do next", which this change doesn't touch. That file alone: 3274, pass |
+| Review 2, code commit: touched tests (239) | 3275; 3280 | 1 fails, on a busy machine: `phone-app`, "jittered backoff", no open socket within its 10 seconds. That file alone: 3279, pass. All again: 3280, pass |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
+| 1 | 7 | 5: malformed tickets, whole office at each alert change, two missing tests, the crypto document | None. Moved: close code 4001 to native-16; `mobile/App.tsx`'s `BIG` ends with native-12 |
+| 2 | 2 | 1: a quick third tap lost the second alert setting. The phone's `alerts` messages have a number now, and the answer repeats it | None. Moved: several phones signing in at once to native-09 |
 
 **Deviations and hand-off:**
 
+- **One message for several outcomes:**
+  - A new message from the office, `{ t: 'outcomes', outcomes: CommandOutcome[] }`, answers every `ask`, also about one ID. A single `outcome` stays as it was. The phone hands each on to `onOutcome`.
+  - It fits in one frame (`PART_BYTES`), not only in `officeMessageBytes`: at 1 MB, 30 answers would be 510 frames. 100 outcomes are at most about 23 KB; what a go-on found wrong goes along as far as it fits, the last commands first. A single `outcome` is cut the same way, which only matters past 64 KB of problems. Going on again shows the rest.
+  - Found on the way and fixed: stops have no limit on how many wait, so 150 sent over some minutes ended in 150 frames at one `resume`. What one event ends is now said together, 100 to a message (`together` in `commands.ts`).
+
+**What a phone can send, and the most frames that come back.** Read in the code, except where a test is named. A phone may say 30 things at once, then 2 a second, and has a second allowance of the same size for `stop`.
+
+| Message | Frames back for each | 30 at once |
+|---|---|---|
+| Handshake and `auth` | The handshake's answer, `hello`, `welcome` in up to 17 parts; refused: one message and a close | 4 whole offices in 2 seconds: up to 76 |
+| `ask`, up to 100 IDs | 1 | 30 (tested with 20 from a view-only phone; before, the relay closed the desktop) |
+| `command`, refused at once, or a known ID (always so for a view-only phone) | 1 | 30 |
+| `command` that runs | 2: `acknowledged` and how it ended | 60, and the updates |
+| `command`: `stop` | 2, or 1 and a share of one message when several end together | 60, by its own allowance |
+| `command`: `approve` | 1 while `REMOTE_APPROVALS` is `false`; then 3 | 30; then 90 |
+| `alerts` | At most 1 a second for all, also if nothing changes | 1, and 1 at the next tick |
+| `opened` | 1 | 30 |
+| `front` | 0 | 0 |
+| Not readable, or past the allowance | At most `bye` and a close, once | 2 |
+
+  Updates come on top. They go out at most 10 times a second, and each time there is one message for each job that changed and for each other section that did. A section is sent whole, so a large one has up to 17 parts.
+
+- **Still open, not run: one phone with the `command` permission can pass 120.** 30 commands that run and 30 stops in one second make 120 frames before any update. 30 `tell-bear` alone make 60 and at least one update for each new job. A large section that changes 10 times a second makes 170. A view-only phone stays at 60 or less for commands and questions, but with 4 whole offices of 1 MB in the same second it reaches about 136. No single message is at fault, so there is no fix as small as this one. Recommended: one queue in front of `sendOuterFrame` in `relayClient.ts` that lets out about 100 frames a second, over all phones.
+- **Five phones together (nothing built):** each has its own allowances, the relay counts them all on the desktop's one socket. Five view-only phones make 150 frames with `ask` alone, and two that sign in 4 times make 144 or more with an office of 1 MB (review 2, finding 2: for native-09). Every update also goes to each phone: a change in 24 jobs at once is 120 frames with five phones, without any of them doing anything wrong. The same queue would end all of these.
+
+- **From review 1:**
+  - A new message from the office, `{ t: 'alerts', alerts }`, confirms a change of alert settings. The first change is confirmed at once, more within a second together at the next tick. `AlertSettings` is the type, in `welcome` too.
+- **From review 2:**
+  - The phone's `alerts` has a required `n`, and so has `AlertSettings`: the last `n` the desktop has taken on that connection, 0 before any. So the answer is `alerts.n`, in `alerts` and in `welcome`; the `n` of `welcome` itself still counts updates. `PHONE_PROTOCOL` stays 6.
+  - Settings that change nothing are answered too, within the same limit of one answer a second. A change that couldn't be stored is answered at the next tick.
+  - `PhoneConnection.setAlerts` gives the number and returns it. `PhoneAlerts` waits for that number, or for the first `welcome` of a new connection. A kind that was lost with the connection shows as off, with the usual "failed"; it isn't sent again.
+  - A phone gets the whole office 4 times in 2 seconds (`WELCOMES` in `sessions.ts`). After that `admit` refuses it before the handshake, and it comes back after its usual wait.
+  - `TICKET_RE` is exported from `relayProtocol.ts`. A pairing that comes with a malformed ticket is saved without one, and the phone asks for a new one.
+  - An `ask` with 100 IDs was answered with 100 messages. Ended in the next round, below.
 - **Done:** `channel.ts` with its tests, the X1 limits, `VIEW_BYTES`. `relayPendingBytes` is 2,097,152, moved forward from native-09. `PHONE_LIMITS.wholeMessageMs` (30,000) is new and isn't in X1's list.
 - **Wired:** both ends split and join, for pairing and sessions, and Noise's length refusal is in. `joinParts` and `say` on the phone; `sendMessage`, `handlePhoneData` and `breakPhoneChannel` on the desktop. `test/phone-parts.cjs` does the same for tests that encrypt by hand.
 - **Tested at both ends, with no defect found:** the 30 seconds, nothing left for the next connection, and parts that are repeated, missing, swapped or from another channel. On the phone each is tested in a session and after the pairing handshake.

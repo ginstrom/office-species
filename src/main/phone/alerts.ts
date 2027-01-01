@@ -619,7 +619,7 @@ export function createAlertOutbox(deps: AlertsDeps): AlertOutbox {
 
 /**
  * The two things a phone says about alerts: what it wants to hear of and where,
- * which is answered with a new `welcome`, and which alert was tapped.
+ * which is answered with the new settings, and which alert was tapped.
  */
 export function takeAlertMessage(
   { store, outbox, log }: { store: Pick<DeviceStore, 'get' | 'setAlerts'>; outbox: AlertOutbox; log?: (line: string) => void },

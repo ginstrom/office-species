@@ -1,7 +1,10 @@
 'use strict';
 // Lets a phone in the way the relay does, without a relay: an invitation, the phone's key, and the desktop's yes.
 
+const assert = require('node:assert/strict');
 const { randomBytes } = require('node:crypto');
+const loadTs = require('./load-ts.cjs');
+const { readInvitation } = loadTs('src/shared/phone/relayProtocol.ts');
 
 const newPhoneKey = () => randomBytes(32).toString('base64url');
 
@@ -13,7 +16,7 @@ function askToPair(store, { publicKey = newPhoneKey(), kind = 'ios', check = '04
       ...keys,
       relay: {
         version: 2, routeId: 'route_test_01', desktopPublicKey: newPhoneKey(), desktopSecretKey: newPhoneKey(),
-        desktopToken: 'desktop_token_01', relayOrigin: 'http://127.0.0.1:8787', pwaOrigin: 'http://127.0.0.1:8788'
+        desktopToken: 'desktop_token_01', relayOrigin: 'http://127.0.0.1:8787'
       }
     });
   }
@@ -25,4 +28,11 @@ function askToPair(store, { publicKey = newPhoneKey(), kind = 'ios', check = '04
 /** A phone already let in. */
 const pairPhone = (store, name = 'Phone', phone = {}) => store.confirm(askToPair(store, phone).request, name);
 
-module.exports = { askToPair, pairPhone, newPhoneKey };
+/** What a phone's scanner reads in the QR code of a desktop on a relay on this computer. */
+function scan(text) {
+  const read = readInvitation(text, 'd');
+  assert.equal(read.ok, true, read.why);
+  return read.value;
+}
+
+module.exports = { askToPair, pairPhone, newPhoneKey, scan };

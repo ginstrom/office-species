@@ -12,7 +12,7 @@ node tools/phone-fixture/serve.cjs [--relay-port 8787] [--app-port 8788] [--cont
 - When ready it prints one line: `{"pairingUrl","until","appOrigin","relayOrigin","control","stop":{"pid","signal"}}`.
 - The built app looks for its relay at port 8787 when its page is on loopback, so **leave `--relay-port` alone when a
   browser is the phone**. Build it without `VITE_RELAY_ORIGIN`, or with this relay's origin.
-- A phone opens `pairingUrl`. It works once, for 2 minutes (`until`). `control` `invite` makes another.
+- `pairingUrl` is the text of the pairing QR code. The web page can no longer pair with it. It works once, for 2 minutes (`until`). `control` `invite` makes another.
 - Nothing is kept: the relay forgets who registered when it stops, so phones pair again with the next run. Within a run,
   `restart` reads the phones from their file again, as the app does.
 - `--auto-pair` presses the desktop's Pair button for you. Permissions still need `permit`.

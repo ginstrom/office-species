@@ -27,8 +27,8 @@ const FROM_PHONE = {
   goOn: command({ a: 'go-on', job: 'job-3', stoppedSeq: 12, fresh: ['agent-1'] }),
   approve: command({ a: 'approve', approval: 'approval-1', digest: b64(43), decision: 'allow' }),
   ask: { t: 'ask', ids: [ID] },
-  alerts: { t: 'alerts', kinds: ['decision', 'failure', 'delivery'], subscription },
-  alertsOff: { t: 'alerts', kinds: [], subscription: null },
+  alerts: { t: 'alerts', n: 1, kinds: ['decision', 'failure', 'delivery'], subscription },
+  alertsOff: { t: 'alerts', n: 2, kinds: [], subscription: null },
   opened: { t: 'opened', alert: 'alert-0001' },
   front: { t: 'front', visible: false }
 };
@@ -64,7 +64,8 @@ const outcome = (detail) => ({ t: 'outcome', id: ID, stage: 'refused', reason: '
 const FROM_OFFICE = {
   hello: { t: 'hello', v: 3, office: 'o', run: 'r', nonce: b64(43), lang: 'en' },
   no: { t: 'no', why: 'declined' },
-  welcome: { t: 'welcome', time: 9, can: ['command', 'approve'], n: 0, snapshot, alerts: { key: 'k', kinds: ['decision'], stopped: false } },
+  welcome: { t: 'welcome', time: 9, can: ['command', 'approve'], n: 0, snapshot, alerts: { key: 'k', kinds: ['decision'], stopped: false, n: 0 } },
+  alerts: { t: 'alerts', alerts: { key: 'k', kinds: ['failure'], stopped: true, n: 3 } },
   job: update({ job }),
   dropJob: update({ dropJob: 'job-1' }),
   office: update({ office: { name: 'Mac', lang: 'en' } }),
@@ -83,6 +84,10 @@ const FROM_OFFICE = {
       { agent: 'a', kind: 'changed', path: '/p', was: 'x', now: 'y' }, { agent: 'a', kind: 'session' }, { agent: 'a', kind: 'failed', why: 'no' }
     ]
   }),
+  outcomes: { t: 'outcomes', outcomes: [
+    { id: ID, stage: 'refused', reason: 'problems', detail: { problems: [{ agent: 'a', kind: 'session' }] } },
+    { id: ID, stage: 'acknowledged', detail: { handed: true, by: 'phone', at: 'x' } }
+  ] },
   open: { t: 'open', alert: 'alert-0001', need: 'n1', job: 'job-1' },
   bye: { t: 'bye', why: 'replaced' }
 };
@@ -259,8 +264,8 @@ test('the signed text is fixed', () => {
   // 5: a page from before the reasons `paused` and `gated` can't read an outcome that has one.
   assert.equal(PHONE_PROTOCOL, 6);
   assert.equal(
-    signedText({ office: 'office-1', run: 'run-2', nonce: 'nonce-3', device: 'device-4', origin: 'https://phone.example' }),
-    'office-species-phone-1\noffice-1\nrun-2\nnonce-3\ndevice-4\nhttps://phone.example'
+    signedText({ office: 'office-1', run: 'run-2', nonce: 'nonce-3', device: 'device-4' }),
+    'office-species-phone-2\noffice-1\nrun-2\nnonce-3\ndevice-4'
   );
 });
 

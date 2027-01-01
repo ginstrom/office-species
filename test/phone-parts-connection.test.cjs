@@ -10,6 +10,7 @@ const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const WebSocket = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { scan } = require('./phone-pairing.cjs');
 const {
   ORIGIN, HELLO, PAIRED, answer, bytesOf, desktop, desktopEnd, fakeClock, large, memoryStorage, opened, padded, phone, renamed, sealed, sessionHandshake, settled, snapshot, until, welcome
 } = require('./phone-parts.cjs');
@@ -63,7 +64,7 @@ for (const [what, atLeast, atMost] of [
     const d = desktopEnd(t, {
       clock, fetch, snapshotFor: (s, can) => { shown = office.view.snapshotFor(s.device, can); return shown; }
     });
-    assert.ok((await d.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: ORIGIN })).ok);
+    assert.ok((await d.client.register({ relayOrigin: relay.relayOrigin })).ok);
     await d.client.start();
     await until('the desktop is connected', () => d.client.status() === 'connected');
 
@@ -81,11 +82,11 @@ for (const [what, atLeast, atMost] of [
         return link;
       },
       fetch: (url, init) => fetch(url, { ...init, headers: { ...init.headers, Origin: ORIGIN } }),
-      clock, storage: memoryStorage(), origin: ORIGIN, relayOrigin: relay.relayOrigin, kind: 'ios', defaultLang: 'en', random: () => 0.5, allowInsecureLocalhost: true, isOnline: () => true
+      clock, storage: memoryStorage(), relayOrigin: relay.relayOrigin, kind: 'ios', defaultLang: 'en', random: () => 0.5, isOnline: () => true
     });
     t.after(() => connection.stop());
     const { url } = await d.client.createInvitation('en');
-    await connection.start({ invitation: relayProto.readRelayInvitation(url, { allowInsecureLocalhost: true }) });
+    await connection.start({ invitation: scan(url) });
     connection.confirmConnect();
     const { request } = await until('the phone asks', () => d.store.waiting());
     d.store.confirm(request, 'Phone');
@@ -522,4 +523,101 @@ test('after a message in parts the handshake has only the time it had left', asy
   await p.clock.advance(1);
   assert.equal(p.view().link, 'desktop-unavailable');
   assert.equal(desk.socket.closed, true);
+});
+
+test('a slow message that starts late in a quiet minute is heard to its end', async (t) => {
+  const p = await phone(t);
+  const desk = await p.connected();
+  const parts = sealed(desk.session, padded(renamed(1, 'After a slow message'), THREE_PARTS));
+  await p.clock.advance(60_000 - 1_000);
+  await desk.arrives(parts[0]);
+  // In steps, so that a question to the desktop and the wait for its answer would both run out.
+  await p.clock.advance(1_000);
+  assert.deepEqual(desk.messages(), [], 'the phone doesn\'t ask if the desktop is still there');
+  await p.clock.advance(WHOLE_MS - 1_001);
+  assert.equal(p.view().link, 'connected');
+  await desk.arrives(parts[1]);
+  await desk.arrives(parts[2]);
+  assert.equal(p.view().snapshot.office.name, 'After a slow message');
+  assert.equal(p.sockets.length, 1);
+});
+
+test('a pairing slot that is opened and stays silent is closed after 15 seconds, and is free again', async (t) => {
+  const d = await desktop(t);
+  const { url } = await d.client.createInvitation('en');
+  const before = d.sent.length;
+  d.arrives({ channelId: 'pair', connection: 1_000, kind: 'open' });
+  await d.clock.advance(HANDSHAKE_MS - 1);
+  assert.deepEqual(d.sent.slice(before), []);
+  await d.clock.advance(1);
+  assert.deepEqual(d.sent.slice(before).map(({ channelId, connection, kind }) => [channelId, connection, kind]), [['pair', 1_000, 'close']]);
+
+  const phone = await d.pairs({ url });
+  assert.equal(phone.frames()[0].kind, 'data', 'the QR code still works');
+});
+
+// ── What a phone can make the desktop send ───────────────────────────────────
+
+/** The relay closes the desktop's connection, and with it every phone's, over this many frames a second. */
+const RELAY_FRAMES = 120;
+
+/** An office whose welcome is 1 MB or a little less. */
+const fullOffice = () => snapshot('x'.repeat(PHONE_LIMITS.officeMessageBytes - 1_000));
+
+test('30 changes of a phone\'s alerts stay within a few frames, however large the office', async (t) => {
+  const d = await desktop(t);
+  d.snapshot = fullOffice();
+  const a = d.phone('Phone A');
+  const c = a.connect();
+  // What the app does with them: src/main/phone/index.ts.
+  d.sessions.onMessage((s, m) => d.store.setAlerts(s.device, { kinds: m.kinds, subscription: null, stopped: false }));
+  const before = c.kinds().length;
+  for (let i = 0; i < 30; i++) c.say({ t: 'alerts', n: i + 1, kinds: i % 2 ? [] : ['decision'], subscription: null });
+  d.sessions.tick();
+  assert.equal(d.heard.length, 30);
+  assert.ok(c.kinds().length - before <= 3, `${c.kinds().length - before} frames`);
+  assert.deepEqual(c.messages().at(-1), { t: 'alerts', alerts: { key: '', kinds: [], stopped: false, n: 30 } });
+  assert.equal(c.closed(), false);
+});
+
+test('a phone that connects again and again stays within the relay\'s limit, however large the office', async (t) => {
+  const d = await desktop(t);
+  d.snapshot = fullOffice();
+  const a = d.phone('Phone A');
+  const before = d.sent.length;
+  let welcomes = 0;
+  for (let i = 0; i < PHONE_LIMITS.connectsPerMinute; i++) {
+    const from = d.sent.length;
+    if (welcomes < 4) { a.connect(); welcomes++; continue; }
+    // Refused before the handshake.
+    a.connect({ forge: (bytes) => bytes });
+    assert.ok(d.sent.slice(from).every((f) => f.kind === 'close'));
+  }
+  assert.ok(d.sent.length - before <= RELAY_FRAMES, `${d.sent.length - before} frames`);
+  await d.clock.advance(PHONE_LIMITS.codeMs);
+  a.connect();
+});
+
+test('the phone takes the answer to its alert settings, and keeps the office it shows', async (t) => {
+  const p = await phone(t);
+  const desk = await p.connected();
+  const shown = p.view().snapshot;
+  const alerts = { key: 'k', kinds: ['failure'], stopped: false, n: 1 };
+  await desk.say({ t: 'alerts', alerts });
+  assert.deepEqual(p.view().alerts, alerts);
+  assert.equal(p.view().snapshot, shown);
+  await desk.say(renamed(1, 'Next'));
+  assert.equal(p.view().snapshot.office.name, 'Next', 'it takes no number from the updates');
+  assert.equal(p.sockets.length, 1);
+});
+
+test('the phone hears each of the outcomes that come in one message', async (t) => {
+  const p = await phone(t);
+  const desk = await p.connected();
+  const heard = [];
+  p.connection.onOutcome((m) => heard.push([m.id, m.stage, m.reason]));
+  await desk.say({ t: 'outcomes', outcomes: [{ id: 'command-1', stage: 'applied' }, { id: 'command-2', stage: 'refused', reason: 'gone' }] });
+  await desk.say({ t: 'outcome', id: 'command-3', stage: 'unknown' });
+  assert.deepEqual(heard, [['command-1', 'applied', undefined], ['command-2', 'refused', 'gone'], ['command-3', 'unknown', undefined]]);
+  assert.equal(p.sockets.length, 1);
 });
