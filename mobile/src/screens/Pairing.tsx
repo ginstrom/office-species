@@ -8,7 +8,7 @@ import { Button, Sheet } from './Sheet';
 
 export function PairingPage({ pairing, confirm, cancel, scan }: { pairing: Pairing; confirm: () => void; cancel: () => void; scan: () => void }) {
   const t = useWords();
-  const { paired, office, update } = useOffice((v) => ({ paired: v.device !== null, office: v.snapshot?.office.name, update: v.update }));
+  const { paired, office } = useOffice((v) => ({ paired: v.device !== null, office: v.snapshot?.office.name }));
   const no = <Button text={t('phone.app.cancel')} press={cancel} />;
   switch (pairing.step) {
     case 'confirm-connect':
@@ -42,7 +42,7 @@ export function PairingPage({ pairing, confirm, cancel, scan }: { pairing: Pairi
       return (
         <Sheet title={t('phone.app.pairing.failedTitle')} back={cancel}>
           {/* A new code would fail in the same way, so nothing is said about codes. */}
-          <Words>{t(update ? (update === 'app' ? 'phone.app.oldApp' : 'phone.link.outdated') : `phone.app.pairing.failed.${pairing.why}`)}</Words>
+          <Words>{t(pairing.update ? (pairing.update === 'app' ? 'phone.app.oldApp' : 'phone.link.outdated') : `phone.app.pairing.failed.${pairing.why}`)}</Words>
           {paired && <Words>{t('phone.app.pairing.failedOld')}</Words>}
           <Button main text={t('phone.app.pairing.scan')} press={scan} />
           <Button text={t('phone.app.pairing.close')} press={cancel} />

@@ -205,7 +205,7 @@ for (const [what, versions, update] of [
   test(`pairing, an opening alone with ${what}: the phone shows ${update ?? 'no claim'}, and the next pairing clears it`, async (t) => {
     const p = await phone(t, { paired: false });
     await p.pair(alone(...versions));
-    assert.deepEqual([p.view().pairing, p.view().update], [{ step: 'failed', why: 'code' }, update]);
+    assert.deepEqual([p.view().pairing, p.view().update], [{ step: 'failed', why: 'code', ...(update && { update }) }, update]);
     assert.equal(p.storage.pairing(), null);
     const desk = await p.pair();
     assert.equal(p.view().update, null);

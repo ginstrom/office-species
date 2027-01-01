@@ -51,6 +51,9 @@ export async function speak(asked: string | null): Promise<void> {
   await i18n.changeLanguage(code);
 }
 
+/** Back to the phone's own language: no office says another. */
+export const speakAsPhone = (): Promise<void> => speak(deviceLanguage());
+
 /** Many sentences name whoever runs the office. */
 export function setBear(name: string | undefined): void {
   const variables = i18n.options.interpolation!.defaultVariables!;

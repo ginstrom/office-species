@@ -6,6 +6,7 @@ import { Linking, Platform, StatusBar, View } from 'react-native';
 import { initialWindowMetrics, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { readInvitation, type RelayTag } from '../src/shared/phone/relayProtocol';
 import { steady, type Live } from './src/follow';
+import { speakAsPhone } from './src/i18n';
 import { OfficeContext, useOffice } from './src/office';
 import { Notice } from './src/parts/Page';
 import { palettes, sizes, useColors } from './src/parts/theme';
@@ -76,10 +77,17 @@ function Around({ office, tag, Entry, source }: AppProps & { source: ReturnType<
   useEffect(() => {
     if (step === 'connecting' || step === 'check') underWay.current = true;
     else {
-      if (!step && underWay.current && device && mode === 'limited') setTold(false);
+      if (!step && underWay.current && device) setTold(mode !== 'limited');
       underWay.current = false;
     }
   }, [step, device, mode]);
+
+  // The office's language goes with the office.
+  const had = useRef(false);
+  useEffect(() => {
+    if (!device && had.current) { setTold(true); void speakAsPhone(); }
+    had.current = !!device;
+  }, [device]);
 
   // Wherever a scan can start or has failed, so that a simulator can do all that a phone can.
   const entry = Entry && <Entry read={read} />;

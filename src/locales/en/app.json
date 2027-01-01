@@ -87,11 +87,11 @@
         "failedTitle": "The phone wasn't connected",
         "failedOld": "Your earlier connection is still saved.",
         "failed": {
-          "code": "The code was used already, ran out of time, or couldn't reach your computer. Check that this phone is online, then show a new code on your computer.",
+          "code": "The code was used already, ran out of time, or couldn't reach your computer. Check that this phone is online. If your computer already lists this phone, remove it there. Then show a new code on your computer.",
           "invalid-qr": "This code can't be used. Show a new code on your computer.",
           "auth": "The computer couldn't check this phone. Show a new code on your computer and try again.",
           "full": "Your computer already has as many phones as it can. Remove one there, under Settings, then Phone.",
-          "declined": "It was cancelled on the computer, the code ran out of time, or the computer made a new code.",
+          "declined": "It was cancelled on the computer, the code ran out of time, the computer made a new code, or it couldn't finish.",
           "lost": "The connection was lost before this phone was set up. Check that it's online. If your computer already lists this phone, remove it there. Then show a new code on your computer.",
           "storage": "This phone couldn't make or save its keys. Unlock it and check that it has free space. If your computer already lists this phone, remove it there. Then try again.",
           "relay": "The relay service can't be reached right now. Try again in a few minutes."
