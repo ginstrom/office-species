@@ -1320,6 +1320,8 @@ test('malicious relay test double: zero plaintext on wire; tamper, replay, reord
   // The desktop drops a session before the phone hears of it, and `front(true)` does nothing on a phone that is still connected.
   const comeBack = async (what, x) => {
     await until(`${what}: phone heard`, () => x.phone.view().link !== 'connected');
+    // A phone is let in 4 times in 2 seconds at most.
+    env.clock.advance(500);
     x.phone.connection.front(true);
     await settled(what, x);
   };

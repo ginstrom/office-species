@@ -554,3 +554,58 @@ test('a pairing slot that is opened and stays silent is closed after 15 seconds,
   const phone = await d.pairs({ url });
   assert.equal(phone.frames()[0].kind, 'data', 'the QR code still works');
 });
+
+// ── What a phone can make the desktop send ───────────────────────────────────
+
+/** The relay closes the desktop's connection, and with it every phone's, over this many frames a second. */
+const RELAY_FRAMES = 120;
+
+/** An office whose welcome is 1 MB or a little less. */
+const fullOffice = () => snapshot('x'.repeat(PHONE_LIMITS.officeMessageBytes - 1_000));
+
+test('30 changes of a phone\'s alerts stay within a few frames, however large the office', async (t) => {
+  const d = await desktop(t);
+  d.snapshot = fullOffice();
+  const a = d.phone('Phone A');
+  const c = a.connect();
+  // What the app does with them: src/main/phone/index.ts.
+  d.sessions.onMessage((s, m) => d.store.setAlerts(s.device, { kinds: m.kinds, subscription: null, stopped: false }));
+  const before = c.kinds().length;
+  for (let i = 0; i < 30; i++) c.say({ t: 'alerts', kinds: i % 2 ? [] : ['decision'], subscription: null });
+  d.sessions.tick();
+  assert.equal(d.heard.length, 30);
+  assert.ok(c.kinds().length - before <= 3, `${c.kinds().length - before} frames`);
+  assert.deepEqual(c.messages().at(-1), { t: 'alerts', alerts: { key: '', kinds: [], stopped: false } });
+  assert.equal(c.closed(), false);
+});
+
+test('a phone that connects again and again stays within the relay\'s limit, however large the office', async (t) => {
+  const d = await desktop(t);
+  d.snapshot = fullOffice();
+  const a = d.phone('Phone A');
+  const before = d.sent.length;
+  let welcomes = 0;
+  for (let i = 0; i < PHONE_LIMITS.connectsPerMinute; i++) {
+    const from = d.sent.length;
+    if (welcomes < 4) { a.connect(); welcomes++; continue; }
+    // Refused before the handshake.
+    a.connect({ forge: (bytes) => bytes });
+    assert.ok(d.sent.slice(from).every((f) => f.kind === 'close'));
+  }
+  assert.ok(d.sent.length - before <= RELAY_FRAMES, `${d.sent.length - before} frames`);
+  await d.clock.advance(PHONE_LIMITS.codeMs);
+  a.connect();
+});
+
+test('the phone takes the answer to its alert settings, and keeps the office it shows', async (t) => {
+  const p = await phone(t);
+  const desk = await p.connected();
+  const shown = p.view().snapshot;
+  const alerts = { key: 'k', kinds: ['failure'], stopped: false };
+  await desk.say({ t: 'alerts', alerts });
+  assert.deepEqual(p.view().alerts, alerts);
+  assert.equal(p.view().snapshot, shown);
+  await desk.say(renamed(1, 'Next'));
+  assert.equal(p.view().snapshot.office.name, 'Next', 'it takes no number from the updates');
+  assert.equal(p.sockets.length, 1);
+});

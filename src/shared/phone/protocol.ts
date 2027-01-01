@@ -29,11 +29,15 @@ export type PhoneKind = 'ios' | 'android' | 'other';
 export type Permission = 'command' | 'approve';
 export type AlertKind = 'decision' | 'failure' | 'delivery';
 
+export interface AlertSettings { key: string; kinds: AlertKind[]; stopped: boolean }
+
 export type FromOffice =
   | { t: 'hello'; v: number; minV?: number; office: string; run: string; nonce: string; lang: string }
   | { t: 'no'; why: 'auth' | 'full' | 'declined' }
   | { t: 'welcome'; v?: number; time: number; can: Permission[]; n: number; snapshot: PhoneSnapshot;
-      alerts: { key: string; kinds: AlertKind[]; stopped: boolean } }
+      alerts: AlertSettings }
+  /** The alert settings changed. Without the office, which can be 1 MB. */
+  | { t: 'alerts'; alerts: AlertSettings }
   | { t: 'update'; n: number; change: Change }
   | { t: 'beat'; time: number }
   | { t: 'outcome'; id: string; stage: Stage; reason?: RefusedWhy; detail?: OutcomeDetail }
@@ -348,6 +352,8 @@ const outcomeDetail = object<OutcomeDetail>({
   problems: optional(list(problem))
 });
 
+const alertSettings = object<AlertSettings>({ key: str, kinds: list(alertKind), stopped: bool });
+
 type Office<T extends FromOffice['t']> = Extract<FromOffice, { t: T }>;
 const fromOffice: Reader<FromOffice> = tagged<FromOffice>('t', {
   hello: withVersionBounds(
@@ -358,10 +364,11 @@ const fromOffice: Reader<FromOffice> = tagged<FromOffice>('t', {
   welcome: withVersionBounds(
     object<Office<'welcome'>>({
       t: exactly('welcome'), v: optional(whole()), time: num, can: list(permission), n: whole(), snapshot,
-      alerts: object<Office<'welcome'>['alerts']>({ key: str, kinds: list(alertKind), stopped: bool })
+      alerts: alertSettings
     }),
     MIN_PHONE_PROTOCOL
   ),
+  alerts: object<Office<'alerts'>>({ t: exactly('alerts'), alerts: alertSettings }),
   update: object<Office<'update'>>({ t: exactly('update'), n: whole(), change }),
   beat: object<Office<'beat'>>({ t: exactly('beat'), time: num }),
   outcome: object<Office<'outcome'>>({ t: exactly('outcome'), id: str, stage, reason: optional(refusedWhy), detail: optional(outcomeDetail) }),

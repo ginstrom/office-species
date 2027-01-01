@@ -29,6 +29,7 @@ import {
   SUPPORTED_PHONE_PROTOCOL,
   verifyNegotiatedWelcome,
   type AlertKind,
+  type AlertSettings,
   type Change,
   type FromOffice,
   type FromPhone,
@@ -163,7 +164,7 @@ export interface PhoneView {
   offset: number;
   pairing: Pairing | null;
   /** What the office will alert this phone about, and the key to subscribe with. From `welcome`. */
-  alerts: Extract<FromOffice, { t: 'welcome' }>['alerts'] | null;
+  alerts: AlertSettings | null;
   /** Where the alert that was tapped leads, once the office has said. */
   opened: Opened | null;
 }
@@ -1170,6 +1171,9 @@ export class PhoneConnection {
         this.keep();
         return false;
       }
+      case 'alerts':
+        this.set({ alerts: m.alerts });
+        return false;
       case 'beat':
         // Application-level beat loop removed for DO hibernation (`C-HIBERNATION`).
         return false;

@@ -911,7 +911,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       closeConnection(channelId, connection);
       return;
     }
-    if (!sessions.admit(channelId)) {
+    if (!sessions.admit(channelId, device.id)) {
       closeConnection(channelId, connection);
       return;
     }

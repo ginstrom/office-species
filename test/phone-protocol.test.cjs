@@ -65,6 +65,7 @@ const FROM_OFFICE = {
   hello: { t: 'hello', v: 3, office: 'o', run: 'r', nonce: b64(43), lang: 'en' },
   no: { t: 'no', why: 'declined' },
   welcome: { t: 'welcome', time: 9, can: ['command', 'approve'], n: 0, snapshot, alerts: { key: 'k', kinds: ['decision'], stopped: false } },
+  alerts: { t: 'alerts', alerts: { key: 'k', kinds: ['failure'], stopped: true } },
   job: update({ job }),
   dropJob: update({ dropJob: 'job-1' }),
   office: update({ office: { name: 'Mac', lang: 'en' } }),

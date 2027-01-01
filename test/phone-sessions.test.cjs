@@ -177,13 +177,41 @@ test('front tracks visibility transitions and holds while idle until changed or 
   assert.equal(env.sessions.list()[0].front(), false);
 });
 
-test('a change to a phone\'s alerts sends it a welcome that says so', (t) => {
+test('a change to a phone\'s alerts is confirmed without the office', (t) => {
   const env = room(t);
   const who = pairDirect(env.store);
   const phone = env.signIn(who);
   env.store.setAlerts(who.id, { kinds: ['delivery'], subscription: null, stopped: true });
-  assert.equal(phone.last().t, 'welcome');
-  assert.deepEqual(phone.last().alerts, { key: '', kinds: ['delivery'], stopped: true });
+  assert.deepEqual(phone.types(), ['hello', 'welcome', 'alerts']);
+  assert.deepEqual(phone.last(), { t: 'alerts', alerts: { key: '', kinds: ['delivery'], stopped: true } });
+  assert.deepEqual(readFromOffice(phone.last()), phone.last());
+});
+
+test('quick changes to a phone\'s alerts are confirmed together, and the last one counts', (t) => {
+  const env = room(t);
+  const who = pairDirect(env.store);
+  const phone = env.signIn(who);
+  const change = (...kinds) => env.store.setAlerts(who.id, { kinds, subscription: null, stopped: false });
+  const confirmed = () => phone.link.out.filter((m) => m.t === 'alerts').map((m) => m.alerts.kinds);
+  change('decision');
+  change();
+  change('failure');
+  assert.deepEqual(confirmed(), [['decision']], 'the first at once');
+  env.sessions.tick();
+  assert.deepEqual(confirmed(), [['decision'], ['failure']]);
+  env.sessions.tick();
+  env.time += 1_000;
+  change('delivery');
+  assert.deepEqual(confirmed(), [['decision'], ['failure'], ['delivery']], 'nothing twice, and no wait after a second');
+  change();
+  assert.equal(env.store.permit(who.id, ['command']), true);
+  assert.deepEqual([phone.last().t, phone.last().alerts.kinds], ['welcome', []]);
+  env.sessions.tick();
+  assert.equal(confirmed().length, 3, 'the welcome said it already');
+  change('failure');
+  phone.conn.closed();
+  env.sessions.tick();
+  assert.equal(confirmed().length, 3, 'nothing after the connection');
 });
 
 test('a newer connection replaces the older one', (t) => {
@@ -323,6 +351,23 @@ test('an address gets 20 new connections a minute', (t) => {
   assert.equal(env.sessions.admit('10.0.0.3'), true);
   env.time += 60_000;
   assert.equal(env.sessions.admit('10.0.0.2'), true);
+});
+
+test('a phone gets the whole office 4 times in 2 seconds, and isn\'t let in again before', (t) => {
+  const env = room(t);
+  const who = pairDirect(env.store);
+  const other = pairDirect(env.store);
+  for (let i = 0; i < 4; i++) {
+    assert.equal(env.sessions.admit('10.0.0.2', who.id), true);
+    assert.equal(env.signIn(who).last().t, 'welcome');
+  }
+  env.time += 1_999;
+  env.sessions.tick();
+  assert.equal(env.sessions.admit('10.0.0.2', who.id), false);
+  assert.equal(env.sessions.admit('10.0.0.2', other.id), true);
+  env.time += 1;
+  env.sessions.tick();
+  assert.equal(env.sessions.admit('10.0.0.2', who.id), true);
 });
 
 test('after 5 failed tries an address waits a minute', (t) => {

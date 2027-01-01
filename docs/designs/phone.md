@@ -427,6 +427,7 @@ export const PHONE_PROTOCOL = 5;
 { t: 'pairing', check: '4821' }                             // waiting for the desktop
 { t: 'paired', device, name }
 { t: 'welcome', time, can: Permission[], n, snapshot }
+{ t: 'alerts', alerts: { key, kinds, stopped } }            // they changed: without the office
 { t: 'update', n, change }                                  // n rises by one
 { t: 'beat', time }
 { t: 'outcome', id, stage, reason?, detail? }
