@@ -246,6 +246,7 @@ async function phone(t, { paired = true } = {}) {
   async function answered(hs) {
     await settled();
     const socket = sockets.at(-1);
+    assert.deepEqual([socket.closed, socket.sent.length], [false, 0], 'the phone has asked for a new connection');
     socket.onopen();
     await settled();
     hs.readMessage(socket.sent[0]);
@@ -419,4 +420,157 @@ test('the phone hears a message in three parts, in a session and after the pairi
   const pairing = await fresh.pair();
   await pairing.say(padded(PAIRED, THREE_PARTS));
   assert.equal(fresh.storage.pairing().deviceId, 'device-2');
+});
+
+// ── 3. The 30 seconds a message in parts may take ────────────────────────────
+
+test('the desktop closes a phone whose message isn\'t whole 30 seconds after its first part, and no other phone', async (t) => {
+  const d = await desktop(t);
+  const [a, b] = [d.phone('Phone A'), d.phone('Phone B')];
+  const [c, other] = [a.connect(), b.connect()];
+  const [first, last] = sealed(c.session, large(ALERT));
+  c.data(first);
+  await d.clock.advance(WHOLE_MS - 1);
+  other.say(ALERT);
+  assert.equal(c.closed(), false);
+  await d.clock.advance(1);
+  assert.equal(c.closed(), true);
+  c.data(last);
+  other.say(large(ALERT));
+  assert.deepEqual(d.heard, [[b.id, ALERT], [b.id, ALERT]], 'nothing from the phone that was closed');
+  assert.equal(other.closed(), false);
+});
+
+// So there is no message a phone could keep unfinished by sending more of it.
+test('the desktop closes a phone at once when a second part says that more follow', async (t) => {
+  const d = await desktop(t);
+  const c = d.phone('Phone A').connect();
+  const parts = sealed(c.session, padded(ALERT, THREE_PARTS));
+  c.data(parts[0]);
+  assert.equal(c.closed(), false);
+  c.data(parts[1]);
+  assert.equal(c.closed(), true);
+  assert.deepEqual(d.heard, []);
+});
+
+test('the desktop gives each message its own 30 seconds', async (t) => {
+  const d = await desktop(t);
+  const c = d.phone('Phone A').connect();
+  const [first, last] = sealed(c.session, large(ALERT));
+  c.data(first);
+  await d.clock.advance(WHOLE_MS - 1);
+  c.data(last);
+  assert.equal(d.heard.length, 1);
+  await d.clock.advance(WHOLE_MS);
+  assert.equal(c.closed(), false, 'a whole message leaves no limit behind');
+  c.data(sealed(c.session, large(ALERT))[0]);
+  await d.clock.advance(WHOLE_MS - 1);
+  assert.equal(c.closed(), false);
+  await d.clock.advance(1);
+  assert.equal(c.closed(), true);
+});
+
+for (const [how, end] of [
+  ['its 30 seconds ran out', (d) => d.clock.advance(WHOLE_MS)],
+  ['the phone connected again', (d) => d.clock.advance(WHOLE_MS / 2)]
+]) {
+  test(`the desktop keeps nothing of an unfinished message for the phone's next connection: ${how}`, async (t) => {
+    const d = await desktop(t);
+    const a = d.phone('Phone A');
+    const before = a.connect();
+    before.data(sealed(before.session, large(ALERT))[0]);
+    await end(d);
+    // Its first message, the sign-in, has to be read for what it is.
+    const c = a.connect();
+    c.say(ALERT);
+    assert.deepEqual(d.heard, [[a.id, ALERT]]);
+    await d.clock.advance(WHOLE_MS - 1);
+    assert.equal(c.closed(), false, 'the limit of the message before is gone too');
+    c.say(large(ALERT));
+    assert.equal(d.heard.length, 2);
+  });
+}
+
+/** The two times the phone hears messages. `up`: the connection goes on. `ended`: the phone gave up on it. */
+const PHONE_TIMES = [
+  {
+    when: 'in a session',
+    begin: async (t) => { const p = await phone(t); return { p, desk: await p.connected() }; },
+    again: async (p) => { await p.clock.advance(PHONE_LIMITS.relayFirstWaitMaxMs); return p.connected(); },
+    message: renamed(1, 'Renamed'),
+    up: (p) => p.view().link === 'connected',
+    unheard: (p) => p.view().snapshot.office.name === 'Office',
+    heard: (p) => p.view().snapshot.office.name === 'Renamed',
+    ended: (p) => p.view().link === 'desktop-unavailable'
+  },
+  {
+    when: 'after the pairing handshake',
+    begin: async (t) => { const p = await phone(t, { paired: false }); return { p, desk: await p.pair() }; },
+    again: (p) => p.pair(),
+    message: PAIRED,
+    up: (p) => p.view().pairing?.step === 'check',
+    unheard: (p) => p.storage.pairing() === null,
+    heard: (p) => p.storage.pairing()?.deviceId === PAIRED.deviceId,
+    ended: (p) => p.view().pairing?.step === 'failed' && p.view().pairing.why === 'lost'
+  }
+];
+
+for (const { when, begin, again, message, up, unheard, heard, ended } of PHONE_TIMES) {
+  test(`the phone gives up 30 seconds after the first part, though more keep coming: ${when}`, async (t) => {
+    const { p, desk } = await begin(t);
+    const parts = sealed(desk.session, padded(message, 8 * PART_BYTES));
+    await desk.arrives(parts[0]);
+    for (const part of parts.slice(1, 6)) {
+      await p.clock.advance(5_000);
+      await desk.arrives(part);
+    }
+    await p.clock.advance(4_999);
+    assert.ok(up(p));
+    assert.equal(desk.socket.closed, false);
+    await p.clock.advance(1);
+    assert.ok(ended(p));
+    assert.equal(desk.socket.closed, true);
+    await desk.arrives(parts[6]);
+    await desk.arrives(parts[7]);
+    assert.ok(unheard(p));
+  });
+
+  test(`the phone keeps nothing of an unfinished message for its next connection: ${when}`, async (t) => {
+    const { p, desk } = await begin(t);
+    await desk.arrives(sealed(desk.session, padded(message, THREE_PARTS))[0]);
+    await p.clock.advance(WHOLE_MS / 2);
+    desk.socket.onclose({ code: 1006 });
+    await settled();
+    assert.ok(!up(p));
+
+    const second = await again(p);
+    await second.arrives(sealed(second.session, padded(message, THREE_PARTS))[0]);
+    await p.clock.advance(WHOLE_MS - 1);
+    assert.ok(up(p), 'the limit of the message before is gone too');
+    await p.clock.advance(1);
+    assert.ok(ended(p));
+
+    assert.ok(unheard(p));
+    const third = await again(p);
+    await third.say(padded(message, THREE_PARTS));
+    assert.ok(heard(p));
+  });
+}
+
+test('the phone gives each message its own 30 seconds', async (t) => {
+  const p = await phone(t);
+  const desk = await p.connected();
+  const parts = sealed(desk.session, padded(renamed(1, 'Renamed'), THREE_PARTS));
+  await desk.arrives(parts[0]);
+  await desk.arrives(parts[1]);
+  await p.clock.advance(WHOLE_MS - 1);
+  await desk.arrives(parts[2]);
+  assert.equal(p.view().snapshot.office.name, 'Renamed');
+  await p.clock.advance(WHOLE_MS);
+  assert.equal(p.view().link, 'connected', 'a whole message leaves no limit behind');
+  await desk.arrives(sealed(desk.session, padded(renamed(2, 'Again'), THREE_PARTS))[0]);
+  await p.clock.advance(WHOLE_MS - 1);
+  assert.equal(p.view().link, 'connected');
+  await p.clock.advance(1);
+  assert.equal(p.view().link, 'desktop-unavailable');
 });
