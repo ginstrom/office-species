@@ -58,10 +58,10 @@ Done. Checks on the Omarchy machine, which has no run log: the commit stands for
 
 | Check | Commit | Result |
 |---|---|---|
-| `test:focused`, in four shards | 1daa831 | 3436 pass, 7 skipped, 0 fail |
-| `mobile/`: `typecheck`, `npm test`, `check:package`, `check:licenses` | bd1b5c2 | pass, 320 tests |
-| `tools/demo-phone.cjs`, Japanese and English | the demo's own commits (runs 3705, 3709) | pass |
-| `typecheck`, `check:locales`, `build` and the whole suite after the review | see below | see below |
+| `test:focused`, in four shards, with native-16 merged | 6c1b686 | 3538 pass, 7 skipped, 0 fail |
+| `typecheck`, `check:locales`, `build` | 6c1b686 | pass |
+| `mobile/`: `typecheck`, `npm test`, `check:package`, `check:licenses` | 6c1b686 | pass |
+| `tools/demo-phone.cjs`, Japanese and English | runs 3705, 3709 | pass |
 | Screenshots, English and Japanese | bd1b5c2 | looked at, see below |
 
 | Round | Found | Fixed | Answered |
