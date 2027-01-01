@@ -113,6 +113,11 @@ test('the oldest systems are iOS 16.4 and Android 11, with no cleartext traffic 
   expect(JSON.stringify(config)).not.toMatch(/notification|cleartext|googleServices/i);
 });
 
+test.each(['staging', 'production'])('the %s iPhone app may use plain HTTP nowhere, not on the local network either', (variant) => {
+  // Written out, since Expo's template allows the local network.
+  expect(build(variant).ios?.infoPlist?.NSAppTransportSecurity).toEqual({ NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: false });
+});
+
 test('Android backs nothing up, and the app asks for no permission it does not need', () => {
   const config = build('production');
   expect(config.android?.allowBackup).toBe(false);

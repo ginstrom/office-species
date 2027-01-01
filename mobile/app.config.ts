@@ -32,7 +32,13 @@ export default function config(): ExpoConfig {
     version: '0.0.1',
     orientation: 'portrait',
     platforms: ['ios', 'android'],
-    ios: { bundleIdentifier: id, deploymentTarget: '16.4' },
+    ios: {
+      bundleIdentifier: id,
+      deploymentTarget: '16.4',
+      // Expo's template allows plain HTTP on the local network, for Metro. prebuild can't tell a debug build from a
+      // release one, so it is off in both: a debug build on iOS has to carry its JavaScript.
+      infoPlist: { NSAppTransportSecurity: { NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: false } }
+    },
     android: {
       package: id,
       // Android 12 and later still copy an app to a new phone: expo-secure-store's rules leave its entries and all files out of that.
