@@ -390,6 +390,59 @@ test('forgetting says so when something could not be deleted, and the next try e
   expect(entry(A.pairingId)).toEqual([]);
 });
 
+test.each(['remove keys', 'delete file:', 'delete os-open-', 'delete os-view-key-'])('a failed "%s" leaves no session key, nor anything else that could go', async (what) => {
+  const s = createStorage();
+  await s.save(A);
+  await s.keep(A.pairingId, view(5));
+  await s.keepOpen(A.pairingId, open);
+  phone.hardwareKeys.add(A.pairingId);
+  phone.refuses = what;
+  phone.did = [];
+  await expect(s.forget()).rejects.toThrow('refused');
+  expect(phone.did.find((d) => /^(delete|remove)/.test(d))).toBe(`delete os-pairing-${A.pairingId}`);
+  expect(JSON.stringify([...phone.entries])).not.toContain(A.deviceSecretKey);
+  const left = entry('os-open-').length + entry('os-view-key-').length + phone.hardwareKeys.size + [...phone.files.keys()].filter((f) => f.includes('last-view')).length;
+  expect(left).toBe(1);
+  phone.refuses = null;
+  expect(await createStorage().load()).toBeNull();
+  expect([...phone.entries.values()].join()).not.toContain(A.pairingId);
+  expect(phone.hardwareKeys.size).toBe(0);
+});
+
+test('one that cannot be deleted does not stop the next, and is tried again at every start', async () => {
+  const s = createStorage();
+  await s.save(A);
+  const [C, D] = [pairing(3), pairing(4)];
+  for (const { pairingId } of [B, C, D]) {
+    await s.noteKeys(pairingId);
+    phone.hardwareKeys.add(pairingId);
+  }
+  phone.refuses = `remove keys ${B.pairingId}`;
+  for (let start = 0; start < 2; start++) {
+    expect(await createStorage().load()).toEqual({ pairing: A });
+    expect([...phone.hardwareKeys]).toEqual([B.pairingId]);
+  }
+  phone.refuses = null;
+  await createStorage().load();
+  expect(phone.hardwareKeys.size).toBe(0);
+});
+
+test('after a reinstall too, one that cannot be deleted does not keep the others', async () => {
+  const s = createStorage();
+  await s.noteKeys(B.pairingId);
+  await s.save(A);
+  await s.noteKeys(B.pairingId);
+  phone.hardwareKeys.add(A.pairingId).add(B.pairingId);
+  deleteApp();
+  phone.refuses = `remove keys ${A.pairingId}`;
+  await expect(createStorage().load()).rejects.toThrow('refused');
+  expect(entry('os-pairing-')).toEqual([]);
+  expect([...phone.hardwareKeys]).toEqual([A.pairingId]);
+  phone.refuses = null;
+  expect(await createStorage().load()).toBeNull();
+  expect(phone.hardwareKeys.size).toBe(0);
+});
+
 test('a new or forgotten pairing ends the alerts and keeps the language', async () => {
   const s = createStorage();
   await s.save(A);

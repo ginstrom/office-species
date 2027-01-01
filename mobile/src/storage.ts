@@ -121,21 +121,40 @@ async function writeView(id: string, view: SavedView): Promise<void> {
 
 // ── Deleting ─────────────────────────────────────────────────────────────────
 
-/** All of one pairing. It stays in `os-pairings` until this has ended. */
-async function erase(id: string): Promise<void> {
-  await remove(viewKeyEntry(id));
-  for (const file of [viewFile(id), newViewFile(id)]) if (file.exists) file.delete();
-  await remove(openEntry(id));
-  await removeHardwareKeys(id);
-  await remove(pairingEntry(id));
+/** Does all of them, each whatever became of the one before, and then rejects if one failed. */
+async function tryAll(steps: (() => unknown)[]): Promise<void> {
+  const errors: unknown[] = [];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (e) {
+      errors.push(e);
+    }
+  }
+  if (errors.length) throw errors[0];
 }
 
-/** Everything that isn't the current pairing's. */
+/** All of one pairing, its session key and renewal token first. It stays in `os-pairings` until nothing is left. */
+const erase = (id: string): Promise<void> => tryAll([
+  () => remove(pairingEntry(id)),
+  () => remove(viewKeyEntry(id)),
+  ...[viewFile(id), newViewFile(id)].map((file) => () => { if (file.exists) file.delete(); }),
+  () => remove(openEntry(id)),
+  () => removeHardwareKeys(id)
+]);
+
+/** Everything that isn't the current pairing's. What can't be deleted stays listed, for the next start. */
 async function eraseOthers({ current, ids }: Pairings): Promise<void> {
   const others = ids.filter((id) => id !== current);
   if (!others.length) return;
-  for (const id of others) await erase(id);
-  await write(PAIRINGS, { current, ids: current === null ? [] : [current] });
+  const left = new Set(ids);
+  await tryAll([
+    ...others.map((id) => async () => {
+      await erase(id);
+      left.delete(id);
+    }),
+    () => write(PAIRINGS, { current, ids: [...left] })
+  ]);
 }
 
 /** An iPhone keeps the Keychain of a deleted app, and deletes its files. So without the marker, all there is is old. */
@@ -144,7 +163,7 @@ async function clearDeletedApp(): Promise<void> {
   // `exists` is also false when it can't tell. `list` throws then, on iOS, where it matters.
   if (marker.exists || new Directory(Paths.document).list().some((f) => f.name === MARKER)) return;
   const { ids } = await readPairings();
-  for (const id of ids) await erase(id);
+  await tryAll(ids.map((id) => () => erase(id)));
   await remove(PREFS);
   await remove(PAIRINGS);
   marker.create();
