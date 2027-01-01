@@ -2064,3 +2064,28 @@ test('an off that could not be saved while phone access connects is still saved 
   await env.phone.tick();
   await assertOff(env, 'after the next try');
 });
+
+test('the text about an old app goes once a phone is paired', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const { state } = await env.call('phone:newCode');
+  const old = createPhoneHarness(t, relay.relayOrigin, { forge: (bytes) => Uint8Array.from([0x4f, 0x53, 1, 1, 1, ...bytes.slice(5)]) });
+  await old.conn.start({ invitation: scan(state.pairing.url) });
+  old.conn.confirmConnect();
+  await until('old', async () => (await env.state()).oldApp === true);
+  old.conn.stop();
+  const qr = await env.call('phone:newCode');
+  const phone = createPhoneHarness(t, relay.relayOrigin);
+  await phone.pairFromUrl(qr.state.pairing.url);
+  const waiting = await until('waits', async () => (await env.state()).waiting);
+  await env.call('phone:confirm', { request: waiting.request, name: 'New' });
+  await phone.waitConnected();
+  assert.equal((await env.state()).oldApp, undefined);
+});
+
+test('a used code is not spoken of after phone access is turned off', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const first = await env.call('phone:newCode');
+  await useUp(t, env, relay.relayOrigin, first.state.pairing.url);
+  await env.call('phone:disable');
+  assert.equal((await env.state()).pairingFailed, undefined);
+});

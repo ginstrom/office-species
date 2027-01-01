@@ -1142,7 +1142,7 @@
       },
       "mode": {
         "full": "Full: fingerprint or face is set up, and the phone keeps its keys in secure hardware.",
-        "limited": "Limited: no fingerprint or face set up.",
+        "limited": "Limited: when it was paired, this phone had no fingerprint or face that is secure enough. If you set one up since, pair it again.",
         "viewOnly": "View only: this phone can't protect keys in hardware.",
         "reported": "This is what the iPhone reports.",
         "lookOnly": "For now, every phone can only look. Nothing in the office can be changed from a phone."

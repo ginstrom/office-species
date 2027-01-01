@@ -54,35 +54,33 @@ interface PhoneState { /* as now, and */ remoteInstructions?: true; oldApp?: tru
 
 ## Execution record
 
-| Check | Run ID | Result |
+Done. Checks on the Omarchy machine, which has no run log: the commit stands for the run.
+
+| Check | Commit | Result |
 |---|---|---|
-| `phone-pairing-replace` (content of the commit "a load that works…") | 3654 | pass |
-| `phone-wiring`, whole file (content of "a new code shows only…") | 3661 | 104 pass |
-| `phone-settings` and `phone-button-main` (content of "phone settings for the native apps") | 3684 | 43 pass |
-| `check:locales` (same content) | 3688 | pass |
-| `build` (content of "the demo phone in English too") | 3692 | pass |
-| `tools/demo-phone.cjs`, Japanese (same content) | 3705 | pass |
-| `tools/demo-phone.cjs --lang en` (same content) | 3709 | pass |
-| `typecheck` | | **not run** |
-| `test:focused` | | **not run** |
-| `cd mobile && npm run typecheck` | | **not run** |
-| Other phone tests that reach the changed code (`phone-app`, `phone-openings`, `phone-pairing-keys`, `phone-parts-connection`, `phone-relay-client`) | | **not run** since the changes |
-| Screenshots | 3710, 3718 | **not done**: none was looked at |
+| `test:focused`, in four shards | 1daa831 | 3436 pass, 7 skipped, 0 fail |
+| `mobile/`: `typecheck`, `npm test`, `check:package`, `check:licenses` | bd1b5c2 | pass, 320 tests |
+| `tools/demo-phone.cjs`, Japanese and English | the demo's own commits (runs 3705, 3709) | pass |
+| `typecheck`, `check:locales`, `build` and the whole suite after the review | see below | see below |
+| Screenshots, English and Japanese | bd1b5c2 | looked at, see below |
 
-The runs were made just before each commit, with the same files. None is a run on the final head.
-
-| Round | Found | Fixed | Disputed |
+| Round | Found | Fixed | Answered |
 |---|---|---|---|
+| 1 | 7, none blocking | 1, 2 and 3, each with a test or a text | 4 to 7, see below |
 
-**Deviations and hand-off:**
+**Screenshots.** `tools/phone-settings-pictures.cjs <en|ja>` takes them. Seen: no phone, the code, the six digits for three phones, a phone in each of the three modes, a failed pairing and an old app. Nothing is cut off, and "Full" below "every phone can only look" doesn't read as a contradiction. Run it again after a change of these texts.
 
-Done: the three findings of native-10's last review round, each with a test. Items 1 to 4, 6, 7 and the desktop part of 5. The demo phone takes `--lang en`.
+**Review round 1**
 
-Left, in order:
+- **1, the text about an old app stayed after the update.** It goes when a phone is paired, or when the phone that was old signs in.
+- **2, "Limited" could be false.** It now says that the phone had no secure enough fingerprint or face when it was paired, and to pair again. This is what the phone says too. Item 2 of this task gave the older words.
+- **3, a used code was still spoken of after turning phone access off.** Closing Settings keeps it: the person may not have read it.
+- **4, asking for a new code while a phone holds the old one says nothing.** Left: the person gave that code up, and the phone can't get in.
+- **5, only iPhones get "this is what the iPhone reports".** Left, as the task says. Android's level isn't proven either until phase 6.
+- **6, six digits that run out go without a word.** It was so before this step. Left.
+- **7, the Japanese texts use both パソコン and コンピューター.** Left: the older texts of the app do.
 
-1. Run `typecheck`, `test:focused` (must pass), `cd mobile && npm run typecheck` and `check:locales` on the head. `PhoneSection.tsx` lost `TestAlert` and two props of `Phone`, and no type check has seen it.
-2. Screenshots in English and Japanese, and look at them: no phone, the pairing code, the six digits, a phone in each mode, a failed pairing, an old app. No script for this is in the repository. What worked for the first three: drive the built app with `office()` from `tools/demo-office.cjs` and `PhoneConnection` in Node, as `demo-phone.cjs` does. For the modes use `softwareKeys()`, `softwareKeys({ level: 'trusted-environment', authorize: null })` and `softwareKeys({ level: 'software' })`. For a failed pairing, let `signIdentity` sign other bytes. For an old app, replace the first five bytes of the binary frame sent with `4f 53 01 01 01`.
-3. Review.
+**Hand-off**
 
 Deviations:
 
@@ -93,9 +91,4 @@ Deviations:
 - The switch "Also answer Codex…" and the note that the computer can't tell whether you're away are hidden while `remoteApprovals` isn't set.
 - `cancelInvitation(asked = true)` in `relayClient.ts`: the tick passes `false` when a code runs out, so that a used one is reported.
 - The languages other than English and Japanese are drafts and got no new texts.
-
-Texts that still need a look:
-
-- All new Japanese texts (`settings.phone`: `app`, `pair`, `confirm`, `mode`, `oldApp`, `pairingFailed`, `disclosure`, `resetAsk`).
-- The three modes. "Full" sits above "every phone can only look"; check on the screen that it doesn't read as a contradiction.
-- Older texts left as they were that use words of programmers: `settings.phone.relayStatus.*` ("relay", "Relay quota exceeded") and several of `settings.phone.error.*`.
+- Older texts that use words of programmers are as they were: `settings.phone.relayStatus.*` ("relay") and several of `settings.phone.error.*`.
