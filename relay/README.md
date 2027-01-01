@@ -174,3 +174,21 @@ The stand-in decides who gets in the same way the Worker does. It is not the Wor
 `load:reconnect` drops every desktop and phone at once and times their return. It also checks the caps, the warnings and the throttling. It exits non-zero if a check fails. Options: `--desktops`, `--phones`, `--deadline` (seconds).
 
 With `--origin` it runs against a deployed relay. That relay allows **5 registrations an hour per address**, so it uses 5 desktops and can run about once an hour. It counts against that day's limits. Use staging. It can't check the warnings there.
+
+### Measurements
+
+```sh
+npm run measure:sockets   # bufferedAmount, and a client that never answers Close: about 30 seconds
+npm run measure:day       # what one phone uses in a day: about 10 seconds
+```
+
+`measure:sockets` takes `--origin` for a deployed relay. It uses one of the 5 registrations an hour, and resets its route at the end. Give it `--wait 300` there: Cloudflare may also drop a silent connection, so 45 seconds would not tell why one was dropped.
+
+| | Stand-in | Staging |
+|---|---|---|
+| `bufferedAmount` | works: a phone with over 2 MiB unread is closed with 1008 | not measured yet |
+| A socket whose client never answers Close | dropped 30 seconds after the Close | not measured yet |
+
+The stand-in's answers come from its WebSocket library and say nothing about Cloudflare.
+
+One phone that opens the app 50 times a day on a 700 KB office, with 200 changes of 8 KB, uses 1,050 frames and 37 MB. That is 30% of its 3,500 frames. One opening is 16 frames.

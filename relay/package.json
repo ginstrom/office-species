@@ -10,6 +10,8 @@
     "build:feasibility": "node feasibility/pwa/build.mjs",
     "test": "vitest run && node --test test/feasibility.test.mjs test/standin.test.mjs test/way-in.test.mjs test/frame-rate.test.mjs test/wrangler-config.test.mjs",
     "load:reconnect": "node test/load-reconnect.mjs",
+    "measure:sockets": "node test/measure-sockets.mjs",
+    "measure:day": "node test/count-day.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p feasibility/pwa/tsconfig.json",
     "deploy:staging": "wrangler deploy --env staging",
     "deploy:production": "wrangler deploy --env production"

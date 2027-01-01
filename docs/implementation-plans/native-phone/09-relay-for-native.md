@@ -44,6 +44,14 @@ Remove the relay's rules that protected a web page and would block a native app,
 | Relay `npm run typecheck`, `npm test`, after items 1 to 3 and 5 | 3165, 3166 | pass |
 | Each ticket check removed, Worker | 3176, 3178, 3181, 3183 to 3186 | `way-in.test.ts` fails each time |
 | Each ticket check removed, stand-in | 3187 to 3190, 3192, 3194, 3196 | `way-in.test.mjs` fails each time |
+| Frame limit, before: Worker, stand-in | 3217, 3218 | both fail |
+| Pacing tests before the change | 3227 | 4 of 9 fail |
+| No pacing | 3252 | 3 pacing tests fail |
+| No limit for each phone; only the queue counted | 3254, 3255 | 2 fail; 1 fails |
+| `BUFFER_LIMIT` at 8 MiB | 3269 | 1 fails |
+| No clean-up when the socket ends; when a phone closes | 3272, 3260 | 1 fails each |
+| `bye` dropped; nothing sent at stop; revoke doesn't wait | 3261, 3262, 3266 | 3, 2 and 1 fail |
+| `measure:sockets` and `measure:day`, stand-in | 3263, 3273 | pass |
 | On staging | open | the maintainer deploys |
 
 | Round | Found | Fixed | Disputed |
@@ -57,9 +65,13 @@ Remove the relay's rules that protected a web page and would block a native app,
 - The desktop's own way in still refuses `Origin` and `Cookie`. Registering, revoking and resetting still refuse `Cookie`. No phone uses those.
 - Without CORS, a web page in a browser can't renew a ticket: the old phone page, the page of `npm run dev:local` and `tools/phone-fixture`. Their tests run in Node and don't show it.
 - Root tests and `tools/phone-fixture/serve.cjs` still pass `allowedPwaOrigin` to the stand-in, which ignores it. native-10 can remove that.
-- **Open, item 4:** `DESKTOP_MAX_FRAMES_PER_SEC` is still 120, in `installationDo.ts` and `standin.mjs`, and no test covers it. The README still says 256 KiB and 120 a second.
-- **Open, items 6 and 7:** neither script exists yet, so there are no numbers.
-- **Open, pacing on the desktop. Design, not built:** one queue for the whole socket in `sendOuterFrame` of `relayClient.ts`, first in, first out, after encryption. So no order changes and no parts mix. At most 32 frames in each 200 ms: that is at most 192 in any second, and 224 if the network squeezes 1.2 seconds into one. One 1 MiB view is 17 frames and never waits. 144 frames take about 0.8 seconds.
-  - Each waiting frame keeps the socket it was meant for, and is dropped if that isn't the current one.
-  - `buffered()` and the check against `BUFFER_LIMIT` have to add the bytes that wait. 144 full frames are 9.4 MB, over the 8 MiB limit, so that burst may drop a phone with or without pacing. Decide on that limit too.
-  - Before the desktop closes its socket itself, it sends what waits, or a `bye` is lost.
+- **Item 4:** 240 in the Worker and the stand-in. `relay/test/frame-rate.ts` is asked of both: 240 and 241 from the desktop, 30 and 31 from a phone.
+- **Pacing:** `relayClient.ts` has one queue for the whole socket, after encryption: 32 frames in 200 ms. Heartbeats don't wait, and the relay doesn't count them.
+  - A closed connection's waiting frames are dropped. After a `bye` they are sent, because Noise can't read the `bye` without what came before it.
+  - At sleep, quit or off, all that waits is sent at once, the phones with the least first. The socket then closes normally instead of being cut, so that it can finish sending.
+  - The relay hears of a removed phone only when what waited at that moment is gone. Otherwise it could cut the phone off before its `bye: removed`.
+- **Limits:** 2.5 MiB for each phone (`CHANNEL_LIMIT`), counting the queue and what the socket still holds. 16 MiB for the whole socket (`BUFFER_LIMIT`). `Link.buffered()` now answers for its own phone.
+- Changed tests: the slow phone in `phone-relay-client.test.cjs` needs 17 MiB instead of 9 for the new `BUFFER_LIMIT`. Two tests let 200 ms pass between phones, because their clock stands still.
+- **Item 6:** `npm run measure:sockets`. Stand-in: `bufferedAmount` works, and a client that never answers Close is dropped after 30 s. **Staging is open.**
+- **Item 7:** `npm run measure:day`: 1,050 frames and 36.65 MB a day, 30% of 3,500.
+- **Left for whoever owns `sessions.ts`:** the comment at `WELCOMES` still says 120 frames a second. Its own `BUFFER_LIMIT` of 8 MiB can't be reached through the relay any more.
