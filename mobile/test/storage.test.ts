@@ -133,6 +133,14 @@ test('dying while a pairing replaces another leaves one of them whole, and the n
   expect(steps).toBeGreaterThan(5);
 });
 
+test('dying in a save that nobody announced leaves nothing unlisted', async () => {
+  await dyingAnywhere(() => createStorage().save(A), (s) => s.save(B), async (s) => {
+    const id = (await s.load())?.pairing.pairingId;
+    expect([A.pairingId, B.pairingId]).toContain(id);
+    expect(entry('os-pairing-')).toEqual([`os-pairing-${id}`]);
+  });
+});
+
 test('dying while a view is saved leaves the old or the new one', async () => {
   const seen = new Set<number>();
   await dyingAnywhere(async () => {
