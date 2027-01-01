@@ -30,8 +30,8 @@ test('the check fails on expo-updates, asked for or brought in by another packag
   const asked = run(folder(t, { 'package.json': { dependencies: { 'expo-updates': '58.0.0' } }, 'package-lock.json': lock() }));
   assert.strictEqual(asked.status, 1);
   assert.match(asked.stderr, /expo-updates/);
-  assert.strictEqual(problems(fine, lock({ 'node_modules/a/node_modules/expo-updates': { version: '1.0.0' } })).length, 1);
-  assert.deepStrictEqual(problems(fine, lock({ 'node_modules/expo-updates-interface': { version: '1.0.0' } })), []);
+  assert.strictEqual(problems(fine, lock({ 'node_modules/a/node_modules/expo-updates': registry('expo-updates') })).length, 1);
+  assert.deepStrictEqual(problems(fine, lock({ 'node_modules/expo-updates-interface': registry('expo-updates-interface') })), []);
 });
 
 test('the check fails on anything but one exact version', (t) => {
@@ -44,6 +44,39 @@ test('the check fails on anything but one exact version', (t) => {
   const ranged = run(folder(t, { 'package.json': { dependencies: { expo: '~58.1.5' } }, 'package-lock.json': lock() }));
   assert.strictEqual(ranged.status, 1);
   assert.match(ranged.stderr, /~58\.1\.5/);
+});
+
+const registry = (name, version = '1.0.0') => ({ version, resolved: `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${version}.tgz` });
+
+test('expo-updates is refused under another name, and when only another package asks for it', () => {
+  const aliased = { 'node_modules/u': { ...registry('expo-updates'), name: 'expo-updates' } };
+  assert.match(problems(fine, lock(aliased)).join('\n'), /node_modules\/u: expo-updates may never/);
+  // A hand-made entry with no name: the address says what it is.
+  assert.match(problems(fine, lock({ 'node_modules/u': registry('expo-updates') })).join('\n'), /expo-updates may never/);
+  assert.match(problems({ dependencies: { u: 'npm:expo-updates@1.0.0' } }, lock()).join('\n'), /"u"/);
+});
+
+test('a package from git, another host, a link or a file is refused', () => {
+  for (const [what, entry] of Object.entries({
+    git: { version: '1.0.0', resolved: 'git+ssh://git@github.com/a/b.git#abc' },
+    host: { version: '1.0.0', resolved: 'https://registry.example.com/b/-/b-1.0.0.tgz' },
+    lookalike: { version: '1.0.0', resolved: 'https://registry.npmjs.org.example.com/b.tgz' },
+    file: { version: '1.0.0', resolved: 'file:../b' },
+    link: { resolved: '../b', link: true },
+    nowhere: { version: '1.0.0' }
+  })) {
+    assert.strictEqual(problems(fine, lock({ 'node_modules/b': entry })).length, 1, what);
+  }
+  assert.strictEqual(problems(fine, lock({ '../b': { version: '1.0.0' } })).length, 1, 'a folder outside');
+  // What comes inside another package's archive has no address of its own.
+  assert.deepStrictEqual(problems(fine, lock({ 'node_modules/a/node_modules/b': { version: '1.0.0', inBundle: true } })), []);
+});
+
+test("the app's own modules in mobile/modules are allowed, by name", () => {
+  const local = (name) => lock({ [`node_modules/${name}`]: { resolved: `modules/${name}`, link: true }, [`modules/${name}`]: { version: '1.0.0' } });
+  const asks = (name) => ({ dependencies: { [name]: `file:./modules/${name}` } });
+  assert.deepStrictEqual(problems(asks('key-level'), local('key-level')), []);
+  assert.strictEqual(problems(asks('other'), local('other')).length, 3);
 });
 
 test('the app as it is passes', () => {
