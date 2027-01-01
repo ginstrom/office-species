@@ -27,13 +27,11 @@ Everything is on GitHub. Draft pull request #92 is `native-phone` onto `phone-re
 
 | Branch | What it holds | State |
 |---|---|---|
-| `native-phone` | The phase branch: native-07, 08, 09, 10 and 12 | Done and reviewed |
-| `native-11` | Desktop phone settings | Built. Full checks, screenshots and review are left |
-| `native-13` | Pairing screens, and the app joined to the real connection. Includes native-14 up to `abe534b` | Built, reviewed: two blocking findings open. No app has run on a device yet |
-| `native-14` | The office pages | Review findings fixed. Full checks, a second review and new screenshots are left |
-| `native-16` | Attacks by a hostile relay, as tests | Items 1 to 6 built. **Its last commit fails on purpose:** nine tests for three attacks that aren't fixed yet |
+| `native-phone` | The phase branch: native-07 to native-16 | Done and reviewed. Each step's full checks were clean on the commit in its record |
+| `native-11`, `13`, `14`, `15`, `16` | The steps, all merged into `native-phone` | Done. Kept for the Mac's `-ios` branches |
+| `native-13-ios`, `native-14-ios` | The Mac's runs on the iPhone simulator | Not pushed yet. Asked for in #94 |
 
-native-15, 17, 18 and 19 haven't started. The step branches are not merged into `native-phone`, because none has a clean full run on its last commit. Each task file's execution record has the details **on its own branch**; `native-phone` has older copies of those files.
+native-17, 18 and 19 haven't started. Each task file's execution record has the details.
 
 The run numbers in the records are from a local log on the Mac. They don't exist anywhere else, and neither do the reports they mention, apart from those in [reviews/](reviews/).
 
@@ -53,20 +51,18 @@ npm ci && (cd relay && npm ci) && (cd mobile && npm ci)
 
 - Without a display, the demo scripts need `xvfb-run -a`, as in `.github/workflows/ci.yml`.
 - **Android:** JDK 17, the Android SDK, and an emulator with an Android 15 image for this machine's processor (the Mac used arm64). native-12's record says how to build and drive the app.
-- **Staging** deploys need a `wrangler` login. Nothing has to be deployed unless `relay/` changes.
+- **Staging** deploys need a `wrangler` login. native-16 changed `relay/`, so staging has to be deployed before native-17.
 - **Only a Mac can** build for the iPhone or run its simulator. That covers part of native-13's and native-14's device checks, and the iPhone in native-17.
 
 ## What to do next, in this order
 
-1. **native-16.** Finish the three findings in [reviews/native-16-attacker-1.md](reviews/native-16-attacker-1.md); their failing tests are on the branch (`test/phone-hostile-relay.test.cjs`: 72 pass, 9 fail), and nothing in `src/` has changed for them. The first finding blocks the step. The record there has the design in more detail. Decided fixes:
-   - The phone asks every 90 seconds whatever it has heard, and only the answer to its own latest question counts as contact. A view can then be at most 130 seconds old while it looks current. By calculation this takes 1,920 of the 3,500 frames a phone has for a day, before updates.
-   - Only revocations that were really saved are queued, with a limit on the queue and its rate.
-   - After a refusal the desktop says so and tries again every 5 minutes, without dropping its registration or phones.
-2. **native-16, second attacker.** [reviews/native-16-attacker-2.md](reviews/native-16-attacker-2.md) is unfinished, and everything in it comes from reading only. Write tests for findings 1 and 3, fix them if the tests confirm them, and fix finding 5. Finding 2 is accepted as it is (see the decisions below). Then have someone cover what it didn't, starting with the phone's storage (role 4).
-3. **native-13.** Fix the findings in [reviews/native-13-round-1.md](reviews/native-13-round-1.md); `native-13-probe.test.tsx.txt` beside it can seed the tests. Numbers 1 and 2 block the step. Number 4 is in `connection.ts`, which native-16 also changes. First merge native-14's current head, which already fixes numbers 5 and 6 in part. Google's document scanner is also still in the Android app although it is switched off: the record has the likely fix, which hasn't been tried. Then do the device run at the end of the record, with the helpers in `tools/phone-device-run/`. Linux can do all of the Android part; the iPhone part is in [handoff-mac.md](handoff-mac.md).
-4. **native-14.** Run the checks its record lists, have the fixes reviewed (first round: [reviews/native-14-round-1.md](reviews/native-14-round-1.md)), and take the screenshots again.
-5. **native-11.** Run the checks its record lists, take and look at the screenshots, then review.
-6. Merge each into `native-phone` once its full run is clean and its review is settled. native-11 and native-16 both change `connection.ts`. Then native-15, 17, 18 and 19, an overall review, and one full set of checks on the last commit.
+1. **native-17: real phones. It waits for the maintainer,** who has to be there with the iPhone 16e and the Pixel 8 for about an hour. The steps are in [17-real-phones.md](17-real-phones.md). Before the hour starts:
+   - Deploy the relay from `native-phone` to **staging**: native-16 changed how it counts frames for a phone that has left. This needs a `wrangler` login.
+   - Build the staging app for the Pixel here. The Mac builds the signed one for the iPhone: open a `[Mac]` issue with the commit.
+   - Have a desktop from the same commit that uses staging.
+   - Some of its checks go on after the hour: a night in the background, and a day of battery and frames.
+2. **The Mac's results (#94).** Merge `native-13-ios` and `native-14-ios` into their step branches and then into `native-phone`, and fix the faults they report in shared code. It is better to have them before native-17, since the app has never been seen on an iPhone with the real connection.
+3. native-18, native-19, an overall review, and one full set of checks on the last commit.
 
 **Full checks for a step,** on its last commit: `npm run typecheck`, `npm run check:locales`, `npm run build`, `npm run test:focused`, and in `mobile/`: `npm run typecheck`, `npm test`, `npm run check:package`, `npm run check:licenses`. If `relay/` changed, `npm run typecheck` and `npm test` there. On the overloaded Mac some tests timed out under load and passed alone. Treat a timeout as a failure until the test has passed alone.
 
@@ -97,6 +93,8 @@ No attribution lines in commits or pull requests. Use existing libraries where p
 
 - **Release:** the production relay has to be deployed before this desktop ships. Production takes 120 frames a second, and the new desktop can send 192.
 - **native-17:** first drawing and scrolling on the Pixel 8, drawing of text with many hidden characters, Cancel on Face ID, a locked phone, scanning with a real camera, signed iPhone builds. There is no Android 11 phone to test.
+- **Not seen on any device yet:** TalkBack and VoiceOver reading the pages, a phone in mode `limited`, a real camera, and what native-13's second review changed.
+- **Tests leave empty folders in the real `~/.codex`** (`sessions/office-species` and `archived_sessions/office-species`), some for each run of the desktop tests. The demo's script no longer does. The others should get a home folder of their own, as in `tools/phone-fixture/serve.cjs`.
 - **native-18:** also delete `src/phone/steps.ts` and its texts.
 - **Phase 3:** Google Play's data safety form covers what built-in libraries send, even when it doesn't reach us. The service that sends ML Kit's reports is gone from the development build's merged manifest. That nothing is sent without it is expected and hasn't been seen on a device. Check the staging build too before filling in the form.
 - **Before `REMOTE_APPROVALS`:** a cover over the app in the app switcher, and `FLAG_SECURE` on Android. Android also doesn't bind the stored keys to an unlocked phone (`mobile/src/storage.ts` sets an option only iPhones have): set `setUnlockedDeviceRequired`, or write the limit down. See [reviews/native-16-attacker-3.md](reviews/native-16-attacker-3.md).
