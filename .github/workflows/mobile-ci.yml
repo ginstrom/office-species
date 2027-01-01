@@ -5,6 +5,8 @@ on:
     paths:
       - 'mobile/**'
       - 'src/shared/**'
+      - 'src/phone/**'
+      - 'tools/phone-fixture/**'
       - 'src/locales/**'
       - 'tools/phone-texts.cjs'
       - 'tools/check-mobile-package.cjs'
@@ -18,6 +20,8 @@ on:
     paths:
       - 'mobile/**'
       - 'src/shared/**'
+      - 'src/phone/**'
+      - 'tools/phone-fixture/**'
       - 'src/locales/**'
       - 'tools/phone-texts.cjs'
       - 'tools/check-mobile-package.cjs'

@@ -20,6 +20,14 @@
     "noReason": "It didn't work, and no reason was given."
   },
   "phone": {
+    "app": {
+      "answer": "Answer this on your computer",
+      "job": "Job",
+      "agent": "Agent",
+      "asked": "Asked at {{time}}",
+      "oldApp": "Update this app",
+      "notSaved": "This phone couldn't save anything for the app. It may be empty the next time you open it."
+    },
     "link": {
       "connecting": "Connecting",
       "connected": "Connected",
