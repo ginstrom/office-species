@@ -14,6 +14,8 @@ import { Platform } from 'react-native';
 const android = () => Platform.OS === 'android';
 
 export class Died extends Error {}
+/** As the native modules fail: with a code, and a text that names the entry or the file. */
+const failure = (code: string, name: string) => Object.assign(new Error(`${code}: it went wrong for '${name}'`), { code });
 
 export const phone = {
   entries: new Map<string, string>(),
@@ -71,7 +73,7 @@ export function change(what: string, apply: () => void, half?: () => void): void
     throw new Died();
   }
   const { refuses } = phone;
-  if (typeof refuses === 'function' ? refuses(what) : refuses && what.includes(refuses)) throw new Error('refused');
+  if (typeof refuses === 'function' ? refuses(what) : refuses && what.includes(refuses)) throw failure('REFUSED', what);
   phone.steps--;
   phone.room--;
   phone.did.push(what);
@@ -80,11 +82,11 @@ export function change(what: string, apply: () => void, half?: () => void): void
 
 function read<T>(name: string, get: () => T): T {
   if (phone.steps < 0) throw new Died();
-  if (phone.unreadable && name.includes(phone.unreadable)) throw new Error('read failed');
+  if (phone.unreadable && name.includes(phone.unreadable)) throw failure('READ_FAILED', name);
   return get();
 }
 function unlocked(): void {
-  if (phone.locked) throw new Error('errSecInteractionNotAllowed');
+  if (phone.locked) throw failure('ERR_KEY_CHAIN', 'any');
 }
 
 /** Android's `commit()`. */
@@ -97,7 +99,7 @@ function commit(): boolean {
 }
 /** Half of the file is there, and the call fails. */
 function needsRoom(): void {
-  if (phone.room < 0 && phone.full === 'all') throw new Error('ENOSPC');
+  if (phone.room < 0 && phone.full === 'all') throw failure('ENOSPC', 'the file');
 }
 
 export const secureStore = {
@@ -109,7 +111,7 @@ export const secureStore = {
       if (android() && phone.undecryptable.delete(key)) {
         phone.entries.delete(key);
         phone.behind = true;
-        if (!commit()) throw new Error('Could not delete the item from SecureStore');
+        if (!commit()) throw failure('ERR_DELETE', key);
       }
       return phone.entries.get(key) ?? null;
     });
@@ -119,7 +121,7 @@ export const secureStore = {
     phone.options.push(options);
     unlocked();
     change(`set ${key}`, () => {
-      if (!android() && phone.room < 0) throw new Error('errSecIO');
+      if (!android() && phone.room < 0) throw failure('ERR_KEY_CHAIN', key);
       phone.entries.set(key, value);
       phone.behind = true;
       phone.undecryptable.delete(key);
@@ -130,7 +132,7 @@ export const secureStore = {
     phone.options.push(options);
     change(`delete ${key}`, () => {
       if (phone.entries.delete(key)) phone.behind = true;
-      if (!commit() && android()) throw new Error('Could not delete the item from SecureStore');
+      if (!commit() && android()) throw failure('ERR_DELETE', key);
     });
   }
 };
@@ -141,17 +143,17 @@ class File {
   get name() { return this.uri.slice(this.uri.lastIndexOf('/') + 1); }
   get exists() { return !phone.unreadable?.includes('file:') && phone.files.has(this.uri); }
   create() {
-    if (phone.files.has(this.uri)) throw new Error('exists');
+    if (phone.files.has(this.uri)) throw failure('ERR_DESTINATION_ALREADY_EXISTS', this.uri);
     change(`create ${this.uri}`, () => { needsRoom(); if (!phone.createsNothing) phone.files.set(this.uri, new Uint8Array()); });
   }
   delete() {
-    if (!phone.files.has(this.uri)) throw new Error('path does not exist');
+    if (!phone.files.has(this.uri)) throw failure('ERR_UNABLE_TO_DELETE', this.uri);
     change(`delete ${this.uri}`, () => phone.files.delete(this.uri));
   }
   async bytes() {
     return read(this.uri, () => {
       const bytes = phone.files.get(this.uri);
-      if (!bytes) throw new Error('no such file');
+      if (!bytes) throw failure('ERR_NO_FILE', this.uri);
       return bytes.slice();
     });
   }
@@ -165,9 +167,9 @@ class File {
   }
   async move(to: File, options?: { overwrite?: boolean }) {
     const bytes = phone.files.get(this.uri);
-    if (!bytes) throw new Error('no such file');
+    if (!bytes) throw failure('ERR_NO_FILE', this.uri);
     if (phone.files.has(to.uri)) {
-      if (!options?.overwrite) throw new Error('exists');
+      if (!options?.overwrite) throw failure('ERR_DESTINATION_ALREADY_EXISTS', this.uri);
       change(`delete ${to.uri}`, () => phone.files.delete(to.uri));
     }
     change(`move ${this.uri}`, () => { phone.files.set(to.uri, bytes); phone.files.delete(this.uri); });

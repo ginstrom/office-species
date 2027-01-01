@@ -14,6 +14,8 @@
  *
  * Writing `os-pairings` is what makes a pairing the current one, or ends it. Whatever a crash leaves
  * beside it is deleted at the next start. A list that is lost ends nothing. A read that fails rejects the call: it never means "no pairing".
+ *
+ * The libraries' errors name the entry or the file, and so the pairing: only their codes leave this file.
  */
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { bytesToHex, bytesToUtf8, hexToBytes, managedNonce, randomBytes, utf8ToBytes } from '@noble/ciphers/utils.js';
@@ -27,6 +29,12 @@ export interface AppStorage extends PhoneStorage {
   /** Before the first hardware key of a pairing is made: without this, nobody finds it again. */
   noteKeys(pairingId: string): Promise<void>;
 }
+
+const failed = (code: string) => Object.assign(new Error(`storage: ${code}`), { code });
+const codeOnly = (e: unknown): Error => {
+  const code = (e as { code?: unknown } | null)?.code;
+  return failed(typeof code === 'string' ? code : 'UNKNOWN');
+};
 
 /** What is written before it becomes `file`. */
 const next = (file: File) => new File(`${file.uri}.new`);
@@ -260,7 +268,7 @@ async function clearDeletedApp(): Promise<void> {
   await remove(PAIRINGS);
   marker.create();
   // On iOS `create` doesn't say when it failed. What is saved now would be cleared at the next start.
-  if (!marker.exists) throw new Error('The marker of this installation could not be made');
+  if (!marker.exists) throw failed('NO_MARKER');
 }
 
 // ── Preferences ──────────────────────────────────────────────────────────────
@@ -320,7 +328,7 @@ export function createStorage(): AppStorage {
       }
       await undoSave();
       return work();
-    });
+    }).catch((e: unknown) => { throw codeOnly(e); });
     last = mine.catch(() => undefined);
     return mine;
   }

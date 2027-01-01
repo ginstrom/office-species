@@ -136,7 +136,7 @@ describe('a new pairing whose last write fails', () => {
     'rejects and keeps the old one (the disk refuses %s, then %s)', async (full, _, call) => {
       const s = await before();
       failLast(full);
-      await expect(s.save(B)).rejects.toThrow('Could not delete');
+      await expect(s.save(B)).rejects.toThrow('ERR_DELETE');
       phone.hardwareKeys.delete(B.pairingId); // the attempt removes its own
       expect(await s.load()).toEqual(whole);
       again();
@@ -151,7 +151,7 @@ describe('a new pairing whose last write fails', () => {
   test.each(disks)('keeps the old one when the app is closed with the disk still full (%s)', async (full) => {
     const s = await before();
     failLast(full);
-    await expect(s.save(B)).rejects.toThrow('Could not delete');
+    await expect(s.save(B)).rejects.toThrow('ERR_DELETE');
     await s.forget(B.pairingId);
     expect(await restarted().load()).toEqual(whole);
     await alerting(createStorage());
@@ -162,11 +162,11 @@ describe('a new pairing whose last write fails', () => {
     'keeps the old one when "%s" fails too, then %s', async (refused, _, call) => {
       const s = await before();
       failLast('entries', refused);
-      await expect(s.save(B)).rejects.toThrow('Could not delete');
+      await expect(s.save(B)).rejects.toThrow('ERR_DELETE');
       // Not put back yet: nothing is done on top of it.
       phone.room = Infinity;
-      await expect(call(s)).rejects.toThrow('refused');
-      await expect(s.forget(B.pairingId)).rejects.toThrow('refused');
+      await expect(call(s)).rejects.toThrow('REFUSED');
+      await expect(s.forget(B.pairingId)).rejects.toThrow('REFUSED');
       again();
       await call(s);
       expect(await s.load()).toEqual(whole);
@@ -178,7 +178,7 @@ describe('a new pairing whose last write fails', () => {
   test.each(disks)('never leaves a second list that ends the old one (the disk refuses %s)', async (full) => {
     const s = await before();
     failLast(full);
-    await expect(s.save(B)).rejects.toThrow('Could not delete');
+    await expect(s.save(B)).rejects.toThrow('ERR_DELETE');
     phone.undecryptable.add('os-pairings');
     again();
     const got = await restarted().load();
@@ -207,7 +207,7 @@ describe('a new pairing whose last write fails', () => {
   test('the same pairing can be saved afterwards', async () => {
     const s = await before();
     failLast('all');
-    await expect(s.save(B)).rejects.toThrow('Could not delete');
+    await expect(s.save(B)).rejects.toThrow('ERR_DELETE');
     again();
     await s.save(B);
     expect(await restarted().load()).toEqual({ pairing: B });
@@ -292,8 +292,8 @@ describe('a list of pairings that Android cannot decrypt', () => {
     const s = await whole();
     phone.entries.delete('os-pairings');
     const file = phone.files.get(COPY)!;
-    Object.defineProperty(file, 'slice', { value: () => { throw new Error('read failed'); } });
-    await expect(s.load()).rejects.toThrow('read failed');
+    Object.defineProperty(file, 'slice', { value: () => { throw Object.assign(new Error(`no '${COPY}'`), { code: 'READ_FAILED' }); } });
+    await expect(s.load()).rejects.toThrow('READ_FAILED');
   });
 
   test('after dying at any moment of a new pairing leaves one of them whole', async () => {
@@ -351,8 +351,8 @@ describe('a list of pairings that Android cannot decrypt', () => {
     const s = await whole();
     const before = JSON.stringify([[...phone.entries], [...phone.files.keys()]]);
     phone.refuses = `write ${COPY}`;
-    await expect(s.save(B)).rejects.toThrow('refused');
-    await expect(s.noteKeys(B.pairingId)).rejects.toThrow('refused');
+    await expect(s.save(B)).rejects.toThrow('REFUSED');
+    await expect(s.noteKeys(B.pairingId)).rejects.toThrow('REFUSED');
     expect(JSON.stringify([[...phone.entries], [...phone.files.keys()]])).toBe(before);
     await s.forget();
     nothingOf(A.pairingId);

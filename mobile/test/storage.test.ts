@@ -156,7 +156,7 @@ test('a save whose last write is refused, and everything after it, does not take
   await s.savePrefs({ lang: 'en', alertsOptIn: true });
   let lists = 0;
   phone.refuses = (what) => what === 'set os-pairings' && ++lists > 1;
-  await expect(s.save(B)).rejects.toThrow('refused');
+  await expect(s.save(B)).rejects.toThrow('REFUSED');
   expect(await s.load()).toEqual({ pairing: A });
   expect(await s.loadPrefs()).toEqual({ lang: 'en', alertsOptIn: true });
   phone.refuses = null;
@@ -323,7 +323,7 @@ describe('the app was deleted and installed again', () => {
 
 test('a marker that could not be made refuses the save, or the next start would clear it', async () => {
   phone.createsNothing = true;
-  await expect(createStorage().save(A)).rejects.toThrow(/marker/);
+  await expect(createStorage().save(A)).rejects.toThrow('NO_MARKER');
   expect(phone.entries.size).toBe(0);
 });
 
@@ -381,6 +381,54 @@ describe('a failed read', () => {
   });
 });
 
+test('no error says which entry or pairing it was about, whatever fails', async () => {
+  const C = pairing(3);
+  const errors: { code?: unknown; message: string; stack?: string }[] = [];
+  const everything = async () => {
+    const s = createStorage();
+    const tried = [
+      () => s.load(), () => s.noteKeys(A.pairingId), () => s.save(A), () => s.keep(A.pairingId, view(5)), () => s.keepOpen(A.pairingId, open),
+      () => s.savePrefs({ lang: 'en', alertsOptIn: true }), () => s.loadPrefs(), () => s.spendTicket(A.pairingId), () => s.keep(A.pairingId, view(6)),
+      () => s.load(), () => s.save(B), () => s.forget(C.pairingId), () => s.forget(B.pairingId), () => s.forget()
+    ];
+    for (const call of tried) await call().catch((e) => errors.push(e));
+  };
+  await everything();
+  expect(errors).toEqual([]);
+  const changes = new Set(phone.did);
+  expect([...changes].join()).toContain(`remove keys ${A.pairingId}`);
+  const causes = [
+    ...[...changes].map((what) => () => { phone.refuses = what; }),
+    ...['os-pairings', 'os-pairing-', 'os-open-', 'os-view-key-', 'os-prefs', 'file:'].map((name) => () => { phone.unreadable = name; }),
+    () => { phone.locked = true; },
+    () => { phone.room = 0; }
+  ];
+  for (const fail of causes) {
+    newPhone();
+    await createStorage().load();
+    fail();
+    await everything();
+  }
+  expect(new Set(errors.map((e) => e.code))).toContain('REFUSED');
+  for (const e of errors) {
+    const { stack, ...rest } = e;
+    expect(e.message).toBe(`storage: ${String(e.code)}`);
+    expect(rest).toEqual({ code: e.code });
+    expect('cause' in e).toBe(false);
+    expect(stack).not.toMatch(/AAAAAAAA|os-(pair|open|view|prefs|noth)|file:(doc|cach)|went wrong/);
+  }
+});
+
+test('an error that is no library\'s keeps none of its words', async () => {
+  const s = createStorage();
+  await s.save(A);
+  const circular: Record<string, unknown> = {};
+  circular[A.pairingId] = circular;
+  const error = await s.savePrefs(circular).catch((e) => e);
+  expect(error.message).toBe('storage: UNKNOWN');
+  expect(error.stack).not.toContain(A.pairingId);
+});
+
 test('a record this app cannot read is no pairing, and stays', async () => {
   const s = createStorage();
   await s.save(A);
@@ -426,7 +474,7 @@ test.each(['remove keys', 'delete file:', 'delete os-open-', 'delete os-view-key
   phone.hardwareKeys.add(A.pairingId);
   phone.refuses = what;
   phone.did = [];
-  await expect(s.forget()).rejects.toThrow('refused');
+  await expect(s.forget()).rejects.toThrow('REFUSED');
   // Not what Android deletes to write: `os-nothing`, which is never there, and the second list before its new one.
   expect(phone.did.find((d) => /^(delete|remove)/.test(d) && !/ os-nothing$| file:documents/.test(d))).toBe(`delete os-pairing-${A.pairingId}`);
   expect(JSON.stringify([...phone.entries])).not.toContain(A.deviceSecretKey);
@@ -464,7 +512,7 @@ test('after a reinstall too, one that cannot be deleted does not keep the others
   phone.hardwareKeys.add(A.pairingId).add(B.pairingId);
   deleteApp();
   phone.refuses = `remove keys ${A.pairingId}`;
-  await expect(createStorage().load()).rejects.toThrow('refused');
+  await expect(createStorage().load()).rejects.toThrow('REFUSED');
   expect(entry('os-pairing-')).toEqual([]);
   expect([...phone.hardwareKeys]).toEqual([A.pairingId]);
   phone.refuses = null;
@@ -493,7 +541,7 @@ test.each([['no', false], ['another', true]])('forgetting one that is not listed
   // Stuck, it is listed, and the next start goes on with it.
   lose();
   phone.refuses = 'remove keys';
-  await expect(s.forget(A.pairingId)).rejects.toThrow('refused');
+  await expect(s.forget(A.pairingId)).rejects.toThrow('REFUSED');
   phone.refuses = null;
   expect(await createStorage().load()).toEqual(other ? { pairing: B } : null);
   expect(held()).toEqual(before);
