@@ -96,6 +96,12 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 | Openings: relay types and tests (99) | 3037 | pass |
 | Openings: all desktop tests (3,203; 7 skipped) | 3038 | pass |
 | Mutations of the openings (5) | 3029 to 3033 | each one makes a test fail |
+| `update`: related tests before any change (482) | 3039 | pass |
+| `update`: its tests before the code | 3041 | 45 fail, all for the missing `update` or for `reload` |
+| `update`: types, text | 3049, 3050 | pass |
+| `update`: web app build, phone app types | 3051, 3052 | pass |
+| `update`: all desktop tests (3,217; 7 skipped) | 3053 | pass |
+| Mutations of `update` (3) | 3046 to 3048 | each one makes a test fail |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
@@ -136,6 +142,18 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 - **For whoever adds version 3:** the phone doesn't learn a newer version yet. It may take one only from the payload that `versionsRepeated` has checked, or a later encrypted message, never from the opening. Then it has to save `protocolVersion` in the pairing record: nothing but a pairing writes that now, and `PhoneStorage` has no call for it. A record without one stays version 2 (`UNSTATED_VERSION`), whatever the highest version is. Raising the lowest version needs an answer for records that are older than it: today the phone would state a `use` below its own `min`. The desktop speaks one format for every `use` it accepts.
 - **For tests:** `desktop` and `phone` are in `test/phone-parts.cjs` now, with `sessionHandshake` and `pairingHandshake`, which put the openings on. `forge` in `connect`, `d.pairs`, `p.answer` and `p.pair` changes a handshake message on its way.
 - The phase 1 stand-in (`mobile/App.tsx`, `mobile/phase1/desk.cjs`) has the opening in its prologue only, and sends none. Only its types were checked. Its timing encrypts 200,000 bytes at once (`BIG`), which Noise's length check should refuse since this step; not run.
-- **Not done:** `update`, `bye: version`, the 60-second retry for versions, the memory of old phones, removing `reload`, and the ticket limit.
+- **`update` is done** (item 5), in pairing and in sessions, and `reload` is gone. Tests: `phone-openings` part 4, `phone-app`, `phone-app-screens`.
+  - `olderEnd(theirs, ours)` in `protocol.ts` compares two ranges. It isn't in X1's list. A range with `min` above `max` claims nothing.
+  - `Link` has no `outdated` any more. Without a common version `link` is `desktop-unavailable`, and `update` says more. `update` stays through the retries, whatever `link` is, until a `welcome`. Starting or cancelling a pairing clears it too: it may have been said of the other computer.
+  - A pairing that gets an opening alone still fails with `code`, and `update` is set beside that.
+  - `bye: version` states no versions. Those are in the desktop's encrypted `hello`, which comes first, and the phone ends the connection there and sets `update`. So a `bye: version` that is heard after a `hello` that fits, or without one, makes no claim, and is tried again every 60 seconds.
+  - An opening alone that makes no claim is retried after the usual wait, like any lost connection.
+  - The web page says "This page is an old version. Close it and open it again." (`phone.link.oldPage`) for `app`, and the text it had (`phone.link.outdated`) for `computer`. A native app needs its own text for `app`.
+  - 3046: `update` not cleared on connecting. 3047: the pairing deleted on a forged opening. 3048: the retries stopped on one.
+- **Not done:**
+  - **Item 6**, the memory of old phones, for native-11's `oldApp`. Planned: a boolean in `relayClient.ts` and a read method on `RelayClient`, set where `refuseVersion` is called (pairing and session) and at the inner check in `completePhoneHandshake`, only when `olderEnd` says `theirs`. Nothing else may come of it.
+  - **The inner check closes without a word.** When `innerProtocol` in the phone's first message doesn't fit, `completePhoneHandshake` closes the channel, so a phone with another `PHONE_PROTOCOL` but the same relay version never hears the `hello` that `update` comes from: it sees `desktop-unavailable`. Recommended: finish the handshake there and let `sessions.ts` say `hello`; it refuses a wrong version in `auth` itself, with `bye: version`. Needs a test with the real desktop.
+  - **Item 7**, the 15-second limit of the ticket request in `obtainPhoneTicket`, body included, cleared in `drop`. `withinDeadline` in `relayClient.ts` does the same on the desktop. Its mutation too.
+  - The checks that weren't run since: licenses, the build, and the relay's types and tests.
 - `readOpening` takes any versions from 1 to 255, `min` above `max` included, as X1 is written.
 - `phone-view` has larger offices, because more fits. The office keeps 100 finished jobs, and all of them now arrive.
