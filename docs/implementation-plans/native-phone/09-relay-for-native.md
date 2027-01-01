@@ -54,7 +54,9 @@ Remove the relay's rules that protected a web page and would block a native app,
 | `measure:sockets` and `measure:day`, stand-in | 3263, 3273 | pass |
 | Root types; relay types, `npm test`, `load:reconnect` | 3276; 3281, 3282, 3283 | pass |
 | All desktop tests | 3284 | pass |
-| On staging | open | the maintainer deploys |
+| Deploy to staging, relay of 40b3746 | 3310 | version `9d9dc4b0-b536-474e-be16-603a15dc6712`; the one before, for a rollback, is `60ede9fd-1e6c-4160-92b6-4f7a9baf19c6` |
+| `measure:sockets -- --wait 300`, staging | 3313 | pass, 301 s |
+| `load:reconnect`, staging | open | the coordinator runs it |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
@@ -74,6 +76,7 @@ Remove the relay's rules that protected a web page and would block a native app,
   - The relay hears of a removed phone only when what waited at that moment is gone. Otherwise it could cut the phone off before its `bye: removed`.
 - **Limits:** 2.5 MiB for each phone (`CHANNEL_LIMIT`), counting the queue and what the socket still holds. 16 MiB for the whole socket (`BUFFER_LIMIT`). `Link.buffered()` now answers for its own phone.
 - Changed tests: the slow phone in `phone-relay-client.test.cjs` needs 17 MiB instead of 9 for the new `BUFFER_LIMIT`. Two tests let 200 ms pass between phones, because their clock stands still.
-- **Item 6:** `npm run measure:sockets`. Stand-in: `bufferedAmount` works, and a client that never answers Close is dropped after 30 s. **Staging is open.**
+- **Item 6:** `npm run measure:sockets`. Stand-in: `bufferedAmount` works, and a client that never answers Close is dropped after 30 s. Staging: `bufferedAmount` does nothing. A phone that read nothing was sent 48.0 MB and stayed connected, and one that read got all of it. A client that never answers Close was still connected after 300 s, as was a silent one that got no Close. The one that answers was closed with 4003.
+  - So `relayPendingBytes` protects nothing in production. What limits a phone that doesn't read is the desktop's own limits, the frame rates and the 3,500 frames a day. Where Cloudflare keeps the unread bytes wasn't measured.
 - **Item 7:** `npm run measure:day`: 1,050 frames and 36.65 MB a day, 30% of 3,500.
 - **Left for whoever owns `sessions.ts`:** the comment at `WELCOMES` still says 120 frames a second. Its own `BUFFER_LIMIT` of 8 MiB can't be reached through the relay any more.
