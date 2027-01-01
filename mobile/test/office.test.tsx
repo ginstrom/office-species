@@ -55,6 +55,22 @@ describe('a page under a finger', () => {
     expect(still.view().name).toBe('Two');
   });
 
+  test('waits ten seconds in all, however often the page is touched', () => {
+    const office = officeOf(viewOf(snapshot, { name: 'One' }));
+    const still = heldStill(office);
+    still.hold();
+    office.change({ name: 'Two' });
+    for (let s = 0; s < 9; s++) { jest.advanceTimersByTime(1000); still.letGo(); still.hold(); }
+    expect(still.view().name).toBe('One');
+    jest.advanceTimersByTime(1000);
+    expect(still.view().name).toBe('Two');
+    // The next touch has its own ten.
+    still.hold();
+    office.change({ name: 'Three' });
+    jest.advanceTimersByTime(9000);
+    expect(still.view().name).toBe('Two');
+  });
+
   test('never keeps an office that was forgotten or removed', () => {
     const office = officeOf(viewOf(snapshot));
     const still = heldStill(office);

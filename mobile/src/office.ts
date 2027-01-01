@@ -18,7 +18,7 @@ function same(a: unknown, b: unknown): boolean {
   return Object.keys(x).every((k) => same(x[k], y[k])) && Object.keys(y).every((k) => k in x || y[k] === undefined);
 }
 
-/** A finger that nobody says has left holds the page no longer than this. */
+/** A page is held no longer than this in all, from the first touch: a finger that nobody says has left may have. */
 const LONGEST_HOLD_MS = 10_000;
 /** So that a press is over before what was pressed can move. */
 const AFTER_TOUCH_MS = 100;
@@ -28,6 +28,7 @@ export interface StillOffice extends OfficeSource { hold(): void; letGo(): void 
 /** The same office, standing still while a finger is on the page. What was forgotten or removed goes at once. */
 export function heldStill(source: OfficeSource): StillOffice {
   let held: PhoneView | null = null;
+  let until = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   const after = (ms: number): void => {
@@ -47,8 +48,11 @@ export function heldStill(source: OfficeSource): StillOffice {
       const stop = source.subscribe(cb);
       return () => { listeners.delete(cb); stop(); };
     },
-    hold() { held ??= source.view(); after(LONGEST_HOLD_MS); },
-    letGo() { if (held) after(AFTER_TOUCH_MS); }
+    hold() {
+      if (!held) { held = source.view(); until = Date.now() + LONGEST_HOLD_MS; }
+      after(until - Date.now());
+    },
+    letGo() { if (held) after(Math.min(AFTER_TOUCH_MS, until - Date.now())); }
   };
 }
 
