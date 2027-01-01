@@ -574,3 +574,62 @@ test('the phone gives each message its own 30 seconds', async (t) => {
   await p.clock.advance(1);
   assert.equal(p.view().link, 'desktop-unavailable');
 });
+
+// ── 4. Forged parts ──────────────────────────────────────────────────────────
+
+/** What a relay could make of a message's parts. `foreign` is the same message, encrypted for another channel. */
+const FORGED = {
+  'a part twice': ([first, ...rest]) => [first, first, ...rest],
+  'a missing part': (parts) => parts.slice(1),
+  'two parts swapped': ([first, second, ...rest]) => [second, first, ...rest],
+  'a part from another channel': ([first, , ...rest], foreign) => [first, foreign[1], ...rest]
+};
+
+for (const [what, forge] of Object.entries(FORGED)) {
+  test(`the desktop closes a phone and hears nothing from it: ${what}`, async (t) => {
+    const d = await desktop(t);
+    const [a, b] = [d.phone('Phone A'), d.phone('Phone B')];
+    const [c, other] = [a.connect(), b.connect()];
+    // Both have said as much so far, so a part from the other one differs in nothing but its channel.
+    const foreign = sealed(other.session, large(ALERT));
+    const frames = forge(sealed(c.session, large(ALERT)), foreign);
+    for (const frame of frames) c.data(frame);
+    assert.equal(c.closed(), true);
+    assert.deepEqual(d.heard, []);
+    assert.equal(other.closed(), false);
+    for (const frame of foreign) other.data(frame);
+    assert.deepEqual(d.heard, [[b.id, ALERT]], 'the other phone is still heard');
+  });
+
+  for (const { when, begin, again, message, unheard, heard, ended } of PHONE_TIMES) {
+    test(`the phone gives up on the connection and uses nothing: ${what}, ${when}`, async (t) => {
+      const { p, desk } = await begin(t);
+      const text = padded(message, THREE_PARTS);
+      const stranger = otherSession();
+      // The desktop says two messages before this one in a session, and none after the pairing handshake.
+      if (when === 'in a session') for (const m of [HELLO, welcome()]) sealed(stranger, m);
+      for (const frame of forge(sealed(desk.session, text), sealed(stranger, text))) await desk.arrives(frame);
+      assert.ok(ended(p));
+      assert.equal(desk.socket.closed, true);
+      assert.ok(unheard(p));
+      const next = await again(p);
+      await next.say(text);
+      assert.ok(heard(p), 'the next connection is fine');
+    });
+  }
+}
+
+/** The desktop's side of a session with some other phone. */
+function otherSession() {
+  const [desktopKeys, phoneKeys] = [noise.generateStaticKeyPair(), noise.generateStaticKeyPair()];
+  const both = { protocolVersion: relayProto.RELAY_PROTOCOL_VERSION, routeId: 'route_test_01', channelId: 'channel_test_03' };
+  const asPhone = noise.createSessionHandshake({
+    role: 'phone', ...both, localStatic: phoneKeys, remoteStaticPublicKey: desktopKeys.publicKey
+  });
+  const asDesktop = noise.createSessionHandshake({
+    role: 'desktop', ...both, localStatic: desktopKeys, remoteStaticPublicKey: phoneKeys.publicKey
+  });
+  asDesktop.readMessage(asPhone.writeMessage(new Uint8Array(0)));
+  asPhone.readMessage(asDesktop.writeMessage(new Uint8Array(0)));
+  return asDesktop.split();
+}
