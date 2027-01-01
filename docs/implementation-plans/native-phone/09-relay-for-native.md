@@ -57,9 +57,14 @@ Remove the relay's rules that protected a web page and would block a native app,
 | Deploy to staging, relay of 40b3746 | 3310 | version `9d9dc4b0-b536-474e-be16-603a15dc6712`; the one before, for a rollback, is `60ede9fd-1e6c-4160-92b6-4f7a9baf19c6` |
 | `measure:sockets -- --wait 300`, staging | 3313 | pass, 301 s |
 | `load:reconnect`, staging | open | the coordinator runs it |
+| Full reset sent at once, as before the fix | 3395 | fails: 330 frames in a second |
+| Full reset: relay told before the goodbyes; quit and sleep don't end them; turning off cuts them short | 3396, 3397, 3398 | 4, 2 and 4 fail |
+| Full reset: no look at whether the relay is gone; closes whatever socket is there | 3399, 3401 | 1 fails each |
+| After review round 1: root types; phone relay and wiring tests; all desktop tests | 3403, 3426, 3402 | pass |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
+| 1 | 2, neither blocking: a revocation could overtake the removed phone's `bye`; a full reset could pass 240 frames a second, so that no phone heard `removed` | both | none |
 
 **Deviations and hand-off:**
 
@@ -73,10 +78,13 @@ Remove the relay's rules that protected a web page and would block a native app,
 - **Pacing:** `relayClient.ts` has one queue for the whole socket, after encryption: 32 frames in 200 ms. Heartbeats don't wait, and the relay doesn't count them.
   - A closed connection's waiting frames are dropped. After a `bye` they are sent, because Noise can't read the `bye` without what came before it.
   - At sleep, quit or off, all that waits is sent at once, the phones with the least first. The socket then closes normally instead of being cut, so that it can finish sending.
+  - At a full reset, what waits leaves at the pace, for up to 5 s. The most that five phones may have waiting is two offices each, which takes under 2 s. The reset holds here at once. The person waits 1 s at most for the goodbyes, and can then turn phone access on again. The relay is told of the reset after the goodbyes. Quit and sleep send the rest at once, and a reset not told yet is told at the next start.
+  - **Not covered:** on a network that needs more than 5 s for what waits, the relay's reset can still overtake a `bye: removed`. A phone with more than its limit waiting is closed without one, as before.
   - The relay hears of a removed phone only when what waited at that moment is gone. Otherwise it could cut the phone off before its `bye: removed`.
 - **Limits:** 2.5 MiB for each phone (`CHANNEL_LIMIT`), counting the queue and what the socket still holds. 16 MiB for the whole socket (`BUFFER_LIMIT`). `Link.buffered()` now answers for its own phone.
 - Changed tests: the slow phone in `phone-relay-client.test.cjs` needs 17 MiB instead of 9 for the new `BUFFER_LIMIT`. Two tests let 200 ms pass between phones, because their clock stands still.
 - **Item 6:** `npm run measure:sockets`. Stand-in: `bufferedAmount` works, and a client that never answers Close is dropped after 30 s. Staging: `bufferedAmount` does nothing. A phone that read nothing was sent 48.0 MB and stayed connected, and one that read got all of it. A client that never answers Close was still connected after 300 s, as was a silent one that got no Close. The one that answers was closed with 4003.
   - So `relayPendingBytes` protects nothing in production. What limits a phone that doesn't read is the desktop's own limits, the frame rates and the 3,500 frames a day. Where Cloudflare keeps the unread bytes wasn't measured.
 - **Item 7:** `npm run measure:day`: 1,050 frames and 36.65 MB a day, 30% of 3,500.
-- **Left for whoever owns `sessions.ts`:** the comment at `WELCOMES` still says 120 frames a second. Its own `BUFFER_LIMIT` of 8 MiB can't be reached through the relay any more.
+- **Before this desktop is released, deploy the production relay.** Production accepts 120 frames a second, and the desktop sends up to 192.
+- **Left for whoever owns `sessions.ts`:** its own `BUFFER_LIMIT` of 8 MiB can't be reached through the relay any more.
