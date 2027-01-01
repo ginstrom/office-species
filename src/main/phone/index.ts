@@ -12,6 +12,7 @@ import QRCode from 'qrcode';
 import type { SecretCipher } from '../../core/secrets';
 import { modeOf } from '../../shared/phone/phoneKeys';
 import type { Permission, PhoneKind } from '../../shared/phone/protocol';
+import { PAIR_CHANNEL_ID } from '../../shared/phone/relayProtocol';
 import type { ConfirmChoice, PhoneAnswer, PhoneError, PhoneGlance, PhoneState, RecordRow, RelayStatus } from '../../shared/phoneDesk';
 import { hasProblem } from '../../shared/phoneDesk';
 import { createAlertOutbox, makePushKeys, newAlertId, takeAlertMessage, type AlertOutbox, type SendPush } from './alerts';
@@ -186,6 +187,8 @@ export function createPhone(host: PhoneHost): Phone {
   let telling = false;
   /** Until the next code, or a phone that is let in. */
   let pairingFailed: PhoneState['pairingFailed'];
+  /** Codes lost so far, so that one lost while its picture was being drawn isn't shown. */
+  let codesLost = 0;
   /** Stops listening to the window that has pairing open. */
   let unwatch: (() => void) | null = null;
 
@@ -288,6 +291,7 @@ export function createPhone(host: PhoneHost): Phone {
       if (e.what === 'added') {
         endPanels();
         pairingFailed = undefined;
+        relay?.phoneIsNew(PAIR_CHANNEL_ID);
       }
       if (e.what === 'removed') {
         outbox?.dropDevice(e.id);
@@ -500,7 +504,13 @@ export function createPhone(host: PhoneHost): Phone {
       now,
       log
     });
-    madeSessions.onSessions(push);
+    madeSessions.onSessions(() => {
+      for (const s of madeSessions.list()) {
+        const phone = devices().get(s.device);
+        if (phone) madeRelay.phoneIsNew(phone.channelId);
+      }
+      push();
+    });
     madeSessions.onMessage((s, m) => {
       if (m.t === 'opened' && test?.id === m.alert && test.phone === s.device) {
         test = { ...test, state: 'opened' };
@@ -516,7 +526,10 @@ export function createPhone(host: PhoneHost): Phone {
       push();
     });
     madeRelay.onPairingFailed((replaced, codeUsed) => {
-      if (codeUsed) pairing = null;
+      if (codeUsed) {
+        pairing = null;
+        codesLost++;
+      }
       // Two can fail at once, and each may have replaced a phone.
       pairingFailed = {
         replaced: [...(pairingFailed?.replaced ?? []), ...replaced],
@@ -600,6 +613,8 @@ export function createPhone(host: PhoneHost): Phone {
     }
     error = undefined;
     test = null;
+    // The code it speaks of is gone with the connection. Which phones were replaced still has to be said.
+    pairingFailed = pairingFailed?.replaced.length ? { replaced: pairingFailed.replaced } : undefined;
     saveOff();
     accessChanged();
     const halted = halt('off');
@@ -635,7 +650,7 @@ export function createPhone(host: PhoneHost): Phone {
       sessions?.tick();
       if (pairing && now() >= pairing.until) {
         pairing = null;
-        relay.cancelInvitation();
+        relay.cancelInvitation(false);
       }
       if (++ticks % REFRESH_TICKS === 0 && (sessions?.list().length ?? 0) > 0) view?.refresh();
       push();
@@ -1049,13 +1064,17 @@ export function createPhone(host: PhoneHost): Phone {
       if (owner?.id === window.id) pairing = null;
       return mapRelayError(res.error);
     }
+    // The code before this one can have been lost while this one was asked for, which is no longer of interest.
+    const failed = pairingFailed as PhoneState['pairingFailed'];
+    if (failed?.codeUsed) pairingFailed = failed.replaced.length ? { replaced: failed.replaced } : undefined;
+    const lost = codesLost;
     const qr = await svg(res.url);
     if (owner?.id !== window.id || relay !== asked) {
       asked.cancelInvitation();
       devices().endCode();
       return undefined;
     }
-    pairing = { url: res.url, qr, until: res.until };
+    if (codesLost === lost) pairing = { url: res.url, qr, until: res.until };
     return undefined;
   });
   action('phone:cancelCode', (_arg, window) => {
