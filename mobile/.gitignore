@@ -7,3 +7,4 @@ build/
 google-services.json
 src/locales/
 src/generated/
+test/device/office.json
