@@ -1,11 +1,10 @@
 /**
- * Contract X4 as the phone app needs it now. native-10 brings these types to src/shared/phoneClient/storage.ts
- * (and `PhoneMode` to src/shared/phone/phoneKeys.ts): then delete this file and import them from there.
+ * Contract X4 as the phone app needs it now. native-10 brings these types to src/shared/phoneClient/storage.ts:
+ * then delete this file and import them from there.
  */
+import type { PhoneMode } from '../../src/shared/phone/phoneKeys';
 import type { SentCommand } from '../../src/shared/phoneClient/commands';
 import type { PhonePrefs, SavedView } from '../../src/shared/phoneClient/storage';
-
-export type PhoneMode = 'full' | 'limited' | 'view-only';
 
 export interface SavedPairing {
   schemaVersion: 3;
