@@ -89,7 +89,7 @@ The other limits are in `src/admission.ts`:
 - Removing a phone or resetting does not give its channel new frames. A phone paired anew is a new channel with its own 3500. Only the desktop can make one, at most 50 a day, so a phone can't do it alone. Someone who keeps pairing an abusive phone again can still reach the route's limit.
 - Anyone with a valid invitation can use up pairing's 500. Then nobody can pair until 00:00 UTC. Paired phones keep working.
 - When a desktop's socket goes, its phones' and pairing sockets close with code 4005. Phones then show that they can't reach the computer, and try again after a wait. A desktop that replaces its own socket keeps its phones.
-- Frames of at most 256 KiB, and per second 30 from a phone or pairing and 120 from the desktop. The relay closes a socket that goes over. These caps and the handshake caps are what limit memory. The relay also looks at a socket's `bufferedAmount`, but don't rely on that: it only works where the runtime reports it, and in local `workerd` it does nothing today.
+- Frames of at most 65,608 bytes, and per second 30 from a phone or pairing and 240 from the desktop. A whole office of 1 MiB is 17 frames. The relay closes a socket that goes over. These caps and the handshake caps are what limit memory. The relay also looks at a socket's `bufferedAmount`, but don't rely on that: it only works where the runtime reports it, and in local `workerd` it does nothing today.
 - 50 changes a day per route: new phones and new renewal hashes. Resets have their own limit, `ROUTE_DAILY_RESET_LIMIT`, so a route that used up its changes can still reset. Revoking a phone always works.
 
 As the day's use goes up, by whichever allowance is nearest its limit:

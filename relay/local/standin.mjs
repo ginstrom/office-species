@@ -59,7 +59,7 @@ const DESKTOP_GONE_CODE = 4005;
 const DEFAULT_TICKET_TTL_MS = 120_000;
 const MAX_TICKET_TTL_MS = 900_000;
 const PHONE_MAX_FRAMES_PER_SEC = 30;
-const DESKTOP_MAX_FRAMES_PER_SEC = 120;
+const DESKTOP_MAX_FRAMES_PER_SEC = 240;
 
 /** Rows the Worker writes for each. A registration's are in both of its objects, a change's its count and what changed. */
 const ROWS = { registration: 5, networkCount: 2, handshake: 1, change: 2, extension: 1 };

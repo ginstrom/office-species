@@ -44,7 +44,7 @@ import {
 import { reportSample, sampleRows, sampled } from './usage';
 
 export const PHONE_MAX_FRAMES_PER_SEC = 30;
-export const DESKTOP_MAX_FRAMES_PER_SEC = 120;
+export const DESKTOP_MAX_FRAMES_PER_SEC = 240;
 /**
  * Closes phones and pairing when the desktop's socket goes. Phones take a code they don't know for a desktop
  * they can't reach, and try again after a wait: 4001, 4003 and 4004 mean something else to them.
