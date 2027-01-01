@@ -85,6 +85,11 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 | 30 seconds and forged parts: `phone-parts-connection` (26) | 2991 | pass |
 | 30 seconds and forged parts: types | 2992 | pass |
 | Mutations of the 30 seconds, the joiners and the close after a refused part (12) | 2978 to 2985, 2987 to 2990 | 10 make a test fail; 2 change nothing, see below |
+| The phone's next connection held up by bytes of the last one, before the fix | 2997 | 2 fail, as they should |
+| Limits, failed sends and the phone's timing: `phone-parts-connection` and `phone-relay-client` (82) | 3011 | pass |
+| Limits, failed sends and the phone's timing: types | 3012 | pass |
+| Mutations of the limits, the failed sends and the phone's timing (11) | 3000 to 3010 | each one makes a test fail |
+| All desktop tests (3,138; 7 skipped) | 3013 | pass |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
@@ -93,30 +98,28 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 
 - **Done:** `channel.ts` with its tests, the X1 limits, `VIEW_BYTES`. `relayPendingBytes` is 2,097,152, moved forward from native-09. `PHONE_LIMITS.wholeMessageMs` (30,000) is new and isn't in X1's list.
 - **Wired:** both ends split and join, for pairing and sessions, and Noise's length refusal is in. `joinParts` and `say` on the phone; `sendMessage`, `handlePhoneData` and `breakPhoneChannel` on the desktop. `test/phone-parts.cjs` does the same for tests that encrypt by hand.
-- **Tested at both ends, with no defect found and `src` unchanged:** the 30 seconds, nothing left for the next connection, and parts that are repeated, missing, swapped or from another channel. On the phone each is tested in a session and after the pairing handshake.
+- **Tested at both ends, with no defect found:** the 30 seconds, nothing left for the next connection, and parts that are repeated, missing, swapped or from another channel. On the phone each is tested in a session and after the pairing handshake.
 - **Mutations that change nothing**, both on the desktop:
   - The 30 seconds starting again with every part (2979). A phone's message has two parts at most: a second one that says more follow is already too long, and closes the channel at once. That has its own test.
   - The timer not stopped when its channel closes (2982). `closePhoneChannel` returns when the channel is closed already, so the old timer does nothing to the next connection.
 - **Forged parts are refused by Noise itself**, by its counter or its key, before the joiner sees them. So there is no check in the joiner to mutate. What the tests hold is the close afterwards: without it, each of them fails (2983, 2988, 2989).
 - Run 2986 isn't counted: that mutation used a name the phone's class already has. 2990 is the same one done right.
-- **Still to write:**
-  - The allowance counts a whole message once, and `fromPhoneBytes`. The stand-in relay lets a phone send 30 frames a second, so 30 messages in two parts need more than a second.
-  - A part that can't be sent, at both ends.
-  - Bytes the phone was still reading when their connection ended.
-  - The handshake gets only the time it had left after a message in parts, with its mutation.
+- **Tested, with no defect found:** the allowance counts a message in two parts once; 64 KB from a phone is heard and one byte more closes it; a part that can't be sent ends the connection at each end, and no later part goes out; 1 MB from the office is sent and one byte more closes the phone; after a message in parts the handshake has only the time it had left.
+- **Defect found and fixed on the phone:** while bytes of a connection that had ended were still being read, the next connection waited for them in the same inbox and couldn't begin its handshake. `read` now stops waiting when `drop` ends the connection. Only a socket that gives its bytes as a `Blob` could run into it.
+- The guard against stale bytes is still needed beside that: a pairing can be cancelled between the reading and the use of its answer. 3007 is the guard removed alone; 3008 is both removed.
+- **All tests for messages in parts are written.** What is left of this step is under "Not done".
 - **Large offices are tested** in `test/phone-parts-connection.test.cjs`: 700 KB and just over 1,020,000 bytes, through the stand-in relay, with no `left` and in one welcome.
-- **For the tests still to write**, that file has both ends without a relay, and the helpers work. `failAt`, `connect({ signIn: false })` and bytes still being read haven't been used yet:
+- **For more tests**, that file has both ends without a relay:
   - `desktop(t)`: the real relay client and sessions. `d.phone(name).connect()` signs a phone in. `c.say` sends a message, `c.data` one frame, `d.heard` is what was delivered, as `[device, message]`. IDs in messages need 8 characters or more, or the desktop closes the connection. `c.closed()` tells if the desktop closed the connection, and `d.failAt = n` makes the nth send from now fail.
-  - `phone(t, { paired })`: the real `PhoneConnection`. `p.connected()` or `p.pair()` gives the desktop's side, `desk.arrives` takes one frame, and `socket.failAt` is as above. For bytes still being read, pass `desk.arrives` an object whose `arrayBuffer()` is a promise the test resolves later.
+  - `phone(t, { paired })`: the real `PhoneConnection`. `p.connected()` or `p.pair()` gives the desktop's side, `desk.arrives` takes one frame, and `socket.failAt` is as above. For bytes still being read, pass `desk.arrives` the `data` of `slowBytes(frame)`, and call its `ready()` later.
   - To connect again after a loss, advance the clock by `PHONE_LIMITS.relayFirstWaitMaxMs` and call `p.connected()` again; the first retry comes after 3 seconds. The helper fails if the phone hasn't asked yet. `p.pair()` can be called again at once.
   - `PHONE_TIMES` runs a test both in a session and after the pairing handshake. `otherSession()` is a session with some other phone.
   - `padded(message, bytes)` fills valid JSON with spaces. `large` makes the two parts a phone may send, and `THREE_PARTS` is a size for the office.
 - **Seen while reading, not tested:**
   - The desktop takes no message from a phone during pairing: any frame after the handshake closes the connection. So the 30 seconds in pairing only concern the phone.
   - `if (!told) sendCloseFrame = true` in `closePairState` seems to change nothing: the callers that pass `false` close the connection themselves, or have no use for a close. Expect no test to fail without it.
-  - Without the stale-bytes guard in pairing, a `paired` still being read when the person cancels may be saved after all. That makes a good test for it.
-- The 64 KB + 1 test sends text that isn't JSON, so it would pass without the desktop's size limit. It needs valid JSON padded with spaces.
-- **Added to the phone:** a part that can't be sent ends the connection there too. Bytes that were still being read when their connection ended are ignored; before, they could cut off the next one. Neither has a test yet.
+- The 64 KB + 1 test in `phone-relay-client` now sends valid JSON padded with spaces, and fails without the limit (3001). That JSON that can't be read closes the phone has its own test.
+- **Added to the phone:** a part that can't be sent ends the connection there too. Bytes that were still being read when their connection ended are ignored; before, they could cut off the next one.
 - **Not done:** the openings, the versions, `update` and the ticket limit.
 - `readOpening` takes any versions from 1 to 255, `min` above `max` included, as X1 is written.
 - `phone-view` has larger offices, because more fits. The office keeps 100 finished jobs, and all of them now arrive.
