@@ -23,7 +23,8 @@ function checkNativeProject(id: string) {
 
 /**
  * What expo-camera brings on Android beyond reading a code (C-LIBRARIES). Google's reader, ML Kit, sends usage data to
- * Google through the service removed here. And the document scanner, which is a separate Google library, stays out.
+ * Google through the service removed here. And the document scanner, which is a separate Google library, stays out: only
+ * expo-camera's own build file reads that setting, so package.json has Expo build it instead of taking it ready-made.
  */
 function onlyReadCodes(config: ExpoConfig): ExpoConfig {
   const quiet = withAndroidManifest(config, (c) => {

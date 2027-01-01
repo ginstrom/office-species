@@ -124,6 +124,12 @@ describe.each(CODES)('in %s', (code) => {
     expect(office.calls).toEqual(['cancel']);
   });
 
+  test.each([['app', t.app.oldApp], ['computer', t.link.outdated]] as const)('a pairing that failed because the %s is too old says that, and nothing about the code', async (update, words) => {
+    await open(unpaired({ pairing: { step: 'failed', why: 'code' }, update }), code);
+    expect(page()).toContain(words);
+    expect(page()).not.toContain(p.failed.code);
+  });
+
   test.each<Link>(['idle', 'connecting', 'connected', 'offline', 'desktop-unavailable', 'relay-unavailable', 'quota-exceeded', 'refused', 'closed', 'replaced'])('a paired phone whose link is %s has words, with and without an office to show', async (link) => {
     const closed = link === 'closed' ? { why: 'sleep' as const, at: 0 } : null;
     const office = await open(viewOf(offices[code].snapshot, { link, closed }), code);
@@ -141,9 +147,9 @@ describe.each(CODES)('in %s', (code) => {
   test('a removed phone says so, and can be paired again; what was not deleted is said and tried again', async () => {
     const office = await open(unpaired({ link: 'removed' }), code);
     expect(page()).toContain(p.removed);
-    expect(page()).not.toContain(t.app.settings.forgetFailed);
+    expect(page()).not.toContain(p.leftovers);
     await act(() => office.change({ storage: 'kept' }));
-    expect(page()).toContain(t.app.settings.forgetFailed);
+    expect(page()).toContain(p.leftovers);
     await press(p.deleteAgain);
     expect(office.calls).toEqual(['forget']);
     await press(p.scan);
@@ -194,6 +200,14 @@ test('with the largest text, nothing holds it back, and every page can be scroll
   }
 });
 
+test('the camera keeps room to aim with the largest text, and what is around it scrolls', async () => {
+  await open(unpaired());
+  await press(texts('en').app.pairing.scan);
+  expect(screen.getByTestId('scanner')).toBeTruthy();
+  expect(JSON.stringify(screen.toJSON())).toContain('RCTScrollView');
+  expect((mockCamera as unknown as { style: object }).style).toMatchObject({ flex: 1, minHeight: 280 });
+});
+
 test('a phone paired without a fingerprint or face is told what that means, once', async () => {
   const office = await open(unpaired({ pairing: { step: 'check', check: '123456' } }));
   await act(() => office.change({ ...viewOf(offices.en.snapshot), mode: 'limited', pairing: null }));
@@ -240,4 +254,30 @@ test('the text of a code can be typed in only where the build has the entry for 
   await screen.unmount();
   await open(unpaired());
   expect(screen.queryByTestId('code-text')).toBeNull();
+  await press(texts('en').app.pairing.scan);
+  expect(screen.queryByTestId('code-text')).toBeNull();
+});
+
+test('in a build with the entry, a paired phone can replace its computer without a camera', async () => {
+  const office = await open(viewOf(offices.en.snapshot), 'en', true);
+  const give = async (text: string) => {
+    await fireEvent.changeText(screen.getByTestId('code-text'), text);
+    await press('Use this text');
+  };
+  // The office opens on its first page each time.
+  const again = async () => { await press('Settings'); await press(texts('en').app.pairing.another); };
+  await again();
+  await give('not a code');
+  expect(page()).toContain(texts('en').app.pairing.code['not-ours']);
+  await give(codeText());
+  expect(office.calls).toEqual(['stage']);
+
+  // No camera at all, and a camera that isn't allowed.
+  await again();
+  await act(async () => { mockCamera!.onMountError(); });
+  await give(codeText());
+  mockAsk.mockResolvedValue({ granted: false });
+  await again();
+  await give(codeText());
+  expect(office.calls).toEqual(['stage', 'stage', 'stage']);
 });

@@ -1,14 +1,17 @@
 /** The camera, for one QR code. */
 import { CameraView } from 'expo-camera';
-import { useRef } from 'react';
-import { View } from 'react-native';
+import { useRef, type ReactNode } from 'react';
+import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { sizes, useColors } from '../parts/theme';
 import { useWords, Words } from '../parts/words';
 import { Button, useBack } from './Sheet';
 
-/** `read` is called once, and has to take this away. */
-export function Scanner({ read, cancel, broken }: { read: (text: string) => void; cancel: () => void; broken: () => void }) {
+/** With the largest text the words fill a small screen. The picture keeps enough room to aim, and the rest scrolls. */
+const LEAST_PICTURE = 280;
+
+/** `read` is called once, and has to take this away. `children`: another way to give the code. */
+export function Scanner({ read, cancel, broken, children }: { read: (text: string) => void; cancel: () => void; broken: () => void; children?: ReactNode }) {
   const t = useWords();
   const c = useColors();
   const { top, bottom } = useSafeAreaInsets();
@@ -16,15 +19,15 @@ export function Scanner({ read, cancel, broken }: { read: (text: string) => void
   const done = useRef(false);
   useBack(cancel);
   return (
-    <View style={{ flex: 1, backgroundColor: c.paper, paddingTop: top, paddingBottom: bottom }}>
+    <ScrollView testID="scanner" style={{ flex: 1, backgroundColor: c.paper }} contentContainerStyle={{ flexGrow: 1, paddingTop: top, paddingBottom: bottom }}>
       <View style={{ padding: sizes.page }}><Words>{t('phone.app.pairing.cameraAsk')}</Words></View>
-      <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onMountError={broken}
+      <CameraView style={{ flex: 1, minHeight: LEAST_PICTURE }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onMountError={broken}
         onBarcodeScanned={({ data }) => {
           if (done.current) return;
           done.current = true;
           read(data);
         }} />
-      <View style={{ padding: sizes.page }}><Button text={t('common.cancel')} press={cancel} /></View>
-    </View>
+      <View style={{ padding: sizes.page, gap: sizes.page }}><Button text={t('common.cancel')} press={cancel} />{children}</View>
+    </ScrollView>
   );
 }

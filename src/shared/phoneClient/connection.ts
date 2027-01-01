@@ -1301,6 +1301,8 @@ export class PhoneConnection {
       // Only once the record is gone: without them the phone couldn't sign in, and hear again that it was removed.
       this.removeKeys(pairingId);
       if (this.stored === pairingId) this.stored = null;
+      // An earlier try may have failed. This one deleted all of it.
+      if (mine && this.state.storage === 'kept') this.set({ storage: 'ok' });
     } catch {
       this.notDeleted();
     }

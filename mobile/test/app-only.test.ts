@@ -21,10 +21,8 @@ const ours = (entry: string): string[] => [...carried(path.join(mobile, entry))]
 
 test('the app carries nothing from the tests, so none of the screens for device runs', () => {
   const files = ours('index.ts');
-  expect(files).toEqual(expect.arrayContaining(['App.tsx', 'src/screens/Placeholder.tsx']));
+  expect(files).toEqual(expect.arrayContaining(['App.tsx', 'src/screens/OfficePages.tsx']));
   expect(files.filter((f) => /^(test|phase1)\//.test(f))).toEqual([]);
-  // The pages on their own too, until App.tsx shows them.
-  expect(ours('src/screens/OfficePages.tsx').filter((f) => /^(test|phase1)\//.test(f))).toEqual([]);
   // The walk does follow imports out of test/.
   expect(ours('test/device/PagesCheck.tsx')).toEqual(expect.arrayContaining(['test/device/PagesCheck.tsx', 'src/screens/Home.tsx', 'src/parts/Page.tsx']));
 });

@@ -51,6 +51,15 @@
     "react-native-screens": "4.31.0",
     "salty-crypto": "1.0.0-rc.4"
   },
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-camera"
+        ]
+      }
+    }
+  },
   "jest": {
     "preset": "jest-expo",
     "testPathIgnorePatterns": [

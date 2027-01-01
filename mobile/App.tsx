@@ -74,9 +74,12 @@ function Around({ office, tag, Entry, source }: AppProps & { source: ReturnType<
     }
   }, [step, device, mode]);
 
+  // Wherever a scan can start or has failed, so that a simulator can do all that a phone can.
+  const entry = Entry && <Entry read={read} />;
+
   if (storage === 'unreadable') return <Sheet title={t('phone.app.pairing.lockedTitle')}><Words>{t('phone.app.pairing.locked')}</Words></Sheet>;
   if (!ready) return <Sheet title="Office Species"><Words>{t('phone.app.pairing.opening')}</Words></Sheet>;
-  if (over?.page === 'scanner') return <Scanner read={read} cancel={close} broken={() => setOver({ page: 'camera-broken' })} />;
+  if (over?.page === 'scanner') return <Scanner read={read} cancel={close} broken={() => setOver({ page: 'camera-broken' })}>{entry}</Scanner>;
   if (over) {
     const code = over.page === 'code';
     return (
@@ -84,6 +87,7 @@ function Around({ office, tag, Entry, source }: AppProps & { source: ReturnType<
         <Words>{t(code ? `phone.app.pairing.code.${over.why}` : over.page === 'camera-off' ? 'phone.app.pairing.cameraOff' : 'phone.app.pairing.cameraBroken')}</Words>
         {over.page === 'camera-off' && <Button main text={t('phone.app.pairing.openSettings')} press={() => void Linking.openSettings()} />}
         <Button main={over.page !== 'camera-off'} text={t(code ? 'phone.app.pairing.scan' : 'phone.app.pairing.again')} press={() => void scan()} />
+        {entry}
         <Button text={t('phone.app.pairing.close')} press={close} />
       </Sheet>
     );
@@ -116,14 +120,14 @@ function Around({ office, tag, Entry, source }: AppProps & { source: ReturnType<
       <Words>{t(removed ? 'phone.app.pairing.removed' : 'phone.app.pairing.about')}</Words>
       {storage === 'kept' && (
         <Notice>
-          <Words>{t('phone.app.settings.forgetFailed')}</Words>
+          <Words>{t('phone.app.pairing.leftovers')}</Words>
           <Button text={t('phone.app.pairing.deleteAgain')} press={() => void office.forget()} />
         </Notice>
       )}
       {storage === 'refused' && <Notice><Words>{t('phone.app.notSaved')}</Words></Notice>}
       <Words>{t('phone.app.pairing.how')}</Words>
       <Button main text={t('phone.app.pairing.scan')} press={() => void scan()} />
-      {Entry && <Entry read={read} />}
+      {entry}
       {!removed && <Words kind="quiet" copy>{t('phone.app.pairing.getApp', { address: DOWNLOAD })}</Words>}
     </Sheet>
   );

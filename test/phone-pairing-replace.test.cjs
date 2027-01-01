@@ -354,3 +354,18 @@ test('a signature refused because the phone is locked is no refusal: it is asked
     p.connection.online();
   }
 });
+
+test('what couldn\'t be deleted is no longer said to be there once the computer\'s removal deleted it', async (t) => {
+  const p = await paired(t);
+  await p.connected();
+  const { forget } = p.storage;
+  p.storage.forget = refuses;
+  await p.connection.forget();
+  await settled();
+  assert.equal(p.view().storage, 'kept');
+  p.storage.forget = forget;
+  const desk = await p.connected();
+  await desk.say({ t: 'bye', why: 'removed' });
+  await settled();
+  assert.deepEqual([p.storage.pairing(), p.view().link, p.view().storage], [null, 'removed', 'ok']);
+});
