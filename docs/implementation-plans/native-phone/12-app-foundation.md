@@ -132,6 +132,7 @@ Items 1, 2, 3, 5, 6 and 7 are built. Item 4, the device runs and the release bui
 |---|---|---|---|
 | Reviewer a, 1 | 1 blocking, 4 non-blocking | all 5 | none |
 | Reviewer b, 1 (storage) | 3 non-blocking, and one for native-10 | all 4 | none. Probe P3a wants `load` to give null after the list is lost; it gives the pairing, since that still works |
+| Reviewer, 2 | 1 blocking (this file), 2 non-blocking (storage) | all 3 | none |
 
 **Storage after review b** (checks on the head before this record):
 
@@ -143,6 +144,16 @@ Items 1, 2, 3, 5, 6 and 7 are built. Item 4, the device runs and the release bui
 | Root `test:focused` | none | not run for this round, as assigned |
 | 24 protections removed from `storage.ts`, one at a time | #3277, #3278, #3286 | 20 fail a test in the first two runs; tests were added for three of the other four, which fail in #3286. The last, the order in which the two files of the second list are deleted, changes nothing that matters, and no longer claims to |
 | The failing tests before each fix | #3225, #3233, #3242, #3257 | fail as the findings say |
+
+**Storage after round 2** (checks on the head before this record):
+
+| Check | Run ID | Result |
+|---|---|---|
+| `mobile`: `npm test`, `npm run typecheck` | #3342, #3341 | 254 passed, pass |
+| `mobile`: `check:package` | #3344 | pass |
+| Root typecheck | #3343 | pass |
+| The failing tests before each fix | #3325 (rejected save), #3332 (late key) | 24 and 22 fail as the findings say |
+| 12 changes that undo or weaken the two fixes, one at a time | #3336 | each fails a test |
 
 **Native code read** (new packages). "Searched" means for network, storage, Keychain, dynamic loading and device identifiers; it is not a reading of every line.
 
@@ -168,8 +179,10 @@ Items 1, 2, 3, 5, 6 and 7 are built. Item 4, the device runs and the release bui
 - The last view is in the cache folder, since that is the only one iOS leaves out of backups that Expo offers. The system may empty it when space is short: the view is then gone until the next connection, and the pairing stays.
 - `load` rejects on a locked phone. `connection.ts` `start()` and `connect()` turn that into "not paired" on the screen (with `storage: 'refused'`) when nothing was loaded before. native-10 or native-13 must show something else and try again, or a person pairs anew for nothing.
 - `forget` ends the pairing first and then deletes, the entry with the session key and renewal token first. Every deletion and every ID is tried, whatever fails. If one failed it rejects, `load` gives null, and the next `forget` or start goes on with what is left.
-- `forget(id)` also erases an ID that isn't listed, and still gives false when another pairing is saved. It leaves the keys of a pairing that is being made (the last `noteKeys` of this run) alone; `forget()` takes those too, as `connection.ts` ends the pairing in progress there. `save` of one pairing still erases the keys noted for any other.
-- **Android, failed writes.** After every write, `storage.ts` deletes `os-nothing`, a name that is never there: `setItemAsync` hides a failed `commit()` and `deleteItemAsync` reports it. A call that rejects this way leaves its change in memory: until the app is closed, `load` can give what wasn't saved, and a later successful write saves that too. Either way one pairing is whole.
+- `forget(id)` also erases an ID that isn't listed, and still gives false when another pairing is saved. It leaves the keys of a pairing that is being made (the last `noteKeys` of this run) alone; `forget()` takes those too, as `connection.ts` ends the pairing in progress there. An ID noted in this run and not saved stays listed after it was erased, until the next start: a key of it that comes later is deleted then. `save` of one pairing still erases the keys noted for any other.
+- **Android, failed writes.** After every write, `storage.ts` deletes `os-nothing`, a name that is never there: `setItemAsync` hides a failed `commit()` and `deleteItemAsync` reports it. A call that rejects this way leaves its change in memory: until the app is closed, `load` can give what wasn't saved, and a later successful write saves that too. `save` is the exception.
+- **A rejected `save`** leaves the old pairing the current one, in memory and on the disk. If the list can't be put back at once, every later call tries that first and rejects until it is done. The alerts may be off by then. `connection.ts` goes on with the new pairing after such a `save`: until it is saved again, `keep`, `spendTicket` and `keepOpen` for it do nothing, and a restart gives the old one. native-10 or native-13 should try `save` again, or end the attempt.
+- The Jest stand-in now takes a commit with nothing to write as a success, also on a full disk, as the reviewer read in `SharedPreferencesImpl`. So "it rejected" means "it isn't on the disk".
 - **Android, a lost list.** The IDs are also in `files/pairings` (only IDs; no file when there are none), written before `os-pairings` and read only when that is lost. At a start the two are made equal. With both lost, `load` gives null and nothing is deleted until `forget(id)` names it. iOS has no second place: its Keychain gives null only for what isn't there, its documents are in backups, and its cache can be emptied.
 - `package.json` has jest's `transformIgnorePatterns` from `jest-expo`, with `@noble` added: compare it when `jest-expo` changes.
 
