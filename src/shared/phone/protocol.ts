@@ -434,6 +434,6 @@ export function verifyNegotiatedWelcome(
 }
 
 /** What a phone signs to show it holds its key. Text, so that nothing here has to hash. */
-export function signedText(o: { office: string; run: string; nonce: string; device: string; origin: string }): string {
-  return ['office-species-phone-1', o.office, o.run, o.nonce, o.device, o.origin].join('\n');
+export function signedText(o: { office: string; run: string; nonce: string; device: string }): string {
+  return ['office-species-phone-2', o.office, o.run, o.nonce, o.device].join('\n');
 }

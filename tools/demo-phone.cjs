@@ -22,6 +22,8 @@
 //
 // The pictures go in out/phone-demo. Every wait has a limit, and so has the whole run.
 
+// IT CAN'T RUN NOW: the web page it drives can no longer pair (src/phone/main.tsx).
+
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -159,7 +161,7 @@ async function realApp({ appOrigin, relayOrigin }) {
   fs.mkdirSync(out, { recursive: true });
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-demo-app-'));
   const setup = {
-    code: 'ja', out, seconds: 270, workers: ['pig'], env: { OFFICE_SPECIES_RELAY_ORIGIN: relayOrigin, OFFICE_SPECIES_PWA_ORIGIN: appOrigin }, config: { keepWorkingOnClose: true, autoUpdate: false },
+    code: 'ja', out, seconds: 270, workers: ['pig'], env: { OFFICE_SPECIES_RELAY_ORIGIN: relayOrigin }, config: { keepWorkingOnClose: true, autoUpdate: false },
     // Closes the app's window when a file says so, as its close button would, and says whether it can be seen.
     watch: (at) => {
       // The stand-in Claude says it has the options pausing and stopping go through, or neither would be offered.

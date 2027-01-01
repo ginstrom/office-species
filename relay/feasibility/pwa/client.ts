@@ -16,11 +16,10 @@ import {
   RELAY_HEARTBEAT_PONG,
   RELAY_PROTOCOL_VERSION,
   RELAY_SUBPROTOCOL,
-  type RelayInvitation,
   decodeBase64UrlExact,
-  encodeBase64Url,
-  parseRelayInvitation
+  encodeBase64Url
 } from '../../../src/shared/phone/relayProtocol';
+import { parseRelayInvitation, type RelayInvitation } from '../invitation';
 
 const VERSIONS = ownVersions(RELAY_PROTOCOL_VERSION);
 const OPENING = writeOpening(VERSIONS);

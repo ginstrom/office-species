@@ -20,7 +20,7 @@ function app(t, over = {}) {
   const key = createKeyCipher(randomBytes(32));
   const window = { id: 1, send() {}, isDestroyed: () => false, once() {}, removeListener() {} };
   env.phone = createPhone({
-    dir: env.dir, lang: () => 'en', text: (k) => k, floor: false, pwaOrigin: PWA_ORIGIN, pingIntervalMs: 0, testAfter: 10,
+    dir: env.dir, lang: () => 'en', text: (k) => k, floor: false, pingIntervalMs: 0, testAfter: 10,
     cipher: () => { env.asked++; return { available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }; },
     view: {
       office: () => ({ name: 'Office', lang: 'en' }), jobs: () => [], cards: () => [], registry: () => ({ agents: {}, godId: null }), terminal: () => undefined,
@@ -196,19 +196,13 @@ test('the button has a problem while the relay cannot be reached', async (t) => 
   assert.equal((await env.call('phone:glance')).problem, true);
 });
 
-test('a test alert opens the hosted app this office is registered with', async (t) => {
+test('a test alert opens the old web page at its one address', async (t) => {
   const env = await paired(t);
   env.alerts(['decision']);
-  const { relay, ...keys } = env.phone.store().keys();
-  const send = async (pwaOrigin) => {
-    env.phone.store().setKeys({ ...keys, relay: { ...relay, pwaOrigin } });
-    await env.call('phone:testAlert', { id: env.id });
-    await settle();
-    return (await env.call('phone:state')).test.state;
-  };
-  assert.equal(await send('https://phone.officespecies.com/some/path/'), 'sent');
+  await env.call('phone:testAlert', { id: env.id });
+  await settle();
+  assert.equal((await env.call('phone:state')).test.state, 'sent');
   const { navigate, tag } = env.sent[0].notification;
   assert.equal(navigate, `https://phone.officespecies.com/#/open/${tag}`);
-  assert.equal(await send('http://10.0.0.2:47820'), 'failed');
   assert.equal(env.sent.length, 1);
 });

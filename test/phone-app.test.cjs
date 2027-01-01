@@ -10,13 +10,12 @@ const { setTimeout: wait } = require('node:timers/promises');
 const WebSocket = require('ws');
 const QRCode = require('qrcode');
 const loadTs = require('./load-ts.cjs');
+const { scan } = require('./phone-pairing.cjs');
 const { opener, pairingHandshake, sealed, sessionHandshake } = require('./phone-parts.cjs');
 
 const {
   PhoneConnection,
-  captureAndStripInvitation,
-  computeJitteredBackoffMs,
-  deriveRelayOrigin
+  computeJitteredBackoffMs
 } = loadTs('src/shared/phoneClient/connection.ts');
 const { PhoneCommands } = loadTs('src/shared/phoneClient/commands.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
@@ -187,16 +186,15 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
       const { status, body } = await peer.mintTicket('pair');
       assert.equal(status, 200);
       peer.pairingSecret = noise.generatePairingSecret();
-      const url = relayProto.encodeRelayInvitation({
-        origin: PWA_ORIGIN,
-        version: relayProto.RELAY_PROTOCOL_VERSION,
+      const url = relayProto.writeInvitation({
+        tag: 'd',
         routeId: peer.routeId,
         pairingTicket: body.ticket,
-        desktopPublicKey: peer.desktopKeys.publicKey,
+        desktopPublicKey: relayProto.encodeBase64Url(peer.desktopKeys.publicKey),
         pairingSecret: peer.pairingSecret,
         lang: inviteLang
       });
-      return { url, parsed: relayProto.readRelayInvitation(url) };
+      return { url, parsed: scan(url) };
     },
     async connect() {
       if (peer.ws && peer.ws.readyState === WebSocket.OPEN) return;
@@ -456,7 +454,6 @@ function createPhoneHarness(t, relay, { clock = fakeClock(), storage = memorySto
     kind: 'other',
     defaultLang,
     random,
-    allowInsecureLocalhost: true,
     isOnline
   });
 
@@ -470,30 +467,17 @@ function createPhoneHarness(t, relay, { clock = fakeClock(), storage = memorySto
 
 const linked = (p, link) => until(`link ${link}, at ${p.view().link}`, () => p.view().link === link);
 
-// ── Fragment stripping & QR invitation rules ─────────────────────────────────
+// ── QR invitation rules ─────────────────────────────────
 
-test('opening a QR URL strips the fragment immediately and makes zero network requests until Connect is tapped', async (t) => {
+test('a scanned QR code makes zero network requests until Connect is tapped', async (t) => {
 const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   const peer = await startDesktopPeer(t, relay, { lang: 'ja' });
-  const { url } = await peer.createInvitation('ja');
-
-  const replaced = [];
-  const captured = captureAndStripInvitation(url, (clean) => replaced.push(clean));
-  assert.deepEqual(replaced, ['/']);
-  assert.equal(captured.hadFragment, true);
-  assert.equal(captured.error, null);
-  assert.ok(captured.invitation);
-
-  // Normal app hash routes are preserved untouched.
-  const routeReplaced = [];
-  const appRoute = captureAndStripInvitation(`${PWA_ORIGIN}/#/settings`, (clean) => routeReplaced.push(clean));
-  assert.deepEqual(routeReplaced, []);
-  assert.equal(appRoute.hadFragment, false);
+  const { parsed } = await peer.createInvitation('ja');
 
   const p = createPhoneHarness(t, relay, { defaultLang: 'en' });
-  await p.connection.start({ invitation: captured.invitation });
+  await p.connection.start({ invitation: parsed });
   assert.equal(p.view().ready, true);
-  assert.equal(p.view().lang, 'ja', 'language comes from QR fragment without askLanguage probe');
+  assert.equal(p.view().lang, 'ja', 'language comes from the QR code without askLanguage probe');
   assert.equal(p.view().pairing?.step, 'confirm-connect');
   assert.equal(p.sockets.length, 0, 'zero WebSocket connections before tapping Connect');
   assert.equal(p.fetchCalls.length, 0, 'zero HTTP requests before tapping Connect');
@@ -618,7 +602,8 @@ test('pairing failure cases: invalid QR, expired/used ticket, storage refused, d
 
   // Invalid QR
   const p = createPhoneHarness(t, relay);
-  await p.connection.start({ invitationError: 'Invalid invitation URL' });
+  await p.connection.start();
+  p.connection.stageInvitation(null, 'broken');
   assert.equal(p.view().pairing?.step, 'failed');
   assert.equal(p.view().pairing.why, 'invalid-qr');
   assert.equal(p.sockets.length, 0);
@@ -1118,7 +1103,6 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
         return { ...s, pairing: { ...s.pairing, channelTicket: undefined, channelTicketExpiresAt: undefined } };
       }
     },
-    origin: PWA_ORIGIN,
     relayOrigin: relay.relayOrigin,
     kind: 'other'
   });
@@ -1233,7 +1217,7 @@ test('the admission ticket from pairing is used once, across restarts and when s
   const clock = { now: () => 1_000_000, setTimeout: () => 0, clearTimeout() {} };
   const pairing = {
     schemaVersion: 2, routeId: 'route_test_1234', desktopPublicKey: b64u(9), deviceId: 'd1', channelId: 'ch-d1',
-    devicePublicKey: b64u(8), deviceSecretKey: b64u(7), renewalToken: 'renewal-token-1', pairedAt: 1, pwaOrigin: PWA_ORIGIN,
+    devicePublicKey: b64u(8), deviceSecretKey: b64u(7), renewalToken: 'renewal-token-1', pairedAt: 1,
     channelTicket: 'cached-ticket', channelTicketExpiresAt: 1_060_000
   };
   const open = (storage) => {
@@ -1244,7 +1228,7 @@ test('the admission ticket from pairing is used once, across restarts and when s
         return { send() {}, close() {}, onopen: null, onmessage: null, onclose: null, onerror: null };
       },
       fetch: async () => new Response(JSON.stringify({ ticket: 'fresh-ticket', expiresAt: 1_060_000 })),
-      clock, storage, origin: PWA_ORIGIN, relayOrigin: 'https://relay.example.test', kind: 'ios', random: () => 0.5, isOnline: () => true
+      clock, storage, relayOrigin: 'https://relay.example.test', kind: 'ios', random: () => 0.5, isOnline: () => true
     });
     return { connection, tickets };
   };
@@ -1317,13 +1301,6 @@ for (const to of ['phone', 'desktop']) {
   });
 }
 
-test('deriveRelayOrigin maps staging, prod, and local dev origins accurately', () => {
-  assert.equal(deriveRelayOrigin('https://phone.officespecies.com'), 'https://relay.officespecies.com');
-  assert.equal(deriveRelayOrigin('https://phone-staging.officespecies.com'), 'https://relay-staging.officespecies.com');
-  assert.equal(deriveRelayOrigin('http://127.0.0.1:8788'), 'http://127.0.0.1:8787');
-  assert.equal(deriveRelayOrigin('https://phone-staging.officespecies.com', 'https://custom-relay.example.com/'), 'https://custom-relay.example.com');
-});
-
 // ── The scanner (`readPairInvitation`) ───────────────────────────────────────
 
 function drawn(text, { turn = 0, scale = 5 } = {}) {
@@ -1343,23 +1320,21 @@ function drawn(text, { turn = 0, scale = 5 } = {}) {
   return { data, width: side, height: side };
 }
 
-test('the scanner reads a relay QR invitation for this origin, rotated too, and rejects others', () => {
-  const { readPairInvitation } = loadTs('src/phone/scan.ts');
-  const origin = 'https://phone.officespecies.com';
-  const k = relayProto.encodeBase64Url(new Uint8Array(32).fill(3));
-  const s = relayProto.encodeBase64Url(new Uint8Array(32).fill(4));
-  const url = `${origin}/#v=2&r=route_test_1234&t=ticket_12345678&k=${k}&s=${s}&l=ja`;
+test('the scanner reads a QR code, rotated too', () => {
+  const { readCode } = loadTs('src/phone/scan.ts');
+  const text = relayProto.writeInvitation({
+    tag: 'p', routeId: 'route_test_1234', pairingTicket: 'ticket_12345678',
+    desktopPublicKey: relayProto.encodeBase64Url(new Uint8Array(32).fill(3)), pairingSecret: new Uint8Array(32).fill(4), lang: 'ja'
+  });
+  assert.equal(readCode(drawn(text)), text);
+  assert.equal(readCode(drawn(text, { turn: Math.PI / 2 })), text);
+  assert.equal(readCode({ data: new Uint8ClampedArray(400).fill(255), width: 10, height: 10 }), null);
+});
 
-  const direct = readPairInvitation(drawn(url), origin);
-  assert.equal(direct.invitation.routeId, 'route_test_1234');
-  assert.equal(direct.invitation.lang, 'ja');
-
-  const turned = readPairInvitation(drawn(url, { turn: Math.PI / 2 }), origin);
-  assert.equal(turned.invitation.routeId, 'route_test_1234');
-
-  assert.deepEqual(readPairInvitation(drawn(`https://evil.example/#v=2&r=route_test_1234&t=ticket_12345678&k=${k}&s=${s}&l=en`), origin), { other: true });
-  assert.deepEqual(readPairInvitation(drawn('hello'), origin), { other: true });
-  assert.equal(readPairInvitation({ data: new Uint8ClampedArray(400).fill(255), width: 10, height: 10 }, origin), null);
+test('the old web page can no longer pair: nothing in it takes an invitation', () => {
+  for (const file of fs.readdirSync(path.join(__dirname, '../src/phone'), { recursive: true }).filter((f) => /\.tsx?$/.test(f))) {
+    assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../src/phone', file), 'utf8'), /stageInvitation|readInvitation|invitation:/, file);
+  }
 });
 
 // ── What the screens show (`model.ts` & `routes.ts`) ─────────────────────────

@@ -10,7 +10,7 @@ const { EventEmitter } = require('node:events');
 const { randomBytes } = require('node:crypto');
 const { setImmediate: turn, setTimeout: wait } = require('node:timers/promises');
 const loadTs = require('./load-ts.cjs');
-const { pairPhone } = require('./phone-pairing.cjs');
+const { pairPhone, scan } = require('./phone-pairing.cjs');
 
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
@@ -151,7 +151,7 @@ function desktopEnd(t, { clock, fetch: fetchFn, connectSocket, snapshotFor }) {
   const log = () => {};
   const store = createDeviceStore({ dir, cipher: () => cipher, now: clock.now, log });
   const sessions = createSessions({
-    store, office: () => 'office-1', run: 'run-1', origin: () => ORIGIN, lang: () => 'en', snapshotFor, now: clock.now, log
+    store, office: () => 'office-1', run: 'run-1', lang: () => 'en', snapshotFor, now: clock.now, log
   });
   t.after(sessions.attach());
   const client = createRelayClient({
@@ -185,7 +185,7 @@ async function desktop(t) {
     snapshotFor: () => ({ n: 0, snapshot: d.snapshot })
   }));
   d.sessions.onMessage((s, m) => d.heard.push([s.device, m]));
-  assert.ok((await d.client.register({ relayOrigin: RELAY, pwaOrigin: ORIGIN })).ok);
+  assert.ok((await d.client.register({ relayOrigin: RELAY })).ok);
   await d.client.start();
   ws.emit('open');
   assert.equal(d.client.status(), 'connected');
@@ -201,7 +201,7 @@ async function desktop(t) {
    */
   d.pairs = async ({ forge = (bytes) => bytes, url } = {}) => {
     url ??= (await d.client.createInvitation('en')).url;
-    const invitation = relayProto.readRelayInvitation(url, { allowInsecureLocalhost: true });
+    const invitation = scan(url);
     const connection = ++connections;
     const from = d.sent.length;
     const hs = pairingHandshake({
@@ -252,7 +252,7 @@ async function desktop(t) {
           kinds: () => frames().map((f) => f.kind),
           closed: () => frames().some((f) => f.kind === 'close')
         };
-        const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: id, origin: ORIGIN });
+        const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: id });
         c.auth = {
           t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: id, sig: b64u(noise.computeHandshakeProof(session.handshakeHash, text))
         };
@@ -283,7 +283,7 @@ async function phone(t, { paired = true, protocolVersion } = {}) {
   const storage = memoryStorage(paired ? {
     schemaVersion: 2, ...(protocolVersion ? { protocolVersion } : {}), routeId, desktopPublicKey: b64u(desktopKeys.publicKey), deviceId: 'device-1', channelId: 'channel_test_01',
     devicePublicKey: b64u(phoneKeys.publicKey), deviceSecretKey: b64u(phoneKeys.secretKey),
-    renewalToken: 'renewal_token_01', pairedAt: START, pwaOrigin: ORIGIN, relayOrigin: RELAY, name: 'Office'
+    renewalToken: 'renewal_token_01', pairedAt: START, relayOrigin: RELAY, name: 'Office'
   } : null);
   const sockets = [];
   const p = { clock, storage, sockets, noSocket: false, fetch: async () => answer({ ticket: 'ticket_test_02', expiresAt: START + 3_600_000 }) };
@@ -308,8 +308,8 @@ async function phone(t, { paired = true, protocolVersion } = {}) {
     },
     // What the relay answers. A test may put another one here.
     fetch: (...args) => p.fetch(...args),
-    clock, storage, origin: ORIGIN, relayOrigin: RELAY, kind: 'ios',
-    defaultLang: 'en', random: () => 0.5, allowInsecureLocalhost: true, isOnline: () => true
+    clock, storage, relayOrigin: RELAY, kind: 'ios',
+    defaultLang: 'en', random: () => 0.5, isOnline: () => true
   });
   t.after(() => connection.stop());
 
@@ -356,9 +356,9 @@ async function phone(t, { paired = true, protocolVersion } = {}) {
   /** Scans a new QR code, and goes on until the digits are on the screen. */
   p.pair = async (forge) => {
     const pairingSecret = noise.generatePairingSecret();
-    const invitation = relayProto.readRelayInvitation(relayProto.encodeRelayInvitation({
-      origin: ORIGIN, version: relayProto.RELAY_PROTOCOL_VERSION, routeId, pairingTicket: 'ticket_test_01',
-      desktopPublicKey: desktopKeys.publicKey, pairingSecret, lang: 'en'
+    const invitation = scan(relayProto.writeInvitation({
+      tag: 'd', routeId, pairingTicket: 'ticket_test_01',
+      desktopPublicKey: relayProto.encodeBase64Url(desktopKeys.publicKey), pairingSecret, lang: 'en'
     }));
     connection.stageInvitation(invitation);
     connection.confirmConnect();

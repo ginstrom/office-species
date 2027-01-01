@@ -16,6 +16,7 @@ const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
 const noise = loadTs('src/shared/phone/noise.ts');
 const { canSpeak, ownVersions, readOpening, repeatVersions, writeOpening } = loadTs('src/shared/phone/channel.ts');
 const relayProto = loadTs('src/shared/phone/relayProtocol.ts');
+const { encodeRelayInvitation } = loadTs('relay/feasibility/invitation.ts');
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8', { fatal: true });
@@ -185,7 +186,7 @@ export class DesktopSim {
     const pairTicket = await this.mintTicket('pair');
     this.pairingSecret = noise.generatePairingSecret();
 
-    const qrUrl = relayProto.encodeRelayInvitation(
+    const qrUrl = encodeRelayInvitation(
       {
         origin: this.pwaOrigin,
         version: relayProto.RELAY_PROTOCOL_VERSION,

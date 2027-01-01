@@ -52,7 +52,6 @@ export interface SessionsDeps {
   store: DeviceStore;
   office: () => string;
   run: string;
-  origin: () => string;
   lang: () => string;
   snapshotFor: (session: PhoneSession, can: readonly Permission[]) => { n: number; snapshot: PhoneSnapshot };
   now?: () => number;
@@ -285,7 +284,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       failed(c.address);
       return end(c, { t: 'bye', why: 'removed' });
     }
-    const text = signedText({ office: c.office, run: deps.run, nonce: c.nonce, device: m.device, origin: deps.origin() });
+    const text = signedText({ office: c.office, run: deps.run, nonce: c.nonce, device: m.device });
     const withinTime = now() - c.openedAt <= PHONE_LIMITS.nonceMs && c.office === deps.office();
     const good = withinTime && verifyHandshakeProof(c.authContext.handshakeHash, text, m.sig);
     if (!good) return refuse(c, 'auth');

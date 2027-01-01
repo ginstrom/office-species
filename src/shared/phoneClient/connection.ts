@@ -42,7 +42,6 @@ import {
 import {
   decodeBase64UrlExact,
   encodeBase64Url,
-  parseRelayInvitation,
   RELAY_HEARTBEAT_PONG,
   RELAY_SUBPROTOCOL,
   TICKET_RE,
@@ -177,69 +176,16 @@ export interface ConnectionDeps {
   fetch: typeof fetch;
   clock: Clock;
   storage: PhoneStorage;
-  /** The PWA's own origin. */
-  origin: string;
   /** The relay origin (`https://relay.<domain>`). */
   relayOrigin: string;
   kind: PhoneKind;
   defaultLang?: string;
   random?: () => number;
-  allowInsecureLocalhost?: boolean;
   isOnline?: () => boolean;
 }
 
 export interface StartOptions {
   invitation?: RelayInvitation | null;
-  invitationError?: string | null;
-}
-
-/**
- * Capture a QR invitation from `href` and strip `#...` from browser history immediately
- * before any network request (`X1`, `C-LOGGING`). Leaves `#/...` in-app routes untouched.
- */
-export function captureAndStripInvitation(
-  href: string,
-  replaceState: (cleanUrl: string) => void,
-  options: { allowInsecureLocalhost?: boolean } = {}
-): { invitation: RelayInvitation | null; error: string | null; hadFragment: boolean } {
-  let url: URL;
-  try {
-    url = new URL(href);
-  } catch {
-    return { invitation: null, error: 'Malformed page URL', hadFragment: false };
-  }
-  if (!url.hash || url.hash.length <= 1 || url.hash.startsWith('#/')) {
-    return { invitation: null, error: null, hadFragment: false };
-  }
-  replaceState(url.pathname);
-  const parsed = parseRelayInvitation(href, options);
-  if (!parsed.ok) {
-    return { invitation: null, error: parsed.error, hadFragment: true };
-  }
-  return { invitation: parsed.value, error: null, hadFragment: true };
-}
-
-/** Derive the relay origin from the hosted PWA origin or an explicit build-time override. */
-export function deriveRelayOrigin(pageOrigin: string, buildRelayOrigin?: string): string {
-  const configured = (buildRelayOrigin ?? '').trim();
-  if (configured.length > 0) {
-    return new URL(configured).origin;
-  }
-  try {
-    const url = new URL(pageOrigin);
-    if (url.hostname.startsWith('phone-staging.')) {
-      return `${url.protocol}//relay-staging.${url.hostname.slice('phone-staging.'.length)}`;
-    }
-    if (url.hostname.startsWith('phone.')) {
-      return `${url.protocol}//relay.${url.hostname.slice('phone.'.length)}`;
-    }
-    if (url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost')) {
-      return `http://${url.hostname}:8787`;
-    }
-  } catch {
-    // fallback below
-  }
-  return 'https://relay.officespecies.com';
 }
 
 /**
@@ -374,10 +320,6 @@ export class PhoneConnection {
       });
     }
 
-    if (initial?.invitationError) {
-      this.stageInvitation(null, initial.invitationError);
-      return;
-    }
     if (initial?.invitation) {
       this.stageInvitation(initial.invitation);
       return;
@@ -388,7 +330,7 @@ export class PhoneConnection {
   }
 
   /**
-   * Stage a scanned or opened QR invitation without making any network requests.
+   * Stage a scanned QR invitation without making any network requests.
    * Waits for explicit user confirmation (**Connect** or **Replace and connect**).
    */
   stageInvitation(invitation: RelayInvitation | null, error?: string | null): void {
@@ -687,7 +629,6 @@ export class PhoneConnection {
             ...(TICKET_RE.test(msg.phoneTicket) ? { channelTicket: msg.phoneTicket, channelTicketExpiresAt: msg.expiresAt } : {}),
             renewalToken: msg.renewalToken,
             pairedAt: this.deps.clock.now(),
-            pwaOrigin: this.deps.origin,
             relayOrigin,
             name: deviceName
           };
@@ -1120,7 +1061,7 @@ export class PhoneConnection {
         this.negotiatedVersion = negotiated;
         this.set({ lang: m.lang });
         const pairing = this.saved!.pairing;
-        const text = signedText({ office: m.office, run: m.run, nonce: m.nonce, device: pairing.deviceId, origin: this.deps.origin });
+        const text = signedText({ office: m.office, run: m.run, nonce: m.nonce, device: pairing.deviceId });
         const proof = computeHandshakeProof(this.session!.handshakeHash, text);
         this.say({
           t: 'auth',

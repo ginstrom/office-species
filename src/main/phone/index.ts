@@ -68,7 +68,6 @@ export interface PhoneHost {
   officeId?: () => string;
   /** ./origins.ts. There is no fallback here, and the environment isn't read. */
   relayOrigin: string;
-  pwaOrigin: string;
   builtIn?: true;
   fetch?: typeof fetch;
   connectSocket?: RelayClientDeps['connectSocket'];
@@ -273,7 +272,7 @@ export function createPhone(host: PhoneHost): Phone {
     if (store) return store;
     store = createDeviceStore({
       dir: host.dir, cipher, backend: host.backend, remoteApprovals, now, log,
-      ...(host.builtIn ? { only: { relayOrigin: host.relayOrigin, pwaOrigin: host.pwaOrigin } } : {})
+      ...(host.builtIn ? { only: { relayOrigin: host.relayOrigin } } : {})
     });
     store.onChange((e) => {
       // Paired: clear QR panel for the owning window.
@@ -439,7 +438,8 @@ export function createPhone(host: PhoneHost): Phone {
       jobs: host.view.jobs,
       approvals: () => host.view.approvals?.list() ?? [],
       front: (device) => sessions?.list().some((s) => s.device === device && s.front()) ?? false,
-      origin: () => devices().keys().relay?.pwaOrigin ?? host.pwaOrigin
+      // Only for Web Push. No phone can pair from there any more, and phase 3 replaces the sending.
+      origin: () => 'https://phone.officespecies.com'
     });
     return outbox;
   }
@@ -473,7 +473,6 @@ export function createPhone(host: PhoneHost): Phone {
       store: phones,
       office: activeOfficeId,
       run: runId,
-      origin: () => phones.keys().relay?.pwaOrigin ?? host.pwaOrigin,
       lang: host.lang,
       snapshotFor: (s, can) => view!.snapshotFor(s.device, can),
       now,
@@ -632,7 +631,7 @@ export function createPhone(host: PhoneHost): Phone {
     }
   }
 
-  const register = (): ReturnType<RelayClient['register']> => ensureRelay().relay.register({ relayOrigin: host.relayOrigin, pwaOrigin: host.pwaOrigin });
+  const register = (): ReturnType<RelayClient['register']> => ensureRelay().relay.register({ relayOrigin: host.relayOrigin });
 
   /** `pressed`: `turnedOff` when the person asked for it. */
   async function enable(pressed: number): Promise<PhoneError | undefined> {

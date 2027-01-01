@@ -13,10 +13,11 @@ const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 const WebSocket = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { scan } = require('./phone-pairing.cjs');
 const { createPushService, toStandIn } = require('../tools/phone-fixture/push.cjs');
 
 const { PhoneAlerts } = loadTs('src/phone/alerts.ts');
-const { PhoneConnection, captureAndStripInvitation } = loadTs('src/shared/phoneClient/connection.ts');
+const { PhoneConnection } = loadTs('src/shared/phoneClient/connection.ts');
 const { openTarget } = loadTs('src/shared/phoneClient/model.ts');
 const { routeOf } = loadTs('src/shared/phoneClient/routes.ts');
 const { createAlertOutbox, makePushKeys, takeAlertMessage } = loadTs('src/main/phone/alerts.ts');
@@ -530,7 +531,6 @@ function relayPhoneHarness(t, relayOrigin, { pushService, kind = 'android', plat
     fetch: trackedFetch,
     clock: { now: Date.now, setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; }, clearTimeout },
     storage,
-    origin: PWA_ORIGIN,
     relayOrigin,
     kind,
     defaultLang: 'en',
@@ -564,9 +564,8 @@ function relayPhoneHarness(t, relayOrigin, { pushService, kind = 'android', plat
     sub: () => sub,
     dropped: () => dropped,
     async pairFromUrl(url) {
-      const cap = captureAndStripInvitation(url, () => {});
-      assert.equal(cap.error, null);
-      await connection.start({ invitation: cap.invitation, invitationError: null });
+      const invitation = scan(url);
+      await connection.start({ invitation });
       connection.confirmConnect();
       return until('phone check code', () => (connection.view().pairing?.step === 'check' ? connection.view().pairing.check : null));
     }
@@ -587,14 +586,14 @@ test('pairing with another computer unsubscribes from the first one\'s alerts, a
     const store = createDeviceStore({ dir, cipher: () => key, now: Date.now, log: () => {} });
     store.setKeys({ push: makePushKeys() });
     const sessions = createSessions({
-      store, office: () => name, run: 'run-1', origin: () => PWA_ORIGIN, lang: () => 'en',
+      store, office: () => name, run: 'run-1', lang: () => 'en',
       snapshotFor: () => ({ n: 1, snapshot: { office: { name, lang: 'en' }, people: 0, needs: [], questions: [], approvals: [], jobs: [], agents: [], controls: [], features: { claude: null, codex: null } } }),
       now: Date.now, log: () => {}
     });
     t.after(sessions.attach());
     const client = createRelayClient({ store, sessions, pingIntervalMs: 0, now: Date.now, log: () => {} });
     t.after(() => client.stop('quit'));
-    assert.equal((await client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN })).ok, true);
+    assert.equal((await client.register({ relayOrigin: relay.relayOrigin })).ok, true);
     await client.start();
     await until('desktop connected', () => client.status() === 'connected');
     return {
@@ -682,7 +681,7 @@ test('relay Web Push flow: encrypted subscription exchange, fixed PWA origin, st
 
   const client = createRelayClient({ store, sessions, pingIntervalMs: 0, now: () => nowMs, log: () => {} });
   t.after(() => client.stop('quit'));
-  const reg = await client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN });
+  const reg = await client.register({ relayOrigin: relay.relayOrigin });
   assert.equal(reg.ok, true);
   await client.start();
   await until('desktop connected to relay', () => client.status() === 'connected');

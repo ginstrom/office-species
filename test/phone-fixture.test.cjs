@@ -13,9 +13,10 @@ const { spawn } = require('node:child_process');
 const { setTimeout: wait } = require('node:timers/promises');
 const { WebSocket } = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { scan } = require('./phone-pairing.cjs');
 const { createPushService } = require('../tools/phone-fixture/push.cjs');
 
-const { PhoneConnection, captureAndStripInvitation } = loadTs('src/shared/phoneClient/connection.ts');
+const { PhoneConnection } = loadTs('src/shared/phoneClient/connection.ts');
 const { redactSecrets } = loadTs('src/shared/redactSecrets.ts');
 
 const SERVE = path.resolve(__dirname, '..', 'tools/phone-fixture/serve.cjs');
@@ -143,7 +144,7 @@ function newPhone(t, f, storage = memoryStorage()) {
     },
     fetch: (url, init = {}) => fetch(url, { ...init, headers: { ...init.headers, Origin: origin } }),
     clock: { now: Date.now, setTimeout, clearTimeout },
-    storage, origin, relayOrigin: f.ready.relayOrigin, kind: 'ios', defaultLang: 'en', allowInsecureLocalhost: true
+    storage, relayOrigin: f.ready.relayOrigin, kind: 'ios', defaultLang: 'en'
   });
   phone.connection.subscribe(() => {
     const { link } = phone.view;
@@ -171,8 +172,7 @@ async function connected(phone) {
 
 async function pair(t, f, { pairingUrl = f.ready.pairingUrl, confirm = true } = {}) {
   const phone = newPhone(t, f);
-  const { invitation, error } = captureAndStripInvitation(pairingUrl, () => {}, { allowInsecureLocalhost: true });
-  assert.equal(error, null);
+  const invitation = scan(pairingUrl);
   await phone.connection.start({ invitation });
   phone.connection.confirmConnect();
   if (confirm) {
@@ -238,7 +238,7 @@ test('one line says where it is, and it serves the app or says it is not built',
   assert.deepEqual(Object.keys(f.ready).sort(), ['appOrigin', 'control', 'pairingUrl', 'relayOrigin', 'stop', 'until']);
   for (const origin of [f.ready.appOrigin, f.ready.relayOrigin]) assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
   assert.match(f.ready.control, /^http:\/\/127\.0\.0\.1:\d+\/$/);
-  assert.ok(f.ready.pairingUrl.startsWith(`${f.ready.appOrigin}/#`));
+  assert.ok(scan(f.ready.pairingUrl));
   assert.ok(f.ready.until > Date.now());
   assert.deepEqual(f.ready.stop, { pid: f.child.pid, signal: 'SIGTERM' });
   const page = await get(`${f.ready.appOrigin}/`);

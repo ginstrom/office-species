@@ -44,7 +44,7 @@ const pairDirect = (store, phone) => {
 const authFor = (who, { hello, handshakeHash }, over = {}) => ({
   t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: who.id,
   sig: Buffer.from(computeHandshakeProof(handshakeHash, signedText({
-    office: hello.office, run: hello.run, nonce: hello.nonce, device: who.id, origin: ORIGIN, ...over
+    office: hello.office, run: hello.run, nonce: hello.nonce, device: who.id, ...over
   }))).toString('base64url')
 });
 
@@ -55,7 +55,7 @@ function room(t) {
   env.store = makeStore(t, env);
   let n = 0;
   env.sessions = createSessions({
-    store: env.store, office: () => 'office-1', run: 'run-1', origin: () => ORIGIN, lang: () => 'ja',
+    store: env.store, office: () => 'office-1', run: 'run-1', lang: () => 'ja',
     snapshotFor: () => ({ n: ++n, snapshot: snapshot() }), now: () => env.time, log: (line) => env.lines.push(line)
   });
   t.after(env.sessions.attach());
@@ -101,7 +101,7 @@ test('a paired phone that signs gets a welcome the phone can read', (t) => {
 });
 
 for (const [what, over] of [
-  ['another office', { office: 'office-2' }], ['another run', { run: 'run-2' }], ['another origin', { origin: 'https://other.example' }],
+  ['another office', { office: 'office-2' }], ['another run', { run: 'run-2' }],
   ['another nonce', { nonce: randomBytes(32).toString('base64url') }]
 ]) {
   test(`a signature for ${what} is refused`, (t) => {

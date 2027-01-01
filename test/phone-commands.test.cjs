@@ -11,7 +11,7 @@ const { EventEmitter } = require('node:events');
 const { setImmediate: settled } = require('node:timers/promises');
 const loadTs = require('./load-ts.cjs');
 const { opener, sealed, sessionHandshake } = require('./phone-parts.cjs');
-const { pairPhone } = require('./phone-pairing.cjs');
+const { pairPhone, scan } = require('./phone-pairing.cjs');
 const { removeHive } = require('./hive-cleanup.cjs');
 
 const { createCommandGate } = loadTs('src/main/phone/commands.ts');
@@ -1332,7 +1332,6 @@ async function app(t, can = ['command'], over = {}) {
     tellsAway: () => o.tells !== false,
     dir, lang: () => 'en', text: (k) => k, floor: false, remoteApprovals: true,
     relayOrigin: relay.relayOrigin,
-    pwaOrigin: PWA_ORIGIN,
     pingIntervalMs: 0,
     cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }),
     send: async () => {},
@@ -1446,7 +1445,7 @@ async function app(t, can = ['command'], over = {}) {
       for (const frame of sealed(session, obj)) socket.send(frame, { binary: true });
     };
     const hello = await until('hello', () => heard.find((m) => m.t === 'hello'));
-    const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: o.device, origin: PWA_ORIGIN });
+    const text = signedText({ office: hello.office, run: hello.run, nonce: hello.nonce, device: o.device });
     const sig = relayProto.encodeBase64Url(noise.computeHandshakeProof(session.handshakeHash, text));
     sendEncrypted({ t: 'auth', v: PHONE_PROTOCOL, minV: MIN_PHONE_PROTOCOL, device: o.device, sig });
     const welcome = await until('welcome', () => heard.find((m) => m.t === 'welcome'));
@@ -1783,7 +1782,7 @@ test('R8: grant downgrade immediately invalidates waiting instructions in app wi
 });
 
 test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero duplicate jobs, and desktop restart transitions acknowledged to unknown', async (t) => {
-  const { PhoneConnection, captureAndStripInvitation } = loadTs('src/shared/phoneClient/connection.ts');
+  const { PhoneConnection } = loadTs('src/shared/phoneClient/connection.ts');
   const { PhoneCommands } = loadTs('src/shared/phoneClient/commands.ts');
 
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-stage4-'));
@@ -1813,7 +1812,7 @@ test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero dupli
     handlers.clear();
     phoneInstance = createPhone({
       dir, lang: () => 'en', text: (k) => k, floor: false, remoteApprovals: true,
-      relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN, pingIntervalMs: 0,
+      relayOrigin: relay.relayOrigin, pingIntervalMs: 0,
       cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }),
       send: async () => {}, log: () => {},
       ipc: { handle: (ch, cb) => handlers.set(ch, cb) },
@@ -1904,7 +1903,7 @@ test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero dupli
       return fetch(url, { ...init, headers });
     },
     clock: { now: Date.now, setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; }, clearTimeout },
-    storage, origin: PWA_ORIGIN, relayOrigin: relay.relayOrigin, kind: 'ios', allowInsecureLocalhost: true, isOnline: () => true
+    storage, relayOrigin: relay.relayOrigin, kind: 'ios', isOnline: () => true
   });
   t.after(() => { conn.stop(); for (const ws of sockets) ws.terminate(); });
 
@@ -1914,8 +1913,8 @@ test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero dupli
   });
 
   const qr = await desktop.call('phone:newCode');
-  const cap = captureAndStripInvitation(qr.state.pairing.url, () => {}, { allowInsecureLocalhost: true });
-  await conn.start({ invitation: cap.invitation });
+  const invitation = scan(qr.state.pairing.url);
+  await conn.start({ invitation });
   conn.confirmConnect();
   const waiting = await untilAsync('waiting candidate', async () => (await desktop.call('phone:state')).waiting);
   await desktop.call('phone:confirm', { request: waiting.request, name: 'Stage 4 Phone' });
@@ -1989,7 +1988,7 @@ test('relay-09 review: initial welcome snapshot includes approval.action when pe
   let readyDuringSnapshot = null;
   let canDuringSnapshot = null;
   const sessions = createSessions({
-    store, office: () => 'office-1', run: 'run-1', origin: () => 'https://phone.example', lang: () => 'en',
+    store, office: () => 'office-1', run: 'run-1', lang: () => 'en',
     snapshotFor: (sess, can) => {
       readyDuringSnapshot = sess.ready();
       canDuringSnapshot = can ?? sess.can();
@@ -2094,7 +2093,7 @@ test('relay-10: the app has no phone approvals by default: no grant, no switch, 
 });
 
 test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, changed digest, expiry, desktop race, revocation cascade, malicious relay, zero cached contents)', async (t) => {
-  const { PhoneConnection, captureAndStripInvitation } = loadTs('src/shared/phoneClient/connection.ts');
+  const { PhoneConnection } = loadTs('src/shared/phoneClient/connection.ts');
   const { PhoneCommands } = loadTs('src/shared/phoneClient/commands.ts');
   const { decide } = loadTs('src/shared/phoneClient/approval.ts');
   const { createStorage } = loadTs('src/phone/storage.ts');
@@ -2140,7 +2139,7 @@ test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, cha
 
   phoneInstance = createPhone({
     dir, lang: () => 'en', text: (k) => k, floor: false, remoteApprovals: true,
-    relayOrigin: relay.relayOrigin, pwaOrigin: PWA_ORIGIN, pingIntervalMs: 0,
+    relayOrigin: relay.relayOrigin, pingIntervalMs: 0,
     now: () => nowTime,
     cipher: () => ({ available: () => true, encrypt: (x) => key.encrypt(x), decrypt: (b) => key.decrypt(b) }),
     send: async () => {},
@@ -2219,7 +2218,7 @@ test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, cha
         return fetch(url, { ...init, headers });
       },
       clock: { now: () => nowTime, setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; }, clearTimeout },
-      storage, origin: PWA_ORIGIN, relayOrigin: relay.relayOrigin, kind: 'ios', allowInsecureLocalhost: true, isOnline: () => true
+      storage, relayOrigin: relay.relayOrigin, kind: 'ios', isOnline: () => true
     });
     t.after(() => { conn.stop(); for (const ws of sockets) ws.terminate(); });
     let seq = 0;
@@ -2230,7 +2229,7 @@ test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, cha
   // Pair Approver phone and Observer phone (read/command only)
   const approver = await makePhoneClient('approver');
   const qr1 = await call('phone:newCode');
-  await approver.conn.start({ invitation: captureAndStripInvitation(qr1.state.pairing.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  await approver.conn.start({ invitation: scan(qr1.state.pairing.url) });
   approver.conn.confirmConnect();
   const w1 = await untilAsync('waiting 1', async () => (await call('phone:state')).waiting);
   await call('phone:confirm', { request: w1.request, name: 'Approver Phone' });
@@ -2241,7 +2240,7 @@ test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, cha
 
   const observer = await makePhoneClient('observer');
   const qr2 = await call('phone:newCode');
-  await observer.conn.start({ invitation: captureAndStripInvitation(qr2.state.pairing.url, () => {}, { allowInsecureLocalhost: true }).invitation });
+  await observer.conn.start({ invitation: scan(qr2.state.pairing.url) });
   observer.conn.confirmConnect();
   const w2 = await untilAsync('waiting 2', async () => (await call('phone:state')).waiting);
   await call('phone:confirm', { request: w2.request, name: 'Observer Phone' });

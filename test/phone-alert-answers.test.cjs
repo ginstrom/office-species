@@ -51,9 +51,9 @@ async function bothEnds(t) {
     clock: d.clock,
     storage: memoryStorage({
       schemaVersion: 2, routeId, desktopPublicKey, deviceId: id, channelId, devicePublicKey: b64u(keys.publicKey),
-      deviceSecretKey: b64u(keys.secretKey), renewalToken: 'renewal_token_01', pairedAt: START, pwaOrigin: ORIGIN, relayOrigin: RELAY, name: 'Office'
+      deviceSecretKey: b64u(keys.secretKey), renewalToken: 'renewal_token_01', pairedAt: START, relayOrigin: RELAY, name: 'Office'
     }),
-    origin: ORIGIN, relayOrigin: RELAY, kind: 'android', defaultLang: 'en', random: () => 0.5, allowInsecureLocalhost: true, isOnline: () => true
+    relayOrigin: RELAY, kind: 'android', defaultLang: 'en', random: () => 0.5, isOnline: () => true
   });
   t.after(() => connection.stop());
   const alerts = new PhoneAlerts({

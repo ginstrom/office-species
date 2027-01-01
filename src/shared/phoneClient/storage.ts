@@ -15,7 +15,6 @@ export interface SavedPairing {
   channelTicket?: string;
   renewalToken?: string;
   pairedAt: number;
-  pwaOrigin: string;
   /** Non-secret display/routing metadata preserved alongside `X6`. */
   name?: string;
   relayOrigin?: string;

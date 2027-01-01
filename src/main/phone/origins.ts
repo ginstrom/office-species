@@ -1,19 +1,19 @@
 /**
- * WHICH RELAY AND PHONE APP THE DESKTOP USES. The pairing QR code opens the
- * phone app's origin with the pairing secret in it, and an agent on this
- * computer may be able to set the app's environment. So a packaged app has its
- * origins built in, and only a development run (the demos) takes others.
- * No electron import.
+ * WHICH RELAY THE DESKTOP USES. Whoever runs it can hold up or drop a phone's
+ * connection, and an agent on this computer may be able to set the app's
+ * environment. So a packaged app has its relay built in, and only a development
+ * run (the demos) takes another. No electron import.
  */
+import type { RelayTag } from '../../shared/phone/relayProtocol';
+
 export interface PhoneOrigins {
   relayOrigin: string;
-  pwaOrigin: string;
-  /** These are the only ones: a registration saved with others, by a development run, is dropped. */
+  /** This is the only one: a registration saved with another, by a development run, is dropped. */
   builtIn?: true;
 }
 
-const PRODUCTION: PhoneOrigins = { relayOrigin: 'https://relay.officespecies.com', pwaOrigin: 'https://phone.officespecies.com' };
-const STAGING: PhoneOrigins = { relayOrigin: 'https://relay-staging.officespecies.com', pwaOrigin: 'https://phone-staging.officespecies.com' };
+const PRODUCTION = 'https://relay.officespecies.com';
+const STAGING = 'https://relay-staging.officespecies.com';
 
 /** The origin of an https: address, or of an http: one on this computer. Null for anything else. */
 function allowed(address: string | undefined): string | null {
@@ -25,9 +25,10 @@ function allowed(address: string | undefined): string | null {
 
 /** An override that isn't allowed counts as none: staging is used. */
 export function phoneOrigins(packaged: boolean, env: Readonly<Record<string, string | undefined>>): PhoneOrigins {
-  if (packaged) return { ...PRODUCTION, builtIn: true };
-  return {
-    relayOrigin: allowed(env.OFFICE_SPECIES_RELAY_ORIGIN) ?? STAGING.relayOrigin,
-    pwaOrigin: allowed(env.OFFICE_SPECIES_PWA_ORIGIN) ?? STAGING.pwaOrigin
-  };
+  if (packaged) return { relayOrigin: PRODUCTION, builtIn: true };
+  return { relayOrigin: allowed(env.OFFICE_SPECIES_RELAY_ORIGIN) ?? STAGING };
 }
+
+/** What a QR code says of the relay that the desktop is registered with. */
+export const relayTag = (relayOrigin: string): RelayTag =>
+  (relayOrigin === PRODUCTION ? 'p' : relayOrigin === STAGING ? 's' : 'd');

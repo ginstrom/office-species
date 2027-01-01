@@ -13,13 +13,14 @@ const net = require('node:net');
 const { setTimeout: wait } = require('node:timers/promises');
 const { WebSocket } = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { scan } = require('./phone-pairing.cjs');
 const { pairPhone } = require('./phone-pairing.cjs');
 
 const { createPhone } = loadTs('src/main/phone/index.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
 const { createSealedStore } = loadTs('src/main/sealedStore.ts');
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
-const { PhoneConnection, captureAndStripInvitation } = loadTs('src/shared/phoneClient/connection.ts');
+const { PhoneConnection } = loadTs('src/shared/phoneClient/connection.ts');
 const { PHONE_LIMITS } = loadTs('src/shared/phone/limits.ts');
 
 const PWA_ORIGIN = 'https://phone-staging.officespecies.com';
@@ -153,7 +154,6 @@ function createPhoneHarness(t, relayOrigin, { origin = PWA_ORIGIN, defaultLang =
     kind: 'ios',
     defaultLang,
     random: () => 0.5,
-    allowInsecureLocalhost: origin.startsWith('http://'),
     isOnline: () => true
   });
   t.after(() => {
@@ -164,9 +164,8 @@ function createPhoneHarness(t, relayOrigin, { origin = PWA_ORIGIN, defaultLang =
     conn,
     view: () => conn.view(),
     async pairFromUrl(url) {
-      const cap = captureAndStripInvitation(url, () => {}, { allowInsecureLocalhost: true });
-      assert.equal(cap.error, null, `unexpected QR parse error: ${cap.error}`);
-      await conn.start({ invitation: cap.invitation, invitationError: null });
+      const invitation = scan(url);
+      await conn.start({ invitation });
       conn.confirmConnect();
       const checkView = await until('phone check code', () => {
         const v = conn.view();
@@ -193,7 +192,6 @@ function setup(t, over = {}) {
     lang: () => 'ja',
     text: (k) => k,
     relayOrigin: over.relayOrigin,
-    pwaOrigin: over.pwaOrigin ?? PWA_ORIGIN,
     view: {
       office: () => ({ name: 'Office', lang: 'ja' }),
       jobs: () => [], cards: () => [], registry: () => ({ agents: {}, godId: null }),
@@ -289,7 +287,6 @@ test('enable registers, persists sealed config and office.json, and connects out
   assert.equal(saved.on, true);
   assert.ok(saved.officeId);
   assert.equal(env.phone.store().keys().relay.relayOrigin, relay.relayOrigin);
-  assert.equal(env.phone.store().keys().relay.pwaOrigin, PWA_ORIGIN);
 });
 
 test('turning phone access on opens no port: not to connect, to pair or with a phone connected', async (t) => {
@@ -315,19 +312,14 @@ test('turning phone access on opens no port: not to connect, to pair or with a p
 test('the environment never says which relay or phone app is used: only the host does', async (t) => {
   const relay = await startRelay(t, { allowedPwaOrigin: 'http://127.0.0.1:8788' });
   const prevRelay = process.env.OFFICE_SPECIES_RELAY_ORIGIN;
-  const prevPwa = process.env.OFFICE_SPECIES_PWA_ORIGIN;
   process.env.OFFICE_SPECIES_RELAY_ORIGIN = relay.relayOrigin;
-  process.env.OFFICE_SPECIES_PWA_ORIGIN = 'http://127.0.0.1:8788';
   t.after(() => {
     if (prevRelay === undefined) delete process.env.OFFICE_SPECIES_RELAY_ORIGIN;
     else process.env.OFFICE_SPECIES_RELAY_ORIGIN = prevRelay;
-    if (prevPwa === undefined) delete process.env.OFFICE_SPECIES_PWA_ORIGIN;
-    else process.env.OFFICE_SPECIES_PWA_ORIGIN = prevPwa;
   });
 
   const without = setup(t);
   delete without.host.relayOrigin;
-  delete without.host.pwaOrigin;
   await without.make().start();
   assert.notEqual((await without.call('phone:enable')).error, undefined);
   assert.equal(without.phone.store().keys().relay, undefined);
@@ -337,7 +329,6 @@ test('the environment never says which relay or phone app is used: only the host
   await env.make().start();
   assert.equal((await env.call('phone:enable')).error, undefined);
   assert.equal(env.phone.store().keys().relay.relayOrigin, own.relayOrigin);
-  assert.equal(env.phone.store().keys().relay.pwaOrigin, PWA_ORIGIN);
 });
 
 test('a relay that limits new registrations leaves phone access off and writes nothing', async (t) => {
@@ -403,7 +394,7 @@ test('restart reconnects automatically, and unreachable relay leaves desktop sta
 
 /** Phone access on with a phone paired, as a development run leaves it, and then the packaged app on the same files:
  *  its relay is `relay`, and `net` has every address asked and every token sent since. */
-async function packagedAfter(t, { off = false, same = {}, owed = false } = {}) {
+async function packagedAfter(t, { off = false, owed = false } = {}) {
   const net = { asked: [], sockets: [], tokens: [], answer: null };
   const { env, relay: first } = await enabledEnv(t, {
     fetch: (url, init) => {
@@ -426,7 +417,7 @@ async function packagedAfter(t, { off = false, same = {}, owed = false } = {}) {
   const { routeId, desktopToken } = env.phone.store().keys().relay;
   await env.phone.stop('quit');
   const relay = await startRelay(t, { allowedPwaOrigin: BUILT_IN });
-  Object.assign(env.host, { builtIn: true, relayOrigin: relay.relayOrigin, pwaOrigin: BUILT_IN }, same.relay ? { relayOrigin: first.relayOrigin } : {}, same.pwa ? { pwaOrigin: PWA_ORIGIN } : {});
+  Object.assign(env.host, { builtIn: true, relayOrigin: relay.relayOrigin });
   net.on = true;
   return { env, net, first, relay, old: { routeId, desktopToken } };
 }
@@ -442,10 +433,10 @@ test('a packaged app that finds phone access on at other addresses drops that an
   assert.deepEqual([...new Set(net.sockets)], [new URL(relay.relayOrigin).host]);
   assert.ok(!net.tokens.some((token) => token?.includes(old.desktopToken)), 'the old token is sent nowhere');
   const { state } = await env.call('phone:newCode');
-  assert.equal(new URL(state.pairing.url).origin, BUILT_IN);
+  assert.equal(scan(state.pairing.url).routeId, env.store().keys().relay.routeId);
 
   const kept = env.store();
-  assert.deepEqual([kept.list(), kept.keys().relay.relayOrigin, kept.keys().relay.pwaOrigin], [[], relay.relayOrigin, BUILT_IN]);
+  assert.deepEqual([kept.list(), kept.keys().relay.relayOrigin], [[], relay.relayOrigin]);
   assert.notEqual(kept.keys().relay.routeId, old.routeId);
   // The next start keeps that registration.
   await env.phone.stop('quit');
@@ -454,15 +445,13 @@ test('a packaged app that finds phone access on at other addresses drops that an
   assert.equal(env.store().keys().relay.routeId, kept.keys().relay.routeId);
 });
 
-test('one other address is enough: the relay\'s or the phone app\'s', async (t) => {
-  for (const same of [{ relay: true }, { pwa: true }]) {
-    const { env, old } = await packagedAfter(t, { off: true, same });
-    await env.make().start();
-    const state = await env.state();
-    assert.deepEqual([state.registered, state.phones, state.error], [false, [], 'not-registered'], JSON.stringify(same));
-    await env.phone.stop('quit');
-    assert.notEqual(env.store().keys().relay?.routeId, old.routeId);
-  }
+test('a registration at another relay goes with its phones while phone access is off too', async (t) => {
+  const { env, old } = await packagedAfter(t, { off: true });
+  await env.make().start();
+  const state = await env.state();
+  assert.deepEqual([state.registered, state.phones, state.error], [false, [], 'not-registered']);
+  await env.phone.stop('quit');
+  assert.notEqual(env.store().keys().relay?.routeId, old.routeId);
 });
 
 test('a packaged app that finds phone access off at other addresses says that it is not set up, and registers when it is turned on', async (t) => {
@@ -658,7 +647,7 @@ test('2-minute QR pairing goes only to requesting window, never logs secrets, an
   const { state } = await env.call('phone:newCode');
   assert.ok(state.pairing);
   assert.match(state.pairing.qr, /^<svg/);
-  assert.ok(state.pairing.url.startsWith(`${PWA_ORIGIN}/#`));
+  const secret = Buffer.from(scan(state.pairing.url).pairingSecret).toString('base64url');
   assert.equal(state.pairing.until, env.time + PHONE_LIMITS.codeMs);
   assert.equal((await env.state(other)).pairing, null);
 
@@ -667,9 +656,8 @@ test('2-minute QR pairing goes only to requesting window, never logs secrets, an
   assert.ok((await env.state()).pairing);
 
   // C-LOGGING: no invitation URL or pairing secret in logs or other window
-  const secretFrag = new URL(state.pairing.url).hash;
-  assert.ok(!JSON.stringify(other.sent).includes(secretFrag));
-  assert.ok(!env.lines.join('\n').includes(secretFrag));
+  assert.ok(!JSON.stringify(other.sent).includes(secret));
+  assert.ok(!env.lines.join('\n').includes(secret));
 
   // Cancel explicitly
   const cancelled = await env.call('phone:cancelCode');

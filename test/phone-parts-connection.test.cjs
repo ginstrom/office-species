@@ -10,6 +10,7 @@ const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const WebSocket = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { scan } = require('./phone-pairing.cjs');
 const {
   ORIGIN, HELLO, PAIRED, answer, bytesOf, desktop, desktopEnd, fakeClock, large, memoryStorage, opened, padded, phone, renamed, sealed, sessionHandshake, settled, snapshot, until, welcome
 } = require('./phone-parts.cjs');
@@ -63,7 +64,7 @@ for (const [what, atLeast, atMost] of [
     const d = desktopEnd(t, {
       clock, fetch, snapshotFor: (s, can) => { shown = office.view.snapshotFor(s.device, can); return shown; }
     });
-    assert.ok((await d.client.register({ relayOrigin: relay.relayOrigin, pwaOrigin: ORIGIN })).ok);
+    assert.ok((await d.client.register({ relayOrigin: relay.relayOrigin })).ok);
     await d.client.start();
     await until('the desktop is connected', () => d.client.status() === 'connected');
 
@@ -81,11 +82,11 @@ for (const [what, atLeast, atMost] of [
         return link;
       },
       fetch: (url, init) => fetch(url, { ...init, headers: { ...init.headers, Origin: ORIGIN } }),
-      clock, storage: memoryStorage(), origin: ORIGIN, relayOrigin: relay.relayOrigin, kind: 'ios', defaultLang: 'en', random: () => 0.5, allowInsecureLocalhost: true, isOnline: () => true
+      clock, storage: memoryStorage(), relayOrigin: relay.relayOrigin, kind: 'ios', defaultLang: 'en', random: () => 0.5, isOnline: () => true
     });
     t.after(() => connection.stop());
     const { url } = await d.client.createInvitation('en');
-    await connection.start({ invitation: relayProto.readRelayInvitation(url, { allowInsecureLocalhost: true }) });
+    await connection.start({ invitation: scan(url) });
     connection.confirmConnect();
     const { request } = await until('the phone asks', () => d.store.waiting());
     d.store.confirm(request, 'Phone');
