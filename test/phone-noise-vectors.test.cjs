@@ -96,3 +96,11 @@ for (const vector of vectors) {
     }
   });
 }
+
+// The phone and the desktop both sign and check with this one function, so only something else can tell that it changed.
+test('the auth proof is keyed BLAKE2b-512 of the text, as libsodium has it', () => {
+  const hash = new Uint8Array(64).map((_, i) => i);
+  for (const text of ['office-species', 'デスクの電話 é 🐻\n{"n":1}']) {
+    assert.equal(hex(noise.computeHandshakeProof(hash, text)), hex(sodium.crypto_generichash(64, Buffer.from(text, 'utf8'), hash)), text);
+  }
+});
