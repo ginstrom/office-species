@@ -148,6 +148,19 @@ test('dying in a save that nobody announced leaves nothing unlisted', async () =
   });
 });
 
+test('a save whose last write is refused, and everything after it, does not take the old one from who reads it', async () => {
+  const s = createStorage();
+  await s.save(A);
+  let lists = 0;
+  phone.refuses = (what) => what === 'set os-pairings' && ++lists > 1;
+  await expect(s.save(B)).rejects.toThrow('refused');
+  expect(await s.load()).toEqual({ pairing: A });
+  phone.refuses = null;
+  expect(await s.forget(B.pairingId)).toBe(false);
+  expect(await createStorage().load()).toEqual({ pairing: A });
+  expect(entry(B.pairingId)).toEqual([]);
+});
+
 test('dying while a view is saved leaves the old or the new one', async () => {
   const seen = new Set<number>();
   await dyingAnywhere(async () => {
