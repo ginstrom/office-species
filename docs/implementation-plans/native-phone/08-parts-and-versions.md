@@ -24,12 +24,15 @@ export function readOpening(bytes: Uint8Array): { versions: VersionStatement; ha
 export const PART_BYTES = 65_518;
 /** Each part is a marker byte (1: more follow, 0: the last) and up to PART_BYTES. */
 export function splitMessage(plaintext: Uint8Array): Uint8Array[];
-/** push returns the whole message after its last part, else null. It throws on a bad marker, an empty part that isn't the last, or more than maxBytes in all. */
+/** push returns the whole message after its last part, else null. It throws on a bad marker, a part before the last that isn't full, or more than maxBytes in all. */
 export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8Array | null };
 ```
 
 - Both handshake messages have an opening. Every later message, pairing's included, is split. Each part is encrypted on its own and is one relay frame. The parts of one message are never mixed with another's.
+- Full parts limit their number: 17 from the office and 2 from a phone. A message has to be whole within 30 seconds of its first part, or the connection ends. Each connection has its own joiner, so nothing is left over from the one before.
+- The desktop's message allowance (30 at once, then 2 a second) counts a whole message once. The relay counts every part as a frame.
 - `use` is the version in the Noise prologue. A phone takes it from the QR code, and later from its pairing record. Only an authenticated message may change the record.
+- The phone's whole opening is in the prologue, so a changed one makes the handshake fail. The desktop's opening comes too late for that: it repeats `min` and `max` in the encrypted payload of its handshake message. The phone compares them, ends the connection if they differ, and learns a newer version only from there.
 - A desktop that can't speak `use` answers with an opening alone and closes. Neither end does anything else on the strength of an opening: it only picks which "update" text is shown.
 - Versions from now on: `RELAY_PROTOCOL_VERSION` 2 (lowest 2), `PHONE_PROTOCOL` 6 (lowest 6).
 - Limits: `relayFrameBytes` 65,608, `officeMessageBytes` 1,048,576 (office to phone, whole), `fromPhoneBytes` 65,536 (phone to office, whole).
@@ -51,7 +54,7 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 
 ## Checks
 
-- `phone-channel`: sizes 0, 1, 65,518, 65,519, 1,048,576 and one more; a bad marker; an endless row of parts stops at the limit without storing more than it.
+- `phone-channel`: sizes 0, 1, 65,518, 65,519, 1,048,576 and one more; a bad marker; a short part before the last; an endless row of parts stops at the limit without storing more than it; an unfinished message ends the connection after 30 seconds, and its parts don't reach the next one.
 - A view of 700 KB from `tools/phone-fixture/office.cjs` arrives whole, with no `left`.
 - **Forged openings:** the relay states any versions, drops the opening or cuts it short. The pairing record is unchanged, nothing is deleted, and the next honest connection works.
 - **Forged parts:** repeated, missing, swapped or from the other channel. The session closes and nothing is delivered.
