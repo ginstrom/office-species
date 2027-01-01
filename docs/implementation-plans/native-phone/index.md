@@ -7,7 +7,7 @@
 | Phase | Status |
 |---|---|
 | 1. Feasibility | done, accepted on 1 January 2027: [results](phase-1.md) |
-| **2. Pairing and read-only view** | **agreed, planned below, not started** |
+| **2. Pairing and read-only view** | **in progress: read [handoff.md](handoff.md) first** |
 | 3 to 7 | planned one at a time, after the gate before them |
 
 ## Phase 2: pairing and the read-only view
@@ -22,12 +22,12 @@
 | [native-08](08-parts-and-versions.md) | Offices up to 1 MB arrive whole, and old versions say so | 07 | done |
 | [native-09](09-relay-for-native.md) | The relay accepts native apps | 08 | done |
 | [native-10](10-pairing-with-keys.md) | Hardware keys are pinned at pairing and checked on every connection | 08 | done |
-| [native-11](11-desktop-settings.md) | The desktop shows native phones and hides what isn't ready | 10 | planned |
+| [native-11](11-desktop-settings.md) | The desktop shows native phones and hides what isn't ready | 10 | in progress |
 | [native-12](12-app-foundation.md) | A real app with storage, keys, languages, tests and CI | 07 (item 4 needs 10) | done |
-| [native-13](13-pairing-screens.md) | Scan, compare digits, connected | 10, 12 | planned |
-| [native-14](14-office-screens.md) | The office on the phone, read-only | 12 | planned |
+| [native-13](13-pairing-screens.md) | Scan, compare digits, connected | 10, 12 | in progress |
+| [native-14](14-office-screens.md) | The office on the phone, read-only | 12 | in progress |
 | [native-15](15-demo-office.md) | A demo without a computer | 14 | planned |
-| [native-16](16-hostile-relay.md) | Attacks by the relay, as tests | 09, 10 | planned |
+| [native-16](16-hostile-relay.md) | Attacks by the relay, as tests | 09, 10 | in progress |
 | [native-17](17-real-phones.md) | Results from the iPhone and the Pixel | 09, 11, 13 to 16 | planned |
 | [native-18](18-remove-web-app.md) | The web app is gone | 17 | planned |
 | [native-19](19-gate.md) | Five new users and a decision | 17, 18 | planned |
