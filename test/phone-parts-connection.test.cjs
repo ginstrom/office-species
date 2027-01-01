@@ -385,3 +385,38 @@ for (const [what, atLeast, atMost] of [
     assert.deepEqual(sockets.map((s) => s.frames), [2, 2 + Math.ceil(size / PART_BYTES)], 'nothing but one welcome');
   });
 }
+
+// ── 2. Messages in parts, with the test as the other end ─────────────────────
+
+const ALERT = opened('alert-0001');
+
+test('the desktop hears a message in two parts, once and whole', async (t) => {
+  const d = await desktop(t);
+  const a = d.phone('Phone A');
+  const c = a.connect();
+  const parts = sealed(c.session, large(ALERT));
+  assert.equal(parts.length, 2);
+  c.data(parts[0]);
+  assert.deepEqual(d.heard, []);
+  c.data(parts[1]);
+  assert.deepEqual(d.heard, [[a.id, ALERT]]);
+  assert.equal(c.closed(), false);
+});
+
+test('the phone hears a message in three parts, in a session and after the pairing handshake', async (t) => {
+  const p = await phone(t);
+  const desk = await p.connected();
+  const parts = sealed(desk.session, padded(renamed(1, 'Renamed'), THREE_PARTS));
+  assert.equal(parts.length, 3);
+  await desk.arrives(parts[0]);
+  await desk.arrives(parts[1]);
+  assert.equal(p.view().snapshot.office.name, 'Office');
+  await desk.arrives(parts[2]);
+  assert.equal(p.view().snapshot.office.name, 'Renamed');
+  assert.equal(p.view().link, 'connected');
+
+  const fresh = await phone(t, { paired: false });
+  const pairing = await fresh.pair();
+  await pairing.say(padded(PAIRED, THREE_PARTS));
+  assert.equal(fresh.storage.pairing().deviceId, 'device-2');
+});
