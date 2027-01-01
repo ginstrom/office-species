@@ -800,6 +800,27 @@ test('a code that a phone used up without pairing goes off the screen, and the w
   assert.equal(again.state.pairingFailed, undefined);
 });
 
+/** A phone that takes the code and then never sends its keys. */
+function silentPhone(t, relayOrigin) {
+  const phone = { signing: false };
+  phone.harness = createPhoneHarness(t, relayOrigin, {
+    keys: { ...HARDWARE, signIdentity: () => { phone.signing = true; return new Promise(() => {}); } }
+  });
+  return phone;
+}
+
+test('a code used just before its time was up, and whose keys never came, is said to have been used', async (t) => {
+  const { env, relay } = await enabledEnv(t);
+  const { state } = await env.call('phone:newCode');
+  const phone = silentPhone(t, relay.relayOrigin);
+  await phone.harness.ask(state.pairing.url);
+  await until('the phone has the answer', () => phone.signing);
+  env.time += PHONE_LIMITS.codeMs + 1;
+  await env.phone.tick();
+  const after = await env.state();
+  assert.deepEqual([after.pairing, after.waiting, after.pairingFailed], [null, null, { replaced: [], codeUsed: true }]);
+});
+
 test('quitting while a phone is being let in leaves no phone behind that has no credentials', async (t) => {
   let asked = false;
   const { env, relay } = await enabledEnv(t, {

@@ -102,7 +102,8 @@ export interface RelayClient {
   tick(): void;
   reconnectNow(): void;
   createInvitation(lang: string): Promise<{ ok: true; url: string; until: number } | { ok: false; error: RelayClientError }>;
-  cancelInvitation(): void;
+  /** `asked`: false when its time is up, so that a code a phone had used is said to have been. */
+  cancelInvitation(asked?: boolean): void;
   revokeChannel(channelId: string): Promise<boolean>;
   status(): RelayStatus;
   /** A phone with an old version tried to connect since this client was made. Anyone with a ticket can make it so: only a text may depend on it. */
@@ -1560,10 +1561,10 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       return { ok: true, url: inv.url, until: inv.until };
     },
 
-    cancelInvitation() {
+    cancelInvitation(asked = true) {
       clearActiveInvitation();
       store.endCode();
-      closePairState(true, true);
+      closePairState(true, asked);
       emitPairing();
     },
 

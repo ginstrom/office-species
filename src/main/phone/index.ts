@@ -635,7 +635,7 @@ export function createPhone(host: PhoneHost): Phone {
       sessions?.tick();
       if (pairing && now() >= pairing.until) {
         pairing = null;
-        relay.cancelInvitation();
+        relay.cancelInvitation(false);
       }
       if (++ticks % REFRESH_TICKS === 0 && (sessions?.list().length ?? 0) > 0) view?.refresh();
       push();
