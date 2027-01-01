@@ -74,6 +74,11 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 | Related tests with `channel.ts`, the limits and the view (389) | 2957 | pass |
 | Types | 2958 | pass |
 | Mutations of `channel.ts` and of Noise's length checks (10) | 2956 | each one makes a test fail |
+| Related tests before the wiring (224), with Noise's refusal already in | 2962 | 1 failed; not looked into, taken to be the 64 KB + 1 test |
+| Wiring: related tests, `phone-view` included (272) | 2965 | pass |
+| Wiring: types | 2966 | pass |
+| Wiring: relay types and tests | 2967 | pass |
+| Wiring: all desktop tests (3,094) | 2968 | pass |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
@@ -81,7 +86,15 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 **Deviations and hand-off:**
 
 - **Done:** `channel.ts` with its tests, the X1 limits, `VIEW_BYTES`. `relayPendingBytes` is 2,097,152, moved forward from native-09. `PHONE_LIMITS.wholeMessageMs` (30,000) is new and isn't in X1's list.
-- **Not done:** neither end uses the parts yet. Until they do, a view over one frame doesn't arrive, so this commit must not be released on its own.
-- **Noise's length refusal waits for that wiring.** With it, the 64 KB + 1 test in `phone-relay-client` can't send its message in one piece, as it does now.
+- **Wired:** both ends split and join, for pairing and sessions, and Noise's length refusal is in. `joinParts` and `say` on the phone; `sendMessage`, `handlePhoneData` and `breakPhoneChannel` on the desktop. `test/phone-parts.cjs` does the same for tests that encrypt by hand.
+- **Wired but not tested yet, and no mutation was run:** the existing tests only cover short messages, and one of two parts that is refused. Still to write:
+  - A view of 700 KB from `office.cjs` with no `left`, and an office of about 1 MiB in one welcome. `office.jobs()` is the live array, so jobs can be added to it.
+  - Repeated, missing, swapped and other-channel parts, at both ends.
+  - 30 seconds at both ends with dribbled parts, in pairing too, and nothing left for the next connection.
+  - The allowance counts a whole message once. The stand-in relay lets a phone send 30 frames a second, so 30 messages in two parts need more than a second.
+  - Mutations: the 30-second limit at each end, the joiner of each connection at each end, the close after a failed part, the remaining-time rule.
+- The 64 KB + 1 test sends text that isn't JSON, so it would pass without the desktop's size limit. It needs valid JSON padded with spaces.
+- **Added to the phone:** a part that can't be sent ends the connection there too. Bytes that were still being read when their connection ended are ignored; before, they could cut off the next one. Neither has a test yet.
+- **Not done:** the openings, the versions, `update` and the ticket limit.
 - `readOpening` takes any versions from 1 to 255, `min` above `max` included, as X1 is written.
 - `phone-view` has larger offices, because more fits. The office keeps 100 finished jobs, and all of them now arrive.
