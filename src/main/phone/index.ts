@@ -1055,7 +1055,8 @@ export function createPhone(host: PhoneHost): Phone {
       return mapRelayError(res.error);
     }
     // The code before this one can have been lost while this one was asked for, which is no longer of interest.
-    if (pairingFailed?.codeUsed) pairingFailed = pairingFailed.replaced.length ? { replaced: pairingFailed.replaced } : undefined;
+    const failed = pairingFailed as PhoneState['pairingFailed'];
+    if (failed?.codeUsed) pairingFailed = failed.replaced.length ? { replaced: failed.replaced } : undefined;
     const lost = codesLost;
     const qr = await svg(res.url);
     if (owner?.id !== window.id || relay !== asked) {
