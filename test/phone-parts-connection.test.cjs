@@ -463,7 +463,7 @@ for (const { when, begin, again, message, up, unheard, heard } of PHONE_TIMES) {
     await desk.arrives(slow.data);
     // Quiet for too long, or the person cancels.
     if (when === 'in a session') {
-      await p.clock.advance(60_000);
+      await p.clock.advance(90_000);
       await p.clock.advance(10_000);
       assert.equal(p.view().link, 'desktop-unavailable');
     } else {
@@ -529,20 +529,28 @@ test('after a message in parts the handshake has only the time it had left', asy
   assert.equal(desk.socket.closed, true);
 });
 
-test('a slow message that starts late in a quiet minute is heard to its end', async (t) => {
+test('a slow message that starts just before the phone asks is heard to its end, and so is the answer behind it', async (t) => {
   const p = await phone(t);
   const desk = await p.connected();
   const parts = sealed(desk.session, padded(renamed(1, 'After a slow message'), THREE_PARTS));
-  await p.clock.advance(60_000 - 1_000);
+  await p.clock.advance(90_000 - 1_000);
   await desk.arrives(parts[0]);
-  // In steps, so that a question to the desktop and the wait for its answer would both run out.
   await p.clock.advance(1_000);
-  assert.deepEqual(desk.messages(), [], 'the phone doesn\'t ask if the desktop is still there');
-  await p.clock.advance(WHOLE_MS - 1_001);
+  const [question, ...more] = desk.messages();
+  assert.deepEqual([question.t, more], ['opened', []]);
+  const askedAt = p.clock.now();
+  // In steps, so that the first wait for the answer runs out.
+  await p.clock.advance(10_000);
+  await p.clock.advance(WHOLE_MS - 11_001);
   assert.equal(p.view().link, 'connected');
   await desk.arrives(parts[1]);
   await desk.arrives(parts[2]);
   assert.equal(p.view().snapshot.office.name, 'After a slow message');
+  assert.notEqual(p.view().lastContact, askedAt, 'the message is no answer');
+  await p.clock.advance(5_000);
+  await desk.say({ t: 'open', alert: question.alert });
+  assert.equal(p.view().lastContact, askedAt);
+  assert.equal(p.view().link, 'connected');
   assert.equal(p.sockets.length, 1);
 });
 

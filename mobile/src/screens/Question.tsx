@@ -34,7 +34,7 @@ const Question = memo(function Question({ id }: { id: string }) {
     const agent = question && snapshot.agents.find((a) => a.id === question.agent);
     return question ? { question, agent: agent?.name, character: agent?.character } : null;
   });
-  if (!facts) return <Gone />;
+  if (!facts) return <Gone question />;
   const { question: { card, q, options, multi, recommended, earlier }, agent, character } = facts;
   return (
     <>

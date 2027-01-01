@@ -26,6 +26,10 @@
       "agent": "Agent",
       "said": "Written by an agent: {{text}}",
       "asked": "Asked at {{time}}",
+      "left": {
+        "questions": "More questions waiting that are not shown here: {{count}}. Read them on your computer.",
+        "question": "This question is not shown here because too many are waiting, or it was answered. Look on your computer."
+      },
       "cancel": "Cancel",
       "same": "Identical requests waiting: {{count}}",
       "oldApp": "Update this app",

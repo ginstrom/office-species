@@ -493,14 +493,14 @@ export function createCommandGate(deps: GateDeps): CommandGate {
     }
   }
 
-  /** What the record says it was about. Never any of its text. */
+  /** What the record says it was about. Never any of its text, nor an ID the office doesn't have: a phone could write anything there. */
   function on(command: Command): string | undefined {
     const agents = office.registry().agents;
     const named = (id: string | null | undefined): string | undefined => (id && agents[id] ? clean(agents[id].name) : undefined);
     switch (command.a) {
       case 'tell-bear': return named(office.registry().godId);
-      case 'answer': return clean(command.taskId);
-      case 'go-on': case 'reply': return clean(command.job);
+      case 'answer': return office.cards().some((c) => (c as { id?: unknown } | null)?.id === command.taskId) ? clean(command.taskId) : undefined;
+      case 'go-on': case 'reply': return office.jobs().some((j) => j.id === command.job) ? clean(command.job) : undefined;
       case 'approve': return named(heldAs(command)?.agent);
       default: return named(command.agent);
     }

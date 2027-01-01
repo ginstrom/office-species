@@ -108,14 +108,16 @@ test('a slow signature holds up nothing else, and still connects', async (t) => 
   const desk = await p.answer();
   await desk.say({ ...HELLO, lang: 'ja' });
   assert.deepEqual([asked.length, desk.messages()], [1, []]);
-  const heard = p.view().lastContact;
   await p.clock.advance(5_000);
-  await desk.say({ t: 'beat', time: p.clock.now() });
-  assert.ok(p.view().lastContact > heard, 'what the desktop says meanwhile is heard');
+  await desk.say({ t: 'alerts', alerts: { key: 'key-meanwhile', kinds: [], stopped: false, n: 0 } });
+  assert.equal(p.view().alerts?.key, 'key-meanwhile', 'what the desktop says meanwhile is heard');
   await asked[0].signs();
+  const signedInAt = p.clock.now();
+  await p.clock.advance(3_000);
   assert.deepEqual(desk.messages().map((m) => m.t), ['auth']);
   await desk.say(welcome());
   assert.equal(p.view().link, 'connected');
+  assert.equal(p.view().lastContact, signedInAt, 'the view is no older than that, and may not be newer');
 });
 
 for (const late of ['signs', 'refuses']) {

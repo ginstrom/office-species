@@ -84,3 +84,12 @@ test('the name of a forgotten office\'s bear is not said afterwards', async () =
 test('an unknown agent is never named after a part of JavaScript', () => {
   expect(nameOf([], 'constructor', job({ names: { pig: 'Pig' } }))).toBe('constructor');
 });
+
+test('questions the office had no room for are counted, and one of them isn\'t said to be over', async () => {
+  const office = madeUp();
+  office.office.leftQuestions = 12;
+  await open(office, undefined);
+  expect(screen.getByText(/^More questions waiting that are not shown here: 12/)).toBeOnTheScreen();
+  await act(async () => { go.navigate('Question', { id: 'not-sent' }); jest.advanceTimersByTime(100); });
+  expect(screen.getByText(phone.app.left.question)).toBeOnTheScreen();
+});

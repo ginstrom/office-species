@@ -515,9 +515,13 @@ export function createPhone(host: PhoneHost): Phone {
       if (devices().waiting()) pairing = null;
       push();
     });
-    madeRelay.onPairingFailed((replaced) => {
+    madeRelay.onPairingFailed((replaced, codeUsed) => {
+      if (codeUsed) pairing = null;
       // Two can fail at once, and each may have replaced a phone.
-      pairingFailed = { replaced: [...(pairingFailed?.replaced ?? []), ...replaced] };
+      pairingFailed = {
+        replaced: [...(pairingFailed?.replaced ?? []), ...replaced],
+        ...(codeUsed || pairingFailed?.codeUsed ? { codeUsed: true as const } : {})
+      };
       push();
     });
     sessions = madeSessions;
