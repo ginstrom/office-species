@@ -780,21 +780,23 @@ const approval = {
   id: 'approval-1', agent: 'bear', engine: 'claude', tool: 'Bash', at: 0, until: 9_999_999_999_999,
   action: { digest: 'DIGEST', cwd: '/work', input: { command: 'ls' } }
 };
+/** How long after one question the next is asked. */
+const ASK_MS = 90_000;
 const answered = (p) => until('the answer', () => p.view().lastContact === p.clock.now());
 
-test('a quiet connection is checked once a minute, and the answer changes nothing the person sees', async (t) => {
+test('the desktop is asked every 90 seconds whether it is there, and the answer changes nothing the person sees', async (t) => {
   const { p, sent } = await watching(t);
   const outcomes = [];
   p.connection.onOutcome((m) => outcomes.push(m));
   const { snapshot, can, opened } = p.view();
 
-  p.clock.advance(59_999);
+  p.clock.advance(ASK_MS - 1);
   await wait(50);
   assert.deepEqual(sent(), []);
-  for (let minute = 1; minute <= 3; minute++) {
-    p.clock.advance(minute === 1 ? 1 : 60_000);
+  for (let time = 1; time <= 3; time++) {
+    p.clock.advance(time === 1 ? 1 : ASK_MS);
     await answered(p);
-    assert.equal(sent().length, minute);
+    assert.equal(sent().length, time);
     p.clock.advance(0);
   }
   // Not `front` (the person's presence), nor `command` or `ask` (the command record).
@@ -805,12 +807,14 @@ test('a quiet connection is checked once a minute, and the answer changes nothin
   assert.equal(p.sockets.length, 2, 'pairing, and one connection');
 });
 
-test('anything the desktop sends starts the minute again', async (t) => {
+test('what the desktop sends by itself doesn\'t put the question off, and isn\'t contact', async (t) => {
   const { peer, p, channelId, sent } = await watching(t);
+  const from = p.view().lastContact;
   p.clock.advance(50_000);
   peer.sendInner(channelId, { t: 'update', n: ++peer.n, change: { needs: [], people: 3 } });
-  await answered(p);
-  p.clock.advance(59_999);
+  await until('the update', () => p.view().snapshot.people === 3);
+  assert.equal(p.view().lastContact, from);
+  p.clock.advance(ASK_MS - 50_001);
   await wait(50);
   assert.deepEqual(sent(), []);
   p.clock.advance(1);
@@ -818,16 +822,24 @@ test('anything the desktop sends starts the minute again', async (t) => {
   assert.equal(sent().length, 1);
 });
 
-test('any message during a check is answer enough', async (t) => {
+test('a message during a check gives the answer longer, and isn\'t the answer', async (t) => {
   const { peer, p, channelId } = await watching(t);
+  const from = p.view().lastContact;
   peer.vanished = true;
-  p.clock.advance(60_000);
+  p.clock.advance(ASK_MS);
   p.clock.advance(9_000);
-  peer.sendInner(channelId, { t: 'update', n: ++peer.n, change: { needs: [], people: 3 } });
-  await answered(p);
+  const update = (people) => peer.sendInner(channelId, { t: 'update', n: ++peer.n, change: { needs: [], people } });
+  update(3);
+  await until('the update', () => p.view().snapshot.people === 3);
   p.clock.advance(1_000);
-  await wait(50);
   assert.equal(p.view().link, 'connected');
+  p.clock.advance(29_999);
+  update(4);
+  await until('the next update', () => p.view().snapshot.people === 4);
+  assert.equal(p.view().link, 'connected');
+  p.clock.advance(1);
+  assert.equal(p.view().link, 'desktop-unavailable', 'however much arrives');
+  assert.equal(p.view().lastContact, from);
 });
 
 test('a desktop that vanished without closing is noticed: the saved view, no actions, then backoff', async (t) => {
@@ -841,7 +853,7 @@ test('a desktop that vanished without closing is noticed: the saved view, no act
   const heardAt = p.view().lastContact;
   peer.vanished = true;
 
-  p.clock.advance(60_000);
+  p.clock.advance(ASK_MS);
   p.clock.advance(9_999);
   await wait(50);
   assert.equal(p.view().link, 'connected');
@@ -881,7 +893,7 @@ test('a hidden phone sends no check, and looks at once when it is visible again'
 test('a check under way when the phone is hidden is dropped', async (t) => {
   const { peer, p } = await watching(t);
   peer.vanished = true;
-  p.clock.advance(60_000);
+  p.clock.advance(ASK_MS);
   p.connection.front(false);
   p.clock.advance(10_000);
   assert.equal(p.view().link, 'connected');
@@ -891,17 +903,17 @@ test('a check under way when the phone is hidden is dropped', async (t) => {
 test('a phone that froze after its check asks once more, and an answer to that keeps the connection', async (t) => {
   const { peer, p, sent } = await watching(t);
   peer.unheard = true;
-  p.clock.advance(60_000);
+  p.clock.advance(ASK_MS);
   await until('the check', () => sent().length === 1);
   peer.unheard = false;
   p.clock.advance(600_000);
   assert.equal(p.view().link, 'connected');
   await answered(p);
   assert.deepEqual(sent().map((m) => m.t), ['opened', 'opened']);
-  p.clock.advance(59_999);
+  p.clock.advance(ASK_MS - 1);
   await wait(50);
   assert.equal(p.view().link, 'connected');
-  assert.equal(sent().length, 2, 'then a quiet minute again');
+  assert.equal(sent().length, 2, 'then not before its time');
   assert.equal(p.sockets.length, 2, 'pairing, and one connection');
 });
 
@@ -909,7 +921,7 @@ test('a phone that froze after its check gives up at a second silence, however l
   for (const silence of [10_000, 600_000]) {
     const { peer, p } = await watching(t);
     peer.vanished = true;
-    p.clock.advance(60_000);
+    p.clock.advance(ASK_MS);
     p.clock.advance(15_001);
     assert.equal(p.view().link, 'connected');
     p.clock.advance(9_999);
@@ -922,7 +934,7 @@ test('a phone that froze after its check gives up at a second silence, however l
 test('a check timer that is only a little late is not a freeze', async (t) => {
   const { peer, p } = await watching(t);
   peer.vanished = true;
-  p.clock.advance(60_000);
+  p.clock.advance(ASK_MS);
   p.clock.advance(15_000);
   assert.equal(p.view().link, 'desktop-unavailable');
 });
@@ -965,7 +977,7 @@ async function stalled(t) {
 
 test('a stalled write holds nothing up: updates show in order, checks are answered, the latest view is written', async (t) => {
   const { p, storage, people, sent } = await stalled(t);
-  p.clock.advance(60_000);
+  p.clock.advance(ASK_MS);
   await answered(p);
   p.clock.advance(10_000);
   assert.equal(p.view().link, 'connected');

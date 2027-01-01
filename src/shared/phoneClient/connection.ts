@@ -67,17 +67,19 @@ const TICKET_TIMEOUT_MS = 15_000;
  * say when that is. So this is all the time it can have left, and a little more for its last answer to arrive.
  */
 const CONFIRM_TIMEOUT_MS = PHONE_LIMITS.codeMs + 5_000;
-/** Quiet for this long with the page visible: ask whether the desktop is still there. */
-const QUIET_MS = 60_000;
+/** With the page visible, the phone asks this often whether the desktop is still there, whatever it has heard. */
+const ASK_MS = 90_000;
 /** Nothing at all for this long after asking: it isn't. */
 const ANSWER_MS = 10_000;
-/** The wait for an answer really took longer than this: the phone was frozen, and its silence says nothing. */
-const FROZEN_MS = 15_000;
+/** The same once something arrived: the answer may be behind a large message. Nothing that arrives gives it longer. */
+const BUSY_ANSWER_MS = 40_000;
+/** The wait really took this much longer than it was meant to: the phone was frozen, and the silence says nothing. */
+const FROZEN_MS = 5_000;
 /**
- * The alert ID the question goes by. The desktop answers `opened` for any ID, and for one it never gave out
- * it only says it back: nothing is recorded, and it doesn't count as the person being there, as `front` does.
+ * The alert ID a question goes by, with a number that is new each time. The desktop answers `opened` for any ID, and for
+ * one it never gave out it only says it back: nothing is recorded, and it doesn't count as the person being there, as `front` does.
  */
-const STILL_THERE = 'still-there';
+const STILL_THERE = 'still-there-';
 /** How long until storage that couldn't be read is read again. */
 const READ_AGAIN_MS = 10_000;
 
@@ -276,8 +278,13 @@ export class PhoneConnection {
   private handshakeLimit: { until: number; over: () => void } | null = null;
   /** Runs out when a message in parts isn't whole in time. */
   private wholeTimer: unknown = null;
-  /** Runs out when the desktop has been quiet for too long, or hasn't answered. */
-  private quietTimer: unknown = null;
+  /** Runs out when it's time to ask whether the desktop is there, or when it hasn't answered. */
+  private askTimer: unknown = null;
+  /** The latest question, until it's answered. `heard`: something has arrived since. */
+  private question: { id: string; at: number; heard: boolean } | null = null;
+  private questions = 0;
+  /** When this connection signed in, until the `welcome` that answers it. */
+  private signedInAt: number | null = null;
   private attempts = 0;
   /** A connection cut off before its handshake was retried at once; not again until a `welcome`. */
   private retriedAtOnce = false;
@@ -501,7 +508,6 @@ export class PhoneConnection {
       const whole = joiner.push(part);
       if (!whole) {
         if (this.wholeTimer !== null) return null;
-        this.stopWatching();
         clock.clearTimeout(this.handshakeTimer);
         this.handshakeTimer = null;
         handshakeLeft = this.handshakeLimit ? this.handshakeLimit.until - clock.now() : 0;
@@ -730,6 +736,8 @@ export class PhoneConnection {
     }
     const old = this.stored;
     const replaced = this.saved !== null;
+    // Another computer's alert is nothing to this one.
+    this.tapped = null;
     this.stored = pairing.pairingId;
     this.saved = { pairing };
     if (old !== null && old !== pairing.pairingId) this.removeKeys(old);
@@ -981,7 +989,9 @@ export class PhoneConnection {
 
       let raw: unknown;
       try {
-        const pt = join(this.session.decrypt(bytes));
+        const part = this.session.decrypt(bytes);
+        if (this.question) this.question.heard = true;
+        const pt = join(part);
         if (!pt) return;
         raw = JSON.parse(textDecoder.decode(pt));
       } catch {
@@ -994,7 +1004,6 @@ export class PhoneConnection {
         this.lost('desktop-unavailable');
         return;
       }
-      this.heard();
       const gotWelcome = await this.receive(m);
       if (gotWelcome) welcomed = true;
     });
@@ -1033,36 +1042,46 @@ export class PhoneConnection {
     };
   }
 
-  private heard(): void {
-    if (!this.pairingActive) {
-      this.set({ lastContact: this.deps.clock.now() });
-    }
-    this.watch();
-  }
-
   private stopWatching(): void {
-    this.deps.clock.clearTimeout(this.quietTimer);
-    this.quietTimer = null;
+    this.deps.clock.clearTimeout(this.askTimer);
+    this.askTimer = null;
+    this.question = null;
   }
 
   /**
-   * A desktop that crashed or lost its network closes nothing, so a visible phone asks after a quiet minute.
-   * Each message heard starts the minute again, so this is one message a minute at most.
+   * A desktop that crashed or lost its network closes nothing, and a relay can hold back what it says. So a visible
+   * phone asks every 90 seconds, and only the answer to its latest question shows that the desktop is there and that
+   * everything said before has arrived: the encryption keeps the order. Other messages may be old, and change nothing here.
    */
-  private watch(): void {
+  private watch(from: number): void {
     this.stopWatching();
     if (!this.visible || this.state.link !== 'connected') return;
-    this.quietTimer = this.deps.clock.setTimeout(() => this.askStillThere(true), QUIET_MS);
+    this.askTimer = this.deps.clock.setTimeout(() => this.ask(true), Math.max(0, from + ASK_MS - this.deps.clock.now()));
   }
 
   /** `again`: a phone that was frozen while it waited may ask once more. */
-  private askStillThere(again: boolean): void {
-    const askedAt = this.deps.clock.now();
-    this.quietTimer = this.deps.clock.setTimeout(() => {
-      if (again && this.deps.clock.now() - askedAt > FROZEN_MS) this.askStillThere(false);
+  private ask(again: boolean): void {
+    this.question = { id: `${STILL_THERE}${++this.questions}`, at: this.deps.clock.now(), heard: false };
+    this.awaitAnswer(this.question, ANSWER_MS, again);
+    this.say({ t: 'opened', alert: this.question.id });
+  }
+
+  /** `limitMs` counts from the question. */
+  private awaitAnswer(question: NonNullable<PhoneConnection['question']>, limitMs: number, again: boolean): void {
+    const { clock } = this.deps;
+    this.askTimer = clock.setTimeout(() => {
+      if (again && clock.now() - question.at > limitMs + FROZEN_MS) this.ask(false);
+      else if (limitMs < BUSY_ANSWER_MS && (question.heard || this.wholeTimer !== null)) this.awaitAnswer(question, BUSY_ANSWER_MS, again);
       else this.lost(this.isOffline() ? 'offline' : 'desktop-unavailable');
-    }, ANSWER_MS);
-    this.say({ t: 'opened', alert: STILL_THERE });
+    }, Math.max(0, question.at + limitMs - clock.now()));
+  }
+
+  /** The desktop was there when it was asked. Nothing says it still is. */
+  private answered({ at }: NonNullable<PhoneConnection['question']>): void {
+    // Too late, though the timer hasn't run yet. It decides.
+    if (this.deps.clock.now() - at > BUSY_ANSWER_MS) return;
+    this.set({ lastContact: at });
+    this.watch(at);
   }
 
   private lost(reason: Exclude<Link, 'idle' | 'connecting' | 'connected' | 'refused' | 'replaced' | 'removed'>, waitMs?: number): void {
@@ -1158,6 +1177,7 @@ export class PhoneConnection {
       return;
     }
     if (mine !== this.generation) return;
+    this.signedInAt = this.deps.clock.now();
     this.say({ t: 'auth', v: version, minV: MIN_PHONE_PROTOCOL, device: deviceId, sig: encodeBase64Url(sig) });
   }
 
@@ -1187,6 +1207,9 @@ export class PhoneConnection {
         this.attempts = 0;
         this.retriedAtOnce = false;
         this.n = m.n;
+        // A later one, for changed permissions, answers nothing: it may be as old as any other message.
+        const signedInAt = this.signedInAt;
+        this.signedInAt = null;
         this.set({
           link: 'connected',
           update: null,
@@ -1196,9 +1219,9 @@ export class PhoneConnection {
           lang: m.snapshot.office.lang,
           offset: m.time - this.deps.clock.now(),
           alerts: m.alerts,
-          lastContact: this.deps.clock.now()
+          ...(signedInAt !== null ? { lastContact: signedInAt } : {})
         });
-        this.watch();
+        if (signedInAt !== null) this.watch(signedInAt);
         this.say({ t: 'front', visible: this.visible });
         if (this.tapped) this.say({ t: 'opened', alert: this.tapped });
         this.keep();
@@ -1247,6 +1270,10 @@ export class PhoneConnection {
         for (const one of m.outcomes) for (const cb of [...this.outcomes]) cb(one);
         return false;
       case 'open':
+        if (m.alert === this.question?.id) {
+          this.answered(this.question);
+          return false;
+        }
         if (m.alert !== this.tapped) return false;
         this.tapped = null;
         this.set({ opened: { alert: m.alert, ...(m.need ? { need: m.need } : {}), ...(m.job ? { job: m.job } : {}) } });

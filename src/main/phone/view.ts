@@ -153,12 +153,48 @@ function waitsFor({ needs }: PhoneSnapshot): (job: PhoneJob) => boolean {
     || job.pieces.some((p) => p.question || ((p.state === 'working' || p.state === 'blocked') && held(p.owner)))));
 }
 
+const askedBy = (q: PhoneQuestion): string => q.agent ?? q.taskId;
+/** A need names its question by the card and the ref. */
+const questionKey = ({ taskId, ref }: Pick<PhoneQuestion, 'taskId' | 'ref'>): string => JSON.stringify([taskId, ref.q, ref.askedAt, ref.nth]);
+
+/**
+ * Leaves out open questions, with their needs, until `over` bytes are gone: always the last one of whoever's take the
+ * most room. So an agent that asks without end loses its own, and not the others'.
+ */
+function fewerQuestions(questions: PhoneQuestion[], needs: Need[], over: number): { questions: PhoneQuestion[]; needs: Need[] } {
+  const bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v)) + 1;
+  const ofNeeds = new Map<string, number>();
+  for (const n of needs) if (n.question) ofNeeds.set(questionKey(n.question), (ofNeeds.get(questionKey(n.question)) ?? 0) + bytes(n));
+  const agents = new Map<string, { total: number; asked: { q: PhoneQuestion; size: number }[] }>();
+  for (const q of questions) {
+    const of = agents.get(askedBy(q)) ?? { total: 0, asked: [] };
+    const size = bytes(q) + (ofNeeds.get(questionKey(q)) ?? 0);
+    of.total += size;
+    of.asked.push({ q, size });
+    agents.set(askedBy(q), of);
+  }
+  const gone = new Set<PhoneQuestion>();
+  for (let left = over; left > 0 && gone.size < questions.length;) {
+    const most = [...agents.values()].reduce((a, b) => (b.total > a.total ? b : a));
+    const { q, size } = most.asked.pop()!;
+    most.total -= size;
+    left -= size;
+    gone.add(q);
+  }
+  const keys = new Set([...gone].map(questionKey));
+  return { questions: questions.filter((q) => !gone.has(q)), needs: needs.filter((n) => !n.question || !keys.has(questionKey(n.question))) };
+}
+
+/** In a view that's too large, how much the open questions and what needs the person may take. The jobs need room too. */
+const QUESTION_BYTES = VIEW_BYTES / 2;
+
 interface Shown { snapshot: PhoneSnapshot; next: Map<string, Change>; text: Map<string, string>; tooLarge: boolean }
 
 /**
  * The view as it's sent. One that's too large for a message loses, until it fits, the middle of its finished
  * jobs' histories, then its oldest finished jobs, then the middle of the open jobs' histories and last of those
- * that wait for the person, then the ends of long texts, then the oldest open jobs that nobody waits for. A job
+ * that wait for the person, then the ends of long texts, then the oldest open jobs that nobody waits for. Before all
+ * that, open questions that take more than half of it: `office.leftQuestions` counts them (`fewerQuestions`). A job
  * left out is only absent: the phone hears `dropJob`, never an ending, and `office.left` counts them. Each job is
  * written once, and once more if it's shortened.
  */
@@ -211,13 +247,27 @@ function toFit(whole: PhoneSnapshot): Shown {
     }
   };
 
+  let { questions, needs } = whole;
+  const tooMany = (): number => bytesOf('questions') + bytesOf('needs') - QUESTION_BYTES;
+  if (tooMany() > 0 && questions.some((q) => q.earlier.length)) {
+    questions = questions.map(cutEarlier);
+    replace('questions', { questions });
+  }
+  if (tooMany() > 0 && questions.length) {
+    const asked = questions.length;
+    ({ questions, needs } = fewerQuestions(questions, needs, tooMany()));
+    office = { ...office, leftQuestions: asked - questions.length };
+    replace('questions', { questions });
+    replace('needs', { needs, people: whole.people });
+    replace('office', { office });
+  }
+
   const finished = oldestFirst((j) => j.closedAt ?? j.openedAt, spare.filter((j) => j.state !== 'open'));
   const open = oldestFirst((j) => j.openedAt, spare.filter((j) => j.state === 'open'));
   shorten(finished);
   leaveOut(finished);
   shorten(open);
   shorten(oldestFirst((j) => j.openedAt, whole.jobs.filter(waits)));
-  let { questions } = whole;
   if (size > VIEW_BYTES && questions.some((q) => q.earlier.length)) {
     questions = questions.map(cutEarlier);
     replace('questions', { questions });
@@ -234,7 +284,7 @@ function toFit(whole: PhoneSnapshot): Shown {
   for (const key of unwritten.keys()) text.set(key, JSON.stringify(next.get(key)));
 
   const jobs = left();
-  return { snapshot: { ...whole, office, questions, jobs }, next, text, tooLarge: size > VIEW_BYTES };
+  return { snapshot: { ...whole, office, needs, questions, jobs }, next, text, tooLarge: size > VIEW_BYTES };
 }
 
 /** Whichever of these fields are there, the text ones without secrets. */

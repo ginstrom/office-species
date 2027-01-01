@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
-const { HELLO, PAIRED, RELAY, START, b64u, phone, settled } = require('./phone-parts.cjs');
+const { HELLO, PAIRED, RELAY, START, b64u, phone, settled, welcome } = require('./phone-parts.cjs');
 const { softwareKeys } = require('./phone-keys.cjs');
 const { badgeFor } = loadTs('src/shared/phoneClient/model.ts');
 
@@ -54,6 +54,19 @@ test('a computer that repeats the device ID gets nothing of the pairing it repla
   assert.equal(p.storage.view(), null);
   assert.equal(await p.storage.forget(old), false);
   assert.deepEqual(pairings(p), [made]);
+});
+
+test('an alert of the first computer that was tapped isn\'t named to the next one', async (t) => {
+  const p = await paired(t);
+  await p.connected();
+  p.connection.openAlert('alert-of-first');
+  p.connection.cancelPairing();
+  await settled();
+  await replace(p);
+  const desk = await p.answer();
+  await desk.say(HELLO);
+  await desk.say(welcome());
+  assert.deepEqual(desk.messages().map((m) => m.t), ['auth', 'front']);
 });
 
 test('another pairing found in storage under the same device ID shows nothing of the one before', async (t) => {

@@ -108,8 +108,8 @@ test('the relay opens 2,000 channels nobody has: an honest relay isn\'t flooded 
   for (let i = 0; i < 2_000; i++) w.relay.toDesktop({ channelId: `invented_${i}`, connection: 1_000 + i, kind: 'open' });
   await settled();
   honest = true;
-  // The call that hangs runs out after 15 seconds.
-  await w.clock.advance(15_000);
+  // The call that hangs runs out after 15 seconds, and the desktop sends what waits at its own pace.
+  for (let ms = 0; ms < 15_000; ms += 200) await w.clock.advance(200);
   for (let i = 0; i < 400; i++) await settled();
   assert.ok(asked <= 40, `${asked} calls`);
   await w.recovers(p);
@@ -142,6 +142,58 @@ for (const [what, attack] of falseRefusals) {
 
 /** How old the view can get while the phone still says "connected": it asks every 90 seconds, and waits 40 at most. */
 const OLDEST_MS = 130_000;
+
+test('the relay says again and again that somebody is on channels nobody has: it is told of 20 a minute at most', async (t) => {
+  const w = await world(t);
+  const p = await w.phone();
+  const told = [];
+  w.relay.http = (path, _body, good) => { if (path.includes('/revoke')) told.push(w.clock.now()); return good(); };
+  const from = w.clock.now();
+  for (let s = 0; s < 300; s++) {
+    for (let i = 0; i < 5; i++) w.relay.toDesktop({ channelId: `invented_${s}_${i}`, connection: 10_000 + s * 5 + i, kind: 'open' });
+    await w.clock.advance(1000);
+    w.client.tick();
+    await settled();
+  }
+  for (let m = 0; m < 5; m++) {
+    const n = told.filter((at) => at >= from + m * MINUTE && at < from + (m + 1) * MINUTE).length;
+    assert.ok(n > 0 && n <= 21, `${n} in minute ${m}`);
+  }
+  assert.ok(told.length <= 101, `${told.length} in all`);
+  await w.recovers(p);
+});
+
+test('a refusal that is real costs one request every 5 minutes, and nothing is given up for it', async (t) => {
+  const w = await world(t);
+  const p = await w.phone();
+  const before = w.store.keys().relay;
+  const statuses = [];
+  let asked = 0;
+  w.relay.http = (path, body, good) => {
+    if (path !== '/v1/tickets' || body.role !== 'desktop') return good();
+    asked++;
+    return answer({}, 404);
+  };
+  w.relay.desktop.terminate(4004);
+  await settled();
+  w.client.onStatus((s) => statuses.push(s));
+  for (let s = 0; s < 3600; s++) await w.clock.advance(1000);
+  assert.equal(asked, 12);
+  assert.deepEqual([w.client.status(), statuses], ['error', []], 'what it says doesn\'t come and go');
+  assert.deepEqual(w.store.list().map((d) => d.id), [p.id]);
+  assert.deepEqual(w.store.keys().relay, before);
+
+  // Off and on again doesn't wait.
+  w.relay.honest();
+  await w.client.stop();
+  await w.client.start();
+  await settled();
+  assert.equal(w.client.status(), 'connected');
+  const running = w.relay.desktop;
+  for (let s = 0; s < 301; s++) await w.clock.advance(1000);
+  assert.equal(w.relay.desktop, running, 'and the wait from before doesn\'t end the new connection');
+  await w.recovers(p);
+});
 
 for (const [what, fill] of [['the office is busy', 'x'], ['each update comes in parts', 'x'.repeat(70_000)]]) {
   test(`the relay keeps the updates and lets the oldest through every 50 seconds, and ${what}`, async (t) => {
@@ -196,7 +248,8 @@ test('a phone that stays open all day asks all day, and uses less than two third
   const line = w.relay.line(p);
   const before = w.relay.frames.length;
   for (let i = 1; i <= 200; i++) {
-    await w.clock.advance((24 * 60 * MINUTE) / 200);
+    // In steps, or the phone would ask only once in each.
+    for (let s = 0; s < 24 * 60 * 60 / 200; s += 24) await w.clock.advance(24_000);
     await w.update(`Office ${i}`);
   }
   const used = w.relay.frames.slice(before).filter((f) => isData(f) && f.channelId === line.channelId).length;
@@ -476,12 +529,9 @@ test('the relay ends the desktop\'s connection with every code: no phone is forg
     for (const line of w.relay.lines) w.relay.hangUp(line, 1006);
     await settled();
     assert.equal(p.view().link, 'desktop-unavailable');
-    // "Your installation was reset" stops the desktop until somebody asks it to connect again. Only service is lost.
-    if (code === 4004) {
-      assert.equal(w.client.status(), 'error');
-      w.client.reconnectNow();
-    }
-    for (let s = 0; s < 60 && w.client.status() !== 'connected'; s++) await w.clock.advance(1000);
+    // "Your installation was reset" may be a lie: the desktop says so, and tries again after 5 minutes. Only service is lost.
+    if (code === 4004) assert.equal(w.client.status(), 'error');
+    for (let s = 0; s < (code === 4004 ? 300 : 60) && w.client.status() !== 'connected'; s++) await w.clock.advance(1000);
     await w.recovers(p);
   }
 });
