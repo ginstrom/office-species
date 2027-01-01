@@ -19,7 +19,8 @@ class KeyLevelModule : Module() {
       val key = store.getKey(alias, null) as? PrivateKey ?: return@Function null
       val info = KeyFactory.getInstance(key.algorithm, "AndroidKeyStore").getKeySpec(key, KeyInfo::class.java)
       val level = when {
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> "unknown"
+        // Android 11 says only whether it is in secure hardware, not which: a StrongBox key is "tee" here too.
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> if (info.isInsideSecureHardware) "tee" else "software"
         info.securityLevel == KeyProperties.SECURITY_LEVEL_STRONGBOX -> "strongbox"
         info.securityLevel == KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT -> "tee"
         info.securityLevel == KeyProperties.SECURITY_LEVEL_SOFTWARE -> "software"
