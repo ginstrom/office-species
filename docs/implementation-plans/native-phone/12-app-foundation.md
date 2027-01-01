@@ -89,7 +89,7 @@ export interface ConnectionDeps {
 
 ## Execution record
 
-All seven items are built. The device runs and the release builds are left, so the step is `in progress`.
+All seven items are built, and the release builds and device runs are done. CI on Linux is left, so the step is `in progress`.
 
 | Check (head 9cf4502) | Run ID | Result |
 |---|---|---|
@@ -166,7 +166,33 @@ All seven items are built. The device runs and the release builds are left, so t
 | The new tests against a port that does nothing | #3351 | 43 of 45 fail |
 | 31 changes that remove or weaken a protection in `hardwareKeys.ts`, one at a time | #3354 | each fails a test |
 | `expo export` for both systems with the device screen as the app, in a scratch copy | exit 0, in the copy's own runlog (#3) | both bundle |
-| Simulator and emulator | none | open: steps below |
+| Simulator and emulator | see "Device runs and release builds" | pass |
+
+**Device runs and release builds** (head 1cb0524; the docs commit after it changes no code)
+
+iPhone 17 simulator, iOS 27.2. Android emulators: 15 (API 35) and 11 (API 30), plain AOSP images with root. All are deleted.
+
+| What | iOS | Android | Result |
+|---|---|---|---|
+| Release build, staging | #3406 | #3386 | pass, no Expo account |
+| Release build, production | #3452 | #3452 | pass |
+| Merged manifest: staging, production | | #3428, #3463 | pass: `allowBackup` false, no cleartext, no notification or blocked permission |
+| Make keys, save, close, open, sign, `verify.cjs`; delete the app, install again | #3440 | #3450, and #3495 on Android 11 | pass: `view-only`, every signature good, nothing left |
+| Remove twice, forget | #3442 | #3450, #3495 | pass |
+| Face or finger enrolled: authorization key, a prompt every time | #3442 | #3491 | pass. iOS: a wrong face signs nothing; Cancel wasn't pressed. Android: Cancel gives `USER_CANCELED`. #3490 is void: its counter was broken |
+| Full disk | | #3464 | pass: everything rejects, twice; the old pairing loads and signs after a restart. #3454 is void: a system dialog was in the way |
+| Space freed with the app open | | #3465 | pass: an unchanged commit does write what an earlier one couldn't |
+| `os-pairings` undecryptable; Keystore key deleted; logcat | | #3470 | pass, but see the log below |
+| Backup and device transfer with the local transport | | #3472 | pass: backup refused; the transfer has neither `SecureStore` nor `pairings` |
+| `mobile`: typecheck, `npm test`, `check:package`, `check:licenses` | | | pass (#3498, #3499, #3500, #3503), 301 tests |
+
+- The staging builds (#3406, #3386) and the builds with the device screen (#3431, #3430) were made from the code of a5ce0c4 and 1cb0524 before it was committed. Android was built for arm64 only, iOS for the arm64 simulator only.
+- On iOS the run also installs the app with the marker put there by hand: the old pairing and key are then found. So the simulator's Keychain does outlive the app, and the clearing is what removes them.
+- **Android 11**, decided: `isInsideSecureHardware` true gives `trusted-environment`, false `software`, never StrongBox. The emulator shows the false case only.
+- **Hermes:** neither system has `Intl.PluralRules`, so `intl-pluralrules` stays, and it works. `Intl.DateTimeFormat` has Japanese on both. With `dateStyle: 'full'` Android writes `1970/1/1木曜日` and iOS `1970年1月1日 木曜日`; named fields (`month: 'long'`, `day`, `weekday: 'short'`) give `1月1日(木)` on both.
+- **To decide: one log line has a pairing ID.** When the Keystore key is lost, `expo-secure-store` itself logs `Failed to decrypt the entry for os-pairing-<id>` to logcat, once, and deletes the entry. Its errors name the entry too, and `storage.ts` passes them on. The ID is random and that pairing is dead. Recommended: let `storage.ts` strip its errors as `hardwareKeys.ts` does, and accept the log line; the other way is entry names without the ID.
+- Found on the way: Expo's template sets `NSAllowsLocalNetworking` in the iOS `Info.plist`, so plain HTTP to local addresses is allowed there. The app makes no such connection.
+- **Only real phones can show (native-17):** keys in the Secure Enclave, the TEE or StrongBox, and so `limited` and `full`; the true case on Android 11; a phone with a passcode and real Face ID, with Cancel; a locked phone; a signed iPhone build; iCloud and Google backups and a move to a new phone.
 
 **Native code read** (new packages). "Searched" means for network, storage, Keychain, dynamic loading and device identifiers; it is not a reading of every line.
 
@@ -199,7 +225,7 @@ All seven items are built. The device runs and the release builds are left, so t
   - `deleteKeys` resolves when there is no key and looks again after deleting, on both.
   - iOS keeps a record of the enrolled biometrics for each authorization key, in `UserDefaults` and the Keychain (this device only, not a secret), under the key's name. `deleteKeys` removes it.
   - Error texts can name the key. Its JavaScript logger and its debug log are off unless turned on; we don't.
-- `mobile/modules/key-level`, all of it. iOS says `secure-enclave` or `software`. Android says `strongbox`, `tee`, `software` or `unknown`, and **always `unknown` below Android 12**, since `KeyInfo.securityLevel` is new there. Both give null for a key that isn't there; Android can throw.
+- `mobile/modules/key-level`, all of it. iOS says `secure-enclave` or `software`. Android says `strongbox`, `tee`, `software` or `unknown`; below Android 12, where `KeyInfo.securityLevel` doesn't exist, only `tee` or `software`. Both give null for a key that isn't there; Android can throw.
 
 **Deviations and hand-off:**
 
@@ -208,7 +234,7 @@ All seven items are built. The device runs and the release builds are left, so t
   - `create` makes all or nothing. If the authorization key fails, both go and `create` rejects, rather than pair a phone that can never approve. Try again with a new pairing ID. `KEY_ALREADY_EXISTS` for the identity key deletes nothing, since those keys are an earlier call's.
   - "Left out when nothing is enrolled" is: whenever strong biometrics can't be used now. That includes weak ones only, Face ID refused for the app, and a lockout after failed attempts. The phone is then `limited` until it is paired again.
   - Errors say `hardware keys: <code>` and have `code`; they never name the pairing.
-- **Android 11, to decide.** It is our oldest system, and every such phone is `view-only`, since its level is `unknown` and counts as software. To change that, use `info.isInsideSecureHardware` below `S` in `KeyLevelModule.kt`: `"tee"` if true, else `"software"`. It would call a StrongBox key `trusted-environment`, never the other way round. Not done: it can't be tried without a build and an Android 11 phone.
+- **Android 11:** see the device runs.
 
 - **Storage** (`mobile/src/storage.ts`, `createStorage()`). `os-pairings` lists the current pairing ID and every ID that may have something left; writing it is the commit. What a crash leaves is deleted at the next start. The X4 types are a copy in `mobile/src/contract.ts`, to delete when native-10 is in.
 - The last view is in the cache folder, since that is the only one iOS leaves out of backups that Expo offers. The system may empty it when space is short: the view is then gone until the next connection, and the pairing stays.
@@ -221,7 +247,7 @@ All seven items are built. The device runs and the release builds are left, so t
 - **Android, a lost list.** The IDs are also in `files/pairings` (only IDs; no file when there are none), written before `os-pairings` and read only when that is lost. At a start the two are made equal. With both lost, `load` gives null and nothing is deleted until `forget(id)` names it. iOS has no second place: its Keychain gives null only for what isn't there, its documents are in backups, and its cache can be emptied.
 - `package.json` has jest's `transformIgnorePatterns` from `jest-expo`, with `@noble` added: compare it when `jest-expo` changes.
 
-- **Hermes `Intl`.** `libhermesvm.so` of `hermes-android` 260318099.0.5 (React Native 0.88.2) has `DateTimeFormat` and no `PluralRules`, and Hermes's `IntlAPIs.md` doesn't list `PluralRules` for either system. So `intl-pluralrules` is in. Open for the simulator and emulator runs: that `PluralRules` and `DateTimeFormat` behave, iOS above all, where no binary was looked at.
+- **Hermes `Intl`.** `libhermesvm.so` of `hermes-android` 260318099.0.5 (React Native 0.88.2) has `DateTimeFormat` and no `PluralRules`, and Hermes's `IntlAPIs.md` doesn't list `PluralRules` for either system. So `intl-pluralrules` is in. The device runs confirm it on both.
 - `app.json` is replaced by `app.config.ts`. `APP_VARIANT=production` builds the real app; without it, staging. The two are listed in `mobile/variants.json`. The app reads its tag and relay with `appVariant()` (`mobile/src/variant.ts`), which takes the variant from the installed app ID (`expo-application`) and throws when the built-in configuration is another's or the ID is unknown. `index.ts` calls it before anything is mounted: keep connections and storage reads after it. A native build also stops in `app.config.ts` when the generated project has the other ID. A start that fails this way shows no text of ours: the app closes (a red screen in debug). iOS 16.4 is set with `ios.deploymentTarget`, since the `expo-build-properties` field is deprecated.
 - Texts: `tools/phone-texts.cjs` writes `mobile/src/locales/` (not in git) from Metro's config and before `typecheck` and `test`. Its selection is a copy of `vite.phone.config.ts`'s; `test/phone-texts.test.cjs` fails if they differ.
 - Language: the first of the phone's languages that is offered, by whole tag or language, else Japanese. The web app takes exact codes only. `speak(view.lang)` is for the office's language; nothing calls it yet. Right-to-left is not handled (Arabic is a draft).
@@ -232,7 +258,7 @@ All seven items are built. The device runs and the release builds are left, so t
 **Left to do**
 
 - Face ID's text, `faceIDPermission` in `app.config.ts`, is in English only.
-- **Hardware keys on the simulator and the emulator.** Not run. `mobile/test/device/DeviceCheck.tsx` is a screen of buttons over the real storage and keys; `verify.cjs` beside it checks the logged signatures. Each answer is on the screen and in the log as `N12 <button> <answer>`.
+- **To repeat the device runs** (done once, above). `mobile/test/device/DeviceCheck.tsx` is a screen of buttons over the real storage and keys; `verify.cjs` beside it checks the logged signatures. Each answer is on the screen and in the log as `N12 <button> <answer>`. Without a finger: write button names to `n12-do` in the app's cache folder and read `n12-log` there. A release build on iOS logs nothing to the console, so use that file for `verify.cjs`; `use:<id>` replaces the second build in step 8.
   1. In a scratch copy of the repository (`git archive HEAD`, root `node_modules` linked, `mobile/node_modules` copied), replace `mobile/App.tsx` with `export { default } from './test/device/DeviceCheck';`. Then `cd mobile && npm run typecheck && npm run prebuild`. Never commit that `App.tsx`.
   2. **Emulator:** with JDK 17, `cd android && ./gradlew :app:assembleRelease`, `adb logcat -c`, `adb install app/build/outputs/apk/release/app-release.apk`, and open "Office Species Test". For the log: `adb logcat -d -s ReactNativeJS | node ../test/device/verify.cjs`.
   3. **Simulator:** `cd ios && pod install`, then `xcodebuild -workspace *.xcworkspace -scheme <the app's> -configuration Release -sdk iphonesimulator -derivedDataPath build`, `xcrun simctl install booted <the .app>`, and `xcrun simctl launch --console booted com.officespecies.phone.test | tee run.log`. Check with `node ../test/device/verify.cjs < run.log`.
@@ -243,10 +269,4 @@ All seven items are built. The device runs and the release builds are left, so t
   8. Reinstall: `create`, `save`, write down the ID, delete the app, install it again. `load` gives `id: null`. Then, for the old keys: build again with `let id = '<the old ID>'` in the screen, install it over that one without deleting, and `load` has to give null for both keys. The simulator is the real test, since an iPhone's Keychain outlives the app.
 - The package check allows links and `file:` specs only for the names in its `LOCAL` list (`key-level`). A new module in `mobile/modules` goes there.
 - Both: `ConnectionDeps.tag` and `relayOrigin` come from `appVariant()`. Jest tests go in `mobile/test/`. If `src/shared` code imports a root package that the list in `metro.config.js` doesn't name, add it there and to `mobile/package.json`.
-- **Storage on the Android emulator** (with the same screen: `save`, `view`, `note`, `prefs`, `forget`, then `load` after a restart. Fill the disk with `adb shell fallocate -l <bytes> /data/local/tmp/fill`, and delete that file to free it. the Jest stand-in assumes these; `SharedPreferences` itself was not read, its behaviour is from memory):
-  - Fill the disk. `save`, `noteKeys`, `savePrefs` and `forget` reject, and again when repeated. After a restart the old pairing is whole.
-  - Free the space without closing the app. The next call resolves, and after `am force-stop` everything it said is there. This is the assumption that a commit which changes nothing writes what an earlier one couldn't.
-  - With room, deleting a name that isn't there resolves, also the first time in a new installation.
-  - Make `os-pairings` undecryptable (debug build: change its ciphertext in `shared_prefs/SecureStore.xml` with the app closed). The next start has the pairing and its view, and the entry is back. Do the same with the Keystore key deleted: `load` gives null, and the next pairing erases the old hardware keys.
-  - `files/pairings` has only IDs, and neither it nor its name is in `logcat`. A `bmgr` backup and a device transfer don't have it.
-- The simulator and emulator runs, release builds of both variants, the manifest `grep` on a built app, and CI on Linux.
+- CI on Linux, when the branch is pushed.
