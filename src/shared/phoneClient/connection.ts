@@ -1008,8 +1008,9 @@ export class PhoneConnection {
         return;
       }
       if (code === 4001) {
-        this.drop();
-        this.set({ link: 'replaced', can: [] });
+        // The relay's word alone. Once a minute, so that two apps with one pairing don't keep pushing each other off.
+        this.replaced();
+        this.retryLater(PHONE_LIMITS.relayBackoffMaxMs);
         return;
       }
       if (code === 1000 && wsOpened && !this.session) {
@@ -1080,6 +1081,12 @@ export class PhoneConnection {
     if (!this.saved) return;
     this.set({ link: 'refused', closed: null, can: [] });
     this.retryLater(PHONE_LIMITS.relayBackoffMaxMs);
+  }
+
+  /** Another connection has this one's place. On the desktop's word the phone waits for its person. */
+  private replaced(): void {
+    this.drop();
+    this.set({ link: 'replaced', can: [] });
   }
 
   /** Nothing is wrong but that nobody has unlocked the phone. Whoever does sees the app come to the front, and that connects at once. */
@@ -1227,8 +1234,7 @@ export class PhoneConnection {
           return false;
         }
         if (m.why === 'replaced') {
-          this.drop();
-          this.set({ link: 'replaced', can: [] });
+          this.replaced();
           return false;
         }
         this.set({ closed: { why: m.why, at: this.deps.clock.now() }, can: [] });
