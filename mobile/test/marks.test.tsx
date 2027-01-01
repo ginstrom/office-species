@@ -30,3 +30,18 @@ test('hidden characters between letters cost a limited number of elements, and e
   expect(said.match(/x/g)).toHaveLength(8000);
   expect(said).not.toContain('\u200B');
 });
+
+test('half a character and a pile of accents are marked, whatever they stand on', () => {
+  expect(plainly('a\uD83Db\uDE00')).toBe('aU+D83DbU+DE00');
+  expect(plainly(`e${'\u0301'.repeat(30)}!`)).toBe('e\u0301\u0301\u0301U+0301 ×27!');
+  // A selector that changes nothing can carry a message.
+  expect(plainly(`a${'\uFE01'.repeat(9)}`)).toBe('a\uFE01\uFE01\uFE01U+FE01 ×6');
+  // A hidden one among the first three is marked too.
+  expect(plainly('e\u0301\u034F\u0301')).toBe('e\u0301U+034F\u0301');
+  for (const plain of ['Tiếng Việt', 'e\u0302\u0301', 'か\u3099', 'שָּׁלוֹם', 'ก็ที่', '1️⃣']) expect(plainly(plain)).toBe(plain);
+});
+
+test('flags and families stay whole, and a flag that is none is marked', () => {
+  for (const plain of ['🏴󠁧󠁢󠁥󠁮󠁧󠁿', '🏴󠁧󠁢󠁳󠁣󠁴󠁿', '🏴󠁧󠁢󠁷󠁬󠁳󠁿', '🇯🇵', '🏴‍☠️', '👨‍👩‍👧‍👦', '👩🏽‍❤️‍💋‍👨🏻', '👁️‍🗨️']) expect(plainly(plain)).toBe(plain);
+  expect(plainly('🏴\u{E0068}\u{E0069}\u{E007F}')).toBe('🏴U+E0068 U+E0069 U+E007F');
+});
