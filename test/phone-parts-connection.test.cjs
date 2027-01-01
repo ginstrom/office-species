@@ -671,3 +671,55 @@ test('the desktop closes a phone that is let in and sends something that isn\'t 
   assert.equal(c.closed(), true);
   assert.deepEqual(d.heard, []);
 });
+
+// ── 6. Messages that can't be sent ───────────────────────────────────────────
+
+test('the desktop closes a phone when a part can\'t be sent, and sends none of the parts after it', async (t) => {
+  const d = await desktop(t);
+  const [a, b] = [d.phone('Phone A'), d.phone('Phone B')];
+  const other = b.connect();
+  d.snapshot = snapshot('x'.repeat(THREE_PARTS));
+  const c = a.connect({ signIn: false });
+  assert.deepEqual(c.kinds(), ['data', 'data'], 'the handshake and hello');
+  d.failAt = 2;
+  c.say(c.auth);
+  assert.deepEqual(c.kinds(), ['data', 'data', 'data', 'close'], 'the first part of the welcome, and no third');
+  assert.deepEqual(d.sessions.list().map((s) => s.device), [b.id]);
+  assert.equal(other.closed(), false);
+  assert.deepEqual(a.connect().messages(), [], 'it can connect again');
+});
+
+test('the desktop sends a message of 1 MB, and closes the phone at one byte more', async (t) => {
+  const d = await desktop(t);
+  const a = d.phone('Phone A');
+  const signedIn = () => { const c = a.connect({ signIn: false }); c.say(c.auth); return c; };
+  d.snapshot = snapshot('');
+  const [empty] = signedIn().messages();
+  const room = PHONE_LIMITS.officeMessageBytes - bytesOf(JSON.stringify(empty));
+
+  d.snapshot = snapshot('x'.repeat(room));
+  const full = signedIn();
+  assert.deepEqual(full.messages().map((m) => m.snapshot.office.name.length), [room]);
+  assert.equal(full.closed(), false);
+
+  d.snapshot = snapshot('x'.repeat(room + 1));
+  assert.deepEqual(signedIn().kinds(), ['data', 'data', 'close'], 'nothing of it is sent');
+});
+
+test('the phone gives up on the connection when a part can\'t be sent, and sends none of the parts after it', async (t) => {
+  const p = await phone(t);
+  const desk = await p.connected();
+  const sent = desk.socket.sent.length;
+  desk.socket.failAt = 2;
+  // No command is this long: it only has to take three parts.
+  assert.equal(p.connection.send({ t: 'ask', ids: ['x'.repeat(THREE_PARTS)] }), false);
+  assert.equal(desk.socket.sent.length, sent + 1, 'the first part, and no third');
+  assert.equal(p.view().link, 'desktop-unavailable');
+  assert.equal(desk.socket.closed, true);
+
+  await p.clock.advance(PHONE_LIMITS.relayFirstWaitMaxMs);
+  const next = await p.connected();
+  const ask = { t: 'ask', ids: ['question-1'] };
+  assert.equal(p.connection.send(ask), true);
+  assert.deepEqual(next.messages(), [ask]);
+});
