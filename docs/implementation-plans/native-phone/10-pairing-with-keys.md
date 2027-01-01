@@ -134,13 +134,19 @@ interface PhoneState { /* as now, and */ remoteInstructions?: true; oldApp?: tru
 | Part 4 (item 4), on 2d98118: the ten phone client test files | 3488 | 344 pass |
 | Types, text, web page build, phone app types | 3489, 3492, 3493, 3494 | pass |
 | Each protection of item 4 removed in turn (`test/phone-pairing-replace.test.cjs`) | 3474-3487 | a test fails each time |
+| Part 5 (item 5 and the demo phone), on 72d0924: build, web page build, the demo phone | 3550, 3560, 3561 | pass |
+| Types, text, licenses, phone app types, relay types and tests | 3551, 3553, 3554, 3555, 3558, 3559 | pass |
+| The demo phone with the stand-in for the keyring that Linux uses, on a Mac | 3534 | pass |
+| Each part of item 5 removed in turn (`phone-devices`, `phone-commands`, `phone-wiring`) | 3512-3514, 3516-3519, 3521 | a test fails each time |
+| `signedBy` always true, then always false, in the built app | 3537, 3544 | the demo phone fails each time |
+| All desktop tests, on 72d0924 | 3565 | 3384 pass, none fails, 7 skipped |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
 
 **Deviations and hand-off:**
 
-Part 1 is done: the QR code, the shared key code, the desktop's signature check (`signedBy` in `src/main/phone/signatures.ts`), the software `PhoneKeysPort`, and the web page that can't pair. Item 5 is open.
+Part 1 is done: the QR code, the shared key code, the desktop's signature check (`signedBy` in `src/main/phone/signatures.ts`), the software `PhoneKeysPort`, and the web page that can't pair. Item 5 is in part 5.
 
 - `signedText` has already lost `origin` and starts with `office-species-phone-2`, because the desktop no longer has an origin to sign.
 - `PhoneRelayConfig` and `SavedPairing` have no `pwaOrigin`, but are still version 2. An old file's extra field is ignored. Version 3 belongs with the device records' keys.
@@ -148,7 +154,7 @@ Part 1 is done: the QR code, the shared key code, the desktop's signature check 
 - `pairing.url` and `newInvitation().url` keep their name and hold the QR code's text.
 - Web Push opens the fixed address `https://phone.officespecies.com`, until phase 3 replaces the sending.
 - The feasibility page keeps its own link form in `relay/feasibility/invitation.ts`. native-18 deletes it.
-- `tools/demo-phone.cjs` pairs the web page, so it can't run, and `.github/workflows/ci.yml` still calls it. native-11 lists it as a check.
+- `tools/demo-phone.cjs` pairs the web page, so it couldn't run. Part 5 rewrote it.
 
 Part 2 is done: the desktop's store (version 3, pinned `keys`) and pairing with the keys.
 
@@ -169,6 +175,16 @@ Part 4 is done: the phone's record (X4, `schemaVersion: 3`), storage by `pairing
 - The old web page shows `phone.storageRefused` for `unreadable`. Its version 2 records are no longer read.
 - `ConnectionDeps` still has no `tag`.
 
-Left: item 5 (`permit` by mode, `REMOTE_INSTRUCTIONS`, `PhoneRow.mode`, `PhoneState.remoteInstructions` and `oldApp`), one run of all desktop tests after it, and `tools/demo-phone.cjs`.
+Part 5 is done: item 5, and a demo phone without the web page. Nothing of the step is left but its review.
+
+- `grantable(id)` in `devices.ts` is the most a phone can be given, by the build and by `modeOf` its pinned keys. `permit` and `phone:permit` refuse more than that (`failed`), and a grant on file beyond it isn't shown to anything that asks.
+- `REMOTE_INSTRUCTIONS` is `false`. Approving needs instructing, so with it off a phone has no permission at all, and the gate refuses every command. Tests and the fixture turn it on with `remoteInstructions: true`.
+- For native-11: `PhoneRow.mode`, `PhoneState.remoteInstructions` and `PhoneState.oldApp` are there. Until it hides the instructions switch, that switch is still shown and answers with `failed`. `oldApp` sends no new state by itself (`test/phone-openings.test.cjs` wants nothing else to come of such a phone), so Settings sees it with the next state. It is forgotten when the relay client is made again.
+- `tools/demo-phone.cjs` is now only the real app with the phone client in Node, in Japanese, in about 40 seconds. It doesn't need `build:phone`, which CI still runs for the fixture test. native-11 asks for English too, and pictures of its new screens: the script needs a language for that.
+- Before, CI's Linux had no keyring, so the real app was skipped there and the run passed. Now Linux uses a stand-in for `safeStorage`, and nothing is skipped. It hasn't run on Linux yet.
+- Gone from the demo, because it tested the web page: every page at three widths, two languages and twice the text size, the camera, alerts and opening from one, the approval page, and what the page said while the connection changed. native-12 and later need their own for the apps.
+- Gone because this build takes no instructions: each command from the phone, answering the bear's question, and "go on" after a crash. Phase 4 should bring them back here. The crash itself stays, and the phone connects again after it.
+- A phone whose signature is refused shows `desktop-unavailable`, the same as when the computer is away, and tries again.
+- The storages in `phone-wiring`, `phone-relay-client`, `phone-commands` and `phone-fixture` tests still went by the device ID, so 13 tests of the first two failed (3501; the two tried on 9c2d000 failed there as well). They go by `pairingId` now.
 
 Deviations: the store and pairing are one commit, because `beginCandidate` needs the keys. The phone shows the digits once its keys are signed and sent, since no message says that the desktop has checked them; the desktop shows them only after the check. A chip that can't make keys gives the failure `storage`, and one that won't sign gives `lost`: native-13 may want its own text. The desktop also refuses an authorization key that is no point on P-256. A phone on file without valid keys is dropped, and the relay is owed its channel.
