@@ -103,7 +103,7 @@ export interface RelayClient {
   cancelInvitation(): void;
   revokeChannel(channelId: string): Promise<boolean>;
   status(): RelayStatus;
-  /** A phone with an old version tried to connect since the app started. Anyone with a ticket can make it so: only a text may depend on it. */
+  /** A phone with an old version tried to connect since this client was made. Anyone with a ticket can make it so: only a text may depend on it. */
   oldPhoneTried(): boolean;
   onStatus(cb: (status: RelayStatus) => void): () => void;
   onPairing(cb: () => void): () => void;

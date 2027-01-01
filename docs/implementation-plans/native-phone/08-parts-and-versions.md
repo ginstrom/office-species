@@ -102,6 +102,19 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 | `update`: web app build, phone app types | 3051, 3052 | pass |
 | `update`: all desktop tests (3,217; 7 skipped) | 3053 | pass |
 | Mutations of `update` (3) | 3046 to 3048 | each one makes a test fail |
+| Ticket limit: its tests before the code | 3054 | 7 of 8 fail for the missing signal; the 8th isn't in the log, the file was stopped after 20 seconds |
+| Ticket limit: related tests (165); types | 3057; 3056 | pass. 3055 is the same tests, stopped by a limit of 20 seconds for a file |
+| Mutations of the ticket limit (2) | 3058, 3059 | each one makes a test fail |
+| Inner version and old phones: tests before the code | 3060 | 14 fail, as they should |
+| Inner version: related tests (199); types | 3061; 3062 | pass |
+| Old phones: related tests (229); types | 3064; 3065 | pass |
+| Mutations of the refusal in `sessions.ts` (2) | 3063, 3066 | each one makes a test fail |
+| Last code commit: touched tests (257) | 3067 | pass |
+| Last code commit: types, text, licenses | 3068, 3069, 3070 | pass |
+| Last code commit: phone app types | 3071 | pass |
+| Last code commit: relay types; relay tests (99) | 3072; 3073 | pass |
+| Last code commit: build; web app build | 3074; 3075 | pass |
+| Last code commit: all desktop tests, the Noise vectors included (3,232; 7 skipped) | 3076 | pass |
 
 | Round | Found | Fixed | Disputed |
 |---|---|---|---|
@@ -119,7 +132,7 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
 - **Tested, with no defect found:** the allowance counts a message in two parts once; 64 KB from a phone is heard and one byte more closes it; a part that can't be sent ends the connection at each end, and no later part goes out; 1 MB from the office is sent and one byte more closes the phone; after a message in parts the handshake has only the time it had left.
 - **Defect found and fixed on the phone:** while bytes of a connection that had ended were still being read, the next connection waited for them in the same inbox and couldn't begin its handshake. `read` now stops waiting when `drop` ends the connection. Only a socket that gives its bytes as a `Blob` could run into it.
 - The guard against stale bytes is still needed beside that: a pairing can be cancelled between the reading and the use of its answer. 3007 is the guard removed alone; 3008 is both removed.
-- **All tests for messages in parts are written.** What is left of this step is under "Not done".
+- **All tests for messages in parts are written.** Nothing of this step is left.
 - **Large offices are tested** in `test/phone-parts-connection.test.cjs`: 700 KB and just over 1,020,000 bytes, through the stand-in relay, with no `left` and in one welcome.
 - **For more tests**, that file has both ends without a relay:
   - `desktop(t)`: the real relay client and sessions. `d.phone(name).connect()` signs a phone in. `c.say` sends a message, `c.data` one frame, `d.heard` is what was delivered, as `[device, message]`. IDs in messages need 8 characters or more, or the desktop closes the connection. `c.closed()` tells if the desktop closed the connection, and `d.failAt = n` makes the nth send from now fail.
@@ -138,7 +151,7 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
   - The desktop's opening alone has its own highest version as `use`. The phone also ends the connection when the `use` of a whole answer isn't the one it asked for.
   - An opening alone: a session ends as `desktop-unavailable` and tries again after the usual wait, and a pairing fails with `code`, as with any bad answer. `readAnswer` in `connection.ts` returns false for it, which is where `update` goes.
   - A `use` the desktop can't speak doesn't use up the QR code: nothing was tried against its secret. A missing opening or a failed handshake does, as before.
-  - The old inner version check (`innerProtocol` in the session's first message) is still there and wasn't in the way. Its tests moved up by one version.
+  - The old inner version check (`innerProtocol` in the session's first message) is still read, but closes nothing any more: see the inner version below. Its tests moved up by one version.
 - **For whoever adds version 3:** the phone doesn't learn a newer version yet. It may take one only from the payload that `versionsRepeated` has checked, or a later encrypted message, never from the opening. Then it has to save `protocolVersion` in the pairing record: nothing but a pairing writes that now, and `PhoneStorage` has no call for it. A record without one stays version 2 (`UNSTATED_VERSION`), whatever the highest version is. Raising the lowest version needs an answer for records that are older than it: today the phone would state a `use` below its own `min`. The desktop speaks one format for every `use` it accepts.
 - **For tests:** `desktop` and `phone` are in `test/phone-parts.cjs` now, with `sessionHandshake` and `pairingHandshake`, which put the openings on. `forge` in `connect`, `d.pairs`, `p.answer` and `p.pair` changes a handshake message on its way.
 - The phase 1 stand-in (`mobile/App.tsx`, `mobile/phase1/desk.cjs`) has the opening in its prologue only, and sends none. Only its types were checked. Its timing encrypts 200,000 bytes at once (`BIG`), which Noise's length check should refuse since this step; not run.
@@ -150,10 +163,15 @@ export function createJoiner(maxBytes: number): { push(part: Uint8Array): Uint8A
   - An opening alone that makes no claim is retried after the usual wait, like any lost connection.
   - The web page says "This page is an old version. Close it and open it again." (`phone.link.oldPage`) for `app`, and the text it had (`phone.link.outdated`) for `computer`. A native app needs its own text for `app`.
   - 3046: `update` not cleared on connecting. 3047: the pairing deleted on a forged opening. 3048: the retries stopped on one.
-- **Not done:**
-  - **Item 6**, the memory of old phones, for native-11's `oldApp`. Planned: a boolean in `relayClient.ts` and a read method on `RelayClient`, set where `refuseVersion` is called (pairing and session) and at the inner check in `completePhoneHandshake`, only when `olderEnd` says `theirs`. Nothing else may come of it.
-  - **The inner check closes without a word.** When `innerProtocol` in the phone's first message doesn't fit, `completePhoneHandshake` closes the channel, so a phone with another `PHONE_PROTOCOL` but the same relay version never hears the `hello` that `update` comes from: it sees `desktop-unavailable`. Recommended: finish the handshake there and let `sessions.ts` say `hello`; it refuses a wrong version in `auth` itself, with `bye: version`. Needs a test with the real desktop.
-  - **Item 7**, the 15-second limit of the ticket request in `obtainPhoneTicket`, body included, cleared in `drop`. `withinDeadline` in `relayClient.ts` does the same on the desktop. Its mutation too.
-  - The checks that weren't run since: licenses, the build, and the relay's types and tests.
+- **The ticket limit is done** (item 7, `test/phone-ticket-limit.test.cjs`): `TICKET_TIMEOUT_MS` in `connection.ts`, to the end of the body. `drop` clears the timer and aborts the request. The limit holds too when `fetch` takes no notice of its signal. Then the phone shows `relay-unavailable`, or `offline`, and tries again after the usual wait.
+  - 3058: no limit; 5 tests fail. 3059: the limit ends with the headers; 3 fail, among them "headers, and a body that never ends: the request ends after 15 seconds, and the phone tries again".
+- **The inner version is done** (`phone-openings` part 5): with another `PHONE_PROTOCOL` the desktop finishes the handshake and says `hello`, which states its versions. Until the phone signs in it gets nothing else, and anything but `auth` closes the connection. `auth` with its version gets `bye: version`. Versions that make no sense (not whole numbers from 1, or the lowest above the highest) still close it in the handshake.
+  - `sessions.ts` judges only the versions in `auth`, not those in the first message. A phone that is let in and states a fitting version there is served as one.
+  - 3063: `auth` accepts any version; "newer phone: it hears the desktop's versions, and is refused when it signs in" fails. An older one is still stopped by the second check there, `hasIncompatibleAuthVersion`. 3066: both checks removed; the same test fails for the older and the newer phone.
+- **Old phones are done** (item 6, `phone-openings` part 6): `RelayClient.oldPhoneTried()`, a boolean in memory. Set by an opening, in pairing or a session, and by the inner version, only when `olderEnd` says the phone is the older one.
+- **For native-09:** the phone gives the relay 15 seconds for a ticket, body included. A phone with another `PHONE_PROTOCOL` now costs a whole handshake and a `hello` at each try, once a minute, where it was closed at once before. `relayPendingBytes` has its new size already.
+- **For native-10:** the first message with `innerProtocol` and `minInnerProtocol` decides nothing but `oldPhoneTried`; what has to be refused belongs in `auth`. `fetch` in `ConnectionDeps` is now called with a `signal`. The change of `PhoneRelayConfig` doesn't touch `oldPhoneTried`.
+- **For native-11:** `oldApp` is `oldPhoneTried()`. Nothing is announced when it changes, so read it whenever the state is made, or add a call to push it. It stays until the app is closed or phone access is turned off (`off` in `index.ts` drops the client), also after that phone was updated. Anyone with a ticket can cause it: show a text and nothing else. A phone from before openings states no version the desktop can read, so it doesn't set it.
+- **For native-12:** the phone needs `AbortController`, and `fetch` has to pass the `signal` on, or the request goes on unused after the limit. In tests, `p.fetch` of `phone` in `test/phone-parts.cjs` can be replaced, `fakeClock().running()` counts timers, and `connect({ first })` of a `desktop` phone sets its first message.
 - `readOpening` takes any versions from 1 to 255, `min` above `max` included, as X1 is written.
 - `phone-view` has larger offices, because more fits. The office keeps 100 finished jobs, and all of them now arrive.
