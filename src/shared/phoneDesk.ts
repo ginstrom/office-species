@@ -74,8 +74,11 @@ export interface PhoneState {
   oldApp?: true;
   phones: PhoneRow[];
   waiting: { request: string; check: string; kind: PhoneKind; suggestedName: string } | null;
-  /** The last phone that was let in never got its credentials, and is gone again. `replaced`: the phones that went for it. */
-  pairingFailed?: { replaced: string[] };
+  /**
+   * The last phone that was let in never got its credentials, and is gone again. `replaced`: the phones that went for it.
+   * `codeUsed`: the QR code was used up and no phone was shown for it, so somebody else may have used it. It's off the screen.
+   */
+  pairingFailed?: { replaced: string[]; codeUsed?: true };
   /** Only for the window that has pairing open: 2-minute QR invitation (`url` is its text, `qr` an SVG). */
   pairing: { url: string; qr: string; until: number } | null;
   /** The last test alert. `opened`: the phone says it was tapped. */

@@ -104,6 +104,89 @@ test('a new QR code ends a pairing that still waits for its keys', async (t) => 
   assert.equal(d.store.waiting(), null);
 });
 
+// ── A code that is used up, and nobody waits ─────────────────────────────────
+
+const PAIR = (connection, rest) => ({ channelId: 'pair', connection, ...rest });
+/** What Settings hears of it. */
+function losses(d) {
+  const heard = [];
+  d.client.onPairingFailed((replaced, codeUsed) => heard.push([replaced, codeUsed]));
+  return heard;
+}
+
+for (const [what, ends] of [
+  ['its keys are refused', async (d, pairing) => pairing.say({ t: 'front', visible: true })],
+  ['its keys don\'t come', (d) => d.clock.advance(WAIT_MS)],
+  ['its connection ends', async (d) => d.arrives(PAIR(1, { kind: 'close' }))],
+  ['another phone connects', async (d) => d.arrives(PAIR(2, { kind: 'open' }))],
+  ['the relay\'s connection ends', async (d) => d.ws.emit('close', 1006)]
+]) {
+  test(`a code is given up, and said to be used, when a phone has used it and ${what}`, async (t) => {
+    const d = await desktop(t);
+    const heard = losses(d);
+    let ended = 0;
+    const { endCode } = d.store;
+    d.store.endCode = () => { ended++; endCode(); };
+    const pairing = await d.pairs();
+    const message = await pairing.keys();
+    assert.deepEqual([heard, ended], [[], 0]);
+    await ends(d, pairing);
+    assert.deepEqual([heard, ended], [[[[], true]], 1]);
+    const late = { publicKey: 'A'.repeat(43), kind: 'ios', verificationCode: '123456', keys: keysOf(message) };
+    assert.equal(d.store.beginCandidate(late), null, 'the store has no code left');
+  });
+}
+
+test('a handshake that fails on a wrong secret uses the code up too, and that is said', async (t) => {
+  const d = await desktop(t);
+  const heard = losses(d);
+  await d.pairs({ forge: (bytes) => { const out = bytes.slice(); out[out.length - 1] ^= 1; return out; } });
+  assert.deepEqual(heard, [[[], true]]);
+});
+
+test('an answer that can\'t be sent uses the code up too, and that is said', async (t) => {
+  const d = await desktop(t);
+  const heard = losses(d);
+  const { url } = await d.client.createInvitation('en');
+  d.failAt = 1;
+  await d.pairs({ url });
+  assert.deepEqual(heard, [[[], true]]);
+});
+
+for (const [what, ends] of [
+  ['nothing comes', (d) => d.clock.advance(WAIT_MS)],
+  ['the connection ends', async (d) => d.arrives(PAIR(1_000, { kind: 'close' }))],
+  ['another phone connects', async (d) => d.arrives(PAIR(1_001, { kind: 'open' }))]
+]) {
+  test(`a phone that connects and doesn't use the code changes nothing when ${what}`, async (t) => {
+    const d = await desktop(t);
+    const heard = losses(d);
+    const { url } = await d.client.createInvitation('en');
+    d.arrives(PAIR(1_000, { kind: 'open' }));
+    await ends(d);
+    if (what === 'another phone connects') d.arrives(PAIR(1_001, { kind: 'close' }));
+    assert.deepEqual(heard, []);
+    const pairing = await d.pairs({ url });
+    pairing.say(await pairing.keys());
+    assert.ok(d.store.waiting(), 'the code still works');
+  });
+}
+
+for (const [what, ends] of [
+  ['asks for a new code', (d) => d.client.createInvitation('en')],
+  ['closes the code', async (d) => d.client.cancelInvitation()],
+  ['turns phone access off', (d) => d.client.stop('off')]
+]) {
+  test(`nothing is said to have failed when the person ${what} while a phone pairs`, async (t) => {
+    const d = await desktop(t);
+    const heard = losses(d);
+    const pairing = await d.pairs();
+    pairing.shake();
+    await ends(d);
+    assert.deepEqual(heard, []);
+  });
+}
+
 test('the phone sends its keys, signed, before it shows the digits, and keeps what they are good for', async (t) => {
   const p = await phone(t, { paired: false });
   const desk = await p.pair();

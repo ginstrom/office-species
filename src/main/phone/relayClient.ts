@@ -109,8 +109,11 @@ export interface RelayClient {
   oldPhoneTried(): boolean;
   onStatus(cb: (status: RelayStatus) => void): () => void;
   onPairing(cb: () => void): () => void;
-  /** A phone the person let in never got its credentials, and is gone again. `replaced`: the names of the phones that went for it. */
-  onPairingFailed(cb: (replaced: string[]) => void): () => void;
+  /**
+   * A phone the person let in never got its credentials, and is gone again. `replaced`: the names of the phones that went for it.
+   * With `codeUsed` nobody was let in: the code was used up, and its phone never got as far as being shown.
+   */
+  onPairingFailed(cb: (replaced: string[], codeUsed: boolean) => void): () => void;
 }
 
 const WS_OPEN = 1;
@@ -318,7 +321,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
   const statusListeners = new Set<(status: RelayStatus) => void>();
   const pairingListeners = new Set<() => void>();
-  const pairingFailedListeners = new Set<(replaced: string[]) => void>();
+  const pairingFailedListeners = new Set<(replaced: string[], codeUsed: boolean) => void>();
 
   function emitStatus(next: RelayStatus): void {
     if (currentStatus === next) return;
@@ -332,6 +335,19 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     for (const cb of [...pairingListeners]) {
       try { cb(); } catch { log('[phone] relay pairing listener failed'); }
     }
+  }
+
+  function emitPairingFailed(replaced: string[], codeUsed: boolean): void {
+    for (const cb of [...pairingFailedListeners]) {
+      try { cb(replaced, codeUsed); } catch { log('[phone] relay pairing listener failed'); }
+    }
+  }
+
+  /** The code can't be used any more, and no phone is shown for it: it has to go off the screen. */
+  function loseCode(): void {
+    clearActiveInvitation();
+    store.endCode();
+    emitPairingFailed([], true);
   }
 
   function enqueueChannelOp(work: () => Promise<void>): Promise<void> {
@@ -524,7 +540,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     sendOuterFrame({ channelId, connection, kind: 'close' });
   }
 
-  function closePairState(sendCloseFrame: boolean): void {
+  /** `asked`: the person ended it, so nothing has failed. */
+  function closePairState(sendCloseFrame: boolean, asked = false): void {
     if (pairHsTimer !== null) {
       cancelTimer(pairHsTimer);
       pairHsTimer = null;
@@ -535,6 +552,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       keylessPair = null;
       if (!sendMessage(pairSession, PAIR_CHANNEL_ID, connection, JSON.stringify({ t: 'no', why: 'declined' }))) sendCloseFrame = true;
       pairSession.destroy();
+      if (!asked) loseCode();
     }
     if (pendingPair) {
       const told = sendMessage(pendingPair.pairSession, PAIR_CHANNEL_ID, pendingPair.connection, JSON.stringify({ t: 'no', why: 'declined' }));
@@ -582,7 +600,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   }
 
   function closeAllChannels(notifyClosed: boolean): void {
-    closePairState(false);
+    closePairState(false, !notifyClosed);
     pairConnection = null;
     for (const ch of [...channels.values()]) {
       closePhoneChannel(ch, false, notifyClosed);
@@ -741,7 +759,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
   function abortPairHandshake(hs: NoiseHandshake, connection: number): void {
     hs.destroy();
-    clearActiveInvitation();
+    loseCode();
     closeConnection(PAIR_CHANNEL_ID, connection);
   }
 
@@ -913,8 +931,11 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
     if (frame.kind === 'close' || frame.kind === 'error') {
       pairConnection = null;
-      keylessPair?.pairSession.destroy();
-      keylessPair = null;
+      if (keylessPair) {
+        keylessPair.pairSession.destroy();
+        keylessPair = null;
+        loseCode();
+      }
       if (pendingPair) {
         const req = pendingPair.request;
         pendingPair.pairSession.destroy();
@@ -956,7 +977,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     }
     const desktopKeys = readDesktopKeys(config);
     if (!opening || !desktopKeys) {
-      clearActiveInvitation();
+      loseCode();
       closePairState(true);
       return;
     }
@@ -1015,6 +1036,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
     if (!sendOuterFrame({ channelId: PAIR_CHANNEL_ID, connection, kind: 'data', payload: msg2 })) {
       pairSession.destroy();
+      loseCode();
       return;
     }
 
@@ -1384,9 +1406,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     pairing.pairSession.destroy();
     log('[phone] pairing failed');
     if (store.get(pairing.deviceId)) store.remove(pairing.deviceId);
-    for (const cb of [...pairingFailedListeners]) {
-      try { cb(pairing.replaced); } catch { log('[phone] relay pairing listener failed'); }
-    }
+    emitPairingFailed(pairing.replaced, false);
   }
 
   function ensureStoreAttached(): void {
@@ -1531,7 +1551,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       const minted = await mintTicket(config, 'pair');
       if (!minted.ok) return { ok: false, error: minted.error };
 
-      closePairState(true);
+      closePairState(true, true);
       clearActiveInvitation();
       const inv = store.newInvitation(minted.ticket, lang);
       activeInvitation = { secret: new Uint8Array(inv.secret), until: inv.until };
@@ -1543,7 +1563,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     cancelInvitation() {
       clearActiveInvitation();
       store.endCode();
-      closePairState(true);
+      closePairState(true, true);
       emitPairing();
     },
 
