@@ -2,7 +2,9 @@
 // The test is the phones and the relay, and the clock is its own.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { EventEmitter } = require('node:events');
+const { EventEmitter, once } = require('node:events');
+const http = require('node:http');
+const { WebSocket, WebSocketServer } = require('ws');
 const loadTs = require('./load-ts.cjs');
 const { desktop, renamed } = require('./phone-parts.cjs');
 
@@ -308,6 +310,73 @@ test('quitting during a full reset sends the goodbyes that still wait at once', 
   assert.equal(done.sent, d.sent.length);
   await drain(d);
   assert.deepEqual([r.over, r.done], [true, done]);
+});
+
+for (const [what, removes] of [
+  ['a full reset', (d) => { void d.client.stop('removed'); }],
+  ['the removal of one phone', (d, c) => { d.store.remove(c.id); }]
+]) {
+  for (const why of ['quit', 'sleep']) {
+    test(`${why} during ${what} lets the socket send the goodbyes that it still has, with nothing waiting here`, async (t) => {
+      const { d, all: [c] } = await signedIn(t, 1);
+      const ended = [];
+      d.ws.close = () => ended.push('close');
+      d.ws.terminate = () => ended.push('terminate');
+      d.ws.bufferedAmount = MB;
+      removes(d, c);
+      assert.deepEqual([c.messages().at(-1).why, c.kinds().at(-1)], ['removed', 'close']);
+      const sent = d.sent.length;
+      await d.client.stop(why);
+      assert.deepEqual([ended, d.sent.length], [['close'], sent]);
+      await drain(d);
+      assert.deepEqual(ended, ['close']);
+    });
+  }
+}
+
+test('quitting ends the socket at once when it has sent the goodbyes since', async (t) => {
+  const { d, all: [c] } = await signedIn(t, 1);
+  const ended = [];
+  d.ws.close = () => ended.push('close');
+  d.ws.terminate = () => ended.push('terminate');
+  d.ws.bufferedAmount = MB;
+  d.store.remove(c.id);
+  d.ws.bufferedAmount = 0;
+  await d.client.stop('quit');
+  assert.deepEqual(ended, ['terminate']);
+});
+
+test('a relay that takes nothing more neither holds up quitting nor keeps the socket for good', async (t) => {
+  const server = http.createServer();
+  const wss = new WebSocketServer({ noServer: true });
+  server.on('upgrade', (req, socket, head) => {
+    t.after(() => socket.destroy());
+    wss.handleUpgrade(req, socket, head, (ws) => ws.pause());
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const real = new WebSocket(`ws://127.0.0.1:${server.address().port}`);
+  t.after(() => real.terminate());
+  await once(real, 'open');
+
+  const { d } = await signedIn(t, 1);
+  Object.defineProperty(d.ws, 'bufferedAmount', { get: () => real.bufferedAmount });
+  for (const does of ['send', 'close']) d.ws[does] = (...args) => real[does](...args);
+  d.ws.terminate = () => assert.fail('what the socket still has would be lost');
+  // More than the system takes for a peer that doesn't read.
+  real.send(Buffer.alloc(12 * MB));
+  void d.client.stop('removed');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // Answered without any time passing.
+  await d.client.stop('quit');
+  assert.equal(real.readyState, WebSocket.CLOSING);
+  assert.ok(real.bufferedAmount > 0);
+  const closed = once(real, 'close');
+  // Its close is never answered. `ws` ends it by itself after 30 s.
+  t.mock.timers.tick(30_000);
+  await closed;
+  assert.equal(real.readyState, WebSocket.CLOSED);
 });
 
 test('turning on again during a full reset leaves the new connection alone', async (t) => {

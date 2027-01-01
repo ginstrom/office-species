@@ -453,7 +453,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
   /**
    * Sends all that waits at once, because the socket is about to be closed here: each phone's `bye` is in it. The
-   * phones with the least go first, so that theirs arrive even if the relay finds the rest too much. True: some waited.
+   * phones with the least go first, so that theirs arrive even if the relay finds the rest too much. True: some waited,
+   * or the socket still has some.
    */
   function sendAllWaiting(): boolean {
     const all = waiting;
@@ -462,7 +463,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     for (const { channelId } of all) counts.set(channelId, (counts.get(channelId) ?? 0) + 1);
     all.sort((a, b) => counts.get(a.channelId)! - counts.get(b.channelId)!);
     for (const frame of all) transmit(frame);
-    return all.length > 0;
+    trimHanded();
+    return all.length > 0 || handed.length > 0;
   }
 
   const bytesIn = (frames: OuterFrame[]): number => frames.reduce((sum, frame) => sum + frame.bytes.byteLength, 0);
@@ -597,7 +599,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     }, pingIntervalMs);
   }
 
-  /** `sendFirst`: what the socket was handed still goes out. */
+  /** `sendFirst`: what the socket was handed still goes out. If the relay never answers the close, `ws` ends the socket after 30 s. */
   function forceCloseSocket(sendFirst = false): void {
     const ws = socket;
     socket = null;
