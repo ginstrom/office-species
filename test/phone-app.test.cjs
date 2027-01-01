@@ -10,6 +10,9 @@ const { setTimeout: wait } = require('node:timers/promises');
 const WebSocket = require('ws');
 const QRCode = require('qrcode');
 const loadTs = require('./load-ts.cjs');
+const { softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const HARDWARE = softwareKeys();
 const { scan } = require('./phone-pairing.cjs');
 const { opener, pairingHandshake, sealed, sessionHandshake } = require('./phone-parts.cjs');
 
@@ -237,6 +240,8 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
       for (const payload of sealed(pairSession, msg)) peer.sendFrame({ channelId: relayProto.PAIR_CHANNEL_ID, kind: 'data', payload });
     },
     async confirmPending(deviceName = 'Test Phone') {
+      // The phone shows the digits as soon as it has sent its keys, which may still be on their way.
+      for (let i = 0; i < 200 && !peer.pendingConfirm; i++) await new Promise((resolve) => setTimeout(resolve, 5));
       assert.ok(peer.pendingConfirm, 'no pending pairing candidate');
       const { pairSession, phonePub } = peer.pendingConfirm;
       peer.pendingConfirm = null;
@@ -272,6 +277,8 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
       if (frame.channelId === relayProto.PAIR_CHANNEL_ID) {
         if (frame.kind === 'open') {
           peer.pairHs?.destroy();
+          peer.pendingConfirm = null;
+          peer.keysArrive = null;
           if (!peer.pairingSecret) return peer.sendFrame({ channelId: 'pair', kind: 'close' });
           peer.pairHs = pairingHandshake({
             role: 'desktop',
@@ -288,6 +295,11 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
         }
         if (frame.kind === 'data' && frame.payload) {
           const hs = peer.pairHs;
+          if (peer.keysArrive) {
+            peer.keysArrive(frame.payload);
+            peer.keysArrive = null;
+            return;
+          }
           if (!hs || !peer.pairingSecret) return peer.sendFrame({ channelId: 'pair', kind: 'close' });
           peer.pairHs = null;
           hs.readMessage(frame.payload);
@@ -302,6 +314,9 @@ async function startDesktopPeer(t, relay, { lang = 'en', name = 'Relay Office', 
             pairSession.destroy();
             return;
           }
+          // The phone's keys come first: what it's asked about is only known after them.
+          const message = await new Promise((resolve) => { peer.keysArrive = resolve; });
+          peer.pairKeys = JSON.parse(Buffer.from(pairSession.decrypt(message).subarray(1)).toString());
           peer.pendingConfirm = { pairSession, phonePub: pairSession.remoteStaticPublicKey };
           if (peer.declineNext) {
             peer.declineNext = false;
@@ -445,6 +460,7 @@ function createPhoneHarness(t, relay, { clock = fakeClock(), storage = memorySto
   };
 
   const connection = new PhoneConnection({
+    keys: HARDWARE,
     socket,
     fetch: trackedFetch,
     clock,
@@ -1092,6 +1108,7 @@ const relay = await startRelay(t, { allowedPwaOrigin: PWA_ORIGIN });
   const origFetch = globalThis.fetch;
   pErr.connection.stop();
   const pMock = new PhoneConnection({
+    keys: HARDWARE,
     socket: () => { throw new Error('should not open WS when /v1/tickets fails'); },
     fetch: async () => new Response(JSON.stringify({ error: 'busy' }), { status: mockStatus }),
     clock: fakeClock(),
@@ -1223,6 +1240,7 @@ test('the admission ticket from pairing is used once, across restarts and when s
   const open = (storage) => {
     const tickets = [];
     const connection = new PhoneConnection({
+      keys: HARDWARE,
       socket: (_url, protocols) => {
         tickets.push(protocols[1]);
         return { send() {}, close() {}, onopen: null, onmessage: null, onclose: null, onerror: null };

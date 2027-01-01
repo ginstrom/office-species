@@ -102,7 +102,7 @@ for (const [what, forge] of Object.entries(FORGED)) {
     assert.deepEqual(d.store.list(), []);
     // An opening alone proves nothing, so the QR code on the screen still works after one that was refused for its version.
     const next = await d.pairs(what in UNSUPPORTED ? { url: bad.url } : {});
-    next.hs.readMessage(next.frames()[0].payload);
+    next.say(await next.keys());
     assert.ok(d.store.waiting());
   });
 }

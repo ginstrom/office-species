@@ -24,6 +24,12 @@ const connection = new PhoneConnection({
   fetch: (input, init) => fetch(input, init),
   clock: { now: Date.now, setTimeout: (cb, ms) => window.setTimeout(cb, ms), clearTimeout: (id) => window.clearTimeout(id as number) },
   storage,
+  // A web page has no hardware keys, so it can't pair or connect.
+  keys: {
+    create: () => Promise.reject(new Error('no hardware keys')),
+    signIdentity: () => Promise.reject(new Error('no hardware keys')),
+    remove: () => Promise.resolve()
+  },
   relayOrigin: __RELAY_ORIGIN__ || 'https://relay.officespecies.com',
   kind: platform.kind,
   defaultLang: navigator.language,

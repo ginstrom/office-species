@@ -4,6 +4,7 @@
  * No React, no DOM: handed a WebSocket factory, fetch, clock, and versioned storage so
  * automated tests run in Node against the local stand-in relay.
  */
+import { randomBytes } from '@noble/hashes/utils.js';
 import {
   createJoiner, ownVersions, readOpening, splitMessage, versionsRepeated, writeOpening,
   type VersionStatement
@@ -48,6 +49,8 @@ import {
   type RelayInvitation
 } from '../phone/relayProtocol';
 import type { SentCommand } from './commands';
+import { keysText, modeOf, statement, type KeysMessage, type PhoneKeySet } from '../phone/phoneKeys';
+import type { PhoneKeysPort } from './keys';
 import { withoutActions, type PhoneStorage, type SavedPairing, type SavedPhone, type SavedView } from './storage';
 
 export type { PhonePrefs, PhoneStorage, SavedPairing, SavedPhone, SavedView } from './storage';
@@ -55,6 +58,8 @@ export type { PhonePrefs, PhoneStorage, SavedPairing, SavedPhone, SavedView } fr
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8', { fatal: true });
 const HANDSHAKE_TIMEOUT_MS = 15_000;
+/** How long the phone may take to make its keys. Some secure chips are slow. */
+const KEYS_TIMEOUT_MS = 30_000;
 /** How long the relay may take to give a ticket, to the end of its answer. */
 const TICKET_TIMEOUT_MS = 15_000;
 /**
@@ -176,6 +181,7 @@ export interface ConnectionDeps {
   fetch: typeof fetch;
   clock: Clock;
   storage: PhoneStorage;
+  keys: PhoneKeysPort;
   /** The relay origin (`https://relay.<domain>`). */
   relayOrigin: string;
   kind: PhoneKind;
@@ -270,6 +276,8 @@ export class PhoneConnection {
   private negotiatedVersion = PHONE_PROTOCOL;
   private visible = true;
   private tapped: string | null = null;
+  /** The pairing whose keys were made, or are being made, and that isn't done. They go when it fails. */
+  private unusedKeys: string | null = null;
   private inbox: Promise<unknown> = Promise.resolve();
   /** Ends the wait for bytes that are still being read. */
   private stopReading: (() => void) | null = null;
@@ -402,6 +410,8 @@ export class PhoneConnection {
 
   private drop(): void {
     this.generation++;
+    if (this.unusedKeys !== null) this.removeKeys(this.unusedKeys);
+    this.unusedKeys = null;
     this.stopReading?.();
     this.stopReading = null;
     this.deps.clock.clearTimeout(this.retryTimer);
@@ -437,6 +447,10 @@ export class PhoneConnection {
       this.stopReading = () => resolve(null);
       toUint8Array(data).then(resolve, reject);
     });
+  }
+
+  private removeKeys(pairingId: string): void {
+    this.deps.keys.remove(pairingId).catch(() => { /* Nothing uses them. */ });
   }
 
   private limitHandshake(ms: number, over: () => void): void {
@@ -496,7 +510,7 @@ export class PhoneConnection {
     let hs: NoiseHandshake | null = null;
     let pairSession: NoiseSession | null = null;
     let wsOpened = false;
-    let step: 'await-msg2' | 'await-paired' | 'done' = 'await-msg2';
+    let step: 'await-msg2' | 'sign' | 'await-paired' | 'done' = 'await-msg2';
 
     const fail = (why: PairingFailure): void => {
       if (mine !== this.generation || step === 'done') return;
@@ -513,6 +527,22 @@ export class PhoneConnection {
     try {
       await readyNoise();
       if (mine !== this.generation) return;
+
+      // Before the socket opens: the desktop doesn't wait long for them.
+      const pairingId = encodeBase64Url(randomBytes(16));
+      this.unusedKeys = pairingId;
+      this.limitHandshake(KEYS_TIMEOUT_MS, () => fail('lost'));
+      let keys: PhoneKeySet;
+      try {
+        keys = await this.deps.keys.create(pairingId);
+      } catch {
+        return fail('storage');
+      }
+      if (mine !== this.generation) {
+        // They weren't there yet when the attempt ended.
+        this.removeKeys(pairingId);
+        return;
+      }
 
       const deviceKeys: NoiseKeyPair = generateStaticKeyPair();
       const versions = ownVersions(invitation.version);
@@ -538,6 +568,21 @@ export class PhoneConnection {
         this.inbox = this.inbox
           .then(() => (mine === this.generation ? run() : undefined))
           .catch(() => fail('lost'));
+      };
+
+      /** Not in the queue: signing can take seconds, and the connection can end meanwhile. */
+      const sendKeys = async (session: NoiseSession): Promise<void> => {
+        try {
+          const sig = await this.deps.keys.signIdentity(pairingId, statement('pair', session.handshakeHash, keysText(keys)));
+          if (mine !== this.generation || step !== 'sign') return;
+          const message: KeysMessage = { t: 'keys', ...keys, sig: encodeBase64Url(sig) };
+          for (const part of splitMessage(textEncoder.encode(JSON.stringify(message)))) socket.send(session.encrypt(part));
+        } catch {
+          return fail('lost');
+        }
+        step = 'await-paired';
+        this.limitHandshake(CONFIRM_TIMEOUT_MS, () => fail('code'));
+        this.set({ pairing: { step: 'check', check: session.verificationCode() } });
       };
 
       socket.onopen = () => queue(() => {
@@ -569,17 +614,16 @@ export class PhoneConnection {
             }
             pairSession = hs!.split();
             hs = null;
-            const check = pairSession.verificationCode();
-            step = 'await-paired';
-            this.limitHandshake(CONFIRM_TIMEOUT_MS, () => fail('code'));
-            this.set({ pairing: { step: 'check', check } });
+            step = 'sign';
+            this.limitHandshake(HANDSHAKE_TIMEOUT_MS, () => fail('lost'));
+            void sendKeys(pairSession);
           } catch {
             fail('code');
           }
           return;
         }
 
-        if (step === 'await-paired' && pairSession) {
+        if (pairSession) {
           let msg: Record<string, unknown>;
           try {
             const pt = join(pairSession.decrypt(bytes));
@@ -598,6 +642,7 @@ export class PhoneConnection {
           }
 
           if (
+            step !== 'await-paired' ||
             msg.type !== 'paired' ||
             typeof msg.channelId !== 'string' ||
             typeof msg.phoneTicket !== 'string' ||
@@ -608,6 +653,7 @@ export class PhoneConnection {
           }
 
           step = 'done';
+          this.unusedKeys = null;
           this.pairingActive = false;
           this.endHandshakeLimit();
           pairSession.destroy();
@@ -618,6 +664,8 @@ export class PhoneConnection {
 
           const pairing: SavedPairing = {
             schemaVersion: 2,
+            pairingId,
+            mode: modeOf(keys),
             protocolVersion: invitation.version,
             routeId: invitation.routeId,
             desktopPublicKey: invitation.desktopPublicKeyB64u,

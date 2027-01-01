@@ -10,6 +10,9 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { setImmediate: settled } = require('node:timers/promises');
 const loadTs = require('./load-ts.cjs');
+const { softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const HARDWARE = softwareKeys();
 const { opener, sealed, sessionHandshake } = require('./phone-parts.cjs');
 const { pairPhone, scan } = require('./phone-pairing.cjs');
 const { removeHive } = require('./hive-cleanup.cjs');
@@ -1384,10 +1387,12 @@ async function app(t, can = ['command'], over = {}) {
   const phoneKeys = noise.generateStaticKeyPair();
   const store = o.phone.store();
   await o.call('phone:newCode');
+  const hardware = softwareKeys();
   const got = store.beginCandidate({
     publicKey: relayProto.encodeBase64Url(phoneKeys.publicKey),
     kind: 'ios',
-    verificationCode: '123456'
+    verificationCode: '123456',
+    keys: await hardware.create('phone')
   });
   const paired = store.confirm(got.request, 'My phone');
   o.device = paired.id;
@@ -1873,6 +1878,7 @@ test('Stage 4 Exit: disconnect after dispatch reconciles via ask with zero dupli
   const sockets = [];
   let dropOnNextSend = false;
   const conn = new PhoneConnection({
+    keys: HARDWARE,
     socket: (url, protocols) => {
       const ws = new WebSocket(url, protocols, { headers: { Origin: PWA_ORIGIN } });
       const link = {
@@ -2195,6 +2201,7 @@ test('relay-10 Stage 5 Exit: end-to-end relay adversarial approvals (replay, cha
     const frames = [];
     const sockets = [];
     const conn = new PhoneConnection({
+      keys: HARDWARE,
       socket: (url, protocols) => {
         const ws = new WebSocket(url, protocols, { headers: { Origin: PWA_ORIGIN } });
         const link = {

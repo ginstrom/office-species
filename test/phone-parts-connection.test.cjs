@@ -10,6 +10,9 @@ const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const WebSocket = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const HARDWARE = softwareKeys();
 const { scan } = require('./phone-pairing.cjs');
 const {
   ORIGIN, HELLO, PAIRED, answer, bytesOf, desktop, desktopEnd, fakeClock, large, memoryStorage, opened, padded, phone, renamed, sealed, sessionHandshake, settled, snapshot, until, welcome
@@ -70,6 +73,7 @@ for (const [what, atLeast, atMost] of [
 
     const sockets = [];
     const connection = new PhoneConnection({
+      keys: HARDWARE,
       socket: (url, protocols) => {
         const ws = new WebSocket(url, protocols, { headers: { Origin: ORIGIN } });
         const link = { frames: 0, get protocol() { return ws.protocol; }, send: (data) => ws.send(data), close: () => ws.close() };

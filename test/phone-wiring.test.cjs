@@ -15,6 +15,9 @@ const { WebSocket } = require('ws');
 const loadTs = require('./load-ts.cjs');
 const { scan } = require('./phone-pairing.cjs');
 const { pairPhone } = require('./phone-pairing.cjs');
+const { keySet, softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const HARDWARE = softwareKeys();
 
 const { createPhone } = loadTs('src/main/phone/index.ts');
 const { createKeyCipher } = loadTs('src/core/secrets.ts');
@@ -141,6 +144,7 @@ function createPhoneHarness(t, relayOrigin, { origin = PWA_ORIGIN, defaultLang =
     return link;
   };
   const conn = new PhoneConnection({
+    keys: HARDWARE,
     socket,
     fetch: trackedFetch,
     clock: {
@@ -867,6 +871,26 @@ test('quitting while the relay is told of a full reset: it is told at the next s
   await until('nothing is noted', () => !fs.existsSync(marker));
 });
 
+for (const on of [true, false]) {
+  test(`a registration of version 2 found with phone access ${on ? 'on: the relay is told of the reset at that start' : 'off: the relay is told once settings are open'}`, async (t) => {
+    const { env, net, old } = await resettable(t);
+    if (!on) await env.call('phone:disable');
+    await env.phone.stop('quit');
+    const use = { kind: 'phone' };
+    const file = createSealedStore({ secretsFile: path.join(env.dir, 'secrets.json'), keyFile: path.join(env.dir, 'secret-store.key'), cipher: env.host.cipher });
+    const value = JSON.parse(file.get('phone:keys', use));
+    value.keys.relay.version = 2;
+    assert.equal(file.set('phone:keys', use, JSON.stringify(value)).ok, true);
+
+    await env.make().start();
+    if (!on) await env.state();
+    await until('the relay was told', () => net.resets.length === 1 && env.store().pendingResets().length === 0);
+    assert.deepEqual([net.resets[0][0].includes(old.routeId), net.resets[0][1]], [true, `Bearer ${old.desktopToken}`]);
+    const state = await env.state();
+    assert.deepEqual([state.on, state.registered, state.phones], [false, false, []]);
+  });
+}
+
 /** From the next `make` on, a keychain that can refuse, as a person's Deny does, and counts how often it was asked then. */
 function refusable(env) {
   const { cipher } = env.host;
@@ -1035,7 +1059,7 @@ async function takeable(t) {
   await until('connected', async () => (await env.state()).relayStatus === 'connected');
   const store = env.phone.store();
   store.newInvitation('A'.repeat(43), 'en');
-  const { request } = store.beginCandidate({ publicKey: randomBytes(32).toString('base64url'), kind: 'ios', verificationCode: '123456' });
+  const { request } = store.beginCandidate({ publicKey: randomBytes(32).toString('base64url'), kind: 'ios', verificationCode: '123456', keys: keySet() });
   const { id } = store.confirm(request, 'Phone');
   assert.equal((await env.call('phone:permit', { id, can: ['command'] })).error, undefined);
   const ticks = async () => { for (let i = 0; i < 5; i++) await env.phone.tick(); };

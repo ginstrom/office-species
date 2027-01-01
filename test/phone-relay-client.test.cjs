@@ -12,6 +12,9 @@ const { randomBytes } = require('node:crypto');
 const { setTimeout: wait } = require('node:timers/promises');
 const { WebSocket, WebSocketServer } = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const HARDWARE = softwareKeys();
 const { scan } = require('./phone-pairing.cjs');
 const { opener, pairingHandshake, sealed, sessionHandshake } = require('./phone-parts.cjs');
 
@@ -226,6 +229,7 @@ function createPhoneHarness(t, relayOrigin, { clock = fakeClock(), storage = mem
     return link;
   };
   const connection = new PhoneConnection({
+    keys: HARDWARE,
     socket,
     fetch: trackedFetch,
     clock,
@@ -472,7 +476,7 @@ test('register, outbound WS auth without Origin/Cookie, status transitions, and 
   // Registering takes no code, and saves PhoneRelayConfig v2
   const ok = await env.client.register({ relayOrigin: relay.relayOrigin });
   assert.equal(ok.ok, true);
-  assert.equal(ok.config.version, 2);
+  assert.equal(ok.config.version, 3);
   assert.equal(env.store.keys().relay.routeId, ok.config.routeId);
 
   // Connect outbound WebSocket and send a paired phone message
@@ -592,7 +596,7 @@ for (const where of ['the ticket', 'the socket']) {
 
     const env = createDesktopEnv(t, { relayOrigin }, { random: () => 1 });
     env.store.setKeys({ relay: {
-      version: 2, routeId: randomBytes(16).toString('base64url'), desktopPublicKey: randomBytes(32).toString('base64url'),
+      version: 3, routeId: randomBytes(16).toString('base64url'), desktopPublicKey: randomBytes(32).toString('base64url'),
       desktopSecretKey: randomBytes(32).toString('base64url'), desktopToken: 'token', relayOrigin
     } });
     t.after(() => env.client.stop());
@@ -1109,6 +1113,7 @@ test('a desktop that keeps closing the phone\'s channel gets one immediate retry
   const clock = fakeClock();
   let opened = 0;
   const refused = new PhoneConnection({
+    keys: HARDWARE,
     socket: () => {
       opened++;
       const link = { send() {}, close() {}, onopen: null, onmessage: null, onclose: null, onerror: null };

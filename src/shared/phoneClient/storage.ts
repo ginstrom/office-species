@@ -1,9 +1,14 @@
 /** What a phone keeps, and what any place it keeps it in must do (`X6`, `C-STORAGE`). Each app brings its own. */
+import type { PhoneMode } from '../phone/phoneKeys';
 import type { Permission, PhoneSnapshot } from '../phone/protocol';
 import type { SentCommand } from './commands';
 
 export interface SavedPairing {
   schemaVersion: 2;
+  /** Made by the phone for each attempt. Its hardware keys go by it. */
+  pairingId: string;
+  /** What those keys are good for. */
+  mode: PhoneMode;
   /** The version the desktop is spoken to in: from the QR code, and after that only from an authenticated message. Without one it's 2. */
   protocolVersion?: number;
   routeId: string;

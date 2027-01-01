@@ -10,6 +10,10 @@ const { EventEmitter } = require('node:events');
 const { randomBytes } = require('node:crypto');
 const { setImmediate: turn, setTimeout: wait } = require('node:timers/promises');
 const loadTs = require('./load-ts.cjs');
+const { softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const { statement, keysText } = loadTs('src/shared/phone/phoneKeys.ts');
+const HARDWARE = softwareKeys();
 const { pairPhone, scan } = require('./phone-pairing.cjs');
 
 const { createDeviceStore } = loadTs('src/main/phone/devices.ts');
@@ -210,7 +214,27 @@ async function desktop(t) {
     });
     d.arrives({ channelId: 'pair', connection, kind: 'open' });
     d.arrives({ channelId: 'pair', connection, kind: 'data', payload: forge(hs.writeMessage(textEncoder.encode('{"type":"pair-hello","platform":"ios"}'))) });
-    return { url, hs, frames: () => d.sent.slice(from).filter((f) => f.channelId === 'pair' && f.connection === connection) };
+    const frames = () => d.sent.slice(from).filter((f) => f.channelId === 'pair' && f.connection === connection);
+    let session = null;
+    const shake = () => {
+      if (!session) {
+        hs.readMessage(frames()[0].payload);
+        session = hs.split();
+      }
+      return session;
+    };
+    return {
+      url, hs, frames, shake,
+      say: (message) => { for (const part of sealed(shake(), message)) d.arrives({ channelId: 'pair', connection, kind: 'data', payload: part }); },
+      /** Its first message: new keys, signed as `edit` leaves them. */
+      async keys(edit = (x) => x) {
+        const hardware = softwareKeys();
+        const keys = await hardware.create('p');
+        const sig = b64u(await hardware.signIdentity('p', statement('pair', shake().handshakeHash, keysText(keys))));
+        return edit({ t: 'keys', ...keys, sig });
+      },
+      closed: () => frames().some((f) => f.kind === 'close')
+    };
   };
 
   /** A phone that was let in. `connect` gives it a new connection, signed in as far as `auth`. */
@@ -288,6 +312,7 @@ async function phone(t, { paired = true, protocolVersion } = {}) {
   const sockets = [];
   const p = { clock, storage, sockets, noSocket: false, fetch: async () => answer({ ticket: 'ticket_test_02', expiresAt: START + 3_600_000 }) };
   const connection = new PhoneConnection({
+    keys: HARDWARE,
     socket: (_url, protocols) => {
       // As a browser does: a subprotocol has to be a token.
       if (p.noSocket || protocols.some((x) => !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(x))) throw new SyntaxError('invalid subprotocol');
@@ -313,7 +338,7 @@ async function phone(t, { paired = true, protocolVersion } = {}) {
   });
   t.after(() => connection.stop());
 
-  Object.assign(p, { connection, view: () => connection.view() });
+  Object.assign(p, { hardware: HARDWARE, connection, view: () => connection.view() });
 
   /** The handshake on the phone's newest socket, answered by the desktop. `forge` is what the relay makes of the answer. */
   async function answered(hs, forge = (bytes) => bytes) {

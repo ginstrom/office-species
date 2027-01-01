@@ -56,9 +56,15 @@ const only = <T>(fields: Fields<T>): Reader<T> => {
 };
 const level = oneOf<KeyLevel>({ strongbox: true, 'secure-enclave': true, 'trusted-environment': true, software: true });
 const authorize = only<NonNullable<PhoneKeySet['authorize']>>({ key: text(isPhoneKey), level });
-const keysMessage = only<KeysMessage>({
-  t: exactly('keys'), identity: text(isPhoneKey), level, authorize: optional(authorize), sig: text(isPhoneSignature)
-});
+const keySet: Fields<PhoneKeySet> = { identity: text(isPhoneKey), level, authorize: optional(authorize) };
+const justKeys = only<PhoneKeySet>(keySet);
+const keysMessage = only<KeysMessage>({ t: exactly('keys'), ...keySet, sig: text(isPhoneSignature) });
+
+/** The keys alone, as they are pinned. */
+export function readKeySet(v: unknown): PhoneKeySet | null {
+  const read = justKeys(v);
+  return read === BAD ? null : read;
+}
 
 /** The signature still has to be checked: this is only its form. */
 export function readKeysMessage(v: unknown): KeysMessage | null {

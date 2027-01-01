@@ -5,6 +5,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
+const { softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const HARDWARE = softwareKeys();
 const { ORIGIN, RELAY, START, answer, b64u, desktop, memoryStorage, settled } = require('./phone-parts.cjs');
 const { pairPhone } = require('./phone-pairing.cjs');
 
@@ -35,6 +38,7 @@ async function bothEnds(t) {
   let way = [];
   const send = (run) => way.push({ at: d.clock.now() + ONE_WAY, run });
   const connection = new PhoneConnection({
+    keys: HARDWARE,
     socket: () => {
       const connection = ++connections;
       const mine = {

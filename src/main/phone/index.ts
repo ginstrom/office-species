@@ -854,7 +854,8 @@ export function createPhone(host: PhoneHost): Phone {
         return;
       }
       await open();
-      if (!error && devices().pendingResets().length > 0) void tellAgain();
+      // `not-registered` is also what an older version's registration, dropped just now, leaves.
+      if ((!error || error === 'not-registered') && devices().pendingResets().length > 0) void tellAgain();
     } catch {
       log('[phone] phone access could not be started');
       error = 'failed';

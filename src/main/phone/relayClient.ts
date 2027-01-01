@@ -22,7 +22,8 @@ import {
   type NoiseKeyPair,
   type NoiseSession
 } from '../../shared/phone/noise';
-import { olderEnd, SUPPORTED_PHONE_PROTOCOL, type ProtocolRange } from '../../shared/phone/protocol';
+import { keysText, readKeysMessage, statement, type PhoneKeySet } from '../../shared/phone/phoneKeys';
+import { olderEnd, SUPPORTED_PHONE_PROTOCOL, type PhoneKind, type ProtocolRange } from '../../shared/phone/protocol';
 import {
   decodeBase64UrlExact,
   decodeRelayFrame,
@@ -35,6 +36,7 @@ import {
   type RelayFrame
 } from '../../shared/phone/relayProtocol';
 import { samePublicKey, type DeviceChange, type DeviceStore, type OwedReset, PhoneRelayConfig } from './devices';
+import { isP256, signedBy } from './signatures';
 import type { ByeWhy, Connection, Link, Sessions } from './sessions';
 
 export type RelayStatus =
@@ -224,6 +226,14 @@ interface PhoneChannelState {
   closed: boolean;
 }
 
+/** A phone whose handshake is done. The keys it's pinned by haven't come yet, so nobody is asked about it. */
+interface KeylessPair {
+  connection: number;
+  kind: PhoneKind;
+  pairSession: NoiseSession;
+  joiner: Joiner;
+}
+
 interface PendingPair {
   request: string;
   connection: number;
@@ -269,6 +279,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
   let pairConnection: number | null = null; // the pairing slot's current connection, if any
   let pairAwaitsHandshake = false;
   let pairHsTimer: unknown = null;
+  let keylessPair: KeylessPair | null = null;
   let pendingPair: PendingPair | null = null;
   const unfinished = new Set<UnfinishedPairing>();
 
@@ -394,6 +405,12 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       pairHsTimer = null;
     }
     pairAwaitsHandshake = false;
+    if (keylessPair) {
+      const { pairSession, connection } = keylessPair;
+      keylessPair = null;
+      if (!sendMessage(pairSession, PAIR_CHANNEL_ID, connection, JSON.stringify({ t: 'no', why: 'declined' }))) sendCloseFrame = true;
+      pairSession.destroy();
+    }
     if (pendingPair) {
       const told = sendMessage(pendingPair.pairSession, PAIR_CHANNEL_ID, pendingPair.connection, JSON.stringify({ t: 'no', why: 'declined' }));
       if (!told) sendCloseFrame = true;
@@ -760,6 +777,8 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
 
     if (frame.kind === 'close' || frame.kind === 'error') {
       pairConnection = null;
+      keylessPair?.pairSession.destroy();
+      keylessPair = null;
       if (pendingPair) {
         const req = pendingPair.request;
         pendingPair.pairSession.destroy();
@@ -776,6 +795,11 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
     }
 
     if (frame.kind !== 'data' || !frame.payload) return;
+    if (keylessPair) {
+      takePairKeys(keylessPair, frame.payload);
+      return;
+    }
+    // Nothing comes after the keys: a second message ends the pairing too.
     if (!pairAwaitsHandshake || !activeInvitation || now() >= activeInvitation.until) {
       closePairState(false);
       closeConnection(PAIR_CHANNEL_ID, connection);
@@ -858,33 +882,50 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       return;
     }
 
+    keylessPair = { connection, kind: hello.platform, pairSession, joiner: createJoiner(PHONE_LIMITS.fromPhoneBytes) };
+    const mine = generation;
+    pairHsTimer = scheduleTimer(() => {
+      pairHsTimer = null;
+      if (mine === generation && keylessPair?.pairSession === pairSession) closePairState(true);
+    }, handshakeTimeoutMs);
+  }
+
+  /** The phone's keys, if this is them and it holds the identity key: signed over this very handshake. */
+  function readPairKeys(pairSession: NoiseSession, message: Uint8Array): PhoneKeySet | null {
+    const read = readKeysMessage(JSON.parse(textDecoder.decode(message)));
+    if (!read) return null;
+    const { t: _, sig, ...keys } = read;
+    if (!signedBy(keys.identity, statement('pair', pairSession.handshakeHash, keysText(keys)), sig)) return null;
+    // It signs nothing yet, but one that never can isn't pinned.
+    return !keys.authorize || isP256(keys.authorize.key) ? keys : null;
+  }
+
+  function takePairKeys(pair: KeylessPair, payload: Uint8Array): void {
+    const { pairSession, connection, kind } = pair;
     const phonePub = pairSession.remoteStaticPublicKey;
-    if (!phonePub) {
-      pairSession.destroy();
-      closeConnection(PAIR_CHANNEL_ID, connection);
+    let keys: PhoneKeySet | null = null;
+    try {
+      const message = pair.joiner.push(pairSession.decrypt(payload));
+      // The timer runs on.
+      if (!message) return;
+      keys = readPairKeys(pairSession, message);
+    } catch { /* refused below */ }
+    const publicKeyB64u = phonePub && encodeBase64Url(phonePub);
+    const cand = keys && publicKeyB64u
+      ? store.beginCandidate({ publicKey: publicKeyB64u, kind, verificationCode: pairSession.verificationCode(), keys })
+      : null;
+    if (!cand || !publicKeyB64u) {
+      log('[phone] a phone that asked to pair was refused');
+      closePairState(true);
       return;
     }
 
-    const publicKeyB64u = encodeBase64Url(phonePub);
-    const verificationCode = pairSession.verificationCode();
-    const cand = store.beginCandidate({
-      publicKey: publicKeyB64u,
-      kind: hello.platform,
-      verificationCode
-    });
-    if (!cand) {
-      sendMessage(pairSession, PAIR_CHANNEL_ID, connection, JSON.stringify({ t: 'no', why: 'declined' }));
-      pairSession.destroy();
-      closeConnection(PAIR_CHANNEL_ID, connection);
-      return;
+    keylessPair = null;
+    if (pairHsTimer !== null) {
+      cancelTimer(pairHsTimer);
+      pairHsTimer = null;
     }
-
-    pendingPair = {
-      request: cand.request,
-      connection,
-      publicKeyB64u,
-      pairSession
-    };
+    pendingPair = { request: cand.request, connection, publicKeyB64u, pairSession };
     emitPairing();
   }
 
@@ -1266,7 +1307,7 @@ export function createRelayClient(deps: RelayClientDeps): RelayClient {
       if ('error' in answer) return { ok: false, error: answer.error };
 
       const config: PhoneRelayConfig = {
-        version: 2,
+        version: 3,
         routeId: answer.routeId,
         desktopPublicKey: encodeBase64Url(desktopKeys.publicKey),
         desktopSecretKey: encodeBase64Url(desktopKeys.secretKey),

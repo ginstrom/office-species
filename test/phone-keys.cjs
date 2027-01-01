@@ -9,6 +9,11 @@ const newKey = (namedCurve = 'P-256') => generateKeyPairSync('ec', { namedCurve 
 /** ECDSA with SHA-256, as DER: what both phones' hardware gives. */
 const signWith = (key, data) => new Uint8Array(sign('sha256', data, { key, dsaEncoding: 'der' }));
 
+/** What a phone with new keys says about them, for a test that signs nothing. */
+const keySet = ({ level = 'secure-enclave', authorize = level } = {}) => ({
+  identity: spki(newKey()), level, ...(authorize ? { authorize: { key: spki(newKey()), level: authorize } } : {})
+});
+
 /** `authorize: null` is a phone that has no authorization key. */
 function softwareKeys({ level = 'secure-enclave', authorize = level } = {}) {
   const made = new Map();
@@ -33,4 +38,4 @@ function softwareKeys({ level = 'secure-enclave', authorize = level } = {}) {
   };
 }
 
-module.exports = { softwareKeys, newKey, signWith, spki, b64u };
+module.exports = { softwareKeys, keySet, newKey, signWith, spki, b64u };

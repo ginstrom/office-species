@@ -13,6 +13,9 @@ const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 const WebSocket = require('ws');
 const loadTs = require('./load-ts.cjs');
+const { softwareKeys } = require('./phone-keys.cjs');
+/** The secure chip of every phone here: keys go by pairing, so they never meet. */
+const HARDWARE = softwareKeys();
 const { scan } = require('./phone-pairing.cjs');
 const { createPushService, toStandIn } = require('../tools/phone-fixture/push.cjs');
 
@@ -527,6 +530,7 @@ function relayPhoneHarness(t, relayOrigin, { pushService, kind = 'android', plat
     return link;
   };
   const connection = new PhoneConnection({
+    keys: HARDWARE,
     socket,
     fetch: trackedFetch,
     clock: { now: Date.now, setTimeout: (cb, ms) => { const h = setTimeout(cb, ms); h.unref(); return h; }, clearTimeout },
